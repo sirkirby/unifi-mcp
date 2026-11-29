@@ -13,7 +13,7 @@ existing install.
 
 ## 2026-12-02 — unifi-innerspace 1.0.0
 
-- New plugin for the InnerSpace server: read floor plans, placed devices and walls on a UniFi console, read plan images as MCP resources, and edit a plan's layout with a preview before every change. It pins `unifi-innerspace-mcp` [0.2.0](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.0).
+- New plugin for the InnerSpace server: read floor plans, placed devices and walls on a UniFi console, read plan images as MCP resources, and edit a plan's layout with a preview before every change. It pins `unifi-innerspace-mcp` [0.2.1](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.1).
 - Setup takes the console login only: host, username and one password source, plus port, TLS and registration settings and the write gates. It refuses any API key and the shared `UNIFI_*` login keys, the setup skill pins the console certificate before a password is entered, and every write stays off until you allow it.
 
 ## 2026-12-02 — unifi-network 1.17.3, unifi-protect 1.8.4, unifi-access 1.5.5, unifi-sitemanager 1.1.4, unifi-drive 1.1.2

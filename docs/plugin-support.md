@@ -232,7 +232,7 @@ to measure them.
 
 ## InnerSpace: console session setup
 
-`unifi-innerspace` starts at plugin 1.0.0 and pins `unifi-innerspace-mcp==0.2.0`.
+`unifi-innerspace` starts at plugin 1.0.0 and pins `unifi-innerspace-mcp==0.2.1`.
 Its domain tools read InnerSpace floor plans, plan image metadata
 (the image itself is an MCP resource), placed devices and walls, and its writes edit a plan's layout, each previewed before it
 is applied; meta-tools provide discovery and execution; there is no support-bundle tool. IDs

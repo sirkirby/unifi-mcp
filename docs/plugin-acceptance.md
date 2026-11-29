@@ -416,7 +416,7 @@ results. Do not mark any scenario tested from packaging checks.
 ## InnerSpace scenarios
 
 Status: **not yet measured** for any real client or OS. The bundle pins
-`unifi-innerspace-mcp==0.2.0`. Use a disposable
+`unifi-innerspace-mcp==0.2.1`. Use a disposable
 console account and a project you may edit, and run each scenario with Claude
 Code, Codex and OpenClaw in isolated profiles.
 

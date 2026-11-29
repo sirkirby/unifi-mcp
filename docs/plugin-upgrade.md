@@ -7,7 +7,7 @@ prerequisites and verification status are in the
 
 ## unifi-innerspace 1.0.0
 
-The new `unifi-innerspace` bundle pins `unifi-innerspace-mcp==0.2.0` and
+The new `unifi-innerspace` bundle pins `unifi-innerspace-mcp==0.2.1` and
 supports the same Claude Code, Codex and OpenClaw bundle mechanisms. Real-client
 acceptance is not yet measured.
 
