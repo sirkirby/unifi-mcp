@@ -1978,6 +1978,9 @@ Read CyberSecure posture. Gateway device IDs belong to the legacy Network device
 ### `GET /v1/sites/{site_id}/traffic-flows` — Get Traffic Flows
 
 
+Some controller versions serve at most 5,000 flows per query (see truncated) and leave rarer records out of a broad one: a query with no risk or action filter, or several risk values, can omit medium/high-risk and blocked flows that a single-value query returns. On those versions, query risky and blocked flows on their own.
+
+
 **Parameters:**
 
 - `site_id` (path) (required)
@@ -2004,7 +2007,7 @@ Read CyberSecure posture. Gateway device IDs belong to the legacy Network device
 - `controller` (query)
 
 
-**Returns:** `Page_TrafficFlowModel_`
+**Returns:** `TrafficFlowPage`
 
 
 ## network/vouchers
