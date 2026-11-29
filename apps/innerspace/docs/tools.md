@@ -222,7 +222,7 @@ To place a returned position (`x`, `y`) on the plan image, take W = `width_px`, 
 1. Back to the console's plan units: `plan_x = x*k - W/2` and `plan_y = H/2 - y*k`.
 2. Then to image pixels: `px = (plan_x - ox)/s + W/2` and `py = H/2 - (plan_y - oy)/s`.
 
-With `s = 1` and `(ox, oy) = (0, 0)` this reduces to `px = x*k` and `py = y*k`. When the console sent no image scale or offset, or the map scales y differently from x, those fields are `null`: do not assume a value, and treat the position as not placeable on the image.
+With `s = 1` and `(ox, oy) = (0, 0)` this reduces to `px = x*k` and `py = y*k`. `image_scale` is `null` when the console sent no image scale or the map scales y differently from x, and `image_offset` is `null` when the console sent no offset. Do not assume a value for either: when one is `null`, treat the position as not placeable on the image.
 
 This is geometry only. It does not show that a device is where the plan says it is, and it says nothing about radio coverage.
 
