@@ -25,7 +25,9 @@ unless you choose otherwise. API keys, the MCP HTTP settings, the redaction
 switch and the shared `UNIFI_*` login keys are refused. Codex and OpenClaw read
 `~/.config/unifi-mcp/innerspace.env` through the bundled `.mcp.codex.json`;
 Claude Code keeps a raw password in its keychain. There is no earlier InnerSpace
-setup to migrate.
+setup to migrate: remove any `unifi-innerspace` server you registered by hand in
+the client editor, as the earlier README described, since Codex and OpenClaw
+setup refuses while that entry shadows the bundled server.
 
 ## unifi-network 1.17.3, unifi-protect 1.8.4, unifi-access 1.5.5, unifi-sitemanager 1.1.4, unifi-drive 1.1.2
 

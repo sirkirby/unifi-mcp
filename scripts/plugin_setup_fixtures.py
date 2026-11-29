@@ -891,7 +891,6 @@ class Fixtures:
             "UNIFI_PASSWORD",
             "UNIFI_PASSWORD_FILE",
             "UNIFI_INNERSPACE_SITE",
-            "UNIFI_POLICY_INNERSPACE_WALLS_DELETE",
             "UNIFI_AUTO_CONFIRM",
         ):
             before = state()
@@ -906,6 +905,7 @@ class Fixtures:
         for key, value in (
             (mode_key, "FAKE-rejected"),
             ("UNIFI_POLICY_INNERSPACE_DELETE", "FAKE-rejected"),
+            ("UNIFI_POLICY_INNERSPACE_WALLS_DELETE", "FAKE-rejected"),
             ("UNIFI_POLICY_INNERSPACE_CREATE", "yes"),
         ):
             before = state()
