@@ -275,3 +275,41 @@ def test_cloud_codex_setup_uses_stdin_and_never_creates_a_shadow_entry(tmp_path)
     assert seen["methods"] == ["initialize"]
     assert seen["stdin_closed"] is True
     assert not pid_alive(seen["pid"])
+
+
+def test_innerspace_preview_token_switch_is_accepted_as_a_pair(tmp_path) -> None:
+    # Not a credential: the setup skill sets it as KEY=VALUE.
+    root = plugin_copy(tmp_path, "innerspace", "answer")
+    (tmp_path / "codex").mkdir()
+    pairs = b"UNIFI_INNERSPACE_HOST=192.0.2.10\0UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN=true\0"
+    completed = run_setup(tmp_path, root, "--target", "codex", "--pairs", stdin=pairs)
+    assert completed.returncode == 0, completed.stderr
+    settings = (tmp_path / "home/.config/unifi-mcp/innerspace.env").read_text(encoding="utf-8")
+    assert 'UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN="true"' in settings
+
+
+@pytest.mark.parametrize("key", [b"UNIFI_INNERSPACE_MCP_HTTP_AUTH_TOKEN", b"UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN_X"])
+def test_other_token_keys_stay_refused_as_pairs(tmp_path, key) -> None:
+    root = plugin_copy(tmp_path, "innerspace", "answer")
+    value = b"FAKE-token-pair-secret"
+    completed = run_setup(tmp_path, root, "--target", "codex", "--pairs", stdin=key + b"=" + value + b"\0")
+    assert completed.returncode != 0
+    assert value not in completed.stdout + completed.stderr
+    assert b"Raw credentials cannot be command arguments" in completed.stderr
+    assert not (tmp_path / "home/.config/unifi-mcp/innerspace.env").exists()
+
+
+@pytest.mark.parametrize("product", PRODUCTS)
+@pytest.mark.parametrize("stdin_args", [("--pairs",), ()])
+def test_a_swapped_key_and_value_is_refused_without_echo(tmp_path, product, stdin_args) -> None:
+    # A key and value given the wrong way round: the "key" may be a secret, so the refusal is fixed text.
+    root = plugin_copy(tmp_path, product, "answer")
+    secret = "fake-swapped-secret-value"
+    if stdin_args == ("--pairs",):
+        stdin = (secret + "=UNIFI_" + product.upper() + "_HOST\0").encode()
+    else:
+        stdin = json.dumps({secret: "UNIFI_" + product.upper() + "_HOST"}).encode()
+    completed = run_setup(tmp_path, root, "--target", "codex", *stdin_args, stdin=stdin)
+    assert completed.returncode != 0
+    assert secret.encode() not in completed.stdout + completed.stderr
+    assert completed.stderr.startswith(b"ERROR: ")

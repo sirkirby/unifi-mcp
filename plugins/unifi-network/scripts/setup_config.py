@@ -69,6 +69,17 @@ def secret_base(key, product):
     return re.fullmatch(r"(UNIFI_(?:(?:NETWORK|PROTECT|ACCESS)_)?(?:PASSWORD|API_KEY))(.*)", key)
 
 
+# A switch whose name contains TOKEN but holds true or false, which the setup skill sets as KEY=VALUE.
+NOT_CREDENTIAL_KEYS = frozenset({"UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN"})
+
+
+def raw_credential_key(key):
+    """Whether a KEY=VALUE argument names a raw credential, which must come through --input-json."""
+    if key in NOT_CREDENTIAL_KEYS:
+        return False
+    return bool(re.search(r"(?:PASSWORD|API_KEY|TOKEN|SECRET)", key)) and not key.endswith(("_FILE", "_COMMAND"))
+
+
 def validate_key(key, product):
     if not re.fullmatch(r"UNIFI_[A-Z][A-Z0-9_]*", key):
         refuse("Use uppercase UNIFI_ environment variable names; no settings were changed.")
@@ -186,6 +197,11 @@ def validate_innerspace_keys(settings):
         value = given(key)
         if value is not None and value.lower() not in ("true", "false"):
             refuse(key + ": InnerSpace write gates and switches take true or false; settings unchanged.")
+    # The server does not strip Verify SSL and reads anything but true, 1 or yes as off, so a padded
+    # value or a typo would turn certificate checking off. Save only an exact true or false.
+    key = "UNIFI_INNERSPACE_VERIFY_SSL"
+    if given(key) is not None and settings[key].lower() not in ("true", "false"):
+        refuse(key + " takes true or false, with no spaces around it; settings unchanged.")
     for key, (low, high) in INNERSPACE_SECONDS.items():
         value = given(key)
         try:
@@ -236,10 +252,13 @@ def first_setup_defaults(product):
 
 def merge_env(existing, patch, product, inherited=None):
     merged = env_map(existing)
+    # Names first: a product's refusal lists the names it does not take, and a swapped key and
+    # value would put the value there.
+    for key in patch:
+        validate_key(key, product)
     validate_product_keys(merged, product)
     validate_product_keys(patch, product)
     for key, value in patch.items():
-        validate_key(key, product)
         if value is not None and (not isinstance(value, str) or "\0" in value):
             refuse("Environment patch values must be strings or null deletions, without NUL bytes.")
         if value is not None:
@@ -920,7 +939,7 @@ def claude_main(args, root, name, product):
                 key, sep, value = pair.partition("=")
                 if not sep:
                     refuse("Expected non-secret KEY=VALUE arguments or --input-json.")
-                if re.search(r"(?:PASSWORD|API_KEY|TOKEN|SECRET)", key) and not key.endswith(("_FILE", "_COMMAND")):
+                if raw_credential_key(key):
                     refuse(
                         "Raw credentials cannot be command arguments. "
                         "Pipe a JSON patch with --input-json or use a provider reference."
@@ -932,9 +951,9 @@ def claude_main(args, root, name, product):
             patch = json_object(raw_input)
         if not patch:
             refuse("Supply at least one environment setting or null deletion.")
-    validate_product_keys(patch, product)
     for key in patch:
         validate_key(key, product)
+    validate_product_keys(patch, product)
     if "UNIFI_AUTO_CONFIRM" in patch:
         refuse(
             "UNIFI_AUTO_CONFIRM is deprecated and has no Claude Code option. Set "
@@ -1457,7 +1476,8 @@ def bundled_main(args, root, name, product, patch, client):
         )
         client.warm(root, name)
         return
-    if saved is None and entry is None:
+    # An empty file (a reset that deleted every key, or one made by hand) is a first setup too.
+    if not saved and entry is None:
         patch = {**first_setup_defaults(product), **patch}
     merged = merge_env(base, patch, product)
     text = settings_text(merged, name).encode("utf-8")
@@ -1512,7 +1532,7 @@ def read_patch(args):
             key, sep, value = pair.partition("=")
             if not sep:
                 refuse("Expected non-secret KEY=VALUE arguments or --input-json.")
-            if re.search(r"(?:PASSWORD|API_KEY|TOKEN|SECRET)", key) and not key.endswith(("_FILE", "_COMMAND")):
+            if raw_credential_key(key):
                 refuse(
                     "Raw credentials cannot be command arguments. "
                     "Pipe a JSON patch with --input-json or use a provider reference."

@@ -84,6 +84,15 @@ def test_the_plugin_copies_are_identical() -> None:
     assert len(copies) == 1
 
 
+def test_powershell_pairs_exempt_only_the_preview_token_switch() -> None:
+    # No PowerShell here to run it: every set-env.ps1 lets this one switch through as KEY=VALUE,
+    # by exact, case-sensitive name, and keeps the credential guard for every other key.
+    for product in PRODUCTS:
+        script = (PLUGINS / f"unifi-{product}" / "scripts" / "set-env.ps1").read_text(encoding="utf-8")
+        assert "$key -cne 'UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN'" in script
+        assert script.count("REQUIRE_PREVIEW_TOKEN") == 2
+
+
 @pytest.mark.parametrize(
     "key",
     [
@@ -721,6 +730,26 @@ def test_innerspace_setup_takes_true_or_false_for_each_switch(key: str, value: s
         module.merge_env({}, {key: value}, "INNERSPACE", inherited={})
 
 
+# The server reads Verify SSL as true only for an exact true, 1 or yes; anything else, a padded
+# value or a typo, turns certificate checking off. Setup saves only an exact true or false, as
+# for the switches.
+@pytest.mark.parametrize("value", [" true ", "true ", "ture", "yes", "1", "on", "verify"])
+def test_innerspace_setup_refuses_a_verify_ssl_value_other_than_true_or_false(value: str) -> None:
+    module = load_setup_config("network")
+    key = "UNIFI_INNERSPACE_VERIFY_SSL"
+    for saved, patch in (({}, {key: value}), ({key: value}, {})):
+        with pytest.raises(module.SetupError, match=key) as refused:
+            module.merge_env(saved, patch, "INNERSPACE", inherited={})
+        assert "true or false" in str(refused.value)
+
+
+@pytest.mark.parametrize("value", ["true", "false", "TRUE", "False"])
+def test_innerspace_setup_saves_an_exact_verify_ssl_value(value: str) -> None:
+    module = load_setup_config("network")
+    key = "UNIFI_INNERSPACE_VERIFY_SSL"
+    assert module.merge_env({}, {key: value}, "INNERSPACE", inherited={}) == {key: value}
+
+
 def test_auto_confirm_notice_suggests_the_innerspace_bypass_mode() -> None:
     module = load_setup_config("network")
     notice = module.auto_confirm_notice({"UNIFI_AUTO_CONFIRM": "true"}, "INNERSPACE")
@@ -983,8 +1012,42 @@ def test_innerspace_first_bundled_setup_keeps_explicit_write_choices(tmp_path, m
     assert saved["UNIFI_POLICY_INNERSPACE_CREATE"] == saved["UNIFI_POLICY_INNERSPACE_DELETE"] == "false"
 
 
-@pytest.mark.parametrize("product", ["network", "drive"])
-def test_other_bundled_setups_add_no_write_defaults(tmp_path, monkeypatch, product) -> None:
-    module = load_setup_config(product)
-    assert module.first_setup_defaults(product.upper()) == {}
-    assert module.first_setup_defaults("INNERSPACE") == INNERSPACE_FIRST_SETUP_DEFAULTS
+@pytest.mark.parametrize("content", ["", "# kept by hand\n", "\n\n"])
+def test_innerspace_first_setup_defaults_apply_to_an_existing_empty_settings_file(
+    tmp_path, monkeypatch, content
+) -> None:
+    # A reset that deleted every key, or a hand-created file, still counts as a first setup.
+    module = load_setup_config("network")
+    _, client = _innerspace_openclaw(module, tmp_path, monkeypatch)
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    path = module.settings_path("INNERSPACE")
+    path.parent.mkdir(parents=True)
+    module.write_private(path, content.encode())
+    assert module.read_settings(path) == {}
+    login = {"UNIFI_INNERSPACE_HOST": "192.0.2.10", "UNIFI_INNERSPACE_USERNAME": "fixture-user"}
+    assert _innerspace_setup(module, client, login) == {**login, **INNERSPACE_FIRST_SETUP_DEFAULTS}
+
+
+@pytest.mark.parametrize(
+    ("product", "login"),
+    [
+        ("NETWORK", {"UNIFI_NETWORK_HOST": "192.0.2.10", "UNIFI_NETWORK_USERNAME": "fixture-user"}),
+        ("DRIVE", {"UNIFI_DRIVE_HOST": "192.0.2.20", "UNIFI_DRIVE_USERNAME": "fixture-user"}),
+    ],
+)
+def test_other_bundled_setups_add_no_write_defaults(tmp_path, monkeypatch, product, login) -> None:
+    from types import SimpleNamespace
+
+    module = load_setup_config(product.lower())
+    _, client = _innerspace_openclaw(module, tmp_path, monkeypatch)
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    name = "unifi-" + product.lower()
+    module.bundled_main(
+        SimpleNamespace(check=False, refresh=False, dry_run=False),
+        Path("/nonexistent/plugin"),
+        name,
+        product,
+        login,
+        client,
+    )
+    assert module.read_settings(module.settings_path(product)) == login
