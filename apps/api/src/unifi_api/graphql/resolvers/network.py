@@ -4060,9 +4060,9 @@ class NetworkQuery:
     @strawberry.field(
         permission_classes=[IsRead],
         description=(
-            "Query historical traffic flows (Insights > Flows), paginated. The controller serves at most "
-            "5,000 per query (see truncated), and a broad query can omit medium/high-risk and blocked "
-            "flows that a single-value query returns: query those on their own."
+            "Query historical traffic flows (Insights > Flows), paginated. Some controller versions serve "
+            "at most 5,000 per query (see truncated), and on those a broad query can omit medium/high-risk "
+            "and blocked flows that a single-value query returns: query those on their own."
         ),
     )
     async def traffic_flows(

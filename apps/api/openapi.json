@@ -27472,7 +27472,7 @@
     },
     "/v1/sites/{site_id}/traffic-flows": {
       "get": {
-        "description": "The controller serves at most 5,000 flows per query and may leave rarer records out of a broad one: a query with no risk or action filter, or several risk values, can omit medium/high-risk and blocked flows that a single-value query returns. Query risky and blocked flows on their own.",
+        "description": "Some controller versions serve at most 5,000 flows per query (see truncated) and leave rarer records out of a broad one: a query with no risk or action filter, or several risk values, can omit medium/high-risk and blocked flows that a single-value query returns. On those versions, query risky and blocked flows on their own.",
         "operationId": "get_traffic_flows_v1_sites__site_id__traffic_flows_get",
         "parameters": [
           {

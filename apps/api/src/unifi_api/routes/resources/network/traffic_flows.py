@@ -67,9 +67,10 @@ def _decode_flow_cursor(cursor: str | None) -> int:
     dependencies=[Depends(require_scope(Scope.READ))],
     tags=["network/traffic-flows"],
     description=(
-        "The controller serves at most 5,000 flows per query and may leave rarer records out of a broad one: "
-        "a query with no risk or action filter, or several risk values, can omit medium/high-risk and "
-        "blocked flows that a single-value query returns. Query risky and blocked flows on their own."
+        "Some controller versions serve at most 5,000 flows per query (see truncated) and leave rarer "
+        "records out of a broad one: a query with no risk or action filter, or several risk values, can "
+        "omit medium/high-risk and blocked flows that a single-value query returns. On those versions, "
+        "query risky and blocked flows on their own."
     ),
 )
 async def get_traffic_flows(
