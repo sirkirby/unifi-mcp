@@ -448,8 +448,11 @@ def _envelope(total, or_more=False, has_next=True):
         # newer firmware serves every row of a window above 5,000, so a count past the cap is complete
         (_envelope(5100), False),
         (_envelope(5953), False),
-        # or_more: the count is only a lower bound, so the pages cannot be shown complete
-        (_envelope(10000, or_more=True, has_next=True), True),
+        # or_more with more pages after it: the count is a lower bound and the rows go on
+        (_envelope(10000, or_more=True, has_next=True), False),
+        (_envelope(12, or_more=True, has_next=True), False),
+        # or_more on a last page: the rows ended while the count was still a lower bound
+        (_envelope(10000, or_more=True, has_next=False), True),
         (_envelope(12, or_more=True, has_next=False), True),
         # a count that is not a number cannot show the cap was reached
         (_envelope(None), False),
@@ -463,6 +466,29 @@ async def test_result_reports_a_capped_query_as_truncated(envelope, truncated):
     result = await mgr.get_traffic_flows(q)
 
     assert result["truncated"] is truncated
+
+
+@pytest.mark.asyncio
+async def test_a_complete_window_with_a_lower_bound_count_reads_complete_on_every_page():
+    """Network 11.1.58, 12,720 flows at page size 1000: the count is a moving lower bound until the last page."""
+    pages = [(page, 10000, True, True, 1000) for page in range(11)]
+    pages += [(11, 12000, True, True, 1000), (12, 12720, False, False, 720)]
+
+    marks = []
+    for page, total, or_more, has_next, rows in pages:
+        envelope = {
+            **_EMPTY_RESPONSE,
+            "data": [{"id": f"flow-{i}"} for i in range(rows)],
+            "total_element_count": total,
+            "page_number": page,
+            "or_more": or_more,
+            "has_next": has_next,
+        }
+        mgr = TrafficFlowManager(_make_connection(envelope))
+        result = await mgr.get_traffic_flows(TrafficFlowQuery(time_from=1, time_to=2, page_number=page, page_size=1000))
+        marks.append(result["truncated"])
+
+    assert marks == [False] * 13
 
 
 def _last_page(total, page_number, rows):
