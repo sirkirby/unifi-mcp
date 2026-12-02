@@ -1109,3 +1109,34 @@ def test_other_bundled_setups_add_no_write_defaults(tmp_path, monkeypatch, produ
         client,
     )
     assert module.read_settings(module.settings_path(product)) == login
+
+
+@pytest.mark.parametrize(
+    "unsupported",
+    [
+        ["UNIFI_INNERSPACE_WRITE_HOLD_SECONDS"],
+        ["UNIFI_INNERSPACE_READ_ONLY"],
+        ["UNIFI_INNERSPACE_MCP_CONTENT_MODE", "UNIFI_INNERSPACE_READ_CONCURRENCY"],
+    ],
+)
+def test_claude_refusal_of_a_setting_with_no_option_does_not_call_it_a_policy_override(unsupported) -> None:
+    module = load_setup_config("innerspace")
+    text = module.no_claude_option_message(unsupported)
+    assert all(key in text for key in unsupported)
+    assert "per-category" not in text and "No settings were changed." in text
+
+
+def test_claude_refusal_of_a_category_gate_names_the_server_level_gates() -> None:
+    module = load_setup_config("network")
+    text = module.no_claude_option_message(["UNIFI_INNERSPACE_READ_ONLY", "UNIFI_POLICY_NETWORK_FIREWALL_CREATE"])
+    assert "UNIFI_POLICY_NETWORK_FIREWALL_CREATE" in text and "UNIFI_INNERSPACE_READ_ONLY" in text
+    assert "server-level create, update and delete gates, not per-category policy overrides" in text
+
+
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_openclaw_load_notice_holds_for_a_rerun_as_well_as_a_first_setup(product: str) -> None:
+    client = load_setup_config(product).OpenClawClient
+    notice = client.loaded(None, False)
+    assert "keeps the unconfigured server." not in notice
+    assert "new OpenClaw session" in notice and "openclaw gateway restart" in notice
+    assert "already open keeps the server it started with, unconfigured or on its earlier settings" in notice

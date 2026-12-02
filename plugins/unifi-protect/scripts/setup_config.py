@@ -871,6 +871,16 @@ def replace_project_settings(destination, original, remaining):
                 Path(handle.name).unlink(missing_ok=True)
 
 
+def no_claude_option_message(unsupported):
+    """Names only. The gate sentence applies only when a per-category gate was asked for."""
+    message = "Claude Code has no plugin option for " + ", ".join(unsupported) + "."
+    if any(key.startswith("UNIFI_POLICY_") for key in unsupported):
+        message += (
+            " Claude Code supports the server-level create, update and delete gates, not per-category policy overrides."
+        )
+    return message + " No settings were changed."
+
+
 def claude_main(args, root, name, product):
     mapping, schema = claude_options(root)
     environment = {k: v for k, v in os.environ.items() if not k.startswith("UNIFI_")}
@@ -966,10 +976,7 @@ def claude_main(args, root, name, product):
         )
     unsupported = sorted(key for key in patch if key not in mapping)
     if unsupported:
-        refuse(
-            "Claude Code has no plugin option for " + ", ".join(unsupported) + ". Claude Code supports the "
-            "server-level create, update and delete gates, not per-category policy overrides; no settings were changed."
-        )
+        refuse(no_claude_option_message(unsupported))
     merged = merge_env(saved, patch, product, inherited)
     wanted = claude_values(merged, mapping, schema)
     before = claude_values(saved, mapping, schema)
@@ -1308,10 +1315,10 @@ class OpenClawClient:
         if removed:
             # Removing the entry changes openclaw.json, which a running gateway reloads.
             return "OpenClaw starts the plugin's server with these settings at its next agent turn."
-        # openclaw.json is unchanged, so an open session keeps the unconfigured server.
+        # openclaw.json is unchanged, so an open session keeps the server it started.
         return (
             "Start a new OpenClaw session or run openclaw gateway restart to load the settings; a session that is "
-            "already open keeps the unconfigured server."
+            "already open keeps the server it started with, unconfigured or on its earlier settings."
         )
 
     def warm(self, root, name):
