@@ -66,12 +66,17 @@ class DnsManager:
 
         Args:
             record_data: Dict with key (hostname), value (target), record_type, enabled.
+                ``enabled`` defaults to true: the controller stores a record
+                created without it as disabled.
 
         Returns:
             Created record dict with _id, or None on failure.
         """
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
+
+        if record_data.get("enabled") is None:
+            record_data = {**record_data, "enabled": True}
 
         try:
             api_request = ApiRequestV2(method="post", path="/static-dns", data=record_data)

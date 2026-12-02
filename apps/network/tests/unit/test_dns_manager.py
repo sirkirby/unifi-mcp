@@ -159,3 +159,25 @@ class TestDnsManager:
         assert api_req.path == "/static-dns"
         assert result["_id"] == "new"
         mock_connection._invalidate_cache.assert_called_once()
+
+    # ---- Create defaults ----
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("record_data", "expected_enabled"),
+        [
+            ({"key": "a.example.com", "value": "10.0.0.1", "record_type": "A"}, True),
+            ({"key": "a.example.com", "value": "10.0.0.1", "record_type": "A", "enabled": None}, True),
+            ({"key": "a.example.com", "value": "10.0.0.1", "record_type": "A", "enabled": False}, False),
+            ({"key": "a.example.com", "value": "10.0.0.1", "record_type": "A", "enabled": True}, True),
+        ],
+        ids=["omitted", "none", "false_preserved", "true"],
+    )
+    async def test_create_defaults_enabled_true(self, dns_manager, mock_connection, record_data, expected_enabled):
+        """The controller stores a record POSTed without ``enabled`` as disabled, so create sends true unless told otherwise."""
+        mock_connection.request.return_value = {"_id": "new"}
+
+        await dns_manager.create_dns_record(record_data)
+
+        api_req = mock_connection.request.call_args[0][0]
+        assert api_req.data["enabled"] is expected_enabled
