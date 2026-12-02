@@ -202,15 +202,18 @@ def validate_innerspace_keys(settings):
     key = "UNIFI_INNERSPACE_VERIFY_SSL"
     if given(key) is not None and settings[key].lower() not in ("true", "false"):
         refuse(key + " takes true or false, with no spaces around it; settings unchanged.")
+    # The server reads an empty budget as unset but strips any other before parsing it, so a blank
+    # budget stops the server: only an empty one counts as absent here.
     for key, (low, high) in INNERSPACE_SECONDS.items():
-        value = given(key)
+        value = settings.get(key)
         try:
-            number = float(value) if value is not None else low
+            number = float(value.strip()) if value else low
         except ValueError:
             number = math.nan
         if not math.isfinite(number) or not low <= number <= high:
             refuse(f"{key} takes a number of seconds from {low} to {high}; settings unchanged.")
-    value = given(INNERSPACE_READ_CONCURRENCY)
+    value = settings.get(INNERSPACE_READ_CONCURRENCY)
+    value = value.strip() if value else None
     if value is not None and not (value.isascii() and value.isdigit() and 1 <= int(value) <= 64):
         refuse(INNERSPACE_READ_CONCURRENCY + " takes a whole number from 1 to 64; settings unchanged.")
     value = given(INNERSPACE_CONTENT_MODE)
@@ -256,7 +259,7 @@ def merge_env(existing, patch, product, inherited=None):
     # value would put the value there.
     for key in patch:
         validate_key(key, product)
-    validate_product_keys(merged, product)
+    # The patch's names are checked here, even for a deletion; its values with the merged result below.
     validate_product_keys(patch, product)
     for key, value in patch.items():
         if value is not None and (not isinstance(value, str) or "\0" in value):
@@ -276,6 +279,8 @@ def merge_env(existing, patch, product, inherited=None):
             merged.pop(key, None)
         else:
             merged[key] = value
+    # The result, not the saved file: a patch can replace or delete a bad saved value.
+    validate_product_keys(merged, product)
     effective = dict(os.environ if inherited is None else inherited)
     effective.update(merged)
     # Match resolve_env: only the first non-empty level is resolved. Isolated products check their

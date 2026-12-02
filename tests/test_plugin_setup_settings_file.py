@@ -750,6 +750,50 @@ def test_innerspace_setup_saves_an_exact_verify_ssl_value(value: str) -> None:
     assert module.merge_env({}, {key: value}, "INNERSPACE", inherited={}) == {key: value}
 
 
+# The server strips a budget before parsing it, so a blank one is not absent: it stops the server.
+@pytest.mark.parametrize(
+    "key",
+    ["UNIFI_INNERSPACE_WRITE_HOLD_SECONDS", "UNIFI_INNERSPACE_CALL_WAIT_SECONDS", "UNIFI_INNERSPACE_READ_CONCURRENCY"],
+)
+@pytest.mark.parametrize("value", [" ", "   ", "\t"])
+def test_innerspace_setup_refuses_a_blank_operation_gate_budget(key: str, value: str) -> None:
+    module = load_setup_config("network")
+    for saved, patch in (({}, {key: value}), ({key: value}, {})):
+        with pytest.raises(module.SetupError, match=key):
+            module.merge_env(saved, patch, "INNERSPACE", inherited={})
+
+
+@pytest.mark.parametrize(
+    "key, bad, good",
+    [
+        ("UNIFI_INNERSPACE_VERIFY_SSL", "ture", "true"),
+        ("UNIFI_POLICY_INNERSPACE_WALLS_DELETE", "yes", "false"),
+        ("UNIFI_INNERSPACE_TOOL_PERMISSION_MODE", "auto", "confirm"),
+        ("UNIFI_INNERSPACE_WRITE_HOLD_SECONDS", "5", "300"),
+        ("UNIFI_INNERSPACE_READ_CONCURRENCY", "   ", "4"),
+        ("UNIFI_INNERSPACE_MCP_CONTENT_MODE", "json", "compact"),
+    ],
+)
+def test_innerspace_setup_repairs_or_deletes_a_bad_saved_value(key: str, bad: str, good: str) -> None:
+    module = load_setup_config("network")
+    saved = {"UNIFI_INNERSPACE_HOST": "192.0.2.10", key: bad}
+    assert module.merge_env(saved, {key: good}, "INNERSPACE", inherited={}) == {**saved, key: good}
+    assert module.merge_env(saved, {key: None}, "INNERSPACE", inherited={}) == {"UNIFI_INNERSPACE_HOST": "192.0.2.10"}
+    # Any other change leaves the bad value in place, so it is still refused.
+    with pytest.raises(module.SetupError):
+        module.merge_env(saved, {"UNIFI_INNERSPACE_PORT": "443"}, "INNERSPACE", inherited={})
+
+
+def test_innerspace_setup_still_refuses_unknown_keys_after_a_repair() -> None:
+    module = load_setup_config("network")
+    unknown = "UNIFI_INNERSPACE_MCP_HTTP_AUTH_TOKEN"
+    saved = {"UNIFI_INNERSPACE_VERIFY_SSL": "ture", unknown: "FAKE-SENTINEL-value"}
+    for patch in ({"UNIFI_INNERSPACE_VERIFY_SSL": "true"}, {unknown: "FAKE-other"}, {unknown: None}):
+        with pytest.raises(module.SetupError, match=unknown) as refused:
+            module.merge_env(saved, patch, "INNERSPACE", inherited={})
+        assert "FAKE" not in str(refused.value)
+
+
 def test_auto_confirm_notice_suggests_the_innerspace_bypass_mode() -> None:
     module = load_setup_config("network")
     notice = module.auto_confirm_notice({"UNIFI_AUTO_CONFIRM": "true"}, "INNERSPACE")
@@ -1026,6 +1070,20 @@ def test_innerspace_first_setup_defaults_apply_to_an_existing_empty_settings_fil
     assert module.read_settings(path) == {}
     login = {"UNIFI_INNERSPACE_HOST": "192.0.2.10", "UNIFI_INNERSPACE_USERNAME": "fixture-user"}
     assert _innerspace_setup(module, client, login) == {**login, **INNERSPACE_FIRST_SETUP_DEFAULTS}
+
+
+def test_innerspace_setup_rerun_repairs_a_bad_saved_verify_ssl(tmp_path, monkeypatch) -> None:
+    module = load_setup_config("network")
+    _, client = _innerspace_openclaw(module, tmp_path, monkeypatch)
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    path = module.settings_path("INNERSPACE")
+    path.parent.mkdir(parents=True)
+    saved = {"UNIFI_INNERSPACE_HOST": "192.0.2.10", "UNIFI_INNERSPACE_USERNAME": "fixture-user"}
+    key = "UNIFI_INNERSPACE_VERIFY_SSL"
+    module.write_private(path, module.settings_text({**saved, key: "ture"}, "unifi-innerspace").encode())
+    assert _innerspace_setup(module, client, {key: "true"}) == {**saved, key: "true"}
+    module.write_private(path, module.settings_text({**saved, key: "ture"}, "unifi-innerspace").encode())
+    assert _innerspace_setup(module, client, {key: None}) == saved
 
 
 @pytest.mark.parametrize(
