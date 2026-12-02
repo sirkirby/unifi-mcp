@@ -54,7 +54,8 @@ dependencies = [
     # An InnerSpace image_scale of None when a map's y scale differs from x requires Core 0.4.110.
     # A traffic-flow page marked truncated only when its rows stop early (not by a lower-bound
     # count with more pages after it) requires Core 0.4.113.
-    "unifi-core[network,protect,access]>=0.4.113,<0.5",
+    # Creating a static DNS record enabled when `enabled` is left out requires Core 0.4.114.
+    "unifi-core[network,protect,access]>=0.4.114,<0.5",
     # The API server is a deployable Network client too. Pin the authentication
     # transport exactly so a released API version has a reproducible login stack
     # even when installed from PyPI without the workspace uv.lock.
