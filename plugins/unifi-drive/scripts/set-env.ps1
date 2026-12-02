@@ -156,8 +156,10 @@ try {
             if ($key -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') {
                 throw 'An environment key is invalid.'
             }
+            # UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN is a true or false switch, not a credential.
             if ($key -match '(^|_)(PASSWORD|PASS|API_KEY|TOKEN|SECRET|PRIVATE_KEY|CREDENTIAL|AUTH)(_|$)' -and
-                $key -notmatch '(^|_)(PASSWORD|API_KEY)_(FILE|COMMAND)$') {
+                $key -notmatch '(^|_)(PASSWORD|API_KEY)_(FILE|COMMAND)$' -and
+                $key -cne 'UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN') {
                 throw 'Credentials must be supplied through -InputJson on stdin.'
             }
             if ($patch.ContainsKey($key)) {

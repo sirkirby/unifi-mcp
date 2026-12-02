@@ -1,7 +1,7 @@
 # Changelog
 
 User-visible changes to the UniFi MCP plugins (`unifi-network`, `unifi-protect`,
-`unifi-access`, `unifi-sitemanager`, `unifi-drive` and `unifi-intelligence`), newest first. Each plugin has its own
+`unifi-access`, `unifi-sitemanager`, `unifi-drive`, `unifi-innerspace` and `unifi-intelligence`), newest first. Each plugin has its own
 version. A release that only moves a plugin's server pin links to that server's
 release notes. Every server, the API, the relay and the worker publish their own
 notes on [GitHub Releases](https://github.com/sirkirby/unifi-mcp/releases).
@@ -10,6 +10,15 @@ Read the [plugin upgrade guide](docs/plugin-upgrade.md) before updating an
 existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
+
+## 2026-12-02 — unifi-innerspace 1.0.0
+
+- New plugin for the InnerSpace server: read floor plans, placed devices and walls on a UniFi console, read plan images as MCP resources, and edit a plan's layout with a preview before every change. It pins `unifi-innerspace-mcp` [0.2.1](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.1).
+- Setup takes the console login only: host, username and one password source, plus port, TLS and registration settings and the write gates. It refuses any API key and the shared `UNIFI_*` login keys, the setup skill pins the console certificate before a password is entered, and every write stays off until you allow it.
+
+## 2026-12-02 — unifi-network 1.17.3, unifi-protect 1.8.4, unifi-access 1.5.5, unifi-sitemanager 1.1.4, unifi-drive 1.1.2
+
+- Setup treats InnerSpace settings found in an older project settings file as another plugin's settings. They are never copied into this plugin's settings or offered for migration. Nothing else about setup changes.
 
 ## 2026-12-02 — unifi-network 1.17.2
 
