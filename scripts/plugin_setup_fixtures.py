@@ -1275,9 +1275,15 @@ class Fixtures:
             invoke(patch, 1)
             self.check(state() == before, "invalid key/provider/type/option preserved prior options")
         unsupported = invoke({f"UNIFI_POLICY_{upper}_CAMERAS_UPDATE": "true"}, 1)
+        no_option = invoke({f"UNIFI_{upper}_READ_CONCURRENCY": "4"}, 1)
         deprecated = invoke({"UNIFI_AUTO_CONFIRM": "true"}, 1)
         if not self.powershell:
             self.check(b"per-category policy overrides" in unsupported.stderr, "per-category override names the limit")
+            self.check(
+                f"UNIFI_{upper}_READ_CONCURRENCY".encode() in no_option.stderr
+                and b"per-category" not in no_option.stderr,
+                "a setting with no option is not called a per-category override",
+            )
             self.check(
                 f"UNIFI_{upper}_TOOL_PERMISSION_MODE".encode() in deprecated.stderr,
                 "deprecated auto-confirm points at the permission mode",
@@ -2826,9 +2832,9 @@ class Fixtures:
             self.check(
                 b"new OpenClaw session" in first.stdout
                 and b"openclaw gateway restart" in first.stdout
-                and b"already open keeps the unconfigured server" in first.stdout
+                and b"keeps the server it started with, unconfigured or on its earlier settings" in first.stdout
                 and b"next agent turn" not in first.stdout,
-                "ordinary OpenClaw setup says an open session keeps the unconfigured server",
+                "ordinary OpenClaw setup says an open session keeps the server it started with",
             )
         if target == "codex":
             self.check(not (workspace / "codex/config.toml").exists(), "Codex setup writes no config.toml entry")
