@@ -16,6 +16,7 @@ from unifi_core.auth import UniFiAuth, api_key_variables, session_credentials_re
 from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError, UniFiOperationError, http_status
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.managers.network_manager import NetworkManager
 from unifi_core.network.managers.traffic_route_manager import (
     CACHE_PREFIX_LEGACY_TRAFFIC_ROUTES,
@@ -424,13 +425,7 @@ class FirewallManager:
 
             response = await self._connection.request(api_request)
 
-            policies_data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            policies_data = _legacy_rows(response, "/firewall-policies")
 
             policies: List[FirewallPolicy] = [FirewallPolicy(p) for p in policies_data]
 
