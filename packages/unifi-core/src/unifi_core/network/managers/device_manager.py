@@ -5,7 +5,7 @@ from typing import Any, Dict, List, Optional
 from aiounifi.models.api import ApiRequest
 from aiounifi.models.device import Device
 
-from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import looks_like_mac, mac_equal, normalize_mac
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.models.devices import (
@@ -52,7 +52,8 @@ class DeviceManager:
             return cached_data
 
         try:
-            await self._connection.refresh_handler("devices")
+            if await self._connection.refresh_handler("devices") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /stat/device")
             devices: List[Device] = list(self._connection.controller.devices.values())
             self._connection._update_cache(cache_key, devices)
             return devices
