@@ -730,24 +730,36 @@ def test_innerspace_setup_takes_true_or_false_for_each_switch(key: str, value: s
         module.merge_env({}, {key: value}, "INNERSPACE", inherited={})
 
 
-# The server reads Verify SSL as true only for an exact true, 1 or yes; anything else, a padded
-# value or a typo, turns certificate checking off. Setup saves only an exact true or false, as
-# for the switches.
-@pytest.mark.parametrize("value", [" true ", "true ", "ture", "yes", "1", "on", "verify"])
+# The server reads Verify SSL without stripping and treats unrecognized values as off, so a typo
+# or non-boolean turns certificate checking off. Setup strips whitespace, normalizes to lowercase
+# true/false, and refuses anything else.
+@pytest.mark.parametrize("value", ["ture", "yes", "1", "on", "off", "verify", "", "   "])
 def test_innerspace_setup_refuses_a_verify_ssl_value_other_than_true_or_false(value: str) -> None:
     module = load_setup_config("network")
     key = "UNIFI_INNERSPACE_VERIFY_SSL"
     for saved, patch in (({}, {key: value}), ({key: value}, {})):
-        with pytest.raises(module.SetupError, match=key) as refused:
+        with pytest.raises(module.SetupError) as refused:
             module.merge_env(saved, patch, "INNERSPACE", inherited={})
-        assert "true or false" in str(refused.value)
+        assert str(refused.value) == f"{key} takes true or false; settings unchanged."
 
 
-@pytest.mark.parametrize("value", ["true", "false", "TRUE", "False"])
-def test_innerspace_setup_saves_an_exact_verify_ssl_value(value: str) -> None:
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("true", "true"),
+        ("false", "false"),
+        ("TRUE", "true"),
+        ("False", "false"),
+        (" true ", "true"),
+        ("true ", "true"),
+        (" FALSE ", "false"),
+    ],
+)
+def test_innerspace_setup_normalizes_verify_ssl_value(value: str, expected: str) -> None:
     module = load_setup_config("network")
     key = "UNIFI_INNERSPACE_VERIFY_SSL"
-    assert module.merge_env({}, {key: value}, "INNERSPACE", inherited={}) == {key: value}
+    assert module.merge_env({}, {key: value}, "INNERSPACE", inherited={}) == {key: expected}
+    assert module.merge_env({key: value}, {}, "INNERSPACE", inherited={}) == {key: expected}
 
 
 # The server strips a budget before parsing it, so a blank one is not absent: it stops the server.
@@ -1090,7 +1102,7 @@ def test_innerspace_setup_rerun_repairs_a_bad_saved_verify_ssl(tmp_path, monkeyp
     ("product", "login"),
     [
         ("NETWORK", {"UNIFI_NETWORK_HOST": "192.0.2.10", "UNIFI_NETWORK_USERNAME": "fixture-user"}),
-        ("DRIVE", {"UNIFI_DRIVE_HOST": "192.0.2.20", "UNIFI_DRIVE_USERNAME": "fixture-user"}),
+        ("PROTECT", {"UNIFI_PROTECT_HOST": "192.0.2.20", "UNIFI_PROTECT_USERNAME": "fixture-user"}),
     ],
 )
 def test_other_bundled_setups_add_no_write_defaults(tmp_path, monkeypatch, product, login) -> None:
@@ -1109,3 +1121,207 @@ def test_other_bundled_setups_add_no_write_defaults(tmp_path, monkeypatch, produ
         client,
     )
     assert module.read_settings(module.settings_path(product)) == login
+
+
+CONSOLE_PRODUCTS = ("NETWORK", "PROTECT", "ACCESS", "DRIVE", "INNERSPACE")
+DRIVE_FIRST_SETUP_DEFAULTS = {
+    "UNIFI_POLICY_DRIVE_CREATE": "false",
+    "UNIFI_POLICY_DRIVE_UPDATE": "false",
+    "UNIFI_POLICY_DRIVE_DELETE": "false",
+    "UNIFI_DRIVE_TOOL_PERMISSION_MODE": "confirm",
+}
+
+
+def _bundled_client(module, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str):
+    import json
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    if target == "codex":
+        codex_dir = tmp_path / "codex"
+        codex_dir.mkdir(exist_ok=True)
+        monkeypatch.setenv("CODEX_HOME", str(codex_dir))
+        (codex_dir / "config.toml").write_text('model = "fixture"\n', encoding="utf-8")
+        return module.CodexClient()
+    config = tmp_path / "openclaw.json"
+    monkeypatch.setenv("OPENCLAW_CONFIG_PATH", str(config))
+    config.write_text(json.dumps({"mcp": {"servers": {}}}), encoding="utf-8")
+    return module.OpenClawClient()
+
+
+def _run_bundled(module, client, product: str, patch: dict) -> dict:
+    from types import SimpleNamespace
+
+    module.bundled_main(
+        SimpleNamespace(check=False, refresh=False, dry_run=False),
+        Path("/nonexistent/plugin"),
+        "unifi-" + product.lower(),
+        product,
+        patch,
+        client,
+    )
+    return module.read_settings(module.settings_path(product))
+
+
+@pytest.mark.parametrize("product", CONSOLE_PRODUCTS)
+@pytest.mark.parametrize("bad_value", ["ture", "on", "1", "yes", "off", "", "   "])
+def test_console_setup_refuses_invalid_verify_ssl_and_leaves_file_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, product: str, bad_value: str
+) -> None:
+    module = load_setup_config(product.lower())
+    client = _bundled_client(module, tmp_path, monkeypatch, "openclaw")
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    seed = {f"UNIFI_{product}_HOST": "192.0.2.10", f"UNIFI_{product}_USERNAME": "fixture-user"}
+    _run_bundled(module, client, product, seed)
+    path = module.settings_path(product)
+    before = path.read_bytes()
+    key = f"UNIFI_{product}_VERIFY_SSL"
+
+    with pytest.raises(module.SetupError) as refused:
+        _run_bundled(module, client, product, {key: bad_value})
+    assert str(refused.value) == f"{key} takes true or false; settings unchanged."
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("product", CONSOLE_PRODUCTS)
+@pytest.mark.parametrize(
+    ("raw_value", "expected"),
+    [(" true ", "true"), (" FALSE ", "false"), ("\tTRUE\t", "true"), ("False", "false")],
+)
+def test_console_setup_strips_and_normalizes_verify_ssl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, product: str, raw_value: str, expected: str
+) -> None:
+    module = load_setup_config(product.lower())
+    client = _bundled_client(module, tmp_path, monkeypatch, "codex")
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    key = f"UNIFI_{product}_VERIFY_SSL"
+    login = {f"UNIFI_{product}_HOST": "192.0.2.10", f"UNIFI_{product}_USERNAME": "fixture-user"}
+
+    saved = _run_bundled(module, client, product, {**login, key: raw_value})
+    assert saved[key] == expected
+    assert f'{key}="{expected}"' in module.settings_path(product).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("product", ["NETWORK", "PROTECT", "ACCESS", "DRIVE"])
+def test_shared_verify_ssl_is_validated_and_normalized(product: str) -> None:
+    module = load_setup_config(product.lower())
+    for bad_value in ("ture", "on", "1", "yes", "off"):
+        with pytest.raises(module.SetupError) as refused:
+            module.merge_env({}, {"UNIFI_VERIFY_SSL": bad_value}, product, inherited={})
+        assert str(refused.value) == "UNIFI_VERIFY_SSL takes true or false; settings unchanged."
+    assert module.merge_env({}, {"UNIFI_VERIFY_SSL": " true "}, product, inherited={}) == {"UNIFI_VERIFY_SSL": "true"}
+    assert module.merge_env({}, {"UNIFI_VERIFY_SSL": " FALSE "}, product, inherited={}) == {"UNIFI_VERIFY_SSL": "false"}
+    assert module.merge_env({"UNIFI_VERIFY_SSL": "ture"}, {"UNIFI_VERIFY_SSL": None}, product, inherited={}) == {}
+
+
+@pytest.mark.parametrize("target", ["codex", "openclaw"])
+def test_drive_first_bundled_setup_populates_safe_write_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    import os
+
+    from unifi_core import policy_gate
+
+    module = load_setup_config("drive")
+    client = _bundled_client(module, tmp_path, monkeypatch, target)
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    login = {
+        "UNIFI_DRIVE_HOST": "192.0.2.20",
+        "UNIFI_DRIVE_USERNAME": "mcp",
+        DRIVE_PASSWORD: "FAKE-drive-password",
+    }
+
+    saved = _run_bundled(module, client, "DRIVE", login)
+    assert saved == {**login, **DRIVE_FIRST_SETUP_DEFAULTS}
+    assert saved["UNIFI_POLICY_DRIVE_CREATE"] == "false"
+    assert saved["UNIFI_POLICY_DRIVE_UPDATE"] == "false"
+    assert saved["UNIFI_POLICY_DRIVE_DELETE"] == "false"
+    assert saved["UNIFI_DRIVE_TOOL_PERMISSION_MODE"] == "confirm"
+
+    # The saved file is what the Drive server reads: writes are refused by the gate and confirm stays on.
+    for key in [k for k in os.environ if k.startswith("UNIFI_")]:
+        monkeypatch.delenv(key)
+    for key, value in saved.items():
+        monkeypatch.setenv(key, value)
+    checker = policy_gate.PolicyGateChecker("DRIVE")
+    assert not any(checker.check("file_services", action) for action in ("create", "update", "delete"))
+    assert not any(checker.check("nfs_connections", action) for action in ("create", "update", "delete"))
+    assert policy_gate.resolve_permission_mode("DRIVE") == "confirm"
+
+
+def test_merge_env_rejects_non_string_and_nul_values_and_deletes_secret_cleanly() -> None:
+    module = load_setup_config("network")
+    with pytest.raises(module.SetupError, match="without NUL bytes"):
+        module.merge_env({}, {"UNIFI_NETWORK_VERIFY_SSL": "true\0"}, "NETWORK", inherited={})
+    with pytest.raises(module.SetupError, match="without NUL bytes"):
+        module.merge_env({}, {"UNIFI_NETWORK_VERIFY_SSL": 1}, "NETWORK", inherited={})
+    assert (
+        module.merge_env({"UNIFI_NETWORK_PASSWORD": "FAKE-old"}, {"UNIFI_NETWORK_PASSWORD": None}, "NETWORK", {}) == {}
+    )
+
+
+@pytest.mark.parametrize("target", ["codex", "openclaw"])
+def test_drive_first_bundled_setup_keeps_explicit_write_choices(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    module = load_setup_config("drive")
+    client = _bundled_client(module, tmp_path, monkeypatch, target)
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    patch = {
+        "UNIFI_DRIVE_HOST": "192.0.2.20",
+        "UNIFI_POLICY_DRIVE_UPDATE": "true",
+        "UNIFI_DRIVE_TOOL_PERMISSION_MODE": "bypass",
+    }
+
+    saved = _run_bundled(module, client, "DRIVE", patch)
+    assert saved["UNIFI_POLICY_DRIVE_UPDATE"] == "true"
+    assert saved["UNIFI_DRIVE_TOOL_PERMISSION_MODE"] == "bypass"
+    assert saved["UNIFI_POLICY_DRIVE_CREATE"] == "false"
+    assert saved["UNIFI_POLICY_DRIVE_DELETE"] == "false"
+
+
+@pytest.mark.parametrize("target", ["codex", "openclaw"])
+@pytest.mark.parametrize("content", ["", "# kept by hand\n", "\n\n"])
+def test_drive_first_setup_defaults_apply_to_existing_empty_settings_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, content: str
+) -> None:
+    module = load_setup_config("drive")
+    client = _bundled_client(module, tmp_path, monkeypatch, target)
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    path = module.settings_path("DRIVE")
+    path.parent.mkdir(parents=True)
+    module.write_private(path, content.encode())
+    assert module.read_settings(path) == {}
+    login = {"UNIFI_DRIVE_HOST": "192.0.2.20", "UNIFI_DRIVE_USERNAME": "mcp"}
+
+    saved = _run_bundled(module, client, "DRIVE", login)
+    assert saved == {**login, **DRIVE_FIRST_SETUP_DEFAULTS}
+
+
+@pytest.mark.parametrize("target", ["codex", "openclaw"])
+def test_drive_subsequent_setup_preserves_user_modified_gates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    module = load_setup_config("drive")
+    client = _bundled_client(module, tmp_path, monkeypatch, target)
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    login = {"UNIFI_DRIVE_HOST": "192.0.2.20", "UNIFI_DRIVE_USERNAME": "mcp"}
+
+    _run_bundled(module, client, "DRIVE", login)
+    modified = _run_bundled(
+        module,
+        client,
+        "DRIVE",
+        {"UNIFI_POLICY_DRIVE_UPDATE": "true", "UNIFI_POLICY_DRIVE_DELETE": None},
+    )
+    assert modified["UNIFI_POLICY_DRIVE_UPDATE"] == "true"
+    assert modified["UNIFI_POLICY_DRIVE_CREATE"] == "false"
+    assert "UNIFI_POLICY_DRIVE_DELETE" not in modified
+
+    # A later unrelated setup run does not reset user-modified or deleted gates.
+    rerun = _run_bundled(module, client, "DRIVE", {"UNIFI_DRIVE_PORT": "8443"})
+    assert rerun["UNIFI_DRIVE_PORT"] == "8443"
+    assert rerun["UNIFI_POLICY_DRIVE_UPDATE"] == "true"
+    assert rerun["UNIFI_POLICY_DRIVE_CREATE"] == "false"
+    assert "UNIFI_POLICY_DRIVE_DELETE" not in rerun
+    assert rerun["UNIFI_DRIVE_TOOL_PERMISSION_MODE"] == "confirm"

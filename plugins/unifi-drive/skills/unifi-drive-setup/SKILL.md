@@ -39,10 +39,11 @@ in chat, and never put one in a command argument, tool call or output.
    a reinstall; follow the helper's value-free guidance rather than saving two
    forms.
 5. **Optional settings.** Defaults: port `443`, SSL verification off, lazy tool
-   loading. To customize, set `UNIFI_DRIVE_PORT`, `UNIFI_DRIVE_VERIFY_SSL` or
-   `UNIFI_TOOL_REGISTRATION_MODE`. A certificate pin checks the NAS even on its
-   factory self-signed certificate. Get it with the host and port, show it to
-   the user to confirm, and save it as `UNIFI_DRIVE_SSL_FINGERPRINT`:
+   loading. To customize, set `UNIFI_DRIVE_PORT`, `UNIFI_DRIVE_VERIFY_SSL`
+   (`true` or `false`) or `UNIFI_TOOL_REGISTRATION_MODE`. A certificate pin
+   checks the NAS even on its factory self-signed certificate. Get it with the
+   host and port, show it to the user to confirm, and save it as
+   `UNIFI_DRIVE_SSL_FINGERPRINT`:
 
    ```bash
    openssl s_client -connect <host>:<port> </dev/null 2>/dev/null \
@@ -52,13 +53,16 @@ in chat, and never put one in a command argument, tool call or output.
    A pin overrides SSL verification and fails once the NAS certificate changes,
    until it is updated.
 6. **Write permissions.** Every write stays off unless the user opts in, and
-   keep `UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm` so each one is previewed.
-   Turning SMB, NFS or Time Machine on or off and changing an NFS client are
-   updates; adding a client is a create; removing one is a delete. Tell the user
-   that turning SMB off also stops Time Machine. Claude Code's options hold only
-   the server-level gates `UNIFI_POLICY_DRIVE_CREATE`, `UNIFI_POLICY_DRIVE_UPDATE`
-   and `UNIFI_POLICY_DRIVE_DELETE`. Codex and OpenClaw also take category gates
-   that override them: `UNIFI_POLICY_DRIVE_FILE_SERVICES_UPDATE` and
+   keep `UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm` so each one is previewed. On
+   Codex and OpenClaw, a first setup run saves the create, update and delete
+   gates as `false` and the permission mode as `confirm` unless the run sets
+   them. Turning SMB, NFS or Time Machine on or off and changing an NFS client
+   are updates; adding a client is a create; removing one is a delete. Tell the
+   user that turning SMB off also stops Time Machine. Claude Code's options hold
+   only the server-level gates `UNIFI_POLICY_DRIVE_CREATE`,
+   `UNIFI_POLICY_DRIVE_UPDATE` and `UNIFI_POLICY_DRIVE_DELETE`. Codex and
+   OpenClaw also take category gates that override them:
+   `UNIFI_POLICY_DRIVE_FILE_SERVICES_UPDATE` and
    `UNIFI_POLICY_DRIVE_NFS_CONNECTIONS_<CREATE|UPDATE|DELETE>`. For read-only
    setup, set all three server-level gates to `false`.
 7. **Write the configuration.** Pass only values the user gave or chose:

@@ -116,6 +116,8 @@ def validate_cloud_keys(settings):
 
 # The NAS is its own console: the Drive server reads its connection from UNIFI_DRIVE_* only and has no API key.
 DRIVE_MIGRATION_ERROR = "UniFi Drive has no settings from an earlier plugin version to migrate; run setup instead."
+DRIVE_PERMISSION_MODE = "UNIFI_DRIVE_TOOL_PERMISSION_MODE"
+DRIVE_SERVER_GATES = tuple("UNIFI_POLICY_DRIVE_" + action for action in ("CREATE", "UPDATE", "DELETE"))
 DRIVE_FOREIGN_KEY = re.compile(
     r"UNIFI_(?:HOST|PORT|USERNAME|SITE|SSL_FINGERPRINT|(?:DRIVE_)?API_KEY(?:_.*)?|PASSWORD(?:_.*)?)"
 )
@@ -197,11 +199,6 @@ def validate_innerspace_keys(settings):
         value = given(key)
         if value is not None and value.lower() not in ("true", "false"):
             refuse(key + ": InnerSpace write gates and switches take true or false; settings unchanged.")
-    # The server does not strip Verify SSL and reads anything but true, 1 or yes as off, so a padded
-    # value or a typo would turn certificate checking off. Save only an exact true or false.
-    key = "UNIFI_INNERSPACE_VERIFY_SSL"
-    if given(key) is not None and settings[key].lower() not in ("true", "false"):
-        refuse(key + " takes true or false, with no spaces around it; settings unchanged.")
     # The server reads an empty budget as unset but strips any other before parsing it, so a blank
     # budget stops the server: only an empty one counts as absent here.
     for key, (low, high) in INNERSPACE_SECONDS.items():
@@ -240,7 +237,9 @@ PRODUCT_KEY_CHECKS = {
 # writes stay off until the user opts in, as the Claude Code options default.
 FIRST_SETUP_DEFAULTS = {
     "INNERSPACE": {**dict.fromkeys(INNERSPACE_SERVER_GATES, "false"), INNERSPACE_PERMISSION_MODE: "confirm"},
+    "DRIVE": {**dict.fromkeys(DRIVE_SERVER_GATES, "false"), DRIVE_PERMISSION_MODE: "confirm"},
 }
+VERIFY_SSL_KEY = re.compile(r"UNIFI_(?:[A-Z][A-Z0-9_]*_)?VERIFY_SSL")
 
 
 def validate_product_keys(settings, product):
@@ -281,6 +280,14 @@ def merge_env(existing, patch, product, inherited=None):
             merged[key] = value
     # The result, not the saved file: a patch can replace or delete a bad saved value.
     validate_product_keys(merged, product)
+    # Servers parse Verify SSL without stripping and treat unrecognized values as off, so a typo
+    # or padded value would silently turn certificate verification off.
+    for key in sorted(merged):
+        if VERIFY_SSL_KEY.fullmatch(key):
+            normalized = merged[key].strip().lower()
+            if normalized not in ("true", "false"):
+                refuse(f"{key} takes true or false; settings unchanged.")
+            merged[key] = normalized
     effective = dict(os.environ if inherited is None else inherited)
     effective.update(merged)
     # Match resolve_env: only the first non-empty level is resolved. Isolated products check their

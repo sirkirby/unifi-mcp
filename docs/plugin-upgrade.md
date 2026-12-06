@@ -5,6 +5,41 @@ lands. Install steps are in the [agent install guide](agent-install.md);
 prerequisites and verification status are in the
 [plugin support matrix](plugin-support.md).
 
+## unifi-network 1.17.4, unifi-protect 1.8.5, unifi-access 1.5.6, unifi-sitemanager 1.1.5, unifi-drive 1.1.3, unifi-innerspace 1.0.1
+
+These releases ship two setup safety fixes in the shared setup helper across all
+six bundles. Server pins are unchanged.
+
+- **UniFi Drive first-setup write gates on Codex and OpenClaw:** a first Drive
+  setup on Codex or OpenClaw (or a setup over an empty `drive.env`) now saves
+  `UNIFI_POLICY_DRIVE_CREATE=false`, `UNIFI_POLICY_DRIVE_UPDATE=false`,
+  `UNIFI_POLICY_DRIVE_DELETE=false` and
+  `UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm` unless the run sets them, matching
+  the Claude Code defaults. Existing `drive.env` files are not modified
+  automatically: if you ran a login-only Drive setup on Codex or OpenClaw before
+  this release, write tools remain allowed because those gates were unset. To
+  turn writes off, rerun setup once with the gates set:
+
+  ```bash
+  bash <plugin-root>/scripts/set-env.sh --target <codex|openclaw> \
+    UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm \
+    UNIFI_POLICY_DRIVE_CREATE=false \
+    UNIFI_POLICY_DRIVE_UPDATE=false \
+    UNIFI_POLICY_DRIVE_DELETE=false
+  ```
+
+- **Strict `VERIFY_SSL` validation:** setup now trims surrounding whitespace on
+  `UNIFI_VERIFY_SSL` and `UNIFI_*_VERIFY_SSL`, normalizes `true` and `false` to
+  lowercase, and refuses any other value (such as typos, `on`, `1` or `yes`)
+  without modifying the settings file. Previously, an unvalidated typo or padded
+  value could silently turn certificate verification off. If an existing
+  settings file holds an unrecognized `VERIFY_SSL` value, rerun setup with
+  `true` or `false` (or a `null` deletion via `--input-json`) to repair it.
+
+Update these plugins using the ordinary client update steps; existing users who
+already have valid settings need no setup rerun unless they want to disable
+Drive writes as noted above.
+
 ## unifi-innerspace 1.0.0
 
 The new `unifi-innerspace` bundle pins `unifi-innerspace-mcp==0.2.1` and
