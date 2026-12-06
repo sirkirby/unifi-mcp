@@ -7,6 +7,7 @@ from aiounifi.models.device import Device
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import looks_like_mac, mac_equal, normalize_mac
+from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.models.devices import (
     OUTDOOR_MODES,
@@ -434,7 +435,7 @@ class DeviceManager:
             within_hours: Only return rogue APs seen within this many hours.
 
         Returns:
-            List of rogue AP dicts, or empty list on failure.
+            List of rogue AP dicts.
         """
         cache_key = f"{CACHE_PREFIX_ROGUE_APS}_{within_hours}_{self._connection.site}"
         cached_data: Optional[List[Dict[str, Any]]] = self._connection.get_cached(cache_key)
@@ -448,7 +449,7 @@ class DeviceManager:
                 data={"within": within_hours},
             )
             response = await self._connection.request(api_request)
-            result = response if isinstance(response, list) else []
+            result = extract_list_response(response, resource="rogue APs")
             self._connection._update_cache(cache_key, result, timeout=300)
             return result
         except Exception as e:
@@ -485,7 +486,7 @@ class DeviceManager:
             ap_mac: MAC address of the AP.
 
         Returns:
-            List of scan result dicts, or empty list on failure.
+            List of scan result dicts.
         """
         ap_mac = normalize_mac(ap_mac) or ap_mac
         cache_key = f"{CACHE_PREFIX_RF_SCAN}_{ap_mac}_{self._connection.site}"
@@ -499,7 +500,7 @@ class DeviceManager:
                 path=f"/stat/spectrum-scan/{object_id(ap_mac, 'AP MAC')}",
             )
             response = await self._connection.request(api_request)
-            result = response if isinstance(response, list) else []
+            result = extract_list_response(response, resource="RF scan results")
             self._connection._update_cache(cache_key, result, timeout=60)
             return result
         except Exception as e:
@@ -510,7 +511,7 @@ class DeviceManager:
         """List available wireless channels for the current site.
 
         Returns:
-            List of channel info dicts, or empty list on failure.
+            List of channel info dicts.
         """
         cache_key = f"{CACHE_PREFIX_CHANNELS}_{self._connection.site}"
         cached_data: Optional[List[Dict[str, Any]]] = self._connection.get_cached(cache_key)
@@ -523,7 +524,7 @@ class DeviceManager:
                 path="/stat/current-channel",
             )
             response = await self._connection.request(api_request)
-            result = response if isinstance(response, list) else []
+            result = extract_list_response(response, resource="available channels")
             self._connection._update_cache(cache_key, result, timeout=3600)
             return result
         except Exception as e:

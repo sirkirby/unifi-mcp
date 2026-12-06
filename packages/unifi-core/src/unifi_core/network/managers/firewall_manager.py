@@ -15,6 +15,7 @@ from aiounifi.models.traffic_route import TrafficRoute
 from unifi_core.auth import UniFiAuth, api_key_variables, session_credentials_remediation
 from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError, UniFiOperationError, http_status
 from unifi_core.merge import deep_merge
+from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.managers.network_manager import NetworkManager
@@ -874,13 +875,7 @@ class FirewallManager:
 
             response = await self._connection.request(api_request)
 
-            routes_data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            routes_data = extract_list_response(response, resource="traffic routes")
 
             routes: List[TrafficRoute] = [TrafficRoute(r) for r in routes_data]
 
@@ -964,13 +959,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/portforward")
             response = await self._connection.request(api_request)
-            rules_data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            rules_data = extract_list_response(response, resource="port forwards")
             rules: List[PortForward] = [PortForward(r) for r in rules_data]
 
             result = rules
@@ -1300,13 +1289,13 @@ class FirewallManager:
                 )
                 api_request = ApiRequestV2(method="get", path="/firewall/zones")
                 resp = await self._connection.request(api_request)
-            data = resp if isinstance(resp, list) else resp.get("data", []) if isinstance(resp, dict) else []
+            data = extract_list_response(resp, resource="firewall zones")
             # The zone-matrix endpoint includes a `data` field per zone that
             # contains the policy-count matrix to every other zone (O(N^2)
             # payload). For a zones listing we only want the zone metadata,
             # so drop the matrix field if present. The matrix is still
             # available via a dedicated tool if needed.
-            data = [{k: v for k, v in zone.items() if k != "data"} if isinstance(zone, dict) else zone for zone in data]
+            data = [{k: v for k, v in zone.items() if k != "data"} for zone in data]
             if from_matrix:
                 await self._add_zone_network_ids(data)
             self._connection._update_cache(cache_key, data)
@@ -1352,8 +1341,7 @@ class FirewallManager:
             raise ConnectionError("Not connected to controller")
         api_request = ApiRequestV2(method="get", path="/firewall/zone")
         resp = await self._connection.request(api_request)
-        data = resp if isinstance(resp, list) else (resp.get("data", []) if isinstance(resp, dict) else [])
-        data = [zone for zone in data if isinstance(zone, dict)]
+        data = extract_list_response(resp, resource="firewall zones")
         self._connection._update_cache(cache_key, data)
         return data
 
@@ -1591,14 +1579,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/firewallrule")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
-            data = [rule for rule in data if isinstance(rule, dict)]
+            data = extract_list_response(response, resource="legacy firewall rules")
 
             self._connection._update_cache(cache_key, data)
             return data
@@ -1625,13 +1606,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/firewallgroup")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = extract_list_response(response, resource="firewall groups")
             self._connection._update_cache(cache_key, data)
             return data
         except Exception as e:
@@ -1653,13 +1628,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path=f"/rest/firewallgroup/{object_id(group_id, 'firewall group')}")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = extract_list_response(response, resource="firewall group")
             return data[0] if data else None
         except Exception as e:
             logger.error("Error getting firewall group %s: %s", group_id, e)

@@ -7,6 +7,7 @@ from aiounifi.models.wlan import Wlan
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.mac import normalize_mac_list
 from unifi_core.merge import deep_merge
+from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.models.networks import (
     DELETABLE_PURPOSES,
@@ -635,13 +636,7 @@ class NetworkManager:
             api_request = ApiRequestV2(method="get", path="/apgroups")
             response = await self._connection.request(api_request)
 
-            groups = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            groups = extract_list_response(response, resource="AP groups")
 
             self._connection._update_cache(cache_key, groups, timeout=300)
             return groups
