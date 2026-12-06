@@ -56,6 +56,7 @@ from unifi_core.network.managers.event_manager import EventManager
 from unifi_core.network.managers.firewall_manager import FirewallManager
 from unifi_core.network.managers.gateway_settings_manager import GatewaySettingsManager
 from unifi_core.network.managers.hotspot_manager import HotspotManager
+from unifi_core.network.managers.matter_manager import MatterManager
 from unifi_core.network.managers.nat_manager import NatManager
 from unifi_core.network.managers.network_manager import NetworkManager
 from unifi_core.network.managers.oon_manager import OonManager
@@ -292,6 +293,11 @@ def get_hotspot_manager() -> HotspotManager:
 
 
 @lru_cache
+def get_matter_manager() -> MatterManager:
+    return MatterManager(get_connection_manager())
+
+
+@lru_cache
 def get_usergroup_manager() -> UsergroupManager:
     return UsergroupManager(get_connection_manager())
 
@@ -397,6 +403,7 @@ firewall_manager = get_firewall_manager()
 gateway_settings_manager = get_gateway_settings_manager()
 event_manager = get_event_manager()
 hotspot_manager = get_hotspot_manager()
+matter_manager = get_matter_manager()
 usergroup_manager = get_usergroup_manager()
 routing_manager = get_routing_manager()
 nat_manager = get_nat_manager()

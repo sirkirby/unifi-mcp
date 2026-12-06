@@ -144,6 +144,7 @@ from unifi_api.routes.resources.network import (
 from unifi_api.routes.resources.network import (
     lookup as net_lookup_routes,
 )
+from unifi_api.routes.resources.network import matter as net_matter_routes
 from unifi_api.routes.resources.network import mdns as net_mdns_routes
 from unifi_api.routes.resources.network import (
     mgmt as net_mgmt_routes,
@@ -700,6 +701,7 @@ def create_app(config: ApiConfig) -> FastAPI:
         net_oon_routes,
         net_port_forwards_routes,
         net_nat_rules_routes,
+        net_matter_routes,
         net_vouchers_routes,
         net_snmp_routes,
         net_mdns_routes,

@@ -41,6 +41,7 @@ server:
   #     - firewall       # Firewall rules and groups
   #     - oon            # OON policies (internet scheduling, app blocking, QoS, routing)
   #     - hotspot        # Vouchers for guest network
+  #     - matter         # Matter nodes and Thread networks (Network 11+)
   #     - network        # Network/VLAN management
   #     - nat            # V2 NAT rule reads
   #     - port_forwards  # Port forwarding rules
