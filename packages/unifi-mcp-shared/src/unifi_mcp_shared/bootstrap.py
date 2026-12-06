@@ -732,6 +732,37 @@ def _host_level_cut(
     return frozenset(_HOST_BOUND_KEYS).intersection(keys).difference(isolated_keys), why
 
 
+_VERIFY_SSL_TRUE = frozenset({"true", "1", "yes"})
+_VERIFY_SSL_FALSE = frozenset({"false", "0", "no"})
+
+
+def parse_verify_ssl(
+    value: Any,
+    *,
+    key_name: str = "verify_ssl",
+    logger: logging.Logger | None = None,
+) -> bool:
+    """Parse a boolean ``verify_ssl`` setting strictly, failing closed on bad values.
+
+    Accepts Python ``bool`` values and strings (after stripping whitespace,
+    case-insensitively) in ``{"true", "1", "yes"}`` or ``{"false", "0", "no"}``.
+    Any other value logs a critical message naming ``key_name`` without echoing
+    the raw value and exits with code 2 rather than silently disabling TLS
+    verification.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in _VERIFY_SSL_TRUE:
+            return True
+        if normalized in _VERIFY_SSL_FALSE:
+            return False
+    target_logger = logger if logger is not None else logging.getLogger("unifi_mcp_shared")
+    target_logger.critical("Invalid boolean for %s; use true or false.", key_name)
+    raise SystemExit(2)
+
+
 def load_server_config(
     *,
     package_name: str,
@@ -866,7 +897,7 @@ def load_server_config(
             continue
         if val is not None:
             if key == "verify_ssl":
-                val = val.lower() in {"1", "true", "yes"}
+                val = parse_verify_ssl(val, key_name=key, logger=logger)
             elif key == "controller_type":
                 val = val.lower()
             else:

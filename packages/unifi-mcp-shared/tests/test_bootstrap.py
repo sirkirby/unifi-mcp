@@ -11,6 +11,7 @@ from unifi_mcp_shared.bootstrap import (
     EXIT_SECRET_UNRESOLVED,
     assert_credentials_configured,
     load_server_config,
+    parse_verify_ssl,
     resolve_env,
     validate_registration_mode,
 )
@@ -380,6 +381,35 @@ class TestLoadServerConfigSecrets:
         monkeypatch.setenv("CONFIG_PATH", str(cfg))
         monkeypatch.setenv("UNIFI_VERIFY_SSL", "")
         assert self._load().unifi.verify_ssl is True
+
+    @pytest.mark.parametrize(
+        ("env_var", "raw_value", "expected"),
+        [
+            ("UNIFI_NETWORK_VERIFY_SSL", "true", True),
+            ("UNIFI_NETWORK_VERIFY_SSL", " true ", True),
+            ("UNIFI_NETWORK_VERIFY_SSL", " 1 ", True),
+            ("UNIFI_NETWORK_VERIFY_SSL", " yes ", True),
+            ("UNIFI_NETWORK_VERIFY_SSL", "false", False),
+            ("UNIFI_NETWORK_VERIFY_SSL", " FALSE ", False),
+            ("UNIFI_NETWORK_VERIFY_SSL", " 0 ", False),
+            ("UNIFI_NETWORK_VERIFY_SSL", " no ", False),
+            ("UNIFI_VERIFY_SSL", " TRUE ", True),
+            ("UNIFI_VERIFY_SSL", " false ", False),
+        ],
+    )
+    def test_load_server_config_strictly_parses_valid_verify_ssl_env(self, monkeypatch, env_var, raw_value, expected):
+        monkeypatch.setenv(env_var, raw_value)
+        assert self._load().unifi.verify_ssl is expected
+
+    @pytest.mark.parametrize("env_var", ["UNIFI_NETWORK_VERIFY_SSL", "UNIFI_VERIFY_SSL"])
+    @pytest.mark.parametrize("bad_value", ["ture", "on", "off", "2", "disabled", "   "])
+    def test_load_server_config_exits_on_invalid_verify_ssl_env(self, monkeypatch, caplog, env_var, bad_value):
+        monkeypatch.setenv(env_var, bad_value)
+        with caplog.at_level(logging.CRITICAL), pytest.raises(SystemExit) as exc:
+            self._load()
+        assert exc.value.code == 2
+        critical = [r.getMessage() for r in caplog.records if r.levelno == logging.CRITICAL]
+        assert critical == ["Invalid boolean for verify_ssl; use true or false."]
 
     def test_debug_log_masks_secrets(self, monkeypatch, caplog):
         monkeypatch.setenv("UNIFI_NETWORK_HOST", "192.0.2.1")
@@ -903,3 +933,47 @@ class TestHostLevelCredentials:
         self._env(UNIFI_PROTECT_HOST="gateway.invalid")
         self._load()
         assert credential_cut_hint("PROTECT") is None
+
+
+class TestParseVerifySsl:
+    """Strict boolean parsing for verify_ssl (issue #1193)."""
+
+    @pytest.mark.parametrize(
+        "value",
+        [True, "true", "TRUE", "True", " true ", "\ttrue\n", "1", " 1 ", "yes", "YES", " yes "],
+    )
+    def test_valid_truthy_values_return_true(self, value):
+        assert parse_verify_ssl(value) is True
+
+    @pytest.mark.parametrize(
+        "value",
+        [False, "false", "FALSE", "False", " false ", "\tfalse\n", "0", " 0 ", "no", "NO", " no "],
+    )
+    def test_valid_falsy_values_return_false(self, value):
+        assert parse_verify_ssl(value) is False
+
+    @pytest.mark.parametrize(
+        "bad_value",
+        ["ture", "on", "off", "disabled", "2", "", "   ", 0, 1, 2, None, [], {}, "FAKE-secret-token"],
+    )
+    def test_invalid_values_log_critical_and_exit_with_explicit_logger(self, caplog, bad_value):
+        custom_logger = logging.getLogger("test.verify_ssl")
+        with caplog.at_level(logging.CRITICAL, logger="test.verify_ssl"), pytest.raises(SystemExit) as exc:
+            parse_verify_ssl(bad_value, key_name="UNIFI_NETWORK_VERIFY_SSL", logger=custom_logger)
+        assert exc.value.code == 2
+        critical = [r for r in caplog.records if r.levelno == logging.CRITICAL]
+        assert len(critical) == 1
+        assert critical[0].name == "test.verify_ssl"
+        assert critical[0].getMessage() == "Invalid boolean for UNIFI_NETWORK_VERIFY_SSL; use true or false."
+        assert "FAKE-secret-token" not in critical[0].getMessage()
+
+    @pytest.mark.parametrize("bad_value", ["ture", "on", 2, None, "FAKE-secret-token"])
+    def test_invalid_values_log_critical_to_default_logger_when_omitted(self, caplog, bad_value):
+        with caplog.at_level(logging.CRITICAL, logger="unifi_mcp_shared"), pytest.raises(SystemExit) as exc:
+            parse_verify_ssl(bad_value)
+        assert exc.value.code == 2
+        critical = [r for r in caplog.records if r.levelno == logging.CRITICAL]
+        assert len(critical) == 1
+        assert critical[0].name == "unifi_mcp_shared"
+        assert critical[0].getMessage() == "Invalid boolean for verify_ssl; use true or false."
+        assert "FAKE-secret-token" not in critical[0].getMessage()
