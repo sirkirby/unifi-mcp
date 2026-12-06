@@ -10,10 +10,32 @@ from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
+import aiohttp
+import aiohttp.http_exceptions
 import pytest
+from aiounifi.errors import (
+    AuthenticationRateLimitError as AiounifiAuthRateLimitError,
+)
+from aiounifi.errors import (
+    BadGateway,
+    Forbidden,
+    LoginRequired,
+    NoPermission,
+    RequestError,
+    ResponseError,
+    ServiceUnavailable,
+    TwoFaTokenRequired,
+    Unauthorized,
+)
 from pydantic import BaseModel, ValidationError
 from unifi_core import support_bundle as support_bundle_module
-from unifi_core.exceptions import UniFiAuthError, UniFiPermissionError
+from unifi_core.exceptions import (
+    UniFiAuthError,
+    UniFiConnectionError,
+    UniFiMalformedResponseError,
+    UniFiPermissionError,
+    UniFiRateLimitError,
+)
 from unifi_core.support_bundle import (
     MAX_BUNDLE_BYTES,
     AccessCapabilities,
@@ -29,6 +51,7 @@ from unifi_core.support_bundle import (
     PathRule,
     Product,
     ProtectCapabilities,
+    RemediationCode,
     ResourceShapeProbe,
     RuntimeSection,
     SanitizationSection,
@@ -336,6 +359,253 @@ def test_error_classification_never_serializes_exception_text() -> None:
     hostile = connection_attempt_failed(_HostileStatusError(secret))
     assert hostile["http_status"] is None
     assert secret not in json.dumps(hostile, sort_keys=True)
+
+
+class _SubRequestError(RequestError):
+    pass
+
+
+class _SubResponseError(ResponseError):
+    pass
+
+
+class _SubBadGateway(BadGateway):
+    pass
+
+
+class _SubServiceUnavailable(ServiceUnavailable):
+    pass
+
+
+class _SubClientPayloadError(aiohttp.ClientPayloadError):
+    pass
+
+
+class _SubBadHttpMessage(aiohttp.http_exceptions.BadHttpMessage):
+    pass
+
+
+class _SubServerDisconnectedError(aiohttp.ServerDisconnectedError):
+    pass
+
+
+class _SubMalformedResponseError(UniFiMalformedResponseError):
+    pass
+
+
+class _SubLoginRequired(LoginRequired):
+    pass
+
+
+class _SubForbidden(Forbidden):
+    pass
+
+
+class _SubAuthRateLimit(AiounifiAuthRateLimitError):
+    pass
+
+
+class _Status500Error(Exception):
+    status = 500
+
+
+def _fake_connection_key() -> aiohttp.client_reqrep.ConnectionKey:
+    return aiohttp.client_reqrep.ConnectionKey(
+        host="192.0.2.1",
+        port=443,
+        is_ssl=True,
+        ssl=True,
+        proxy=None,
+        proxy_auth=None,
+        proxy_headers_hash=None,
+    )
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_category", "expected_status", "expected_remediation"),
+    [
+        (RequestError("secret-token"), ErrorCategory.CONNECTION, None, RemediationCode.CHECK_CONNECTIVITY),
+        (_SubRequestError("secret-token"), ErrorCategory.CONNECTION, None, RemediationCode.CHECK_CONNECTIVITY),
+        (ResponseError("secret-token"), ErrorCategory.INVALID_RESPONSE, None, RemediationCode.UPDATE_DEPENDENCIES),
+        (_SubResponseError("secret-token"), ErrorCategory.INVALID_RESPONSE, None, RemediationCode.UPDATE_DEPENDENCIES),
+        (BadGateway("secret-token"), ErrorCategory.CONNECTION, 502, RemediationCode.CHECK_CONNECTIVITY),
+        (_SubBadGateway("secret-token"), ErrorCategory.CONNECTION, 502, RemediationCode.CHECK_CONNECTIVITY),
+        (ServiceUnavailable("secret-token"), ErrorCategory.CONNECTION, 503, RemediationCode.CHECK_CONNECTIVITY),
+        (_SubServiceUnavailable("secret-token"), ErrorCategory.CONNECTION, 503, RemediationCode.CHECK_CONNECTIVITY),
+        (
+            aiohttp.ClientConnectorError(_fake_connection_key(), OSError("refused")),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (
+            aiohttp.ClientConnectorSSLError(_fake_connection_key(), OSError("tls")),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (
+            aiohttp.ClientSSLError(_fake_connection_key(), OSError("tls")),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (aiohttp.ClientOSError(1, "reset"), ErrorCategory.CONNECTION, None, RemediationCode.CHECK_CONNECTIVITY),
+        (
+            aiohttp.ClientConnectionError("secret-host"),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (
+            aiohttp.ServerDisconnectedError("secret-host"),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (
+            _SubServerDisconnectedError("secret-host"),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (
+            aiohttp.ClientPayloadError("secret-body"),
+            ErrorCategory.INVALID_RESPONSE,
+            None,
+            RemediationCode.UPDATE_DEPENDENCIES,
+        ),
+        (
+            _SubClientPayloadError("secret-body"),
+            ErrorCategory.INVALID_RESPONSE,
+            None,
+            RemediationCode.UPDATE_DEPENDENCIES,
+        ),
+        (
+            aiohttp.http_exceptions.BadHttpMessage("secret-header"),
+            ErrorCategory.INVALID_RESPONSE,
+            None,
+            RemediationCode.UPDATE_DEPENDENCIES,
+        ),
+        (
+            _SubBadHttpMessage("secret-header"),
+            ErrorCategory.INVALID_RESPONSE,
+            None,
+            RemediationCode.UPDATE_DEPENDENCIES,
+        ),
+        (
+            UniFiMalformedResponseError("secret-payload"),
+            ErrorCategory.INVALID_RESPONSE,
+            None,
+            RemediationCode.UPDATE_DEPENDENCIES,
+        ),
+        (
+            _SubMalformedResponseError("secret-payload"),
+            ErrorCategory.INVALID_RESPONSE,
+            None,
+            RemediationCode.UPDATE_DEPENDENCIES,
+        ),
+        (
+            json.JSONDecodeError("secret", "doc", 0),
+            ErrorCategory.INVALID_RESPONSE,
+            None,
+            RemediationCode.UPDATE_DEPENDENCIES,
+        ),
+        (LoginRequired("secret"), ErrorCategory.AUTHENTICATION, None, RemediationCode.CHECK_CREDENTIALS),
+        (_SubLoginRequired("secret"), ErrorCategory.AUTHENTICATION, None, RemediationCode.CHECK_CREDENTIALS),
+        (Unauthorized("secret"), ErrorCategory.AUTHENTICATION, None, RemediationCode.CHECK_CREDENTIALS),
+        (TwoFaTokenRequired("secret"), ErrorCategory.AUTHENTICATION, None, RemediationCode.CHECK_CREDENTIALS),
+        (Forbidden("secret"), ErrorCategory.PERMISSION, None, RemediationCode.CHECK_PERMISSIONS),
+        (_SubForbidden("secret"), ErrorCategory.PERMISSION, None, RemediationCode.CHECK_PERMISSIONS),
+        (NoPermission("secret"), ErrorCategory.PERMISSION, None, RemediationCode.CHECK_PERMISSIONS),
+        (_SubAuthRateLimit("secret"), ErrorCategory.RATE_LIMITED, None, RemediationCode.WAIT_AND_RETRY),
+        (UniFiRateLimitError("secret"), ErrorCategory.RATE_LIMITED, None, RemediationCode.WAIT_AND_RETRY),
+        (TimeoutError("secret"), ErrorCategory.TIMEOUT, None, RemediationCode.CHECK_CONNECTIVITY),
+        (UniFiConnectionError("secret"), ErrorCategory.CONNECTION, None, RemediationCode.CHECK_CONNECTIVITY),
+        (_Status500Error("secret"), ErrorCategory.CONNECTION, 500, RemediationCode.CHECK_CONNECTIVITY),
+        (RuntimeError("secret"), ErrorCategory.UNKNOWN, None, RemediationCode.UPDATE_DEPENDENCIES),
+        # Non-OSError synthetic MRO matches for aiohttp transport/TLS class names
+        (
+            type("ClientConnectorSSLError", (Exception,), {})("secret"),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (
+            type("ClientSSLError", (Exception,), {})("secret"),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+        (
+            type("ClientOSError", (Exception,), {})("secret"),
+            ErrorCategory.CONNECTION,
+            None,
+            RemediationCode.CHECK_CONNECTIVITY,
+        ),
+    ],
+)
+def test_classify_error_mro_and_transport_matrix(
+    exc: BaseException,
+    expected_category: ErrorCategory,
+    expected_status: int | None,
+    expected_remediation: RemediationCode,
+) -> None:
+    category, status, remediation = classify_error(exc)
+    assert category is expected_category
+    assert status == expected_status
+    assert remediation is expected_remediation
+
+    attempt = connection_attempt_failed(exc)
+    serialized = json.dumps(attempt, sort_keys=True)
+    assert attempt == {
+        "status": "failed",
+        "error_category": expected_category.value,
+        "http_status": expected_status,
+        "remediation": expected_remediation.value,
+    }
+    for canary in ("secret-token", "secret-host", "secret-body", "secret-header", "secret-payload"):
+        assert canary not in serialized
+
+
+def test_connection_attempt_failed_http_status_and_category_overrides() -> None:
+    # Caller-provided valid http_status overrides classified None
+    attempt = connection_attempt_failed(
+        ResponseError("secret"),
+        category=ErrorCategory.CONNECTION,
+        http_status=504,
+    )
+    assert attempt == {
+        "status": "failed",
+        "error_category": "connection",
+        "http_status": 504,
+        "remediation": "check_connectivity",
+    }
+
+    # Caller-provided category matching classified keeps remediation cleanly
+    same_cat = connection_attempt_failed(BadGateway("secret"), category=ErrorCategory.CONNECTION)
+    assert same_cat == {
+        "status": "failed",
+        "error_category": "connection",
+        "http_status": 502,
+        "remediation": "check_connectivity",
+    }
+
+    # Out-of-range or boolean http_status falls back safely to classified status
+    for invalid_status in (99, 600, True, False, "503"):
+        fallback = connection_attempt_failed(BadGateway("secret"), http_status=invalid_status)  # type: ignore[arg-type]
+        assert fallback["http_status"] == 502
+
+    # Non-mapped category override defaults remediation to update_dependencies
+    invalid_resp = connection_attempt_failed(
+        RequestError("secret"), category=ErrorCategory.INVALID_RESPONSE, http_status=404
+    )
+    assert invalid_resp == {
+        "status": "failed",
+        "error_category": "invalid_response",
+        "http_status": 404,
+        "remediation": "update_dependencies",
+    }
 
 
 def test_closed_schema_rejects_unknown_keys_and_unsafe_strings() -> None:

@@ -186,12 +186,43 @@ class SafeConnectionAttempt(_ClosedModel):
         return self
 
 
+def _valid_http_status(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 100 <= value <= 599 else None
+
+
 def _safe_http_status(exc: BaseException) -> int | None:
     try:
         status = getattr(exc, "status", None)
     except Exception:
         return None
-    return status if isinstance(status, int) and 100 <= status <= 599 else None
+    return _valid_http_status(status)
+
+
+_AUTH_ERROR_NAMES = frozenset({"LoginRequired", "Unauthorized", "TwoFaTokenRequired"})
+_PERMISSION_ERROR_NAMES = frozenset({"Forbidden", "NoPermission"})
+_CONNECTION_ERROR_NAMES = frozenset(
+    {
+        "ServerDisconnectedError",
+        "ClientConnectionError",
+        "ClientConnectorError",
+        "ClientConnectorSSLError",
+        "ClientConnectorCertificateError",
+        "ClientSSLError",
+        "ClientOSError",
+        "ServerFingerprintMismatch",
+        "RequestError",
+    }
+)
+_INVALID_RESPONSE_ERROR_NAMES = frozenset(
+    {
+        "ContentTypeError",
+        "JSONDecodeError",
+        "ClientPayloadError",
+        "BadHttpMessage",
+        "UniFiMalformedResponseError",
+        "ResponseError",
+    }
+)
 
 
 def classify_error(exc: BaseException) -> tuple[ErrorCategory, int | None, RemediationCode]:
@@ -208,23 +239,23 @@ def classify_error(exc: BaseException) -> tuple[ErrorCategory, int | None, Remed
     if isinstance(exc, (UniFiConnectionError, ConnectionError, OSError)):
         return ErrorCategory.CONNECTION, status, RemediationCode.CHECK_CONNECTIVITY
 
-    name = type(exc).__name__
-    if name == "AuthenticationRateLimitError":
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    if "AuthenticationRateLimitError" in names:
         return ErrorCategory.RATE_LIMITED, status, RemediationCode.WAIT_AND_RETRY
-    if name in {"LoginRequired", "Unauthorized", "TwoFaTokenRequired"}:
+    if names & _AUTH_ERROR_NAMES:
         return ErrorCategory.AUTHENTICATION, status, RemediationCode.CHECK_CREDENTIALS
-    if name in {"Forbidden", "NoPermission"}:
+    if names & _PERMISSION_ERROR_NAMES:
         return ErrorCategory.PERMISSION, status, RemediationCode.CHECK_PERMISSIONS
-    if name in {
-        "ServerDisconnectedError",
-        "ClientConnectionError",
-        "ClientConnectorError",
-        "ClientConnectorCertificateError",
-        "ServerFingerprintMismatch",
-    }:
+    if "BadGateway" in names:
+        return ErrorCategory.CONNECTION, status or 502, RemediationCode.CHECK_CONNECTIVITY
+    if "ServiceUnavailable" in names:
+        return ErrorCategory.CONNECTION, status or 503, RemediationCode.CHECK_CONNECTIVITY
+    if names & _CONNECTION_ERROR_NAMES:
         return ErrorCategory.CONNECTION, status, RemediationCode.CHECK_CONNECTIVITY
-    if name in {"ContentTypeError", "JSONDecodeError"}:
+    if names & _INVALID_RESPONSE_ERROR_NAMES:
         return ErrorCategory.INVALID_RESPONSE, status, RemediationCode.UPDATE_DEPENDENCIES
+    if status is not None and 500 <= status <= 599:
+        return ErrorCategory.CONNECTION, status, RemediationCode.CHECK_CONNECTIVITY
     return ErrorCategory.UNKNOWN, status, RemediationCode.UPDATE_DEPENDENCIES
 
 
@@ -249,13 +280,20 @@ _REMEDIATION_BY_CATEGORY = {
 }
 
 
-def connection_attempt_failed(exc: BaseException, *, category: ErrorCategory | None = None) -> dict[str, Any]:
-    """A failed attempt record; ``category`` overrides the classification when the caller knows it."""
-    classified, status, remediation = classify_error(exc)
+def connection_attempt_failed(
+    exc: BaseException,
+    *,
+    category: ErrorCategory | None = None,
+    http_status: int | None = None,
+) -> dict[str, Any]:
+    """A failed attempt record; ``category`` and ``http_status`` override what ``exc`` exposes directly."""
+    classified, classified_status, remediation = classify_error(exc)
     if category is not None and category is not classified:
         remediation = _REMEDIATION_BY_CATEGORY.get(category, RemediationCode.UPDATE_DEPENDENCIES)
     else:
         category = classified
+    validated_status = _valid_http_status(http_status)
+    status = validated_status if validated_status is not None else classified_status
     return SafeConnectionAttempt(
         status=AttemptStatus.FAILED,
         error_category=category,
