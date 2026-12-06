@@ -477,3 +477,242 @@ def test_fire_webhook_description_tells_its_id_from_a_catalog_trigger_id():
     assert "data.webhook" in field
     assert "protect_alarm_get_catalog" in field
     assert "not a catalog trigger_id" in tool["description"]
+
+
+# ---------------------------------------------------------------------------
+# Webhook and sensitive action redaction (#1216)
+# ---------------------------------------------------------------------------
+
+
+def _webhook_rule(rule_id: str = "rule-1") -> dict:
+    return {
+        "id": rule_id,
+        "title": "Front Door Alert",
+        "enabled": True,
+        "triggers": [{"trigger_id": "protect:ai.person", "data": {"device_ids": ["cam-front-1"]}}],
+        "actions": [
+            {
+                "action_id": "protect:webhook",
+                "data": {
+                    "url": "https://hooks.slack.com/services/T00000000/B00000000/slack-secret-xyz?token=query-secret",
+                    "webhook_url": "https://discord.com/api/webhooks/123456/discord-secret-abc",
+                    "endpoint": "https://webhook.example.invalid/events?api_key=ep-secret",
+                    "target_url": "",
+                    "callback_url": None,
+                    "method": "POST",
+                    "headers": {
+                        "Authorization": "Bearer secret-bearer-token",
+                        "X-API-Key": "secret-api-key",
+                        "Content-Type": "application/json",
+                    },
+                    "signing_secret": "hmac-secret-value",
+                    "auth_token": "webhook-token-value",
+                    "retries": 3,
+                },
+            },
+            {
+                "type": "HTTP_REQUEST",
+                "metadata": {
+                    "url": "https://hooks.example.invalid/legacy/secret-path",
+                    "method": "POST",
+                    "headers": [
+                        {"name": "Authorization", "value": "Bearer list-header-secret"},
+                        {"key": "X-Webhook-Token", "value": "list-token-secret"},
+                        {"name": "Content-Type", "value": "application/json"},
+                        {"name": "X-Auth-Enabled", "value": True},
+                        {"name": "X-Optional-Secret", "value": None},
+                    ],
+                },
+            },
+            {
+                "action_id": "protect:notify",
+                "data": {"receivers": ["ALL_ITEMS"], "message": "Person detected at front door"},
+            },
+        ],
+        "scope": {"mode": "include", "data": {"devices": ["cam-front-1"]}},
+    }
+
+
+_WEBHOOK_CANARIES = (
+    "slack-secret-xyz",
+    "query-secret",
+    "discord-secret-abc",
+    "ep-secret",
+    "secret-bearer-token",
+    "secret-api-key",
+    "hmac-secret-value",
+    "webhook-token-value",
+    "list-header-secret",
+    "list-token-secret",
+    "hooks.example.invalid/legacy/secret-path",
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("confirm", [False, True], ids=["preview", "confirm"])
+async def test_create_rule_redacts_webhook_secrets_and_preserves_non_sensitive_fields(confirm):
+    import copy
+    import json
+
+    from unifi_core.redaction import REDACTED
+    from unifi_protect_mcp.tools import alarm
+
+    rule_input = _webhook_rule()
+    sent_copy = copy.deepcopy(rule_input)
+    facade = MagicMock()
+    facade.create_rule = AsyncMock(return_value=(copy.deepcopy(rule_input), True))
+
+    with patch("unifi_protect_mcp.tools.alarm.alarm_facade", facade):
+        result = await alarm.protect_alarm_create_rule(rule_input, confirm=confirm)
+
+    assert result["success"] is True
+    serialized = json.dumps(result)
+    for canary in _WEBHOOK_CANARIES:
+        assert canary not in serialized
+
+    payload = result["data"] if confirm else result["preview"]["proposed"]
+    assert payload["title"] == "Front Door Alert"
+    assert payload["enabled"] is True
+    assert payload["triggers"] == [{"trigger_id": "protect:ai.person", "data": {"device_ids": ["cam-front-1"]}}]
+    assert payload["scope"] == {"mode": "include", "data": {"devices": ["cam-front-1"]}}
+
+    webhook_data = payload["actions"][0]["data"]
+    assert webhook_data["url"] == REDACTED
+    assert webhook_data["webhook_url"] == REDACTED
+    assert webhook_data["endpoint"] == REDACTED
+    assert webhook_data["target_url"] == ""
+    assert webhook_data["callback_url"] is None
+    assert webhook_data["method"] == "POST"
+    assert webhook_data["retries"] == 3
+    assert webhook_data["headers"] == {
+        "Authorization": REDACTED,
+        "X-API-Key": REDACTED,
+        "Content-Type": "application/json",
+    }
+    assert webhook_data["signing_secret"] == REDACTED
+    assert webhook_data["auth_token"] == REDACTED
+
+    legacy_meta = payload["actions"][1]["metadata"]
+    assert legacy_meta["url"] == REDACTED
+    assert legacy_meta["method"] == "POST"
+    assert legacy_meta["headers"] == [
+        {"name": "Authorization", "value": REDACTED},
+        {"key": "X-Webhook-Token", "value": REDACTED},
+        {"name": "Content-Type", "value": "application/json"},
+        {"name": "X-Auth-Enabled", "value": True},
+        {"name": "X-Optional-Secret", "value": None},
+    ]
+
+    assert payload["actions"][2] == {
+        "action_id": "protect:notify",
+        "data": {"receivers": ["ALL_ITEMS"], "message": "Person detected at front door"},
+    }
+
+    if confirm:
+        # Real unredacted payload is sent to the controller and caller dict is unmutated
+        facade.create_rule.assert_awaited_once_with(sent_copy)
+    assert rule_input == sent_copy
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("confirm", [False, True], ids=["preview", "confirm"])
+async def test_update_rule_redacts_webhook_secrets_in_preview_and_confirm(confirm):
+    import copy
+    import json
+
+    from unifi_core.redaction import REDACTED
+    from unifi_protect_mcp.tools import alarm
+
+    current_rule = _webhook_rule()
+    updated_actions = [
+        {
+            "action_id": "protect:webhook",
+            "data": {
+                "url": "https://hooks.slack.com/services/T111/B222/new-secret-url",
+                "headers": {"Authorization": "Bearer new-bearer-secret", "Content-Type": "application/json"},
+            },
+        }
+    ]
+    updated_rule = {**copy.deepcopy(current_rule), "actions": copy.deepcopy(updated_actions)}
+    facade = MagicMock()
+    facade.get_rule = AsyncMock(return_value=(copy.deepcopy(current_rule), True))
+    facade.update_rule = AsyncMock(return_value=(copy.deepcopy(updated_rule), True))
+
+    with patch("unifi_protect_mcp.tools.alarm.alarm_facade", facade):
+        result = await alarm.protect_alarm_update_rule(
+            "rule-1", {"actions": copy.deepcopy(updated_actions)}, confirm=confirm
+        )
+
+    assert result["success"] is True
+    serialized = json.dumps(result)
+    for canary in (*_WEBHOOK_CANARIES, "new-secret-url", "new-bearer-secret"):
+        assert canary not in serialized
+
+    if confirm:
+        facade.update_rule.assert_awaited_once_with("rule-1", {"actions": updated_actions})
+        assert result["data"]["actions"][0]["data"]["url"] == REDACTED
+        assert result["data"]["actions"][0]["data"]["headers"]["Authorization"] == REDACTED
+        assert result["data"]["actions"][0]["data"]["headers"]["Content-Type"] == "application/json"
+    else:
+        assert result["requires_confirmation"] is True
+        assert result["preview"]["current"]["actions"][0]["data"]["url"] == REDACTED
+        assert result["preview"]["proposed"]["actions"][0]["data"]["url"] == REDACTED
+        assert result["preview"]["proposed"]["actions"][0]["data"]["headers"]["Authorization"] == REDACTED
+        assert result["preview"]["proposed"]["actions"][0]["data"]["headers"]["Content-Type"] == "application/json"
+
+
+@pytest.mark.asyncio
+async def test_list_and_get_rule_redact_webhook_secrets_by_default_and_honor_policy_override(monkeypatch):
+    import copy
+    import json
+
+    from unifi_core.redaction import REDACTED
+    from unifi_protect_mcp.tools import alarm
+
+    rule = _webhook_rule()
+    facade = MagicMock()
+    facade.list_rules = AsyncMock(return_value=([copy.deepcopy(rule)], True))
+    facade.get_rule = AsyncMock(return_value=(copy.deepcopy(rule), True))
+
+    with patch("unifi_protect_mcp.tools.alarm.alarm_facade", facade):
+        listed = await alarm.protect_alarm_list_rules()
+        fetched = await alarm.protect_alarm_get_rule("rule-1")
+
+    for response in (listed, fetched):
+        assert response["success"] is True
+        serialized = json.dumps(response)
+        for canary in _WEBHOOK_CANARIES:
+            assert canary not in serialized
+    assert listed["data"]["rules"][0]["actions"][0]["data"]["url"] == REDACTED
+    assert fetched["data"]["actions"][0]["data"]["headers"]["Authorization"] == REDACTED
+
+    # Operator opt-out via UNIFI_PROTECT_REDACT_SENSITIVE_FIELDS=false
+    monkeypatch.setenv("UNIFI_PROTECT_REDACT_SENSITIVE_FIELDS", "false")
+    with patch("unifi_protect_mcp.tools.alarm.alarm_facade", facade):
+        raw_fetched = await alarm.protect_alarm_get_rule("rule-1")
+
+    assert raw_fetched["data"]["actions"][0]["data"]["url"] == rule["actions"][0]["data"]["url"]
+    assert raw_fetched["data"]["actions"][0]["data"]["headers"]["Authorization"] == "Bearer secret-bearer-token"
+
+
+@pytest.mark.asyncio
+async def test_non_sensitive_alarm_rule_actions_remain_unchanged():
+    from unifi_protect_mcp.tools import alarm
+
+    non_sensitive_rule = {
+        "id": "rule-notify",
+        "title": "Motion Chime",
+        "enabled": True,
+        "triggers": [{"trigger_id": "protect:motion", "data": {"device_ids": ["cam-1"]}}],
+        "actions": [
+            {"action_id": "protect:notify", "data": {"receivers": ["ALL_ITEMS"], "sound": "chime_1"}},
+        ],
+        "scope": {"mode": "include", "data": {"devices": ["cam-1"]}},
+    }
+    facade = MagicMock()
+    facade.create_rule = AsyncMock(return_value=(dict(non_sensitive_rule), True))
+
+    with patch("unifi_protect_mcp.tools.alarm.alarm_facade", facade):
+        result = await alarm.protect_alarm_create_rule(dict(non_sensitive_rule), confirm=True)
+
+    assert result == {"success": True, "data": non_sensitive_rule}
