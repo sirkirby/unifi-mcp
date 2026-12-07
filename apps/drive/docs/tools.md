@@ -1,6 +1,6 @@
 # UniFi Drive MCP tools
 
-The Drive server has 22 domain tools: eighteen reads and four writes that preview first. The six shared meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
+The Drive server has 23 domain tools: eighteen reads and five writes that preview first. The six shared meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
 
 Every tool returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`. Write tools return a preview (`"requires_confirmation": true`) unless called with `confirm=true`, or the server runs in bypass mode.
 
@@ -46,6 +46,22 @@ No parameters. Each drive has `id`, `name`, `status`, `storage_pool_id`, `quota_
 | `drive_id` | Shared drive ID from `drive_list_shared_drives` |
 
 Drive's single-drive endpoint does not return the protection flags or member count.
+
+### `drive_create_shared_drive`
+
+Creates a shared drive the way the Drive web app's Create Shared Drive form does: `POST /proxy/drive/api/v1/shared` with the name, `storagePoolId`, `quota` in GB (`-1` for none), empty `members` and `groups`, `security: "none"` and `sambaRecycleEnabled`. `dataSync`, `recordSize` and `compressionLevel` are added with the form's defaults only when the NAS reports those features. Members, groups and encryption are left to the web app.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `name` | | At most 128 bytes, not starting with a dot, no `..`, no whitespace and no punctuation other than `_` and `.` |
+| `storage_pool_id` | | Pool from `drive_list_storage_pools` |
+| `quota_gb` | none | Quota in GB (10^9 bytes); at most the pool's capacity |
+| `smb_trash` | `false` | Keep files deleted over SMB in the drive's Trash |
+| `confirm` | `false` | `true` creates the drive |
+
+The call is refused, with nothing sent, for a name a shared drive already has or a name Drive reserves (`GET /proxy/drive/api/v1/blacklist`), both compared ignoring case, a pool that does not exist or has not finished initializing (a pool still `creating` cannot take a drive yet), and a quota larger than the pool. The preview has the `request` it will send and warns when the pool has no redundancy or is still rebuilding it (repairing, replacing a disk, or a RAID group that failed to create). A confirmed call reads the drive list back and returns `verified` and the new `drive`, or `verified: false` with a `note` while Drive has not listed it yet.
+
+There is no tool that deletes a shared drive; remove one in the Drive web app.
 
 ## Snapshots
 

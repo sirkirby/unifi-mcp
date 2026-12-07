@@ -1954,6 +1954,14 @@ def _translate_drive_update_nfs(args: dict[str, Any]) -> tuple[tuple[Any, ...], 
     return (), {"client": args.get("client"), "shared_drives": grants, "async_writes": args.get("async_writes")}
 
 
+def _translate_drive_create_shared_drive(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Validate the name, pool, quota and SMB Trash switch as the Drive MCP tool does."""
+    from unifi_core.drive.models.drives import SharedDriveCreateInput
+
+    fields = {key: args[key] for key in ("name", "storage_pool_id", "quota_gb", "smb_trash") if key in args}
+    return (), {"request": SharedDriveCreateInput(**fields)}
+
+
 def _translate_drive_list_logs(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Validate the filters into the manager's log query, as the Drive MCP tool does."""
     from unifi_core.drive.models.logs import DriveLogQuery
@@ -1974,6 +1982,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "drive_update_nfs_connection": _spec(
         _translate_drive_update_nfs, "client", "shared_drives", "async_writes", preserve_public_preview=True
     ),
+    "drive_create_shared_drive": _spec(_translate_drive_create_shared_drive, "request", preserve_public_preview=True),
     "sitemanager_list_hosts": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_sites": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_devices": _spec(

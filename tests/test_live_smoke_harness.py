@@ -1984,6 +1984,17 @@ def _drive_reads(tool):
         )
     if tool == "drive_get_file_services":
         return _ok({"smb_enabled": True, "nfs_enabled": True, "time_machine_enabled": False})
+    if tool == "drive_list_storage_pools":
+        # A pool still being created cannot take a drive; the preview uses the ready one.
+        return _ok(
+            {
+                "pools": [
+                    {"id": "pool-new", "number": 2, "initializing_status": "inProgress"},
+                    {"id": "pool-1", "number": 1, "initializing_status": "successful"},
+                ],
+                "count": 2,
+            }
+        )
     if tool == "drive_list_nfs_connections":
         return _ok({"connections": [dict(_DRIVE_NFS)], "count": 1})
     return _ok({})
@@ -2014,6 +2025,10 @@ def test_drive_safe_phase_reads_everything_and_only_previews_writes():
                 "shared_drives": [{"id": "drive-1", "permission": "ro"}],
                 "confirm": False,
             },
+        ),
+        (
+            "drive_create_shared_drive",
+            {"name": live_smoke.DRIVE_SMOKE_SHARED_DRIVE, "storage_pool_id": "pool-1", "confirm": False},
         ),
         ("drive_set_file_service", {"service": "nfs", "enabled": False, "confirm": False}),
         ("drive_update_nfs_connection", {"client": "192.0.2.76", "async_writes": True, "confirm": False}),

@@ -85,7 +85,7 @@ The Drive server (`apps/drive/`) is local-first and talks only to the NAS you na
 
 - A UNAS is its own UniFi OS console, so the server takes its host, port, username and password from `UNIFI_DRIVE_*` only and never sends the gateway's `UNIFI_HOST` login to the NAS, or the NAS login anywhere else. It uses a local UniFi OS account on the NAS (a login session, no API key). A rejected login pauses further logins on an escalating cool-down so repeated tool calls cannot lock the account out.
 - Redirects are never followed and proxy environment variables are ignored, so the session cookie cannot be sent elsewhere. Certificate checks are off by default, as for the console servers; pin the NAS certificate with `UNIFI_DRIVE_SSL_FINGERPRINT` (the shared `UNIFI_SSL_FINGERPRINT` is not used for the NAS).
-- Writes change who can reach the data, never the data itself: file services (SMB, NFS, Time Machine) and NFS client access. Each previews first and runs on `confirm=true`, one at a time per server process. No tool erases a disk or deletes a pool or shared drive.
+- Writes leave stored data alone: file services (SMB, NFS, Time Machine), NFS client access, and creating an empty shared drive. Each previews first and runs on `confirm=true`, one at a time per server process. No tool erases a disk or deletes a pool or shared drive.
 - Over HTTP, anyone who can reach the endpoint can use those writes with the server's login. Keep the loopback bind and set a bearer token. The Cloud Relay does not include this server unless an operator adds it to `UNIFI_RELAY_SERVERS`.
 
 ### MCP Transport Trust Boundary

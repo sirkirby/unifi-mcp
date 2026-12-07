@@ -1,8 +1,9 @@
 {
-  "count": 28,
+  "count": 29,
   "generated_by": "scripts/generate_tool_manifest.py",
   "module_map": {
     "drive_add_nfs_connection": "unifi_drive_mcp.tools.nfs",
+    "drive_create_shared_drive": "unifi_drive_mcp.tools.shared_drives",
     "drive_get_disk_stats": "unifi_drive_mcp.tools.performance",
     "drive_get_fan_profile": "unifi_drive_mcp.tools.performance",
     "drive_get_file_services": "unifi_drive_mcp.tools.file_services",
@@ -379,6 +380,133 @@
         }
       },
       "title": "UniFi Drive Batch Status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "auth_method": "local_only",
+      "description": "Creates a shared drive on a storage pool, as the Drive web app's Create Shared Drive form does: no members or groups (Drive administrators can reach it; add members in the web app), not encrypted, no quota unless quota_gb is given. The name must be unused by any shared drive (ignoring case), at most 128 bytes, not start with a dot, and contain no whitespace or punctuation other than _ and . ; Drive also reserves some system names. storage_pool_id comes from drive_list_storage_pools; a pool that is still being created cannot take a drive yet. These IDs are scoped to the UniFi Drive tool family. Requires confirm=true to execute; without it, returns a preview.",
+      "name": "drive_create_shared_drive",
+      "permission_action": "create",
+      "permission_category": "shared_drive",
+      "schema": {
+        "input": {
+          "properties": {
+            "confirm": {
+              "description": "When true, creates the shared drive. When false (default), returns a preview.",
+              "type": "boolean"
+            },
+            "name": {
+              "description": "Shared drive name; SMB and NFS (/var/nfs/shared/<name>) use it as is",
+              "type": "string"
+            },
+            "quota_gb": {
+              "description": "Quota in GB (10^9 bytes); leave out for no quota (the default)",
+              "type": "integer"
+            },
+            "smb_trash": {
+              "description": "Keep files deleted over SMB in the drive's Trash (default false)",
+              "type": "boolean"
+            },
+            "storage_pool_id": {
+              "description": "Storage pool to put the drive on (drive_list_storage_pools)",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "storage_pool_id"
+          ],
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "Create Shared Drive"
     },
     {
       "annotations": {
