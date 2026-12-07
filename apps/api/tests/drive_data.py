@@ -2,8 +2,8 @@
 
 Only the connection manager's transport (``_send``) is replaced, so its login,
 envelope unwrapping, error mapping and write-budget handling run for real, as
-do the domain managers above it. The NAS keeps the file-service toggles and the
-NFS connection list as state, so a confirmed write can be read back.
+do the domain managers above it. The NAS keeps the file-service toggles, the
+NFS connection list and its storage as state, so a confirmed write can be read back.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ V1 = "/proxy/drive/api/v1"
 V2 = "/proxy/drive/api/v2"
 NFS_SETTINGS = f"{V1}/services/nfs/advanced-settings"
 HOSTNAME_CHECK = f"{V1}/services/nfs/test-hostnames"
+STORAGE_POOLS = f"{V2}/storage/pools"
 
 POOL_ID = "11111111-1111-4111-8111-111111111111"
 RAID_GROUP_ID = "aaaaaaaa:bbbbbbbb:cccccccc:dddddddd"
@@ -248,6 +249,27 @@ SMB_ADVANCED = {"personalDriveRecycleEnabled": True, "personalDriveRecycleStatus
 RSYNC_PASSWORD = "synthetic-rsync-password"
 RSYNC = {"enable": True, "rsyncAccount": {"username": "backup", "password": RSYNC_PASSWORD}}
 SYSTEMS_INFO = {"sshEnabled": False, "remoteAccessEnabled": False, "firmwareVersion": "6.0.18"}
+# What the storage pool writes read from systems/info: the RAID levels a new pool may use.
+STORAGE_SYSTEMS_INFO = {
+    **SYSTEMS_INFO,
+    "modelSpecs": {
+        "storage": {"multiplePools": True, "preferRaidLevels": ["raid5", "raid6", "raid10"], "slotCount": 8}
+    },
+    "features": {"storage": {"pool": {"supported": True}}},
+}
+USERS_ME = {"id": "99999999-9999-4999-8999-999999999999", "isOwner": True, "roles": [], "status": "active"}
+SPARE_SERIAL = "SYNTHETIC-SERIAL-2"
+NEW_POOL_ID = "66666666-6666-4666-8666-666666666666"
+
+
+def storage_with_spare() -> dict[str, Any]:
+    """The storage above with an unassigned 10 TB disk in bay 2."""
+    storage = copy.deepcopy(STORAGE)
+    storage["disks"][1] = _slot(
+        "2", type="HDD", state="optimal", model="Synthetic HDD", size=10000831348736, serial=SPARE_SERIAL
+    )
+    return storage
+
 
 USER_ID = "99999999-9999-4999-8999-999999999999"
 SNAPSHOT_OVERVIEW = {
@@ -375,6 +397,8 @@ class FakeDrive:
             connection(OTHER_CLIENT, (OTHER_DRIVE_ID, "Media", "ro")),
         ]
     )
+    storage: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(STORAGE))
+    systems_info: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(SYSTEMS_INFO))
     requests: list[tuple[str, str, Any]] = field(default_factory=list)
     # (method, path) -> HTTP status to answer instead, or an exception to raise as the transport failure.
     faults: dict[tuple[str, str], Any] = field(default_factory=dict)
@@ -386,7 +410,9 @@ class FakeDrive:
         return [
             (method, path, body)
             for method, path, body in self.requests
-            if method in ("PUT", "PATCH", "DELETE") and not path.startswith("/api/auth")
+            if method in ("PUT", "PATCH", "POST", "DELETE")
+            and not path.startswith("/api/auth")
+            and path != HOSTNAME_CHECK
         ]
 
     def _grant_names(self, grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -414,7 +440,12 @@ class FakeDrive:
         if (method, path) == ("GET", "/api/system"):
             return 200, {}, copy.deepcopy(SYSTEM)
         if (method, path) == ("GET", f"{V2}/storage"):
-            return 200, {}, copy.deepcopy(STORAGE)
+            return 200, {}, copy.deepcopy(self.storage)
+        if (method, path) == ("GET", f"{V1}/systems/info"):
+            return 200, {}, _envelope(copy.deepcopy(self.systems_info))
+        if (method, path) == ("POST", STORAGE_POOLS):
+            self._create_pool(json_body)
+            return 200, {}, {}
         if (method, path) == ("GET", f"{V2}/drives"):
             return 200, {}, copy.deepcopy(DRIVES)
         if method == "GET" and path.startswith(f"{V2}/drives/"):
@@ -452,6 +483,17 @@ class FakeDrive:
                 return found
         return 599, {}, {"err": {"msg": "unscripted"}}
 
+    def _create_pool(self, body: dict[str, Any]) -> None:
+        """Put the request's bays into a new pool that Drive is still creating."""
+        slots = {slot for group in body["raidGroups"] for slot in group["slotIds"]}
+        for disk in self.storage["disks"]:
+            if disk["slotId"] in slots:
+                disk.update(poolId=NEW_POOL_ID, raidGroupId="99999999:99999999:99999999:99999999")
+        number = max(pool["number"] for pool in self.storage["pools"]) + 1
+        self.storage["pools"].append(
+            {"number": number, "id": NEW_POOL_ID, "status": "creating", "preferLevel": body["preferLevel"]}
+        )
+
     def _read(self, path: str) -> tuple[int, dict[str, str], Any] | None:
         """The read-only endpoints; ``path`` may carry a query string."""
         route, _, query = path.partition("?")
@@ -474,7 +516,7 @@ class FakeDrive:
             return 200, {}, copy.deepcopy(reads[route])
         enveloped = {
             f"{V1}/services/smb/advanced-settings": SMB_ADVANCED,
-            f"{V1}/systems/info": SYSTEMS_INFO,
+            f"{V1}/users/me": USERS_ME,
             f"{V1}/systems/snapshot": SNAPSHOT_OVERVIEW,
             f"{V1}/users": USERS,
         }

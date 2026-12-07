@@ -5,7 +5,7 @@
   <img src="../../assets/hero-drive.svg" alt="UniFi Drive MCP Server" width="720">
 </p>
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server for **UniFi Drive**, the storage application on UniFi NAS consoles (UNAS Pro, UNAS Pro 8, and similar). It lets an AI assistant read storage pools, RAID state, disk SMART health and shared drives, and manage the NAS's file services: turn SMB, NFS or Time Machine on or off, and add, change or remove NFS client connections.
+A [Model Context Protocol](https://modelcontextprotocol.io) server for **UniFi Drive**, the storage application on UniFi NAS consoles (UNAS Pro, UNAS Pro 8, and similar). It lets an AI assistant read storage pools, RAID state, disk SMART health and shared drives, and manage the NAS's file services: turn SMB, NFS or Time Machine on or off, and add, change or remove NFS client connections. It can also build a new storage pool from an unassigned disk.
 
 [![PyPI](https://img.shields.io/pypi/v/unifi-drive-mcp)](https://pypi.org/project/unifi-drive-mcp/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
@@ -17,7 +17,7 @@ UniFi Drive has no published API. The endpoints this server uses were read from 
 
 ## What it will not do
 
-Nothing here can lose data on the NAS. There are no tools to erase a disk, delete or create a storage pool, or delete a shared drive. The write tools only change who can reach the data (file services and NFS clients), and each one previews the change before it is made.
+No tool deletes a storage pool or a shared drive, and no tool touches a disk that belongs to a pool. Four of the write tools only change who can reach the data (file services and NFS clients). `drive_create_storage_pool` erases one disk to build a new pool: it names the disk by bay and by the serial expected in that bay, and refuses a disk in a pool, a hot spare, or a disk that is not healthy. Every write previews the change before it is made, and `UNIFI_POLICY_DRIVE_STORAGE_CREATE=false` switches pool creation off.
 
 ## The NAS is its own console
 
@@ -141,10 +141,11 @@ Write (preview first; `confirm=true` applies):
 | `drive_add_nfs_connection` | `nfs_connections` (create) | Lets a new client mount one or more shared drives |
 | `drive_update_nfs_connection` | `nfs_connections` (update) | Changes a client's shared drives or async writes |
 | `drive_remove_nfs_connection` | `nfs_connections` (delete) | Stops a client from mounting anything |
+| `drive_create_storage_pool` | `storage` (create) | Builds a new storage pool from one unassigned disk, which Drive **erases** |
 
 See [docs/tools.md](docs/tools.md) for parameters and behavior. IDs returned here belong to the Drive tool family; do not pass them to the Network, Protect, Access, Site Manager or InnerSpace servers.
 
-The same functionality is also available through [`unifi-api-server`](../api/README.md#unifi-drive-console-product): every one of the eighteen reads over REST, GraphQL and catalog actions, and the four writes as preview-first catalog actions. Its write preview is request-only, and it honours `UNIFI_DRIVE_READ_ONLY` but not the `UNIFI_POLICY_DRIVE_*` gates.
+The same functionality is also available through [`unifi-api-server`](../api/README.md#unifi-drive-console-product): every one of the eighteen reads over REST, GraphQL and catalog actions, and the five writes as preview-first catalog actions. Its write preview is request-only, and it honours `UNIFI_DRIVE_READ_ONLY` but not the `UNIFI_POLICY_DRIVE_*` gates.
 
 ### No support bundle
 
@@ -185,7 +186,7 @@ UNIFI_POLICY_DRIVE_UPDATE=false                   # no updates of any kind on th
 
 - [Configuration](docs/configuration.md): the NAS login, TLS, settings, operation gate, HTTP, Docker Compose, registration modes
 - [Permissions](docs/permissions.md): previews, permission mode, policy gates, read-only mode, redaction
-- [Tool catalog](docs/tools.md): the 22 tools, parameters, NFS behavior and write previews
+- [Tool catalog](docs/tools.md): the 23 tools, parameters, NFS behavior and write previews
 - [Troubleshooting](docs/troubleshooting.md): setup mode, login and access errors, file services and NFS, TLS, Docker
 - [MCP discovery and meta-tools](../../docs/tool-index.md): `tools/list`, `drive_tool_index` and `drive_execute`
 

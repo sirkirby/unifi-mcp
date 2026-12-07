@@ -27,13 +27,13 @@ Leverage agents and agentic AI workflows to manage your UniFi deployment.
 | [Access](apps/access/) | Stable | 38 | [`unifi-access-mcp`](https://pypi.org/project/unifi-access-mcp/) |
 | [Site Manager](apps/sitemanager/) | Beta | 9 | [`unifi-sitemanager-mcp`](https://pypi.org/project/unifi-sitemanager-mcp/) |
 | [InnerSpace](apps/innerspace/) | Beta | 24 | [`unifi-innerspace-mcp`](https://pypi.org/project/unifi-innerspace-mcp/) |
-| [Drive](apps/drive/) | Beta | 22 | [`unifi-drive-mcp`](https://pypi.org/project/unifi-drive-mcp/) |
+| [Drive](apps/drive/) | Beta | 23 | [`unifi-drive-mcp`](https://pypi.org/project/unifi-drive-mcp/) |
 
 Network, Protect, Access, InnerSpace and Drive each connect to a console you name on your network. Site Manager is different: it reads Ubiquiti's cloud [Site Manager API](https://developer.ui.com/site-manager-api/) at `https://api.ui.com` with one account-wide key, and has nine read-only tools. It counts its domain tools only, without the meta-tools every server registers.
 
 InnerSpace reads the floor plans, walls and device placements of the UniFi InnerSpace application on a console, with a console login rather than an API key, and edits walls, attenuation objects and plan settings with confirmation. It has 24 domain tools (nine reads, 15 writes), counted the same way. Install it with `/plugin install unifi-innerspace@unifi-plugins`, or add it to your MCP client with `uvx` or Docker, as [InnerSpace](#innerspace) shows.
 
-Drive reads and manages UniFi Drive, the storage application on a UniFi NAS (UNAS). The NAS is its own console, so Drive logs in to the NAS itself with a local account and never uses the gateway's `UNIFI_HOST` or login. It has 22 domain tools, counted the same way: eighteen reads (system, storage pools, pool usage, disks, shared drives, file services, NFS clients, system log, SMB Trash for personal drives, rsync, network throughput, fan mode, per-disk activity, snapshot settings, snapshots, users, user groups) and four preview-first writes that turn SMB, NFS or Time Machine on or off and add, change or remove NFS clients. None of them can erase a disk or delete a pool or shared drive. See [Drive](#drive).
+Drive reads and manages UniFi Drive, the storage application on a UniFi NAS (UNAS). The NAS is its own console, so Drive logs in to the NAS itself with a local account and never uses the gateway's `UNIFI_HOST` or login. It has 23 domain tools, counted the same way: eighteen reads (system, storage pools, pool usage, disks, shared drives, file services, NFS clients, system log, SMB Trash for personal drives, rsync, network throughput, fan mode, per-disk activity, snapshot settings, snapshots, users, user groups) and five preview-first writes that turn SMB, NFS or Time Machine on or off, add, change or remove NFS clients, and create a storage pool from an unassigned disk, which Drive erases. No tool deletes a pool or shared drive or touches a disk in a pool. See [Drive](#drive).
 
 ## Plugins
 
@@ -56,7 +56,7 @@ The [Agent Skills](#agent-skills) table lists every skill each plugin ships.
 |-----------------------|-----|-----|
 | An AI assistant or another existing MCP client | [Network](apps/network/), [Protect](apps/protect/), or [Access](apps/access/) MCP server | Standard MCP discovery, tool calls, permissions, and confirmation flows |
 | Floor plans, walls and placed devices from a console's InnerSpace application | [InnerSpace](apps/innerspace/) MCP server | Reads, and confirmed layout writes, through a console login session; no API key path |
-| Storage pools, disk health, shared drives and file services on a UniFi NAS | [Drive](apps/drive/) MCP server | Reads plus preview-first file service and NFS client changes, through a local login on the NAS |
+| Storage pools, disk health, shared drives and file services on a UniFi NAS | [Drive](apps/drive/) MCP server | Reads plus preview-first file service and NFS client changes and new storage pools, through a local login on the NAS |
 | An account-wide view of every console, site and device on a UI account | [Site Manager](apps/sitemanager/) MCP server | Read-only inventory, WAN health and SD-WAN status from Ubiquiti's cloud with one Site Manager API key |
 | A custom application, automation service, code-execution runtime, or MCP adapter | [`unifi-api-server`](apps/api/) | Your code controls call sequencing, data joins, resource limits, and approval flow |
 | Remote access for an MCP client | [Cloud Relay](packages/unifi-mcp-relay/) | Authenticated remote MCP routing without exposing the local servers directly |
@@ -91,7 +91,7 @@ adds one account-level cloud connection. Every API key with the `read` scope
 can then read the whole cloud account; see
 [Site Manager cloud connection](apps/api/README.md#site-manager-cloud-connection).
 It serves the nine InnerSpace reads and the 15 InnerSpace write actions for a controller that declares the `innerspace` product with a username and password, and never returns plan image bytes; see [InnerSpace console product](apps/api/README.md#innerspace-console-product).
-It serves the eighteen Drive reads and the four preview-first Drive writes for a NAS controller that declares the `drive` product with a username and password; see [UniFi Drive console product](apps/api/README.md#unifi-drive-console-product).
+It serves the eighteen Drive reads and the five preview-first Drive writes for a NAS controller that declares the `drive` product with a username and password; see [UniFi Drive console product](apps/api/README.md#unifi-drive-console-product).
 
 See [`apps/api/README.md`](apps/api/README.md) for quick-start and deployment patterns.
 
@@ -479,7 +479,7 @@ apps/
   access/           # UniFi Access MCP server (stable, 38 tools)
   sitemanager/      # UniFi Site Manager MCP server (beta, cloud, read-only, 9 tools)
   innerspace/       # UniFi InnerSpace MCP server (beta, console login, 24 tools: 9 reads, 15 writes)
-  drive/            # UniFi Drive MCP server (beta, NAS login, 22 tools)
+  drive/            # UniFi Drive MCP server (beta, NAS login, 23 tools)
   api/              # Independent REST + GraphQL API server (beta)
   worker/           # Cloudflare Worker gateway + npm CLI
 packages/

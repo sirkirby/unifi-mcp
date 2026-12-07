@@ -1,11 +1,12 @@
 # Permission System — Drive Server
 
-The Drive server has 22 domain tools: eighteen reads and four writes. The writes change who can reach the data on the NAS, never the data itself. There is no tool that erases a disk, creates or deletes a storage pool, or creates or deletes a shared drive.
+The Drive server has 23 domain tools: eighteen reads and five writes. Four writes change who can reach the data on the NAS, never the data itself. `drive_create_storage_pool` builds a pool from an unassigned disk, which Drive erases, and is annotated `destructiveHint: true`. There is no tool that deletes a storage pool or a shared drive, or touches a disk in a pool.
 
 | Tool | Policy category | Action |
 |---|---|---|
 | `drive_get_system_info` | `system` | read |
 | `drive_list_storage_pools`, `drive_get_storage_usage`, `drive_list_disks` | `storage` | read |
+| `drive_create_storage_pool` | `storage` | create |
 | `drive_list_shared_drives`, `drive_get_shared_drive` | `shared_drives` | read |
 | `drive_get_file_services`, `drive_get_smb_advanced_settings`, `drive_get_rsync_settings` | `file_services` | read |
 | `drive_set_file_service` | `file_services` | update |
@@ -28,6 +29,7 @@ Every write returns a preview (`"requires_confirmation": true`) unless it is cal
 - Turning NFS off keeps the NFS client list, so the clients can mount again when NFS comes back on. The Drive web app clears the list instead.
 - A client that matches every host (`*`, `0.0.0.0/0`, `::/0`) is allowed but warned about.
 - Async writes are faster, but writes the NAS acknowledged before a power loss can be lost.
+- Creating a storage pool erases its disk. The preview names the bay, serial, model and size of that disk, and the RAID level, protection and approximate capacity of the pool. A pool of one disk has no redundancy. When the account is not the console Owner, the preview says so: the Drive web app offers pool changes to the Owner only.
 
 Confirmed writes run one at a time per server process, in the order they arrive, and each one reads the result back. An NFS write re-reads Drive's client list just before writing and stops, with nothing written, if the list changed since the preview, for example after an edit in the Drive web app.
 
@@ -69,7 +71,7 @@ In `lazy` mode the server lists only its meta-tools, like the Network, Protect a
 UNIFI_DRIVE_READ_ONLY=true
 ```
 
-The four writes are refused; every read works.
+The five writes are refused; every read works.
 
 ### NFS changes need a human, file services are off-limits
 

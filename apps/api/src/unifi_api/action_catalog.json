@@ -756,6 +756,44 @@
       }
     },
     {
+      "name": "drive_create_storage_pool",
+      "product": "drive",
+      "category": "storage",
+      "permission_action": "create",
+      "read_only_hint": false,
+      "auth_method": "local_only",
+      "manager_attr": "storage_pool_manager",
+      "manager_method": "create_pool",
+      "input_schema": {
+        "properties": {
+          "raid_level": {
+            "description": "RAID level the pool is configured for (default raid5)",
+            "enum": [
+              "raid1",
+              "raid5",
+              "raid6",
+              "raid10"
+            ],
+            "type": "string"
+          },
+          "serial": {
+            "description": "Serial number of the disk in that bay (drive_list_disks)",
+            "type": "string"
+          },
+          "slot_id": {
+            "description": "Bay number of the disk as printed on the NAS, e.g. \"8\"",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot_id",
+          "serial"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "drive_get_disk_stats",
       "product": "drive",
       "category": "performance",

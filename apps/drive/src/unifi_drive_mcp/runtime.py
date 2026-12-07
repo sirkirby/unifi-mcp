@@ -26,6 +26,7 @@ from unifi_core.drive.managers.performance_manager import PerformanceManager
 from unifi_core.drive.managers.shared_drive_manager import SharedDriveManager
 from unifi_core.drive.managers.snapshot_manager import SnapshotManager
 from unifi_core.drive.managers.storage_manager import StorageManager
+from unifi_core.drive.managers.storage_pool_manager import StoragePoolManager
 from unifi_core.drive.managers.system_manager import DriveSystemManager
 from unifi_core.drive.managers.user_manager import DriveUserManager
 from unifi_core.exceptions import UniFiError
@@ -146,6 +147,11 @@ def get_storage_manager() -> StorageManager:
 
 
 @lru_cache
+def get_storage_pool_manager() -> StoragePoolManager:
+    return StoragePoolManager(get_connection_manager())
+
+
+@lru_cache
 def get_shared_drive_manager() -> SharedDriveManager:
     return SharedDriveManager(get_connection_manager())
 
@@ -201,6 +207,7 @@ server = get_server()
 connection_manager = get_connection_manager()
 system_manager = get_system_manager()
 storage_manager = get_storage_manager()
+storage_pool_manager = get_storage_pool_manager()
 shared_drive_manager = get_shared_drive_manager()
 file_service_manager = get_file_service_manager()
 log_manager = get_log_manager()
