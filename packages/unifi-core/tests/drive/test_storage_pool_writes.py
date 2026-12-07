@@ -10,8 +10,13 @@ from unifi_core.drive.managers.connection_manager import (
     DriveWriteOutcomeUnknown,
 )
 from unifi_core.drive.managers.storage_pool_manager import StoragePoolManager
-from unifi_core.drive.models.storage import StoragePoolCreateInput, approx_capacity_bytes, raid_protection_disks
-from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
+from unifi_core.drive.models.storage import (
+    PoolDiskAddInput,
+    StoragePoolCreateInput,
+    approx_capacity_bytes,
+    raid_protection_disks,
+)
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 
 from tests.drive import fixtures as fx
 from tests.drive.conftest import HOST, PASSWORD, USERNAME
@@ -339,3 +344,188 @@ def test_protection_follows_the_web_app(level, disks, protection):
 def test_capacity_counts_data_disks_at_the_smallest_size():
     assert approx_capacity_bytes("raid5", [12, 12, 10]) == 20
     assert approx_capacity_bytes("raid5", []) is None
+
+
+# --- add a disk to a pool -----------------------------------------------------
+
+POOL_2 = f"{POOLS}/{fx.SPARE_POOL_ID}"
+
+
+def _add(**overrides):
+    return PoolDiskAddInput(
+        **{"pool_id": fx.SPARE_POOL_ID, "slot_id": fx.SPARE_SLOT, "serial": fx.SPARE_SERIAL, **overrides}
+    )
+
+
+def _big_spare(**spare):
+    return fx.storage_with_spare(size=fx.BIG_DISK_SIZE, **spare)
+
+
+async def test_add_plan_describes_the_growth_and_sends_nothing(pools, console):
+    _script_reads(console, _big_spare())
+
+    plan = await pools.plan_add_disk(_add())
+
+    assert console.writes == []
+    assert plan.path == POOL_2
+    assert plan.body == {"assignDisks": [{"raidGroupId": fx.SPARE_RAID_GROUP_ID, "slotIds": ["8"]}]}
+    assert (plan.pool_number, plan.raid_level, plan.disks_before, plan.disks_after) == (2, "raid5", 6, 7)
+    assert (plan.protection_before, plan.protection_after) == (1, 1)
+    assert plan.approx_capacity_before == 5 * fx.BIG_DISK_SIZE
+    assert plan.approx_capacity_after == 6 * fx.BIG_DISK_SIZE
+    assert plan.disk.serial == fx.SPARE_SERIAL
+    assert any("erased" in warning for warning in plan.warnings)
+    assert not any("unused" in warning or "gains protection" in warning for warning in plan.warnings)
+
+
+async def test_adding_a_second_disk_to_a_one_disk_pool_gains_protection(pools, console):
+    _script_reads(console, fx.storage_with_spare(size=16000900661248))
+
+    plan = await pools.plan_add_disk(_add(pool_id=fx.POOL_ID))
+
+    assert (plan.protection_before, plan.protection_after) == (0, 1)
+    assert any("gains protection against 1 disk failure" in warning for warning in plan.warnings)
+
+
+async def test_a_larger_disk_is_accepted_with_a_warning(pools, console):
+    _script_reads(console, fx.storage_with_spare(size=16000900661248))
+
+    plan = await pools.plan_add_disk(_add())
+
+    assert any("stays unused" in warning for warning in plan.warnings)
+
+
+async def test_512n_joins_512e_disks(pools, console):
+    _script_reads(console, _big_spare(sectorFormat="512N"))
+
+    plan = await pools.plan_add_disk(_add())
+
+    assert plan.disk.sector_format == "512N"
+
+
+async def test_add_warns_when_the_account_is_not_the_owner(pools, console):
+    _script_reads(console, _big_spare(), owner=False)
+
+    plan = await pools.plan_add_disk(_add())
+
+    assert any("not the Owner" in warning for warning in plan.warnings)
+
+
+def _pool_2(storage, **changes):
+    storage["pools"][1].update(changes)
+    return storage
+
+
+def _two_groups(storage):
+    second = {**storage["pools"][1]["raidGroups"][0], "id": "22222222:33333333:44444444:55555555", "number": 2}
+    storage["pools"][1]["raidGroups"].append(second)
+    return storage
+
+
+@pytest.mark.parametrize(
+    ("storage", "request_changes", "error", "message"),
+    [
+        (fx.storage_with_spare(), {}, UniFiValidationError, "smaller than pool 2's smallest disk"),
+        (_big_spare(serial="OTHERSERIAL"), {}, UniFiValidationError, "holds the disk with serial"),
+        (_big_spare(), {"slot_id": "2", "serial": "FAKESERIAL2"}, UniFiValidationError, "belongs to a storage pool"),
+        (_big_spare(isGlobalHotSpare=True), {}, UniFiValidationError, "hot spare"),
+        (_big_spare(state="atRisk"), {}, UniFiValidationError, "not optimal"),
+        (_big_spare(type="SSD"), {}, UniFiValidationError, "is SSD; pool 2's disks are HDD"),
+        (_big_spare(sectorFormat="4KN"), {}, UniFiValidationError, "sector format 4KN"),
+        (
+            _big_spare(incompatibleReasons=["DISK_INCOMPATIBLE_REASON_LOWER_RPM"]),
+            {},
+            UniFiValidationError,
+            "incompatible: DISK_INCOMPATIBLE_REASON_LOWER_RPM",
+        ),
+        (_pool_2(_big_spare(), status="expanding"), {}, UniFiValidationError, "Pool 2 is 'expanding'"),
+        (_pool_2(_big_spare(), status="syncing"), {}, UniFiValidationError, "Pool 2 is 'syncing'"),
+        (_pool_2(_big_spare(), status="atRisk"), {}, UniFiValidationError, "Pool 2 is 'atRisk'"),
+        (_pool_2(_big_spare(), status="updating"), {}, UniFiValidationError, "pool 2 is updating"),
+        (_pool_2(_big_spare(), type="none"), {}, UniFiValidationError, "legacy pool"),
+        (
+            _pool_2(_big_spare(), dataScrubbing={"status": "inProgress"}),
+            {},
+            UniFiValidationError,
+            "being scrubbed",
+        ),
+        (
+            _big_spare(),
+            {"pool_id": "77777777-7777-4777-8777-777777777777"},
+            UniFiNotFoundError,
+            "Storage pool",
+        ),
+        (_big_spare(), {"raid_group_id": "00000000:00000000:00000000:00000000"}, UniFiNotFoundError, "RAID group"),
+        (_two_groups(_big_spare()), {}, UniFiValidationError, "has 2 RAID groups"),
+    ],
+)
+async def test_add_plan_refusals(pools, console, storage, request_changes, error, message):
+    _script_reads(console, storage)
+
+    with pytest.raises(error, match=message):
+        await pools.plan_add_disk(_add(**request_changes))
+
+    assert console.writes == []
+
+
+async def test_raid10_takes_disks_in_pairs(pools, console):
+    storage = _pool_2(_big_spare(), preferLevel="raid10")
+    storage["pools"][1]["raidGroups"][0]["configLevel"] = "raid10"
+    _script_reads(console, storage)
+
+    with pytest.raises(UniFiValidationError, match="pairs"):
+        await pools.plan_add_disk(_add())
+
+
+async def test_a_named_raid_group_is_used(pools, console):
+    _script_reads(console, _two_groups(_big_spare()))
+
+    plan = await pools.plan_add_disk(_add(raid_group_id=fx.SPARE_RAID_GROUP_ID))
+
+    assert plan.raid_group_id == fx.SPARE_RAID_GROUP_ID
+
+
+@pytest.mark.parametrize("pool_id", ["pool-2", "../storage", fx.SPARE_POOL_ID + "/x", ""])
+def test_add_refuses_a_bad_pool_id_before_any_request(pool_id):
+    with pytest.raises(ValidationError):
+        _add(pool_id=pool_id)
+
+
+async def test_add_plans_again_patches_once_and_reads_the_disk_back(pools, console):
+    console.reply("GET", USERS_ME, fx.users_me(owner=True), always=True)
+    console.reply("GET", STORAGE, _big_spare())  # plan
+    console.reply("GET", STORAGE, _big_spare())  # first read-back: not in the pool yet
+    joined = _pool_2(
+        _big_spare(poolId=fx.SPARE_POOL_ID, raidGroupId=fx.SPARE_RAID_GROUP_ID, state="expanding"),
+        status="expanding",
+    )
+    console.reply("GET", STORAGE, joined)
+    console.reply("PATCH", POOL_2, {}, always=True)
+
+    plan, result = await pools.add_disk(_add())
+
+    (patch,) = console.calls("PATCH", POOL_2)
+    assert patch.body == {"assignDisks": [{"raidGroupId": fx.SPARE_RAID_GROUP_ID, "slotIds": ["8"]}]}
+    assert result.verified is True
+    assert result.pool is not None and result.pool.status == "expanding"
+    assert result.disk is not None and result.disk.pool_id == fx.SPARE_POOL_ID
+    assert plan.disks_after == 7
+
+
+async def test_add_that_never_shows_up_is_reported_unverified(pools, console):
+    _script_reads(console, _big_spare())
+    console.reply("PATCH", POOL_2, {}, always=True)
+
+    _, result = await pools.add_disk(_add())
+
+    assert result.verified is False and result.pool is not None and result.pool.status == "fullyOperational"
+    assert len(console.calls("GET", STORAGE)) == 1 + 3
+
+
+async def test_add_refused_by_the_plan_sends_nothing(pools, console):
+    _script_reads(console)
+
+    with pytest.raises(UniFiValidationError):
+        await pools.add_disk(_add())
+
+    assert console.writes == []
