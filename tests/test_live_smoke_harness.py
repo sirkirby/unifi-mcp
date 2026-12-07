@@ -2025,7 +2025,7 @@ def test_drive_safe_phase_reads_everything_and_only_previews_writes():
     domain_reads = {
         name for name, tool in manifest.items() if tool.get("permission_category") and name not in dict(writes)
     }
-    destructive = {"drive_remove_nfs_connection", "drive_create_storage_pool"}
+    destructive = {"drive_remove_nfs_connection", "drive_create_storage_pool", "drive_add_disk_to_storage_pool"}
     assert domain_reads - destructive <= {name for name, _args in calls}
     assert not [r for r in runner.report.records if r.status in {"failed", "exception"}]
     # Removing a client and erasing a disk are destructive: never previewed unattended, only listed for approval.

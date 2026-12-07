@@ -1961,6 +1961,14 @@ def _translate_drive_create_pool(args: dict[str, Any]) -> tuple[tuple[Any, ...],
     return (), {"request": StoragePoolCreateInput(**fields)}
 
 
+def _translate_drive_add_disk(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Validate the pool, bay, serial and RAID group as the Drive MCP tool does, into the manager's request."""
+    from unifi_core.drive.models.storage import PoolDiskAddInput
+
+    fields = {key: args[key] for key in ("pool_id", "slot_id", "serial", "raid_group_id") if key in args}
+    return (), {"request": PoolDiskAddInput(**fields)}
+
+
 def _translate_drive_list_logs(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Validate the filters into the manager's log query, as the Drive MCP tool does."""
     from unifi_core.drive.models.logs import DriveLogQuery
@@ -1983,6 +1991,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     ),
     # Drive storage pool writes erase a disk; the preview echoes the caller's request.
     "drive_create_storage_pool": _spec(_translate_drive_create_pool, "request", preserve_public_preview=True),
+    "drive_add_disk_to_storage_pool": _spec(_translate_drive_add_disk, "request", preserve_public_preview=True),
     "sitemanager_list_hosts": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_sites": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_devices": _spec(

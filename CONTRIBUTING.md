@@ -233,8 +233,8 @@ not yet listed there needs a live test on the console first: open an issue.
 
 UniFi Drive has no published API, and the NAS is its own console with its own
 `UNIFI_DRIVE_*` login. No tool deletes a pool or shared drive or touches a disk
-in a pool. A write that erases a disk (building a pool from an unassigned disk)
-names it by bay and by the serial expected in it, refuses any disk in a pool,
+in a pool. A write that erases a disk (building a pool from an unassigned disk,
+or adding one to a pool) names it by bay and by the serial expected in it, refuses any disk in a pool,
 and is annotated `destructiveHint=True`.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/drive/managers/`, with tests in `packages/unifi-core/tests/drive/`

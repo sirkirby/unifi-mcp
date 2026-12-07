@@ -37,9 +37,10 @@ WRITE_TOOLS = {
     "drive_update_nfs_connection",
     "drive_remove_nfs_connection",
     "drive_create_storage_pool",
+    "drive_add_disk_to_storage_pool",
 }
 # Write tools that erase or remove something.
-DESTRUCTIVE_TOOLS = {"drive_remove_nfs_connection", "drive_create_storage_pool"}
+DESTRUCTIVE_TOOLS = {"drive_remove_nfs_connection", "drive_create_storage_pool", "drive_add_disk_to_storage_pool"}
 
 
 def test_test_session_runs_unconfigured():

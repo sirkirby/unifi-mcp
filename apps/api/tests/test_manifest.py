@@ -65,7 +65,7 @@ def test_invalid_auth_requirement_fails_catalog_loading(monkeypatch, requirement
 def test_real_packaged_catalog_has_all_product_sentinels() -> None:
     registry = ManifestRegistry.load()
 
-    assert len(registry) == 356
+    assert len(registry) == 357
     assert registry.has("unifi_list_clients")
     assert registry.has("protect_list_cameras")
     assert registry.has("access_list_doors")
@@ -290,6 +290,7 @@ DRIVE_WRITES = {
     "drive_update_nfs_connection": ("nfs_connection", "update", "file_service_manager", "update_nfs_connection"),
     "drive_remove_nfs_connection": ("nfs_connection", "delete", "file_service_manager", "remove_nfs_connection"),
     "drive_create_storage_pool": ("storage", "create", "storage_pool_manager", "create_pool"),
+    "drive_add_disk_to_storage_pool": ("storage", "update", "storage_pool_manager", "add_disk"),
 }
 
 

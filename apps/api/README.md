@@ -478,7 +478,7 @@ MAC addresses, serial numbers and plan geometry are not redacted.
 
 ## UniFi Drive console product
 
-The API server serves the eighteen reads and the five preview-first writes of the
+The API server serves the eighteen reads and the six preview-first writes of the
 [Drive MCP server](../drive/) for a controller that declares the `drive`
 product. A UNAS is its own UniFi OS console, so its controller record points
 at the NAS, not the gateway. It reads and writes the NAS's UniFi Drive
@@ -579,13 +579,14 @@ curl -s http://localhost:8080/v1/graphql \
 
 ### Changing file services, NFS clients and storage pools
 
-The five writes are catalog actions and need the `write` scope:
+The six writes are catalog actions and need the `write` scope:
 `drive_set_file_service` (SMB, NFS or Time Machine on or off),
 `drive_add_nfs_connection`, `drive_update_nfs_connection`,
-`drive_remove_nfs_connection` and `drive_create_storage_pool`, which builds a
-pool from an unassigned disk and **erases that disk**. Their arguments are the
-MCP tools' arguments; the request-only preview does not show which disk would
-be erased, so preview pool creation with the MCP tool.
+`drive_remove_nfs_connection`, and `drive_create_storage_pool` and
+`drive_add_disk_to_storage_pool`, which build or grow a pool from an unassigned
+disk and **erase that disk**. Their arguments are the MCP tools' arguments; the
+request-only preview does not show which disk would be erased, so preview the
+pool writes with the MCP tools.
 
 What a toggle does beyond the service you name, which the request-only preview
 does not show:
@@ -606,7 +607,7 @@ does not show:
   manager call, then reads it back. The result is the MCP tool's data:
   `{"service", "enabled", "changed"}` for a toggle, `{"connection": ...}` for an
   added or updated client, `{"removed": "<client>"}` for a removal and
-  `{"verified", "pool", "disk"}` for a new storage pool. A toggle that changes
+  `{"verified", "pool", "disk"}` for a new or grown storage pool. A toggle that changes
   nothing sends nothing and answers `changed: false`.
 - A write stopped before its change was sent answers `success: false` with
   `mutation_applied: false`: nothing changed. A change that was sent and never

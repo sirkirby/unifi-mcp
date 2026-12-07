@@ -262,12 +262,10 @@ SPARE_SERIAL = "SYNTHETIC-SERIAL-2"
 NEW_POOL_ID = "66666666-6666-4666-8666-666666666666"
 
 
-def storage_with_spare() -> dict[str, Any]:
-    """The storage above with an unassigned 10 TB disk in bay 2."""
+def storage_with_spare(size: int = 10000831348736) -> dict[str, Any]:
+    """The storage above with an unassigned disk (10 TB unless ``size`` says otherwise) in bay 2."""
     storage = copy.deepcopy(STORAGE)
-    storage["disks"][1] = _slot(
-        "2", type="HDD", state="optimal", model="Synthetic HDD", size=10000831348736, serial=SPARE_SERIAL
-    )
+    storage["disks"][1] = _slot("2", type="HDD", state="optimal", model="Synthetic HDD", size=size, serial=SPARE_SERIAL)
     return storage
 
 
@@ -446,6 +444,9 @@ class FakeDrive:
         if (method, path) == ("POST", STORAGE_POOLS):
             self._create_pool(json_body)
             return 200, {}, {}
+        if method == "PATCH" and path.startswith(f"{STORAGE_POOLS}/"):
+            self._assign_disks(path.rsplit("/", 1)[1], json_body)
+            return 200, {}, {}
         if (method, path) == ("GET", f"{V2}/drives"):
             return 200, {}, copy.deepcopy(DRIVES)
         if method == "GET" and path.startswith(f"{V2}/drives/"):
@@ -493,6 +494,16 @@ class FakeDrive:
         self.storage["pools"].append(
             {"number": number, "id": NEW_POOL_ID, "status": "creating", "preferLevel": body["preferLevel"]}
         )
+
+    def _assign_disks(self, pool_id: str, body: dict[str, Any]) -> None:
+        """Put the request's bays into the pool's RAID group; the pool starts expanding."""
+        for assignment in body["assignDisks"]:
+            for disk in self.storage["disks"]:
+                if disk["slotId"] in assignment["slotIds"]:
+                    disk.update(poolId=pool_id, raidGroupId=assignment["raidGroupId"])
+        for pool in self.storage["pools"]:
+            if pool["id"] == pool_id:
+                pool["status"] = "expanding"
 
     def _read(self, path: str) -> tuple[int, dict[str, str], Any] | None:
         """The read-only endpoints; ``path`` may carry a query string."""

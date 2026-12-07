@@ -724,6 +724,43 @@
       }
     },
     {
+      "name": "drive_add_disk_to_storage_pool",
+      "product": "drive",
+      "category": "storage",
+      "permission_action": "update",
+      "read_only_hint": false,
+      "auth_method": "local_only",
+      "manager_attr": "storage_pool_manager",
+      "manager_method": "add_disk",
+      "input_schema": {
+        "properties": {
+          "pool_id": {
+            "description": "Storage pool id (drive_list_storage_pools)",
+            "type": "string"
+          },
+          "raid_group_id": {
+            "description": "RAID group to add the disk to; only needed when the pool has several",
+            "type": "string"
+          },
+          "serial": {
+            "description": "Serial number of the disk in that bay (drive_list_disks)",
+            "type": "string"
+          },
+          "slot_id": {
+            "description": "Bay number of the disk as printed on the NAS, e.g. \"8\"",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pool_id",
+          "slot_id",
+          "serial"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "drive_add_nfs_connection",
       "product": "drive",
       "category": "nfs_connection",

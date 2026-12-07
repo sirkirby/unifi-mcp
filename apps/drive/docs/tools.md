@@ -1,6 +1,6 @@
 # UniFi Drive MCP tools
 
-The Drive server has 23 domain tools: eighteen reads and five writes that preview first. The six shared meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
+The Drive server has 24 domain tools: eighteen reads and six writes that preview first. The six shared meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
 
 Every tool returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`. Write tools return a preview (`"requires_confirmation": true`) unless called with `confirm=true`, or the server runs in bypass mode.
 
@@ -49,6 +49,22 @@ The call is refused, with nothing sent, when the bay is empty or holds a disk wi
 The preview's `will_create` has the `pool_number` the pool will get, the `raid_level`, the disk it `erases` (`slot_id`, `serial`, `model`, `type`, `size_bytes`, `sector_format`), `protection_disks` and `approx_capacity_bytes` (data disks times the smallest disk, before filesystem overhead), and the exact `request`. A pool of one disk has no redundancy until disks are added; Drive shows it as `noDataProtectionYet`. The Drive web app offers pool changes to the console Owner only, so the preview warns when the account is not the Owner.
 
 A confirmed call plans again from fresh state, sends the request once and reads the storage list back for a few seconds. Drive creates the pool in the background, so the pool it returns is usually `creating` or `formatting`. `data` has `verified` (the disk shows up in a new pool), `pool` and `disk`; when the disk is not in a pool yet, `verified` is `false` and `note` says to check again.
+
+### `drive_add_disk_to_storage_pool`
+
+Adds one unassigned disk to a pool's RAID group. **Drive erases the disk.** It sends what the Drive web app's pool editor sends: `PATCH /proxy/drive/api/v2/storage/pools/{pool_id}` with `{"assignDisks": [{"raidGroupId": <raid_group_id>, "slotIds": [<slot_id>]}]}`.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `pool_id` | | Storage pool id from `drive_list_storage_pools` |
+| `slot_id` | | Bay number as printed on the NAS, from `drive_list_disks` |
+| `serial` | | Serial number of the disk expected in that bay, from `drive_list_disks` |
+| `raid_group_id` | | RAID group to add the disk to; only needed when the pool has more than one |
+| `confirm` | `false` | `true` erases the disk and adds it to the pool |
+
+It refuses everything `drive_create_storage_pool` refuses about the disk and about a busy NAS, and also a pool that is not idle (`fullyOperational` or `noDataProtectionYet`), a legacy pool, a pool being scrubbed, a disk smaller than the RAID group's smallest disk (Drive's "smaller drive" refusal), of another type or sector format (`512N` and `512E` count as one), a disk Drive lists `incompatible_reasons` for, and a `raid10` group that would be left with an odd number of disks.
+
+The preview's `current` and `proposed` give the disk count, `protection_disks` and `approx_capacity_bytes` before and after, next to the `pool_status`, `raid_level`, `raid_group_id`, the disk it `erases` and the exact `request`. Adding a second disk to a one-disk pool gives it protection against one disk failure; a disk larger than the group's smallest disk is used only up to that size. Drive rebuilds the pool in the background, which can take many hours, and the pool shows as `expanding` or `syncing` meanwhile. The confirmed answer has the same shape as `drive_create_storage_pool`'s.
 
 ## Shared drives
 
