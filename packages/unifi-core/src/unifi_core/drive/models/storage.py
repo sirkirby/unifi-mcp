@@ -1,7 +1,7 @@
 """Storage pools, RAID groups and disk slots from ``GET /proxy/drive/api/v2/storage``, and pool usage.
 
-Also the input of the storage pool writes (:class:`StoragePoolCreateInput`)
-and the description of the disk such a write erases (:class:`DiskToErase`).
+Also the input of the storage pool writes (:class:`StoragePoolCreateInput`,
+:class:`PoolDiskAddInput`) and the description of the disk such a write erases (:class:`DiskToErase`).
 A write names its disk by bay *and* by the serial number expected in that bay,
 so a mistyped bay number is refused instead of erasing another disk.
 """
@@ -267,6 +267,33 @@ class StoragePoolCreateInput(BaseModel):
             "RAID level the pool is configured for. A pool smaller than the level needs runs without it until "
             "disks are added (one disk: no redundancy)."
         ),
+    )
+
+    _slot_id = field_validator("slot_id", mode="before")(_slot)
+    _serial_value = field_validator("serial", mode="before")(_serial)
+
+
+class PoolDiskAddInput(BaseModel):
+    """Input: an unassigned disk to add to an existing storage pool's RAID group, which Drive erases."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pool_id: str = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        description="Storage pool id (drive_list_storage_pools)",
+    )
+    slot_id: str = Field(
+        pattern=r"^[1-9][0-9]{0,2}$", description="Bay number of the disk, as printed on the NAS (drive_list_disks)"
+    )
+    serial: str = Field(
+        min_length=1,
+        max_length=64,
+        description="Serial number of the disk expected in that bay; the write is refused if the bay holds another",
+    )
+    raid_group_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9A-Za-z:_-]{1,64}$",
+        description="RAID group to add the disk to; may be left out when the pool has one RAID group",
     )
 
     _slot_id = field_validator("slot_id", mode="before")(_slot)

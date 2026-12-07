@@ -1,10 +1,15 @@
-"""Storage pool writes: building a pool from an unassigned disk, which Drive erases.
+"""Storage pool writes: building a pool from an unassigned disk, or adding one to a pool. Drive erases the disk.
 
-The request is the one the Drive web app's pool editor sends:
-``POST /proxy/drive/api/v2/storage/pools`` with ``{"preferLevel": <level>,
-"raidGroups": [{"isSSDCache": false, "slotIds": [<bay>]}], "isForce": true}``.
-Drive answers before the pool exists; it then shows the pool as ``creating``
-or ``formatting`` until it is ready.
+The requests are the ones the Drive web app's pool editor sends:
+
+* create: ``POST /proxy/drive/api/v2/storage/pools`` with
+  ``{"preferLevel": <level>, "raidGroups": [{"isSSDCache": false,
+  "slotIds": [<bay>]}], "isForce": true}``;
+* add a disk: ``PATCH /proxy/drive/api/v2/storage/pools/<pool id>`` with
+  ``{"assignDisks": [{"raidGroupId": <group id>, "slotIds": [<bay>]}]}``.
+
+Drive answers before the work is done; it then shows the pool as
+``creating``/``formatting`` or ``expanding``/``syncing`` until it is.
 
 Writes follow the preview-then-confirm split: ``plan_*`` only reads and
 returns what would happen; the confirmed method plans again from fresh state
@@ -16,8 +21,12 @@ before anything is sent, when:
 * the disk is not ``optimal``, or Drive flags it at risk;
 * any pool is creating, formatting, mounting, removing or updating (the
   web app blocks every storage change then);
-* the NAS does not offer the RAID level for new pools, or does not allow more
-  than one pool.
+* create: the NAS does not offer the RAID level for new pools, or does not
+  allow more than one pool;
+* add a disk: the pool is not idle (``fullyOperational`` or
+  ``noDataProtectionYet``), the disk is smaller than the RAID group's
+  smallest disk, of another type or sector format, or Drive lists a reason
+  it is incompatible.
 
 The account needs to be allowed to change storage. The web app offers these
 changes to the console Owner only; a plan says so in a warning when the
@@ -32,6 +41,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,6 +54,7 @@ from unifi_core.drive.models._coerce import as_dict, as_list, flag, strings, tex
 from unifi_core.drive.models.storage import (
     DiskSlot,
     DiskToErase,
+    PoolDiskAddInput,
     StoragePool,
     StoragePoolCreateInput,
     approx_capacity_bytes,
@@ -52,12 +63,15 @@ from unifi_core.drive.models.storage import (
     raid_protection_disks,
     storage_pool_from_api,
 )
-from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
 #: While any pool is in one of these, the Drive web app blocks every storage change.
 BUSY_POOL_STATUSES = frozenset({"creating", "formatting", "mounting", "removing", "updating"})
+#: Pool statuses in which Drive takes another disk.
+EXPANDABLE_POOL_STATUSES = frozenset({"fullyOperational", "noDataProtectionYet"})
 
 _OWNER_WARNING = (
     "The Drive web app offers storage pool changes to the console Owner only, and this account is not the Owner. "
@@ -115,8 +129,40 @@ class PoolWriteResult:
         return data
 
 
+@dataclass(frozen=True)
+class PoolDiskAddPlan:
+    """A planned disk addition to one RAID group of a pool, and the exact request that makes it."""
+
+    pool_id: str
+    pool_number: int | None
+    pool_status: str | None
+    raid_group_id: str
+    raid_level: str | None
+    disk: DiskToErase
+    disks_before: int
+    disks_after: int
+    protection_before: int | None
+    protection_after: int | None
+    approx_capacity_before: int | None
+    approx_capacity_after: int | None
+    body: dict[str, Any]
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def path(self) -> str:
+        return drive_path(2, "storage", "pools", object_id(self.pool_id, "storage pool"))
+
+
 def _serials_match(found: Any, expected: str) -> bool:
     return isinstance(found, str) and found.strip() == expected
+
+
+def _sector_format(value: Any) -> str | None:
+    # The web app treats 512N and 512E as one format.
+    if not isinstance(value, str) or not value.strip():
+        return None
+    upper = value.strip().upper()
+    return "512" if upper in ("512N", "512E") else upper
 
 
 def find_bay(raw_storage: dict[str, Any], slot_id: str) -> dict[str, Any]:
@@ -308,8 +354,31 @@ class StoragePoolManager:
         return await self._read_back(plan)
 
     async def _read_back(self, plan: PoolCreatePlan) -> PoolWriteResult:
-        disk: dict[str, Any] = {}
+        pools, disk, found = await self._poll_disk(
+            plan.disk, lambda pool_id: bool(pool_id) and pool_id not in plan.existing_pool_ids
+        )
+        if found:
+            pool = next((pool for pool in pools if pool.get("id") == disk.get("poolId")), None)
+            return PoolWriteResult(
+                pool=storage_pool_from_api(pool) if pool else None, disk=disk_slot_from_api(disk), verified=True
+            )
+        new_pools = [pool for pool in pools if str(pool.get("id")) not in plan.existing_pool_ids]
+        return PoolWriteResult(
+            pool=storage_pool_from_api(new_pools[0]) if len(new_pools) == 1 else None,
+            disk=disk_slot_from_api(disk) if disk else None,
+            verified=False,
+        )
+
+    async def _poll_disk(
+        self, target: DiskToErase, joined: Callable[[str | None], bool]
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
+        """Read the storage list until the written disk's pool id satisfies ``joined``, or the reads run out.
+
+        Returns the last read's pools, the disk as last read (``{}`` when its
+        bay no longer holds it) and whether ``joined`` was met.
+        """
         pools: list[dict[str, Any]] = []
+        disk: dict[str, Any] = {}
         for attempt in range(self._readback_attempts):
             if attempt:
                 await asyncio.sleep(self._readback_interval)
@@ -320,22 +389,147 @@ class StoragePoolManager:
                     bay
                     for bay in as_list(raw.get("disks"))
                     if isinstance(bay, dict)
-                    and str(bay.get("slotId")) == plan.disk.slot_id
-                    and _serials_match(bay.get("serial"), plan.disk.serial)
+                    and str(bay.get("slotId")) == target.slot_id
+                    and _serials_match(bay.get("serial"), target.serial)
                 ),
                 {},
             )
-            pool_id = text(disk.get("poolId"))
-            if pool_id and pool_id not in plan.existing_pool_ids:
-                pool = next((pool for pool in pools if pool.get("id") == pool_id), None)
-                return PoolWriteResult(
-                    pool=storage_pool_from_api(pool) if pool else None,
-                    disk=disk_slot_from_api(disk),
-                    verified=True,
-                )
-        new_pools = [pool for pool in pools if str(pool.get("id")) not in plan.existing_pool_ids]
+            if joined(text(disk.get("poolId"))):
+                return pools, disk, True
+        return pools, disk, False
+
+    # ------------------------------------------------------------------
+    # Add a disk to a pool
+    # ------------------------------------------------------------------
+
+    async def plan_add_disk(self, request: PoolDiskAddInput) -> PoolDiskAddPlan:
+        """Read the NAS and return the disk addition the write would make, or refuse. Sends nothing."""
+        raw = await self._read_storage()
+        check_storage_idle(raw)
+        pools = [pool for pool in as_list(raw.get("pools")) if isinstance(pool, dict)]
+        pool = next((pool for pool in pools if pool.get("id") == request.pool_id), None)
+        if pool is None:
+            raise UniFiNotFoundError("Storage pool", request.pool_id)
+        number = pool.get("number")
+        label = f"Pool {number}" if number is not None else "The pool"
+        status = pool.get("status")
+        if status not in EXPANDABLE_POOL_STATUSES:
+            raise UniFiValidationError(
+                f"{label} is {status!r}. UniFi Drive adds a disk only to an idle pool "
+                "(fullyOperational or noDataProtectionYet)."
+            )
+        if pool.get("type") == "none":
+            raise UniFiValidationError(f"{label} is a legacy pool; UniFi Drive adds no disks to it.")
+        if pool.get("initializingStatus") not in (None, "successful"):
+            raise UniFiValidationError(f"{label} has not finished initializing.")
+        scrubbing = as_dict(pool.get("dataScrubbing")).get("status")
+        if scrubbing not in (None, "idle"):
+            raise UniFiValidationError(f"{label} is being scrubbed ({scrubbing}); wait for it to finish.")
+        groups = [
+            group
+            for group in as_list(pool.get("raidGroups"))
+            if isinstance(group, dict) and group.get("isSSDCache") is not True
+        ]
+        if request.raid_group_id is not None:
+            group = next((group for group in groups if group.get("id") == request.raid_group_id), None)
+            if group is None:
+                raise UniFiNotFoundError("RAID group", request.raid_group_id)
+        elif len(groups) == 1:
+            group = groups[0]
+        else:
+            ids = ", ".join(str(group.get("id")) for group in groups) or "none"
+            raise UniFiValidationError(f"{label} has {len(groups)} RAID groups ({ids}); pass raid_group_id.")
+        if group.get("remnantReason"):
+            raise UniFiValidationError(
+                f"The RAID group is a leftover of a failed {group.get('remnantReason')}; "
+                "remove it in the Drive web app."
+            )
+        group_id = str(group.get("id"))
+
+        disk_raw = check_unassigned_disk(raw, request.slot_id, request.serial)
+        disk = disk_to_erase_from_api(disk_raw)
+        members = [
+            bay
+            for bay in as_list(raw.get("disks"))
+            if isinstance(bay, dict) and bay.get("poolId") == request.pool_id and bay.get("raidGroupId") == group_id
+        ]
+        sizes = [bay.get("size") for bay in members]
+        if not members or not all(isinstance(size, int) and size > 0 for size in sizes):
+            raise UniFiMalformedResponseError(f"UniFi Drive lists no readable disks in {label.lower()}'s RAID group.")
+        smallest = min(sizes)
+        types = {bay.get("type") for bay in members}
+        if types != {disk.type}:
+            raise UniFiValidationError(
+                f"The disk in drive bay {disk.slot_id} is {disk.type}; {label.lower()}'s disks are "
+                f"{', '.join(sorted(str(kind) for kind in types))}."
+            )
+        formats = {_sector_format(bay.get("sectorFormat")) for bay in members} - {None}
+        if formats and _sector_format(disk.sector_format) not in formats:
+            raise UniFiValidationError(
+                f"The disk in drive bay {disk.slot_id} uses sector format {disk.sector_format}, which does not match "
+                f"{label.lower()}'s disks."
+            )
+        if disk.size_bytes < smallest:
+            raise UniFiValidationError(
+                f"The disk in drive bay {disk.slot_id} ({disk.size_bytes} bytes) is smaller than {label.lower()}'s "
+                f"smallest disk ({smallest} bytes). UniFi Drive refuses a smaller drive."
+            )
+        reasons = strings(disk_raw.get("incompatibleReasons"))
+        if reasons:
+            raise UniFiValidationError(
+                f"UniFi Drive lists the disk in drive bay {disk.slot_id} as incompatible: {', '.join(reasons)}."
+            )
+        level = text(group.get("configLevel")) or text(pool.get("preferLevel"))
+        before, after = len(members), len(members) + 1
+        if level == "raid10" and after % 2:
+            raise UniFiValidationError("raid10 takes disks in pairs; adding one disk would leave an odd count.")
+
+        protection_before = raid_protection_disks(level or "", before)
+        protection_after = raid_protection_disks(level or "", after)
+        warnings = [
+            f"Every byte on the disk in drive bay {disk.slot_id} (serial {disk.serial}) is erased.",
+            f"Drive rebuilds {label.lower()} in the background, which can take many hours; the pool stays usable "
+            "and shows as expanding or syncing until it finishes.",
+        ]
+        if disk.size_bytes > smallest:
+            warnings.append(
+                f"The RAID group uses {smallest} bytes of each disk, so part of the new disk ({disk.size_bytes} "
+                "bytes) stays unused."
+            )
+        if protection_before == 0 and protection_after:
+            warnings.append(f"{label} gains protection against {protection_after} disk failure(s).")
+        warnings += await self._owner_warning()
+        return PoolDiskAddPlan(
+            pool_id=request.pool_id,
+            pool_number=number if isinstance(number, int) else None,
+            pool_status=text(status),
+            raid_group_id=group_id,
+            raid_level=level,
+            disk=disk,
+            disks_before=before,
+            disks_after=after,
+            protection_before=protection_before,
+            protection_after=protection_after,
+            approx_capacity_before=approx_capacity_bytes(level or "", sizes),
+            approx_capacity_after=approx_capacity_bytes(level or "", [*sizes, disk.size_bytes]),
+            body={"assignDisks": [{"raidGroupId": group_id, "slotIds": [disk.slot_id]}]},
+            warnings=warnings,
+        )
+
+    async def add_disk(self, request: PoolDiskAddInput) -> tuple[PoolDiskAddPlan, PoolWriteResult]:
+        """Plan from fresh state, send the write and read the NAS back."""
+        async with reads_before_a_change("Add disk to storage pool"):
+            plan = await self.plan_add_disk(request)
+        return plan, await self.apply_add_disk(plan)
+
+    async def apply_add_disk(self, plan: PoolDiskAddPlan) -> PoolWriteResult:
+        """Send the planned write, then read the storage list back until the disk shows up in the pool."""
+        logger.info("[drive-storage] Adding a disk to storage pool %s.", plan.pool_number)
+        await self._connection.patch(plan.path, plan.body)
+        pools, disk, found = await self._poll_disk(plan.disk, lambda pool_id: pool_id == plan.pool_id)
+        pool = next((pool for pool in pools if pool.get("id") == plan.pool_id), None)
         return PoolWriteResult(
-            pool=storage_pool_from_api(new_pools[0]) if len(new_pools) == 1 else None,
+            pool=storage_pool_from_api(pool) if pool else None,
             disk=disk_slot_from_api(disk) if disk else None,
-            verified=False,
+            verified=found,
         )
