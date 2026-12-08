@@ -168,7 +168,7 @@ RISK_CLASSES: dict[str, str] = {
     "unifi_delete_wlan": "none",
     "unifi_force_provision_device": "none",
     "unifi_force_reconnect_client": "none",
-    "unifi_forget_client": "none",
+    "unifi_forget_client": "erases_data",
     "unifi_locate_device": "none",
     "unifi_power_cycle_port": "none",
     "unifi_reboot_device": "none",

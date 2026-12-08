@@ -81,9 +81,11 @@ as `risk`, and for a data-erasing tool the variables that enable it as `destruct
 | Tool | Category | Enable with |
 |------|----------|-------------|
 | `unifi_delete_backup` | `system` | `UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE` or `UNIFI_POLICY_NETWORK_DESTRUCTIVE` |
+| `unifi_forget_client` | `clients` | `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE` or `UNIFI_POLICY_NETWORK_DESTRUCTIVE` |
 
-These tools are **off by default**. They need their action gate (here
-`UNIFI_POLICY_NETWORK_SYSTEM_DELETE`, allowed when unset) *and* the destructive gate,
+These tools are **off by default**. They need their action gate
+(`UNIFI_POLICY_NETWORK_SYSTEM_DELETE` for a backup, `UNIFI_POLICY_NETWORK_CLIENTS_UPDATE`
+for forgetting a client, allowed when unset) *and* the destructive gate,
 which denies unless one of its variables is `true`. The category variable wins over
 the server one. There is no global `UNIFI_POLICY_DESTRUCTIVE`, `UNIFI_POLICY_NETWORK_DELETE=true`
 never enables it, and read-only mode still wins. When the gate is closed both the
@@ -99,6 +101,9 @@ index entry lists the gate's variables in `destructive_gate`
 
 **Upgrading:** `unifi_delete_backup` worked with the `system` delete gate alone before
 this release. To keep deleting backups, set `UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true`.
+`unifi_forget_client`, which deletes a client's name, notes, fixed IP settings and
+historical stats, worked with the `clients` update gate alone. To keep forgetting
+clients, set `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true`.
 
 ### Tools that can cut a device off (`reachability`)
 

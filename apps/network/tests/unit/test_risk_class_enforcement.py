@@ -26,7 +26,7 @@ RISK_APP = RiskApp(
 
 
 def test_the_manifest_classifies_the_expected_risk_tools():
-    assert [entry["name"] for entry in RISK_APP.erasing_tools] == ["unifi_delete_backup"]
+    assert [entry["name"] for entry in RISK_APP.erasing_tools] == ["unifi_delete_backup", "unifi_forget_client"]
     assert {entry["name"] for entry in RISK_APP.risk_tools if entry["risk"] == "reachability"} == {
         "unifi_configure_port_aggregation",
         "unifi_configure_port_mirror",

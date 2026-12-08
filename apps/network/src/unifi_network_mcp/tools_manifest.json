@@ -7049,10 +7049,14 @@
       },
       "auth_method": "local_only",
       "description": "Remove/forget a client from the controller's known client history by MAC address. This permanently deletes the client record including its name, notes, fixed IP settings, and historical stats. The client will reappear as a new unknown device if it reconnects. Only known clients (with a user-table record) can be forgotten; a client that appears only in historical statistics returns an error and nothing is removed.",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ],
       "name": "unifi_forget_client",
       "permission_action": "update",
       "permission_category": "clients",
-      "risk": "none",
+      "risk": "erases_data",
       "schema": {
         "input": {
           "properties": {
@@ -7062,6 +7066,10 @@
             },
             "mac_address": {
               "description": "MAC address of the client to forget, in format AA:BB:CC:DD:EE:FF (from unifi_list_clients)",
+              "type": "string"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
               "type": "string"
             }
           },
