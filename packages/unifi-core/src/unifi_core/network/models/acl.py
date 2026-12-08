@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
 
-from unifi_core.mac import normalize_mac, normalize_mac_list
+from unifi_core.mac import canonical_mac, normalize_mac, normalize_mac_list
 
 # A MAC netmask is the number of leading bits that must match (the UI's
 # optional "Netmask" dropdown — e.g. 24 = vendor OUI, 48 = the complete MAC).
@@ -377,3 +377,75 @@ UPDATE_FIELD_MAP: Dict[str, str] = {
 }
 
 MAC_TRANSLATED_FIELDS = frozenset({"source_macs", "destination_macs", "source_netmask", "destination_netmask"})
+
+
+# ---------------------------------------------------------------------------
+# Management lockout
+# ---------------------------------------------------------------------------
+
+
+def _mac_int(value: Any) -> Optional[int]:
+    canonical = canonical_mac(value)
+    return int(canonical.replace(":", ""), 16) if canonical else None
+
+
+def _side_matches(side: Any, mac: int) -> bool:
+    """Whether a traffic_source/destination block matches ``mac``. No listed MAC matches every MAC."""
+    if not isinstance(side, dict):
+        return True
+    listed = [m for m in (_mac_int(x) for x in side.get("specific_mac_addresses") or []) if m is not None]
+    if not listed:
+        return True
+    mask = _mac_int(side.get("mac_mask")) if side.get("mac_mask") else None
+    mask = (1 << 48) - 1 if mask is None else mask
+    return any((entry & mask) == (mac & mask) for entry in listed)
+
+
+def default_lan_ids(network_configs: List[Dict[str, Any]]) -> set:
+    """Ids of the site's default LAN: ``attr_hidden_id == "LAN"``, or the network named Default."""
+    return {
+        str(n.get("_id"))
+        for n in network_configs
+        if isinstance(n, dict)
+        and n.get("_id")
+        and (n.get("attr_hidden_id") == "LAN" or str(n.get("name") or "").lower() == "default")
+    }
+
+
+def device_macs_on_network(devices: List[Dict[str, Any]], network_id: Any, default_ids: set) -> List[str]:
+    """MACs of devices managed on ``network_id``; one with no ``mgmt_network_id`` is on the default LAN."""
+    macs = []
+    for device in devices:
+        if not isinstance(device, dict) or not device.get("mac"):
+            continue
+        managed_on = device.get("mgmt_network_id")
+        if managed_on == network_id or (not managed_on and network_id in default_ids):
+            macs.append(str(device["mac"]))
+    return macs
+
+
+def acl_lockout_refusal(rule: Dict[str, Any], device_macs: List[str]) -> Optional[str]:
+    """Why an enabled BLOCK rule would cut UniFi devices off from each other, or ``None``.
+
+    ``device_macs`` are the UniFi devices (the gateway included) managed on
+    the rule's network (:func:`device_macs_on_network`): a MAC ACL acts within
+    its network, so a default-deny rule on an IoT network with no devices
+    managed on it passes. Refused: an enabled BLOCK rule whose source and
+    destination each match one of those MACs. An empty MAC list on a side
+    matches every MAC, so blocking everything to everything on the management
+    network is refused, while blocking a client from everything is not. Device
+    management (inform, adoption) travels between these devices, so a rule
+    like that strands them.
+    """
+    if rule.get("enabled") is False or str(rule.get("action") or "").upper() != "BLOCK":
+        return None
+    macs = [m for m in (_mac_int(x) for x in device_macs) if m is not None]
+    source_hits = [m for m in macs if _side_matches(rule.get("traffic_source"), m)]
+    destination_hits = [m for m in macs if _side_matches(rule.get("traffic_destination"), m)]
+    if not source_hits or not destination_hits:
+        return None
+    return (
+        f"Refusing this ACL rule: it blocks traffic from {len(source_hits)} UniFi device(s) to "
+        f"{len(destination_hits)} UniFi device(s), which carries device management and would cut those devices "
+        "off from the controller. List the client MACs the rule should block instead."
+    )

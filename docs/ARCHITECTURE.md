@@ -90,7 +90,7 @@ The UniFi Network MCP server. 223 tools covering firewall, clients, devices, net
 
 ### apps/protect
 
-The UniFi Protect MCP server. 68 tools across 9 categories covering cameras (including crossing line and smart-detect zone names), events, Find Anything detection search, recordings, devices (lights/sensors/chimes), liveviews, system status, recognition (faces + license plates), and the Alarm Manager (including AI-powered alarms, which require a SuperAdmin credential). Connects via `uiprotect` (pyunifiprotect) for websocket-based real-time event streaming.
+The UniFi Protect MCP server. 72 tools across 9 categories covering cameras (including crossing line and smart-detect zone names), events, Find Anything detection search, recordings, devices (lights/sensors/chimes), liveviews, system status, recognition (faces + license plates), and the Alarm Manager (including AI-powered alarms, which require a SuperAdmin credential). Connects via `uiprotect` (pyunifiprotect) for websocket-based real-time event streaming.
 
 - `src/unifi_protect_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -153,7 +153,7 @@ It reads through a console login session (`unifi_core.innerspace.managers.connec
 
 ### apps/drive
 
-The UniFi Drive MCP server. 22 domain tools over the UniFi Drive application on a UniFi NAS (UNAS): eighteen reads (system information, storage pools and RAID groups, per-pool storage usage, disks with SMART counters, shared drives, file services, NFS clients, the system log, SMB advanced settings, rsync settings, network throughput, fan mode, per-disk activity history, snapshot settings, shared drive snapshots, users, user groups) and four preview-first writes (`drive_set_file_service`, `drive_add_nfs_connection`, `drive_update_nfs_connection`, `drive_remove_nfs_connection`), plus the six shared meta-tools. No tool erases a disk or deletes a pool or shared drive. It has no events and no support-bundle tool.
+The UniFi Drive MCP server. 23 domain tools over the UniFi Drive application on a UniFi NAS (UNAS): eighteen reads (system information, storage pools and RAID groups, per-pool storage usage, disks with SMART counters, shared drives, file services, NFS clients, the system log, SMB advanced settings, rsync settings, network throughput, fan mode, per-disk activity history, snapshot settings, shared drive snapshots, users, user groups) and five preview-first writes (`drive_set_file_service`, `drive_add_nfs_connection`, `drive_update_nfs_connection`, `drive_remove_nfs_connection`, `drive_create_shared_drive`), plus the six shared meta-tools. No tool erases a disk or deletes a pool or shared drive. It has no events and no support-bundle tool.
 
 - `src/unifi_drive_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -181,7 +181,7 @@ The API also serves the nine Site Manager reads. The cloud account is one accoun
 
 It serves the nine InnerSpace reads and the 15 InnerSpace write actions for a controller that declares the `innerspace` product, through the same `unifi-core` managers: REST routes, a GraphQL `innerspace` namespace and catalog actions share one error mapping with fixed text. Writes are catalog actions only (no REST write route, no GraphQL mutation); a confirmed action calls the manager's `apply_*` method, the same one the MCP tool calls on confirm. A stored controller needs a username and password for InnerSpace, and its API token is never passed to the InnerSpace connection. No API surface returns plan image bytes. See [InnerSpace console product](../apps/api/README.md#innerspace-console-product).
 
-It serves every Drive read (eighteen) and the four Drive writes for a NAS controller that declares the `drive` product, through the same `unifi-core` managers: REST routes, a GraphQL `drive` namespace and catalog actions for the reads, and preview-first catalog actions for the writes. A write's API preview is request-only; a confirmed write plans from fresh NAS state, applies and reads back in one manager call, and reports `mutation_applied` false (not sent) or null (sent, no answer) on failure. The Drive connection logs in on its first request, and its API token, if any, is never used. See [UniFi Drive console product](../apps/api/README.md#unifi-drive-console-product).
+It serves every Drive read (eighteen) and the five Drive writes for a NAS controller that declares the `drive` product, through the same `unifi-core` managers: REST routes, a GraphQL `drive` namespace and catalog actions for the reads, and preview-first catalog actions for the writes. A write's API preview is request-only; a confirmed write plans from fresh NAS state, applies and reads back in one manager call, and reports `mutation_applied` false (not sent) or null (sent, no answer) on failure. The Drive connection logs in on its first request, and its API token, if any, is never used. See [UniFi Drive console product](../apps/api/README.md#unifi-drive-console-product).
 
 ### packages/unifi-mcp-relay
 

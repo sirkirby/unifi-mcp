@@ -304,8 +304,10 @@ def check_unknown_policy_env_vars(
     server's tools register, as the manifest records them; *category_map* is
     the server's shorthand-to-config-key map, so valid names are built exactly
     as :class:`PolicyGateChecker` builds them. Read actions are never gated.
-    A ``(category, "destructive")`` pair marks a category with a data-erasing
-    tool: its destructive variables are valid, and an enabled one is logged.
+    A ``(category, "destructive")`` pair marks a category where something needs
+    the destructive gate (a data-erasing tool, or a routine tool with inputs
+    that need it): its destructive variables are valid, and an enabled one is
+    logged.
 
     A variable is reported when it matches no registered gate, unless its first
     segment names another known server. Variable names are logged, values are

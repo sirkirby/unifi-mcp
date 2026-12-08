@@ -43,6 +43,7 @@ from unifi_protect_mcp.bootstrap import UNIFI_TOOL_REGISTRATION_MODE, load_confi
 from unifi_protect_mcp.support import ProtectSupportBundleAdapter
 
 _TOOLS_MANIFEST_PATH = Path(__file__).resolve().parent / "tools_manifest.json"
+from unifi_core.protect.managers.ai_manager import AiManager
 from unifi_core.protect.managers.alarm_facade import AlarmRulesFacade
 from unifi_core.protect.managers.alarm_manager import AlarmManager
 from unifi_core.protect.managers.camera_manager import CameraManager
@@ -226,6 +227,11 @@ def get_system_manager() -> SystemManager:
 
 
 @lru_cache
+def get_ai_manager() -> AiManager:
+    return AiManager(get_connection_manager())
+
+
+@lru_cache
 def get_alarm_manager() -> AlarmManager:
     return AlarmManager(get_connection_manager())
 
@@ -302,6 +308,7 @@ chime_manager = get_chime_manager()
 liveview_manager = get_liveview_manager()
 recognition_manager = get_recognition_manager()
 system_manager = get_system_manager()
+ai_manager = get_ai_manager()
 alarm_manager = get_alarm_manager()
 alarm_facade = get_alarm_facade()
 tool_registry = get_tool_registry()

@@ -1,4 +1,4 @@
-# Network Server Tool Reference (221 tools)
+# Network Server Tool Reference (223 tools)
 
 Complete reference for `unifi_*` tools. All read tools are always available. Mutating tools require permissions (see main skill for details). Permission variables use the server's config keys (`CLIENT_GROUPS`, `FIREWALL_POLICIES`, `OON_POLICIES`), not the `permission_category` shorthand in `tools_manifest.json` (`client_group`, `firewall`, `oon_policy`); a denied tool's error names the exact variable to set.
 
@@ -357,6 +357,12 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 ## Matter & Thread
 
 <!-- AUTO:tools:matter -->
+2 tools.
+
+| Tool | Type | Description |
+|------|------|-------------|
+| `unifi_list_matter_nodes` | Read | List Matter nodes commissioned through the UniFi Network console (Network 11+). |
+| `unifi_list_thread_networks` | Read | List Thread networks detected by the UniFi Network console (Network 11+), including border routers, channel, extended PAN ID, and Matter ... |
 <!-- /AUTO:tools:matter -->
 
 **Tips:**

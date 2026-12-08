@@ -756,6 +756,42 @@
       }
     },
     {
+      "name": "drive_create_shared_drive",
+      "product": "drive",
+      "category": "shared_drive",
+      "permission_action": "create",
+      "read_only_hint": false,
+      "auth_method": "local_only",
+      "manager_attr": "shared_drive_manager",
+      "manager_method": "create_shared_drive",
+      "input_schema": {
+        "properties": {
+          "name": {
+            "description": "Shared drive name; SMB and NFS (/var/nfs/shared/<name>) use it as is",
+            "type": "string"
+          },
+          "quota_gb": {
+            "description": "Quota in GB (10^9 bytes); leave out for no quota (the default)",
+            "type": "integer"
+          },
+          "smb_trash": {
+            "description": "Keep files deleted over SMB in the drive's Trash (default false)",
+            "type": "boolean"
+          },
+          "storage_pool_id": {
+            "description": "Storage pool to put the drive on (drive_list_storage_pools)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "storage_pool_id"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "drive_get_disk_stats",
       "product": "drive",
       "category": "performance",
@@ -2800,6 +2836,21 @@
       }
     },
     {
+      "name": "protect_get_ai_settings",
+      "product": "protect",
+      "category": "ai",
+      "permission_action": "read",
+      "read_only_hint": true,
+      "auth_method": "local_only",
+      "manager_attr": "ai_manager",
+      "manager_method": "get_ai_settings",
+      "input_schema": {
+        "properties": {},
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "protect_get_camera",
       "product": "protect",
       "category": "cameras",
@@ -3020,6 +3071,36 @@
       "auth_method": "local_only",
       "manager_attr": "system_manager",
       "manager_method": "get_system_info",
+      "input_schema": {
+        "properties": {},
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "protect_list_ai_devices",
+      "product": "protect",
+      "category": "ai",
+      "permission_action": "read",
+      "read_only_hint": true,
+      "auth_method": "local_only",
+      "manager_attr": "ai_manager",
+      "manager_method": "list_ai_devices",
+      "input_schema": {
+        "properties": {},
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "protect_list_ai_policies",
+      "product": "protect",
+      "category": "ai",
+      "permission_action": "read",
+      "read_only_hint": true,
+      "auth_method": "local_only",
+      "manager_attr": "ai_manager",
+      "manager_method": "list_ai_policies",
       "input_schema": {
         "properties": {},
         "type": "object",
@@ -3723,6 +3804,42 @@
         },
         "required": [
           "chime_id"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "protect_update_ai_policy",
+      "product": "protect",
+      "category": "ai",
+      "permission_action": "update",
+      "read_only_hint": false,
+      "auth_method": "local_only",
+      "manager_attr": "ai_manager",
+      "manager_method": "apply_ai_policy_update",
+      "input_schema": {
+        "properties": {
+          "enabled": {
+            "description": "True to turn the policy on, false to turn it off",
+            "type": "boolean"
+          },
+          "policy_type": {
+            "description": "AI policy type, as listed by protect_list_ai_policies",
+            "enum": [
+              "objectIndexing",
+              "aiSummary",
+              "speechToText",
+              "lprLegacy",
+              "faceRecognitionLegacy",
+              "deepUnderstanding"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy_type",
+          "enabled"
         ],
         "type": "object",
         "additionalProperties": false

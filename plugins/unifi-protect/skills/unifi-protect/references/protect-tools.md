@@ -1,4 +1,4 @@
-# Protect Server Tool Reference (68 tools)
+# Protect Server Tool Reference (72 tools)
 
 Complete reference for `protect_*` tools. All read tools are always available. All mutations are **disabled by default** — the user must explicitly enable them because Protect controls physical security hardware.
 
@@ -240,6 +240,27 @@ Lists and manages UniFi Protect Known Faces / named face recognition groups. Rea
 - Use `protect_list_known_faces` to discover configured face labels and last-seen timestamps.
 - Use `protect_update_known_face` for metadata changes, `protect_merge_known_faces` to consolidate duplicate groups, and `protect_delete_known_face` only after previewing the exact group.
 - Image fields are controller references only; the tool does not fetch or return image bytes.
+
+---
+
+## AI
+
+Reads the console's AI devices (such as an AI Key) and NVR-wide AI settings, and switches individual AI policies (such as AI summaries or face and plate recognition) on or off. Policy switches are gated by the `ai` permission category.
+
+<!-- AUTO:tools:ai -->
+4 tools.
+
+| Tool | Type | Description |
+|------|------|-------------|
+| `protect_get_ai_settings` | Read | Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags. |
+| `protect_list_ai_devices` | Read | List the AI Keys and AI Ports adopted by Protect: connection state, firmware, and for AI Ports the paired cameras and capacity. |
+| `protect_list_ai_policies` | Read | List the AI policies the NVR reports, with each policy's switch and camera scope. |
+| `protect_update_ai_policy` | Mutate | Switch one NVR-wide AI policy on or off (preview, then confirm=True). |
+<!-- /AUTO:tools:ai -->
+
+**Tips:**
+- Read the policies first: the update tool previews the current and proposed state before it changes anything.
+- A policy switch applies to the whole NVR, not one camera; camera scope is shown on the policy, not set here.
 
 ---
 

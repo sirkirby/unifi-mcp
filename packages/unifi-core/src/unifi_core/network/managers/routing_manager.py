@@ -8,9 +8,10 @@ from typing import Any, Dict, List, Optional
 
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
+from unifi_core.network.operator_path import local_subnets, parse_network, route_path_refusal
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -130,6 +131,26 @@ class RoutingManager:
             raise UniFiNotFoundError("route", route_id)
         return route
 
+    async def check_route_destination(self, static_route_network: Any) -> None:
+        """Refuse a static route whose destination lies inside a local network.
+
+        Such a route is more specific than the connected route, so it takes that
+        network's traffic (the controller and this server's, when they are on it)
+        away. A wider destination loses to the connected route and passes.
+
+        Raises:
+            UniFiValidationError: The destination lies inside a local network.
+        """
+        destination = parse_network(static_route_network)
+        if destination is None:
+            return
+        response = await self._connection.request(ApiRequest(method="get", path="/rest/networkconf"))
+        rows = response.get("data", []) if isinstance(response, dict) else response
+        subnets = local_subnets(rows if isinstance(rows, list) else [])
+        reason = route_path_refusal([destination], subnets, "static route", within_only=True)
+        if reason:
+            raise UniFiValidationError(reason)
+
     async def create_route(
         self,
         name: str,
@@ -153,7 +174,13 @@ class RoutingManager:
 
         Returns:
             Created route object, or None on failure.
+
+        Raises:
+            UniFiValidationError: An enabled route's destination lies inside a
+                local network (:meth:`check_route_destination`).
         """
+        if enabled:
+            await self.check_route_destination(static_route_network)
         try:
             payload: Dict[str, Any] = {
                 "name": name,
@@ -231,6 +258,9 @@ class RoutingManager:
                 payload["static-route_distance"] = static_route_distance
             if enabled is not None:
                 payload["enabled"] = enabled
+
+            if payload.get("enabled", True) is not False and (static_route_network is not None or enabled):
+                await self.check_route_destination(payload.get("static-route_network"))
 
             api_request = ApiRequest(
                 method="put",

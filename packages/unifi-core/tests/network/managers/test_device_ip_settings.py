@@ -9,6 +9,16 @@ from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.managers.device_manager import DeviceManager
 from unifi_core.network.models._actions import SetDeviceIpSettingsInput
 from unifi_core.network.models.devices import ip_settings_change, ip_settings_view
+from unifi_core.network.reachability import Topology
+
+
+@pytest.fixture(autouse=True)
+def _empty_topology(monkeypatch):
+    """These tests cover IP settings; the reachability tests cover the topology read and its refusals."""
+    monkeypatch.setattr(
+        "unifi_core.network.managers.device_manager.read_topology", AsyncMock(return_value=Topology(devices=[]))
+    )
+
 
 MAC = "aa:bb:cc:00:00:01"
 OTHER_MAC = "aa:bb:cc:00:00:02"

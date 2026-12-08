@@ -36,6 +36,7 @@ WRITE_TOOLS = {
     "drive_add_nfs_connection",
     "drive_update_nfs_connection",
     "drive_remove_nfs_connection",
+    "drive_create_shared_drive",
 }
 
 

@@ -1017,6 +1017,8 @@ def test_dispatch_overrides_specific_targets() -> None:
     assert table["protect_update_chime"].method == "apply_chime_settings"
     assert table["protect_update_viewer"].manager_attr == "system_manager"
     assert table["protect_update_viewer"].method == "apply_viewer_update"
+    assert table["protect_update_ai_policy"].manager_attr == "ai_manager"
+    assert table["protect_update_ai_policy"].method == "apply_ai_policy_update"
     assert table["protect_update_known_face"].method == "apply_update_known_face"
     assert table["protect_merge_known_faces"].method == "apply_merge_known_faces"
     assert table["protect_delete_known_face"].method == "apply_delete_known_face"

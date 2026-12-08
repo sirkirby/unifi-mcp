@@ -1,6 +1,6 @@
 # Tool Catalog
 
-The UniFi Protect MCP server exposes 68 tools (including 7 meta-tools), all prefixed with `protect_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Protect MCP server exposes 72 tools (including 7 meta-tools), all prefixed with `protect_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
 Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `protect_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_protect_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; executing a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
@@ -115,6 +115,10 @@ The alarm-rule tools are version-agnostic. `protect_alarm_list_rules` / `protect
 - `protect_get_health` -- CPU load/temp, memory usage, storage utilization
 - `protect_list_viewers` -- Connected Protect viewers (Viewport) with firmware and liveview
 - `protect_get_firmware_status` -- Firmware update availability for NVR and all devices
+- `protect_list_ai_devices` -- AI Keys and AI Ports (including virtual ones) with state, firmware, and AI Port camera pairing; read from the NVR's private bootstrap
+- `protect_list_ai_policies` -- NVR AI policies (object indexing, AI summary, speech to text, legacy license plate and face recognition, deep understanding) with enabled state and camera scope (empty list: NVR-wide; null: not reported)
+- `protect_update_ai_policy` -- Switch one NVR-wide AI policy on or off (preview/confirm, read back); refuses camera-scoped or unreported scope, and reports an unknown outcome if the read-back fails; private NVR endpoint
+- `protect_get_ai_settings` -- NVR AI feature switches (face recognition, face enhance, license plates, search, speech to text, summaries) with camera scope
 
 ## MCP Resources
 
