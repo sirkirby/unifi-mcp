@@ -34,10 +34,12 @@ from unifi_core.network.models.teleport import (
 from unifi_core.network.models.vpn import (
     ALTERNATE_ADDRESS_KEYS,
     VpnAlternateAddressError,
+    VpnServerSession,
     alternate_address_to_controller_update,
     alternate_address_view,
     is_vpn_network,
     validate_alternate_address_update,
+    vpn_server_session_from_controller,
 )
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
@@ -72,6 +74,11 @@ def classify_vpn_type(purpose: str, vpn_type: str) -> Tuple[bool, bool]:
     )
 
     return is_client, is_server
+
+
+def _is_active_vpn_server_session(session: Dict[str, Any], server_id: str) -> bool:
+    """Whether a raw remote-user record is active and belongs to the selected server."""
+    return session.get("network_id") == server_id and session.get("up") is True
 
 
 class VpnManager:
@@ -185,10 +192,19 @@ class VpnManager:
             logger.error("Error fetching remote-user VPN sessions: %s", type(exc).__name__)
             raise
 
+    async def list_vpn_server_sessions(self, server_id: str) -> List[VpnServerSession]:
+        """Return active remote-user sessions for one VPN server, without raw internal IDs or keys."""
+        sessions = await self._get_remote_user_sessions()
+        return [
+            vpn_server_session_from_controller(session)
+            for session in sessions
+            if _is_active_vpn_server_session(session, server_id)
+        ]
+
     async def get_vpn_server_connected_client_count(self, server_id: str) -> int:
         """Count active remote-user sessions belonging to one VPN server network ID."""
         sessions = await self._get_remote_user_sessions()
-        return sum(session.get("network_id") == server_id and session.get("up") is True for session in sessions)
+        return sum(_is_active_vpn_server_session(session, server_id) for session in sessions)
 
     async def get_vpn_servers(self) -> List[Dict[str, Any]]:
         """Get list of VPN server configurations for the current site.
