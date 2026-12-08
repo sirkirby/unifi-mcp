@@ -65,7 +65,7 @@ def test_invalid_auth_requirement_fails_catalog_loading(monkeypatch, requirement
 def test_real_packaged_catalog_has_all_product_sentinels() -> None:
     registry = ManifestRegistry.load()
 
-    assert len(registry) == 355
+    assert len(registry) == 356
     assert registry.has("unifi_list_clients")
     assert registry.has("protect_list_cameras")
     assert registry.has("access_list_doors")
@@ -285,10 +285,11 @@ DRIVE_READS = {
     "drive_list_users",
 }
 DRIVE_WRITES = {
-    "drive_set_file_service": ("file_service", "update", "set_file_service"),
-    "drive_add_nfs_connection": ("nfs_connection", "create", "add_nfs_connection"),
-    "drive_update_nfs_connection": ("nfs_connection", "update", "update_nfs_connection"),
-    "drive_remove_nfs_connection": ("nfs_connection", "delete", "remove_nfs_connection"),
+    "drive_set_file_service": ("file_service", "update", "file_service_manager", "set_file_service"),
+    "drive_add_nfs_connection": ("nfs_connection", "create", "file_service_manager", "add_nfs_connection"),
+    "drive_update_nfs_connection": ("nfs_connection", "update", "file_service_manager", "update_nfs_connection"),
+    "drive_remove_nfs_connection": ("nfs_connection", "delete", "file_service_manager", "remove_nfs_connection"),
+    "drive_create_storage_pool": ("storage", "create", "storage_pool_manager", "create_pool"),
 }
 
 
@@ -305,9 +306,9 @@ def test_drive_catalog_entries_are_session_reads_and_confirmed_writes() -> None:
             assert (entry.permission_action, entry.read_only_hint) == ("read", True)
         else:
             # The confirmed manager method: it plans from fresh state and applies in one call.
-            category, action, method = DRIVE_WRITES[name]
+            category, action, manager, method = DRIVE_WRITES[name]
             assert (entry.category, entry.permission_action, entry.read_only_hint) == (category, action, False)
-            assert (entry.manager_attr, entry.manager_method) == ("file_service_manager", method)
+            assert (entry.manager_attr, entry.manager_method) == (manager, method)
 
 
 @pytest.mark.parametrize("auth_method", ["either", "api_key_only"])

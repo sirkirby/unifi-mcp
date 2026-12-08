@@ -232,8 +232,10 @@ not yet listed there needs a live test on the console first: open an issue.
 ### Adding a tool to the drive server
 
 UniFi Drive has no published API, and the NAS is its own console with its own
-`UNIFI_DRIVE_*` login. A write must change who can reach the data, never the
-data: no tool erases a disk or deletes a pool or shared drive.
+`UNIFI_DRIVE_*` login. No tool deletes a pool or shared drive or touches a disk
+in a pool. A write that erases a disk (building a pool from an unassigned disk)
+names it by bay and by the serial expected in it, refuses any disk in a pool,
+and is annotated `destructiveHint=True`.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/drive/managers/`, with tests in `packages/unifi-core/tests/drive/`
 2. Add the tool function in `apps/drive/src/unifi_drive_mcp/tools/<category>.py`; a write previews with `confirm=false`, reads back after writing, and declares `permission_category` and `permission_action`

@@ -1,6 +1,6 @@
 # UniFi Drive MCP tools
 
-The Drive server has 22 domain tools: eighteen reads and four writes that preview first. The six shared meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
+The Drive server has 23 domain tools: eighteen reads and five writes that preview first. The six shared meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
 
 Every tool returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`. Write tools return a preview (`"requires_confirmation": true`) unless called with `confirm=true`, or the server runs in bypass mode.
 
@@ -32,6 +32,23 @@ No parameters. Each pool has `pool_id` (the `id` from `drive_list_storage_pools`
 | `include_cache` | `true` | Include SSD cache slots |
 
 Each entry has `slot_id`, `bay_type` (`disk` or `cache`), `state`, `pool_id`, `raid_group_id`, hot-spare flags, `type`, `model`, `serial`, `firmware`, `size_bytes`, `rpm`, `interface`, `sector_format`, `temperature_c`, and the SMART counters `power_on_hours`, `bad_sector_count`, `uncorrectable_sector_count`, `read_error_rate`, `smart_read_error_count`, plus `risk_reasons` and `incompatible_reasons`. An empty bay carries only its slot, type and state.
+
+### `drive_create_storage_pool`
+
+Builds a new storage pool from one unassigned disk. **Drive erases the disk.** It sends what the Drive web app's pool editor sends: `POST /proxy/drive/api/v2/storage/pools` with `{"preferLevel": <raid_level>, "raidGroups": [{"isSSDCache": false, "slotIds": [<slot_id>]}], "isForce": true}`.
+
+| Parameter | Default | Description |
+|-----------|---------|-------------|
+| `slot_id` | | Bay number as printed on the NAS, from `drive_list_disks` |
+| `serial` | | Serial number of the disk expected in that bay, from `drive_list_disks` |
+| `raid_level` | `raid5` | RAID level the pool is configured for: one the NAS offers for new pools (`modelSpecs.storage.preferRaidLevels`; `raid5`, `raid6` and `raid10` on a UNAS Pro 8) |
+| `confirm` | `false` | `true` erases the disk and creates the pool |
+
+The call is refused, with nothing sent, when the bay is empty or holds a disk with another serial, when the disk belongs to a pool or RAID group (only empty `poolId` and `raidGroupId` count as unassigned), is a hot spare, is not `optimal` or is flagged at risk, while any pool is `creating`, `formatting`, `mounting`, `removing` or `updating`, when the NAS does not offer the RAID level for a new pool, and for `raid10`, which needs disks in pairs.
+
+The preview's `will_create` has the `pool_number` the pool will get, the `raid_level`, the disk it `erases` (`slot_id`, `serial`, `model`, `type`, `size_bytes`, `sector_format`), `protection_disks` and `approx_capacity_bytes` (data disks times the smallest disk, before filesystem overhead), and the exact `request`. A pool of one disk has no redundancy until disks are added; Drive shows it as `noDataProtectionYet`. The Drive web app offers pool changes to the console Owner only, so the preview warns when the account is not the Owner.
+
+A confirmed call plans again from fresh state, sends the request once and reads the storage list back for a few seconds. Drive creates the pool in the background, so the pool it returns is usually `creating` or `formatting`. `data` has `verified` (the disk shows up in a new pool), `pool` and `disk`; when the disk is not in a pool yet, `verified` is `false` and `note` says to check again.
 
 ## Shared drives
 

@@ -478,7 +478,7 @@ MAC addresses, serial numbers and plan geometry are not redacted.
 
 ## UniFi Drive console product
 
-The API server serves the eighteen reads and the four preview-first writes of the
+The API server serves the eighteen reads and the five preview-first writes of the
 [Drive MCP server](../drive/) for a controller that declares the `drive`
 product. A UNAS is its own UniFi OS console, so its controller record points
 at the NAS, not the gateway. It reads and writes the NAS's UniFi Drive
@@ -577,12 +577,15 @@ curl -s http://localhost:8080/v1/graphql \
   -d '{"query":"{ drive { nfsConnections(controller: \"<id>\") { client sharedDrives { name permission exportPath } } } }"}'
 ```
 
-### Changing file services and NFS clients
+### Changing file services, NFS clients and storage pools
 
-The four writes are catalog actions and need the `write` scope:
+The five writes are catalog actions and need the `write` scope:
 `drive_set_file_service` (SMB, NFS or Time Machine on or off),
-`drive_add_nfs_connection`, `drive_update_nfs_connection` and
-`drive_remove_nfs_connection`. Their arguments are the MCP tools' arguments.
+`drive_add_nfs_connection`, `drive_update_nfs_connection`,
+`drive_remove_nfs_connection` and `drive_create_storage_pool`, which builds a
+pool from an unassigned disk and **erases that disk**. Their arguments are the
+MCP tools' arguments; the request-only preview does not show which disk would
+be erased, so preview pool creation with the MCP tool.
 
 What a toggle does beyond the service you name, which the request-only preview
 does not show:
@@ -602,8 +605,9 @@ does not show:
 - `confirm: true` plans the change from fresh NAS state and applies it in one
   manager call, then reads it back. The result is the MCP tool's data:
   `{"service", "enabled", "changed"}` for a toggle, `{"connection": ...}` for an
-  added or updated client, `{"removed": "<client>"}` for a removal. A toggle that
-  changes nothing sends nothing and answers `changed: false`.
+  added or updated client, `{"removed": "<client>"}` for a removal and
+  `{"verified", "pool", "disk"}` for a new storage pool. A toggle that changes
+  nothing sends nothing and answers `changed: false`.
 - A write stopped before its change was sent answers `success: false` with
   `mutation_applied: false`: nothing changed. A change that was sent and never
   answered answers `success: false` with `mutation_applied: null`: it may be
