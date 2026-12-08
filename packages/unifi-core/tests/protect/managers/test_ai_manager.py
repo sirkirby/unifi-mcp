@@ -526,3 +526,72 @@ def test_ai_device_rejects_non_boolean_flags(field):
 def test_ai_settings_rejects_non_boolean_reporting_flag():
     with pytest.raises(ValueError, match="non-boolean isAiReportingEnabled"):
         ai_settings_from_raw({"aiFeatureSettings": {}, "isAiReportingEnabled": 1})
+
+
+# --- Turning off a policy that may discard stored data needs the destructive gate ---
+
+_AI_GATE_VARS = (
+    "UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE",
+    "UNIFI_POLICY_PROTECT_DESTRUCTIVE",
+    "UNIFI_PROTECT_READ_ONLY",
+    "UNIFI_READ_ONLY",
+)
+
+
+@pytest.fixture
+def closed_ai_gate(monkeypatch):
+    for var in _AI_GATE_VARS:
+        monkeypatch.delenv(var, raising=False)
+    return monkeypatch
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", ["faceRecognitionLegacy", "lprLegacy", "objectIndexing"])
+async def test_turning_off_a_library_policy_is_refused_in_preview_and_apply_without_the_gate(closed_ai_gate, policy):
+    from unifi_core.protect.managers.ai_manager import AiPolicyGateRefused
+
+    mgr, client = _policy_manager({policy: True})
+    with pytest.raises(AiPolicyGateRefused, match="UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true"):
+        await mgr.update_ai_policy(policy, False)
+    with pytest.raises(AiPolicyGateRefused, match="UNIFI_POLICY_PROTECT_DESTRUCTIVE=true"):
+        await mgr.apply_ai_policy_update(policy, False)
+    assert all(c[0] == "get" for c in client.calls), "a refused change must send nothing"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("var", ["UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "UNIFI_POLICY_PROTECT_DESTRUCTIVE"])
+async def test_an_open_gate_allows_turning_off_a_library_policy(closed_ai_gate, var):
+    closed_ai_gate.setenv(var, "true")
+    mgr, client = _policy_manager({"faceRecognitionLegacy": True})
+    preview = await mgr.update_ai_policy("faceRecognitionLegacy", False)
+    assert preview["proposed_changes"] == {"enabled": False}
+    result = await mgr.apply_ai_policy_update("faceRecognitionLegacy", False)
+    assert result["changed"] is True and result["current"] == {"enabled": False}
+    assert ("patch", "ai-policies/faceRecognitionLegacy", {"enabled": False}) in client.calls
+
+
+@pytest.mark.asyncio
+async def test_read_only_mode_keeps_the_gate_closed(closed_ai_gate):
+    from unifi_core.protect.managers.ai_manager import AiPolicyGateRefused
+
+    closed_ai_gate.setenv("UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "true")
+    closed_ai_gate.setenv("UNIFI_PROTECT_READ_ONLY", "true")
+    mgr, _ = _policy_manager({"lprLegacy": True})
+    with pytest.raises(AiPolicyGateRefused):
+        await mgr.update_ai_policy("lprLegacy", False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", ["aiSummary", "speechToText", "deepUnderstanding"])
+async def test_turning_off_other_policies_stays_routine(closed_ai_gate, policy):
+    mgr, _ = _policy_manager({policy: True})
+    assert (await mgr.update_ai_policy(policy, False))["proposed_changes"] == {"enabled": False}
+    assert (await mgr.apply_ai_policy_update(policy, False))["changed"] is True
+
+
+@pytest.mark.asyncio
+async def test_turning_on_or_a_no_op_off_is_never_refused(closed_ai_gate):
+    mgr, _ = _policy_manager({"faceRecognitionLegacy": False, "objectIndexing": False})
+    assert (await mgr.apply_ai_policy_update("faceRecognitionLegacy", True))["changed"] is True
+    assert (await mgr.update_ai_policy("objectIndexing", False))["current_state"] == {"enabled": False}
+    assert (await mgr.apply_ai_policy_update("objectIndexing", False))["changed"] is False

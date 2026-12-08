@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Awaitable, Callable, Dict, List
 
+from unifi_core.policy_gate import PolicyGateChecker
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 from unifi_core.protect.models.ai import (
     AiDevice,
@@ -31,6 +32,33 @@ TOGGLE_AI_POLICIES = (
     "faceRecognitionLegacy",
     "deepUnderstanding",
 )
+
+
+# Policies whose OFF switch may discard what they have built (the face or plate
+# library, the object index). Protect does not document whether it keeps them,
+# so turning one off needs the Protect destructive gate for the ``ai`` category.
+# Turning a policy on, or off when it already is, is never refused.
+GATED_OFF_AI_POLICIES = frozenset({"faceRecognitionLegacy", "lprLegacy", "objectIndexing"})
+AI_GATE_CATEGORY = "ai"
+
+
+class AiPolicyGateRefused(ValueError):
+    """Turning this policy off may discard stored data and the destructive gate is closed."""
+
+
+def ai_policy_off_refusal(policy_type: str, currently_enabled: bool, enabled: bool) -> str | None:
+    """Why switching *policy_type* is refused, or ``None`` when it is allowed."""
+    if enabled or not currently_enabled or policy_type not in GATED_OFF_AI_POLICIES:
+        return None
+    checker = PolicyGateChecker("protect")
+    if checker.check_destructive(AI_GATE_CATEGORY):
+        return None
+    category_var, server_var = checker.destructive_env_var_names(AI_GATE_CATEGORY)
+    return (
+        f"Turning off {policy_type!r} may discard the library or index it has built, and Protect does not "
+        f"document whether it is kept. This needs the Protect destructive gate: set {category_var}=true "
+        f"(or {server_var}=true). Read-only mode refuses it regardless."
+    )
 
 
 class AiPolicyVerificationError(ValueError):
@@ -127,6 +155,9 @@ class AiManager:
         if not isinstance(enabled, bool):
             raise ValueError("enabled must be true or false.")
         current = await self._current_policy(policy_type)
+        refusal = ai_policy_off_refusal(policy_type, current.enabled, enabled)
+        if refusal:
+            raise AiPolicyGateRefused(refusal)
         return {
             "policy_type": policy_type,
             "current_state": {"enabled": current.enabled},
@@ -166,6 +197,9 @@ class AiManager:
                 "previous": {"enabled": before.enabled},
                 "current": {"enabled": before.enabled},
             }
+        refusal = ai_policy_off_refusal(policy_type, before.enabled, enabled)
+        if refusal:
+            raise AiPolicyGateRefused(refusal)
         # Raw request: the reply body is unused and may be empty, which the JSON helper would reject.
         await self._cm.client.api_request_raw(f"ai-policies/{policy_type}", method="patch", json={"enabled": enabled})
         settled = await settle_readback(
