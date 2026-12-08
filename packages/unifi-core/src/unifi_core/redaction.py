@@ -207,32 +207,36 @@ def _is_url_key(key: Any) -> bool:
     return bool(parts) and parts[-1] == "url"
 
 
-def _header_is_secret(name: Any, value: Any) -> bool:
-    if not isinstance(value, str) or not value:
-        return False
-    return not (isinstance(name, str) and name.strip().lower() in _NON_SECRET_HEADERS)
+def _describes_body(name: Any) -> bool:
+    return isinstance(name, str) and name.strip().lower() in _NON_SECRET_HEADERS
+
+
+def _mask_header_value(value: Any, marker: str) -> Any:
+    """Hide every non-empty string in a header value, whatever its shape (a string, a list, a mapping)."""
+    if isinstance(value, str):
+        return marker if value else value
+    if isinstance(value, Mapping):
+        return {key: _mask_header_value(item, marker) for key, item in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray)):
+        return [_mask_header_value(item, marker) for item in value]
+    return value
 
 
 def _redact_headers(headers: Any, marker: str) -> Any:
     if isinstance(headers, Mapping):
         return {
-            name: marker if _header_is_secret(name, value) else _redact_action(value, marker)
+            name: _redact_action(value, marker) if _describes_body(name) else _mask_header_value(value, marker)
             for name, value in headers.items()
         }
     if isinstance(headers, Sequence) and not isinstance(headers, (str, bytes, bytearray)):
         redacted = []
         for item in headers:
-            if isinstance(item, Mapping) and "value" in item:
-                name = item.get("name", item.get("key"))
-                secret = _header_is_secret(name, item["value"])
-                redacted.append(
-                    {
-                        key: marker if key == "value" and secret else _redact_action(value, marker)
-                        for key, value in item.items()
-                    }
-                )
-            else:
-                redacted.append(_redact_action(item, marker))
+            # Apply the shared rules to the whole entry first, so a secret-named
+            # sibling of ``value`` (a ``token`` beside it) is hidden as well.
+            entry = _redact_action(item, marker)
+            if isinstance(item, Mapping) and "value" in item and not _describes_body(item.get("name", item.get("key"))):
+                entry["value"] = _mask_header_value(item["value"], marker)
+            redacted.append(entry)
         return redacted
     return headers
 

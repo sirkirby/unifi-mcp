@@ -573,6 +573,35 @@ def test_action_headers_as_a_mapping_are_redacted() -> None:
     assert redacted["actions"][0]["metadata"]["headers"] == {"Authorization": REDACTED, "Accept": "application/json"}
 
 
+def test_action_header_with_a_container_value_is_redacted() -> None:
+    redacted = redact_sensitive_fields(
+        _webhook_rule({"Authorization": ["Bearer s3cr3t"], "X-Hook": {"key": "vendor-key"}, "Accept": ["text/plain"]})
+    )
+
+    assert redacted["actions"][0]["metadata"]["headers"] == {
+        "Authorization": [REDACTED],
+        "X-Hook": {"key": REDACTED},
+        "Accept": ["text/plain"],
+    }
+    assert "s3cr3t" not in json.dumps(redacted)
+
+
+def test_action_header_entry_hides_a_secret_named_sibling_of_its_value() -> None:
+    redacted = redact_sensitive_fields(
+        _webhook_rule([{"name": "Accept", "value": "application/json", "token": "s3cr3t"}])
+    )
+
+    assert redacted["actions"][0]["metadata"]["headers"] == [
+        {"name": "Accept", "value": "application/json", "token": REDACTED}
+    ]
+
+
+def test_action_header_entry_with_a_list_value_is_redacted() -> None:
+    redacted = redact_sensitive_fields(_webhook_rule([{"name": "Authorization", "value": ["Bearer s3cr3t"]}]))
+
+    assert redacted["actions"][0]["metadata"]["headers"] == [{"name": "Authorization", "value": [REDACTED]}]
+
+
 def test_url_outside_actions_is_left_alone() -> None:
     payload = {"links": {"url": "https://docs.example.test/page"}, "camera": {"snapshot_url": "/snap.jpg"}}
 
