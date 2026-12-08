@@ -56,6 +56,13 @@ the exact variable to set.
 
 Read-only tools (list, get, snapshots, streams, analytics) are always available with no policy configuration required.
 
+## Risk Classes
+
+Every create, update or delete tool declares a risk class, shown as `risk` in
+`protect_tool_index`. Every Protect write tool is routine (`none`): none erases data or
+needs a destructive gate. `protect_delete_recording` deletes nothing; the Protect API
+has no recording delete, so it reports that and changes no footage.
+
 ## Common Scenarios
 
 ### Zero config (default)

@@ -47,6 +47,20 @@ Access defaults all mutations to denied. Operations control physical security ha
 
 Read-only tools (list, get, status, activity summaries) are always available with no policy configuration required.
 
+## Risk Classes
+
+Every create, update or delete tool declares a risk class, shown as `risk` in
+`access_tool_index`. Every Access write tool is routine (`none`): none erases data or
+needs a destructive gate.
+
+`access_update_device_config` refuses keys that could strand a hub or reader, in the
+preview and on confirm, and lists the keys it will write instead:
+
+- network settings (keys naming an IP, netmask, subnet, gateway, DNS, VLAN, DHCP, MTU,
+  uplink or hostname);
+- the device's pairing identity, `cert_fingerprint` and `nacl_public_key`;
+- read-only telemetry, the `power_*` and `wiring_state*` keys.
+
 ## Common Scenarios
 
 ### Zero config (default)
