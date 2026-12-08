@@ -92,9 +92,7 @@ class SwitchManager:
 
         api_request = ApiRequest(method="get", path=f"/rest/portconf/{object_id(profile_id, 'port profile')}")
         response = await self._connection.request(api_request)
-        data = (
-            response if isinstance(response, list) else response.get("data", []) if isinstance(response, dict) else []
-        )
+        data = _legacy_rows(response, "/rest/portconf/{id}")
         if not data:
             raise UniFiNotFoundError("port_profile", profile_id)
         return data[0]

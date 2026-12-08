@@ -8,7 +8,12 @@ from typing import Any, List, Optional
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.client import Client
 
-from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError, UniFiOperationError
+from unifi_core.exceptions import (
+    UniFiAuthError,
+    UniFiMalformedResponseError,
+    UniFiNotFoundError,
+    UniFiOperationError,
+)
 from unifi_core.mac import canonical_mac, looks_like_mac, mac_equal, normalize_mac
 from unifi_core.network.managers.connection_manager import (
     REST_USER_ROW_CAP,
@@ -111,7 +116,8 @@ class ClientManager:
             return cached_data
 
         try:
-            await self._connection.refresh_handler("clients")
+            if await self._connection.refresh_handler("clients") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /stat/sta")
             clients: List[Client] = list(self._connection.controller.clients.values())
             # Fallback rationale:
             # - Some controller models/versions may not populate the collection
@@ -153,7 +159,8 @@ class ClientManager:
             return cached_data
 
         try:
-            await self._connection.refresh_handler("clients_all")
+            if await self._connection.refresh_handler("clients_all") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /rest/user")
             all_clients: List[Client] = list(self._connection.controller.clients_all.values())
             # Fallback rationale:
             # - When the clients_all collection is empty, query the canonical
@@ -996,7 +1003,8 @@ class ClientManager:
                 raise FixedApNotFoundError("Fixed AP update requires a persisted client record with an identifier.")
 
             if fixed_ap_enabled:
-                await self._connection.refresh_handler("devices")
+                if await self._connection.refresh_handler("devices") is False:
+                    raise UniFiMalformedResponseError("Unexpected response shape from /stat/device")
                 devices = list(self._connection.controller.devices.values())
                 access_point = next(
                     (self._raw_of(device) for device in devices if mac_equal(self._mac_of(device), ap_mac)),

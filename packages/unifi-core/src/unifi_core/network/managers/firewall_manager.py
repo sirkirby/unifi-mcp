@@ -964,13 +964,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/portforward")
             response = await self._connection.request(api_request)
-            rules_data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            rules_data = _legacy_rows(response, "/rest/portforward")
             rules: List[PortForward] = [PortForward(r) for r in rules_data]
 
             result = rules
@@ -1591,13 +1585,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/firewallrule")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/firewallrule")
             data = [rule for rule in data if isinstance(rule, dict)]
 
             self._connection._update_cache(cache_key, data)
@@ -1625,13 +1613,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/firewallgroup")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/firewallgroup")
             self._connection._update_cache(cache_key, data)
             return data
         except Exception as e:
@@ -1653,13 +1635,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path=f"/rest/firewallgroup/{object_id(group_id, 'firewall group')}")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/firewallgroup/{id}")
             return data[0] if data else None
         except Exception as e:
             logger.error("Error getting firewall group %s: %s", group_id, e)

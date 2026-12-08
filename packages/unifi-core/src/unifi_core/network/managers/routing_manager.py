@@ -10,6 +10,7 @@ from aiounifi.models.api import ApiRequest, ApiRequestV2
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -65,13 +66,7 @@ class RoutingManager:
             api_request = ApiRequest(method="get", path="/rest/routing")
             response = await self._connection.request(api_request)
 
-            routes = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            routes = _legacy_rows(response, "/rest/routing")
 
             self._connection._update_cache(cache_key, routes)
             return routes
@@ -96,13 +91,9 @@ class RoutingManager:
         routes: List[Dict[str, Any]] = []
         try:
             response = await self._connection.request(ApiRequest(method="get", path="/stat/routing"))
-            routes = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            # An unreadable legacy reply is not "no routes": it is recorded like
+            # any other legacy failure, so the V2 table still gets its turn.
+            routes = _legacy_rows(response, "/stat/routing")
         except Exception as e:
             legacy_error = e
             # This endpoint may not exist on all controllers
