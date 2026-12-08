@@ -5,6 +5,42 @@ lands. Install steps are in the [agent install guide](agent-install.md);
 prerequisites and verification status are in the
 [plugin support matrix](plugin-support.md).
 
+## unifi-network 1.17.4, unifi-protect 1.8.5, unifi-access 1.5.6, unifi-sitemanager 1.1.5, unifi-drive 1.1.3, unifi-innerspace 1.0.1
+
+These releases ship two setup safety fixes in the shared setup helper across all
+six bundles. Server pins are unchanged.
+
+- **UniFi Drive first-setup write gates on Codex and OpenClaw:** a first Drive
+  setup on Codex or OpenClaw (or a setup over an empty `drive.env`) now saves
+  `UNIFI_POLICY_DRIVE_CREATE=false`, `UNIFI_POLICY_DRIVE_UPDATE=false`,
+  `UNIFI_POLICY_DRIVE_DELETE=false` and
+  `UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm` unless the run sets them, matching
+  the Claude Code defaults. Existing `drive.env` files are not modified
+  automatically: if you ran a login-only Drive setup on Codex or OpenClaw before
+  this release, write tools remain allowed because those gates were unset. To
+  turn writes off, rerun setup once with the gates set:
+
+  ```bash
+  bash <plugin-root>/scripts/set-env.sh --target <codex|openclaw> \
+    UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm \
+    UNIFI_POLICY_DRIVE_CREATE=false \
+    UNIFI_POLICY_DRIVE_UPDATE=false \
+    UNIFI_POLICY_DRIVE_DELETE=false
+  ```
+
+- **Strict `VERIFY_SSL` validation:** setup now checks `UNIFI_VERIFY_SSL` and
+  `UNIFI_*_VERIFY_SSL`. It accepts the values the servers accept (`true`, `1`,
+  `yes`, `false`, `0`, `no`, in any case and with surrounding spaces), saves
+  them as `true` or `false`, and refuses anything else (such as a typo, `on` or
+  `off`) without modifying the settings file. Previously, an unchecked typo or
+  padded value could silently turn certificate verification off. If an existing
+  settings file holds a value setup refuses, rerun setup with `true` or `false`
+  (or a `null` deletion via `--input-json`) to repair it.
+
+Update these plugins using the ordinary client update steps; existing users who
+already have valid settings need no setup rerun unless they want to disable
+Drive writes as noted above.
+
 ## unifi-innerspace 1.0.0
 
 The new `unifi-innerspace` bundle pins `unifi-innerspace-mcp==0.2.1` and

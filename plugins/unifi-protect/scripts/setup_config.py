@@ -116,6 +116,8 @@ def validate_cloud_keys(settings):
 
 # The NAS is its own console: the Drive server reads its connection from UNIFI_DRIVE_* only and has no API key.
 DRIVE_MIGRATION_ERROR = "UniFi Drive has no settings from an earlier plugin version to migrate; run setup instead."
+DRIVE_PERMISSION_MODE = "UNIFI_DRIVE_TOOL_PERMISSION_MODE"
+DRIVE_SERVER_GATES = tuple("UNIFI_POLICY_DRIVE_" + action for action in ("CREATE", "UPDATE", "DELETE"))
 DRIVE_FOREIGN_KEY = re.compile(
     r"UNIFI_(?:HOST|PORT|USERNAME|SITE|SSL_FINGERPRINT|(?:DRIVE_)?API_KEY(?:_.*)?|PASSWORD(?:_.*)?)"
 )
@@ -197,11 +199,6 @@ def validate_innerspace_keys(settings):
         value = given(key)
         if value is not None and value.lower() not in ("true", "false"):
             refuse(key + ": InnerSpace write gates and switches take true or false; settings unchanged.")
-    # The server does not strip Verify SSL and reads anything but true, 1 or yes as off, so a padded
-    # value or a typo would turn certificate checking off. Save only an exact true or false.
-    key = "UNIFI_INNERSPACE_VERIFY_SSL"
-    if given(key) is not None and settings[key].lower() not in ("true", "false"):
-        refuse(key + " takes true or false, with no spaces around it; settings unchanged.")
     # The server reads an empty budget as unset but strips any other before parsing it, so a blank
     # budget stops the server: only an empty one counts as absent here.
     for key, (low, high) in INNERSPACE_SECONDS.items():
@@ -240,7 +237,11 @@ PRODUCT_KEY_CHECKS = {
 # writes stay off until the user opts in, as the Claude Code options default.
 FIRST_SETUP_DEFAULTS = {
     "INNERSPACE": {**dict.fromkeys(INNERSPACE_SERVER_GATES, "false"), INNERSPACE_PERMISSION_MODE: "confirm"},
+    "DRIVE": {**dict.fromkeys(DRIVE_SERVER_GATES, "false"), DRIVE_PERMISSION_MODE: "confirm"},
 }
+VERIFY_SSL_KEY = re.compile(r"UNIFI_(?:[A-Z][A-Z0-9_]*_)?VERIFY_SSL")
+VERIFY_SSL_TRUE = ("true", "1", "yes")
+VERIFY_SSL_FALSE = ("false", "0", "no")
 
 
 def validate_product_keys(settings, product):
@@ -281,6 +282,18 @@ def merge_env(existing, patch, product, inherited=None):
             merged[key] = value
     # The result, not the saved file: a patch can replace or delete a bad saved value.
     validate_product_keys(merged, product)
+    # Accept what the servers accept and save it as true or false. A typo is refused here, at setup,
+    # rather than when the server next starts and refuses it. An empty value is left alone: servers
+    # read it as unset. A blank one is not empty, and a server refuses it.
+    for key in sorted(merged):
+        if VERIFY_SSL_KEY.fullmatch(key) and merged[key] != "":
+            normalized = merged[key].strip().lower()
+            if normalized in VERIFY_SSL_TRUE:
+                merged[key] = "true"
+            elif normalized in VERIFY_SSL_FALSE:
+                merged[key] = "false"
+            else:
+                refuse(f"{key} takes true or false; settings unchanged.")
     effective = dict(os.environ if inherited is None else inherited)
     effective.update(merged)
     # Match resolve_env: only the first non-empty level is resolved. Isolated products check their
@@ -871,6 +884,16 @@ def replace_project_settings(destination, original, remaining):
                 Path(handle.name).unlink(missing_ok=True)
 
 
+def no_claude_option_message(unsupported):
+    """Names only. The gate sentence applies only when a per-category gate was asked for."""
+    message = "Claude Code has no plugin option for " + ", ".join(unsupported) + "."
+    if any(key.startswith("UNIFI_POLICY_") for key in unsupported):
+        message += (
+            " Claude Code supports the server-level create, update and delete gates, not per-category policy overrides."
+        )
+    return message + " No settings were changed."
+
+
 def claude_main(args, root, name, product):
     mapping, schema = claude_options(root)
     environment = {k: v for k, v in os.environ.items() if not k.startswith("UNIFI_")}
@@ -966,10 +989,7 @@ def claude_main(args, root, name, product):
         )
     unsupported = sorted(key for key in patch if key not in mapping)
     if unsupported:
-        refuse(
-            "Claude Code has no plugin option for " + ", ".join(unsupported) + ". Claude Code supports the "
-            "server-level create, update and delete gates, not per-category policy overrides; no settings were changed."
-        )
+        refuse(no_claude_option_message(unsupported))
     merged = merge_env(saved, patch, product, inherited)
     wanted = claude_values(merged, mapping, schema)
     before = claude_values(saved, mapping, schema)
@@ -1308,10 +1328,10 @@ class OpenClawClient:
         if removed:
             # Removing the entry changes openclaw.json, which a running gateway reloads.
             return "OpenClaw starts the plugin's server with these settings at its next agent turn."
-        # openclaw.json is unchanged, so an open session keeps the unconfigured server.
+        # openclaw.json is unchanged, so an open session keeps the server it started.
         return (
             "Start a new OpenClaw session or run openclaw gateway restart to load the settings; a session that is "
-            "already open keeps the unconfigured server."
+            "already open keeps the server it started with, unconfigured or on its earlier settings."
         )
 
     def warm(self, root, name):

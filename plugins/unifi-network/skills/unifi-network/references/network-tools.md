@@ -354,6 +354,16 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 
 ---
 
+## Matter & Thread
+
+<!-- AUTO:tools:matter -->
+<!-- /AUTO:tools:matter -->
+
+**Tips:**
+- Read-only, Network 11 or later; needs a local session login (an API key alone is refused)
+
+---
+
 ## MAC ACL Rules
 
 <!-- AUTO:tools:acl -->
