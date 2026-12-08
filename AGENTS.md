@@ -64,7 +64,7 @@ All state-changing tools MUST implement preview-then-confirm:
 All tools MUST include `annotations=ToolAnnotations(...)` in `@server.tool()`:
 - Read-only: `readOnlyHint=True, idempotentHint=True, openWorldHint=False`
 - Mutating: `readOnlyHint=False, destructiveHint=<bool>, idempotentHint=<bool>, openWorldHint=False`
-- `destructiveHint=True` for delete, block, reboot, revoke operations
+- `destructiveHint=True` for delete, block, reboot, revoke operations, and for every tool that declares a risk class (see Risk classes)
 - `idempotentHint=True` for update/rename (same args = same result)
 - All tools: `openWorldHint=False` (closed UniFi domain: the configured controllers, or Ubiquiti's Site Manager API for the Site Manager server)
 
@@ -230,6 +230,16 @@ Actions: `CREATE`, `UPDATE`, `DELETE`. Unset = allowed.
 All tools MUST remain visible and discoverable regardless of policy gates. Authorization is checked at call time by the `permissioned_tool` decorator.
 
 - **Anchor:** `packages/unifi-core/src/unifi_core/policy_gate.py`
+
+**Risk classes** — every create, update or delete tool declares one at registration with `risk=`:
+- `erases_data`: any confirmed call destroys data (formatting, wiping or replacing a disk's contents). Also needs the destructive gate, which is off unless `UNIFI_POLICY_<SERVER>_DESTRUCTIVE` or `UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE` is true. No global level, no `UNIFI_PERMISSIONS_` fallback; action gates never enable it.
+- `reachability`: a wrong call can cut a device off from the controller. Core MUST refuse every unsafe target it can detect, and the preview MUST carry a `reachability` block (current and new management address, checks passed, warning, recovery path).
+- `none`: everything else. Declare it explicitly.
+- Both risk classes require `destructiveHint=True`, a `confirm` parameter and a non-read action; registration refuses them otherwise. Bypass mode never confirms them, a `preview_token` is always required, and `*_batch` refuses them.
+- Each server's `RISK_CLASSES` map in `categories.py` MUST list every create, update or delete tool with its class, and the manifest MUST agree with it. Add or change a class only as a reviewed edit to that map.
+- Never ship a write tool before it is classified. Never defer classification to a follow-up.
+- A description that says the tool erases or wipes data, or can leave a device unreachable, MUST declare the matching class.
+- **Anchor:** `packages/unifi-mcp-shared/src/unifi_mcp_shared/risk_classes.py`
 
 ## Golden Paths
 

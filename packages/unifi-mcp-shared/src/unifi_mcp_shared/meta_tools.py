@@ -23,9 +23,10 @@ from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from pydantic import SkipValidation
 from unifi_core.operation_gate import signal_admitted
+from unifi_core.policy_gate import FORCED_PREVIEW_RISKS
 
 from unifi_mcp_shared.response_serialization import normalize_call_tool_result
-from unifi_mcp_shared.tool_index import normalize_tool_annotations
+from unifi_mcp_shared.tool_index import TOOL_REGISTRY, normalize_tool_annotations
 
 if TYPE_CHECKING:
     from unifi_mcp_shared.lazy_tools import LazyToolLoader
@@ -64,6 +65,13 @@ def _default_cancel_job() -> Callable:
     from unifi_core.jobs import cancel_job
 
     return cancel_job
+
+
+def forced_preview_risk(name: str) -> str | None:
+    """The risk class of a registered tool that must not run without its own preview, if any."""
+    meta = TOOL_REGISTRY.get(name)
+    risk = getattr(meta, "risk", None)
+    return risk if risk in FORCED_PREVIEW_RISKS else None
 
 
 def is_meta_tool(name: str) -> bool:
@@ -451,6 +459,20 @@ def register_meta_tools(
 
             if not tool:
                 errors.append({"index": i, "error": "Missing 'tool' field"})
+                continue
+            risk = forced_preview_risk(tool)
+            if risk is not None:
+                errors.append(
+                    {
+                        "index": i,
+                        "tool": tool,
+                        "error": (
+                            f"{tool} cannot run in a batch: its risk class ({risk}) needs a preview_token "
+                            f"from its own preview. Call it with {exec_name} or directly: confirm=false, "
+                            "then the same arguments with confirm=true and the preview_token."
+                        ),
+                    }
+                )
                 continue
 
             try:

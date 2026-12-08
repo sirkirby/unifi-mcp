@@ -19,6 +19,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict
 
+from unifi_core.policy_gate import DESTRUCTIVE_GATE_ACTION, RISK_ERASES_DATA
+
 from unifi_mcp_shared.preview_token import add_preview_token_property, preview_token_mode_enabled, takes_preview_token
 
 logger = logging.getLogger(__name__)
@@ -43,6 +45,8 @@ class ToolMetadata:
         output_schema: Optional JSON Schema describing the tool's output structure
         auth_method: Credential requirement -- local_only, api_key_only, either, or both.
         annotations: MCP ToolAnnotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
+        risk: Declared risk class of a tool that can change state (erases_data, reachability or none)
+        destructive_gate: For an erases_data tool, the env vars that enable it, most specific first
     """
 
     name: str
@@ -54,6 +58,8 @@ class ToolMetadata:
     annotations: Dict[str, Any] | None = None  # MCP ToolAnnotations (readOnlyHint, destructiveHint, etc.)
     permission_category: str | None = None  # Permission category (e.g., "networks", "devices")
     permission_action: str | None = None  # Permission action (e.g., "create", "update", "delete")
+    risk: str | None = None  # Risk class (erases_data, reachability, none)
+    destructive_gate: list[str] | None = None  # Env vars that enable an erases_data tool
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary, excluding None values."""
@@ -178,6 +184,8 @@ def register_tool(
     annotations: Dict[str, Any] | None = None,
     permission_category: str | None = None,
     permission_action: str | None = None,
+    risk: str | None = None,
+    destructive_gate: list[str] | None = None,
 ) -> None:
     """Register a tool in the global registry.
 
@@ -191,6 +199,8 @@ def register_tool(
         annotations: MCP ToolAnnotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
         permission_category: Permission category (e.g., "networks", "devices")
         permission_action: Permission action (e.g., "create", "update", "delete")
+        risk: Risk class the tool declared (erases_data, reachability or none)
+        destructive_gate: Env vars that enable an erases_data tool, most specific first
     """
     if input_schema is None:
         input_schema = {"type": "object", "properties": {}}
@@ -205,6 +215,8 @@ def register_tool(
         annotations=annotations,
         permission_category=permission_category,
         permission_action=permission_action,
+        risk=risk,
+        destructive_gate=list(destructive_gate) if destructive_gate else None,
     )
 
     TOOL_REGISTRY[name] = metadata
@@ -332,6 +344,8 @@ def policy_gates_from_manifest(manifest_path: Path) -> frozenset[tuple[str, str]
 
     Categories are the manifest shorthand; resolve them through the server's
     category map (``PolicyGateChecker``) before building env var names.
+    A category holding a tool of risk class ``erases_data`` also yields a
+    ``(category, "destructive")`` pair for its destructive gate.
     A missing or unreadable manifest yields no gates.
     """
     manifest = _load_manifest_cached(manifest_path)
@@ -348,6 +362,8 @@ def policy_gates_from_manifest(manifest_path: Path) -> frozenset[tuple[str, str]
         action = tool.get("permission_action")
         if isinstance(category, str) and isinstance(action, str) and category and action:
             gates.add((category, action))
+            if tool.get("risk") == RISK_ERASES_DATA:
+                gates.add((category, DESTRUCTIVE_GATE_ACTION))
     return frozenset(gates)
 
 
@@ -379,6 +395,8 @@ def _tools_from_registry() -> list:
                 **({"output": meta.output_schema} if meta.output_schema else {}),
             },
             **({"annotations": meta.annotations} if meta.annotations is not None else {}),
+            **({"risk": meta.risk} if meta.risk is not None else {}),
+            **({"destructive_gate": meta.destructive_gate} if meta.destructive_gate else {}),
         }
         for meta in TOOL_REGISTRY.values()
     ]
