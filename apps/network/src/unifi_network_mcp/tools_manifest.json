@@ -20608,7 +20608,7 @@
       "name": "unifi_toggle_device",
       "permission_action": "update",
       "permission_category": "devices",
-      "risk": "reachability",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -20622,10 +20622,6 @@
             },
             "mac_address": {
               "description": "MAC address of the device (from unifi_list_devices)",
-              "type": "string"
-            },
-            "preview_token": {
-              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
               "type": "string"
             }
           },

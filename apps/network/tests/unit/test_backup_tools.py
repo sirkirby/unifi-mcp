@@ -196,6 +196,7 @@ class TestAutoBackupTools:
                 "autobackup_cloud_enabled": False,
             }
         )
+        mock_mgr.check_autobackup_retention = AsyncMock()
         monkeypatch.setattr(system, "system_manager", mock_mgr)
 
         result = await system.update_autobackup_settings(
@@ -203,12 +204,89 @@ class TestAutoBackupTools:
             confirm=False,
         )
 
+        mock_mgr.check_autobackup_retention.assert_awaited_once()
         assert result["success"] is True
         assert result["requires_confirmation"] is True
         assert result["preview"]["current"]["autobackup_max_files"] == 10
         assert result["preview"]["current"]["autobackup_cron_expr"] == "0 2 * * *"
         assert result["preview"]["proposed"]["autobackup_max_files"] == 5
         assert result["preview"]["proposed"]["autobackup_cron_expr"] == "30 0 * * 0"
+
+    @pytest.mark.asyncio
+    async def test_a_pruning_retention_is_refused_in_the_preview(self, monkeypatch):
+        from unifi_core.exceptions import UniFiValidationError
+        from unifi_network_mcp.tools import system
+
+        mock_mgr = MagicMock()
+        mock_mgr.check_autobackup_retention = AsyncMock(side_effect=UniFiValidationError("would delete 3 of 5"))
+        mock_mgr.get_autobackup_settings = AsyncMock()
+        monkeypatch.setattr(system, "system_manager", mock_mgr)
+
+        result = await system.update_autobackup_settings(update_data={"autobackup_max_files": 2}, confirm=False)
+
+        assert result == {"success": False, "error": "would delete 3 of 5"}
+        mock_mgr.get_autobackup_settings.assert_not_awaited()
+
+
+class TestAutoBackupRetentionRefusal:
+    """Core refuses a retention change that would prune backups unless the destructive gate is open."""
+
+    @pytest.fixture(autouse=True)
+    def _no_policy_env(self, monkeypatch):
+        import os
+
+        for key in list(os.environ):
+            if key.startswith(("UNIFI_POLICY_", "UNIFI_READ_ONLY", "UNIFI_NETWORK_READ_ONLY")):
+                monkeypatch.delenv(key)
+
+    @pytest.fixture
+    def manager(self):
+        from unifi_core.network.managers.system_manager import SystemManager
+
+        conn = MagicMock()
+        conn.site = "default"
+        conn.request = AsyncMock()
+        mgr = SystemManager(conn)
+        mgr.get_autobackup_settings = AsyncMock(return_value={"autobackup_days": 0, "autobackup_max_files": 10})
+        mgr.list_backups = AsyncMock(
+            return_value=[{"filename": f"autobackup_{i}.unf", "time": 1_700_000_000_000 + i} for i in range(5)]
+        )
+        mgr.update_settings = AsyncMock(return_value=True)
+        return mgr
+
+    @pytest.mark.asyncio
+    async def test_lowering_max_files_below_the_backups_held_is_refused(self, manager):
+        from unifi_core.exceptions import UniFiValidationError
+
+        with pytest.raises(UniFiValidationError, match="delete 3 of its 5"):
+            await manager.update_autobackup_settings({"autobackup_max_files": 2})
+        manager.update_settings.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_the_destructive_gate_allows_it(self, manager, monkeypatch):
+        monkeypatch.setenv("UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE", "true")
+
+        assert await manager.update_autobackup_settings({"autobackup_max_files": 2}) is True
+        manager.list_backups.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_the_action_gate_does_not(self, manager, monkeypatch):
+        from unifi_core.exceptions import UniFiValidationError
+
+        monkeypatch.setenv("UNIFI_POLICY_NETWORK_SYSTEM_UPDATE", "true")
+        monkeypatch.setenv("UNIFI_POLICY_NETWORK_SYSTEM_DELETE", "true")
+
+        with pytest.raises(UniFiValidationError):
+            await manager.update_autobackup_settings({"autobackup_max_files": 2})
+
+    @pytest.mark.asyncio
+    async def test_a_retention_that_keeps_every_backup_passes(self, manager):
+        assert await manager.update_autobackup_settings({"autobackup_max_files": 5}) is True
+
+    @pytest.mark.asyncio
+    async def test_other_fields_are_not_checked(self, manager):
+        assert await manager.update_autobackup_settings({"autobackup_enabled": False}) is True
+        manager.list_backups.assert_not_awaited()
 
 
 class TestSnmpTools:

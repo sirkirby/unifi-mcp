@@ -11,7 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, WithJsonSchema
 
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.models.ips_suppression import (
     IpsSuppressionConflict,
     IpsSuppressionCreate,
@@ -777,7 +777,10 @@ async def update_autobackup_settings(
 
     if not confirm:
         try:
+            await system_manager.check_autobackup_retention(validated_data)
             current = await system_manager.get_autobackup_settings()
+        except UniFiValidationError as e:
+            return {"success": False, "error": str(e)}
         except Exception as e:
             logger.error("Error preparing auto-backup settings preview: %s", type(e).__name__)
             return {"success": False, "error": f"Failed to prepare auto-backup settings preview: {e}"}
@@ -798,6 +801,8 @@ async def update_autobackup_settings(
                 "autobackup_settings": validated_data,
             }
         return {"success": False, "error": "Failed to update auto-backup settings."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating auto-backup settings: %s", type(e).__name__)
         return {"success": False, "error": f"Failed to update auto-backup settings: {e}"}

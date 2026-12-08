@@ -2083,13 +2083,13 @@
     },
     {
       "annotations": {
-        "destructiveHint": true,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Attempts to delete recordings for a camera in a time range. Note: Individual recording deletion is NOT supported by the uiprotect API. Recording retention is managed automatically by the NVR. This tool returns information about the limitation and alternative approaches.",
+      "description": "Explains how to remove recordings for a camera in a time range. It deletes nothing: Protect has no API to delete individual recordings, and the NVR manages retention by its storage settings. Every call returns that explanation as an error, with or without confirm.",
       "name": "protect_delete_recording",
       "permission_action": "delete",
       "permission_category": "recording",

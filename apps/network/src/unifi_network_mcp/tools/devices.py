@@ -1169,7 +1169,7 @@ async def set_device_ip_settings(
     ),
     permission_category="devices",
     permission_action="update",
-    risk="reachability",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def toggle_device(
@@ -1183,6 +1183,14 @@ async def toggle_device(
     """Enable or disable a device without unadopting it."""
     if not confirm:
         action = "disable" if disabled else "enable"
+        if disabled:
+            try:
+                await device_manager.check_device_disable(mac_address)
+            except (UniFiNotFoundError, UniFiValidationError) as e:
+                return {"success": False, "error": str(e)}
+            except Exception as e:
+                logger.error("Error checking device disable [redacted]: %s", type(e).__name__)
+                return {"success": False, "error": f"Failed to check device {mac_address}: {e}"}
         return create_preview(
             resource_type="device_toggle",
             resource_data={"mac_address": mac_address, "disabled": disabled},
@@ -1196,6 +1204,8 @@ async def toggle_device(
             state = "disabled" if disabled else "enabled"
             return {"success": True, "message": f"Device '{mac_address}' has been {state}."}
         return {"success": False, "error": f"Failed to set disabled state on '{mac_address}'."}
+    except (UniFiNotFoundError, UniFiValidationError) as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error toggling device [redacted]: %s", type(e).__name__)
         return {"success": False, "error": f"Failed to toggle device {mac_address}: {e}"}

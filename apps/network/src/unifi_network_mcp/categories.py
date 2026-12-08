@@ -187,7 +187,7 @@ RISK_CLASSES: dict[str, str] = {
     "unifi_set_outlet_state": "reachability",
     "unifi_set_site_leds": "none",
     "unifi_set_switch_port_profile": "reachability",
-    "unifi_toggle_device": "reachability",
+    "unifi_toggle_device": "none",
     "unifi_toggle_firewall_policy": "none",
     "unifi_toggle_nat_rule": "none",
     "unifi_toggle_oon_policy": "none",
