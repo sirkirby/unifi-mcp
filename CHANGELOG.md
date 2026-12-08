@@ -17,6 +17,7 @@ existing install.
 - Setup now checks `UNIFI_VERIFY_SSL` and `UNIFI_*_VERIFY_SSL`: it accepts the values the servers accept (`true`, `1`, `yes`, `false`, `0`, `no`, in any case and with surrounding spaces) and saves them as `true` or `false`, and it refuses anything else (such as a typo, `on` or `off`) without changing your settings, instead of saving a value that silently turns certificate verification off.
 - Claude Code setup refuses a setting it has no option for, such as an operation-gate budget or the read-only switch, without calling it a per-category policy override. Nothing is changed, as before.
 - OpenClaw setup no longer says an open session keeps an unconfigured server after a rerun that changes settings: the session keeps the server it started with, unconfigured or on its earlier settings.
+- `unifi-network`: the tool reference has a Matter & Thread section, ready for the read-only Matter and Thread tools in the next server release.
 
 ## 2026-12-02 — unifi-innerspace 1.0.0
 
