@@ -178,3 +178,36 @@ def test_policy_update_tool_is_gated_in_the_ai_category():
     upd = tools["protect_update_ai_policy"]
     assert (upd["permission_category"], upd["permission_action"]) == ("ai", "update")
     assert tools["protect_list_ai_policies"]["annotations"]["readOnlyHint"] is True
+
+
+@pytest.mark.asyncio
+async def test_turning_off_face_recognition_is_refused_without_the_ai_destructive_gate(monkeypatch):
+    from unifi_protect_mcp.tools import ai as ai_tools
+
+    for var in ("UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "UNIFI_POLICY_PROTECT_DESTRUCTIVE"):
+        monkeypatch.delenv(var, raising=False)
+    mgr, client = _policy_manager({"faceRecognitionLegacy": True})
+    with patch.object(ai_tools, "ai_manager", mgr):
+        preview = await ai_tools.protect_update_ai_policy("faceRecognitionLegacy", False, confirm=False)
+        confirmed = await ai_tools.protect_update_ai_policy("faceRecognitionLegacy", False, confirm=True)
+    for result in (preview, confirmed):
+        assert result["success"] is False
+        assert "UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true" in result["error"]
+    assert not any(c[0] == "patch" for c in client.calls)
+
+    monkeypatch.setenv("UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "true")
+    with patch.object(ai_tools, "ai_manager", mgr):
+        done = await ai_tools.protect_update_ai_policy("faceRecognitionLegacy", False, confirm=True)
+    assert done["success"] is True and done["data"]["current"] == {"enabled": False}
+
+
+def test_policy_update_tool_lists_the_ai_destructive_gate_and_stays_routine():
+    import json
+    from pathlib import Path
+
+    import unifi_protect_mcp
+
+    manifest = json.loads((Path(unifi_protect_mcp.__file__).parent / "tools_manifest.json").read_text())
+    upd = {t["name"]: t for t in manifest["tools"]}["protect_update_ai_policy"]
+    assert upd["risk"] == "none"
+    assert upd["destructive_gate"] == ["UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "UNIFI_POLICY_PROTECT_DESTRUCTIVE"]

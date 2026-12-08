@@ -754,6 +754,7 @@ async def get_autobackup_settings() -> Dict[str, Any]:
     permission_category="system",
     permission_action="update",
     risk="none",
+    destructive_inputs=True,
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_autobackup_settings(

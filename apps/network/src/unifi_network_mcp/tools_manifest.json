@@ -22301,6 +22301,10 @@
       },
       "auth_method": "local_only",
       "description": "Update auto-backup settings. Pass only the fields you want to change \u2014 current values are automatically preserved. Fields: autobackup_enabled (bool), autobackup_cron_expr (str, cron format), autobackup_days (int, retention days), autobackup_max_files (int, max backup files to keep), autobackup_timezone (str), autobackup_cloud_enabled (bool). Requires confirmation.",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ],
       "name": "unifi_update_autobackup_settings",
       "permission_action": "update",
       "permission_category": "system",

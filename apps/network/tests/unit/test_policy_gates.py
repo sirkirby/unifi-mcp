@@ -86,3 +86,15 @@ def test_destructive_gate_variables_are_not_unknown(caplog):
     finally:
         del os.environ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE"]
     assert unknown == []
+
+
+def test_autobackup_settings_lists_the_system_destructive_gate_for_its_prune_refusal():
+    """The retention-prune refusal is reachable from a routine tool, so its gate is declared on that tool too."""
+    import json
+
+    import unifi_network_mcp
+
+    manifest = json.loads((Path(unifi_network_mcp.__file__).parent / "tools_manifest.json").read_text())
+    tool = {t["name"]: t for t in manifest["tools"]}["unifi_update_autobackup_settings"]
+    assert tool["risk"] == "none"
+    assert tool["destructive_gate"] == ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE", "UNIFI_POLICY_NETWORK_DESTRUCTIVE"]

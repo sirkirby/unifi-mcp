@@ -93,7 +93,9 @@ The destructive gate also guards one input of a routine tool:
 `unifi_update_autobackup_settings` refuses a change to `autobackup_max_files` or
 `autobackup_days` that would make the controller prune auto backups it holds now (more
 of them than the new count, or older than the new retention) unless the `system`
-destructive gate is open.
+destructive gate is open. The tool registers `destructive_inputs=True`, so its
+index entry lists the gate's variables in `destructive_gate`
+(`unifi_tool_index`), and the tool itself stays ungated.
 
 **Upgrading:** `unifi_delete_backup` worked with the `system` delete gate alone before
 this release. To keep deleting backups, set `UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true`.
