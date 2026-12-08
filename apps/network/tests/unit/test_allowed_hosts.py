@@ -8,31 +8,9 @@ we test the parsing logic by mocking FastMCP before import.
 """
 
 import os
-import sys
 from unittest.mock import patch
 
-
-def _drop_network_modules() -> dict:
-    """Remove the ``unifi_network_mcp`` submodules from ``sys.modules`` and return them."""
-    removed = {key: module for key, module in sys.modules.items() if key.startswith("unifi_network_mcp.")}
-    for key in removed:
-        del sys.modules[key]
-    return removed
-
-
-def _restore_network_modules(saved: dict) -> None:
-    """Drop the copies a test re-imported and put back *saved*, parent attributes included.
-
-    Importing a submodule also binds it as an attribute of its parent package, so
-    restoring ``sys.modules`` alone would leave ``unifi_network_mcp.main`` and friends
-    pointing at the re-imported copies.
-    """
-    _drop_network_modules()
-    sys.modules.update(saved)
-    for name, module in saved.items():
-        parent, _, child = name.rpartition(".")
-        if parent in sys.modules:
-            setattr(sys.modules[parent], child, module)
+from tool_module_isolation import drop_package_modules, restore_package_modules
 
 
 class TestAllowedHostsParsing:
@@ -47,7 +25,7 @@ class TestAllowedHostsParsing:
         3. Verifying TransportSecuritySettings passed to FastMCP
         """
         # Remove runtime from sys.modules to force reimport with new env
-        saved_modules = _drop_network_modules()
+        saved_modules = drop_package_modules("unifi_network_mcp")
 
         # Set up environment with required config vars + test vars
         test_env = {
@@ -91,7 +69,7 @@ class TestAllowedHostsParsing:
 
             finally:
                 # Drop the re-imported copies and put back the modules every other test uses.
-                _restore_network_modules(saved_modules)
+                restore_package_modules("unifi_network_mcp", saved_modules)
 
     def test_default_allowed_hosts(self):
         """Test default allowed hosts when env var is not set."""
@@ -173,7 +151,7 @@ class TestDnsRebindingProtection:
         3. Verifying enable_dns_rebinding_protection in TransportSecuritySettings
         """
         # Remove runtime from sys.modules to force reimport with new env
-        saved_modules = _drop_network_modules()
+        saved_modules = drop_package_modules("unifi_network_mcp")
 
         # Set up environment with required config vars + test vars
         test_env = {
@@ -213,7 +191,7 @@ class TestDnsRebindingProtection:
 
             finally:
                 # Drop the re-imported copies and put back the modules every other test uses.
-                _restore_network_modules(saved_modules)
+                restore_package_modules("unifi_network_mcp", saved_modules)
 
     def test_dns_rebinding_protection_enabled_by_default(self):
         """Test that DNS rebinding protection is enabled by default."""

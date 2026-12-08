@@ -19,3 +19,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from innerspace_stub import connected, console, manager  # noqa: E402,F401  (fixtures, by name)
+
+# Import every tool module before any test can import main, so tool tests get the
+# undecorated body whatever the order; see testsupport/tool_module_isolation.py.
+from tool_module_isolation import preload_tool_modules  # noqa: E402
+
+preload_tool_modules("unifi_innerspace_mcp")
