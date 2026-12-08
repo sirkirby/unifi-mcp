@@ -763,6 +763,16 @@ def parse_verify_ssl(
     raise SystemExit(2)
 
 
+def _resolved_var(key: str, env_prefix: str) -> str:
+    """The variable :func:`resolve_env` read a plain (non-secret) value from.
+
+    A bad shared ``UNIFI_<KEY>`` stops every server, so an error names the level
+    the value came from rather than the config key.
+    """
+    own = f"UNIFI_{env_prefix}_{key.upper()}"
+    return own if os.getenv(own) else f"UNIFI_{key.upper()}"
+
+
 def load_server_config(
     *,
     package_name: str,
@@ -897,7 +907,7 @@ def load_server_config(
             continue
         if val is not None:
             if key == "verify_ssl":
-                val = parse_verify_ssl(val, key_name=key, logger=logger)
+                val = parse_verify_ssl(val, key_name=_origin(_resolved_var(key, env_prefix)), logger=logger)
             elif key == "controller_type":
                 val = val.lower()
             else:

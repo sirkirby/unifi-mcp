@@ -404,12 +404,47 @@ class TestLoadServerConfigSecrets:
     @pytest.mark.parametrize("env_var", ["UNIFI_NETWORK_VERIFY_SSL", "UNIFI_VERIFY_SSL"])
     @pytest.mark.parametrize("bad_value", ["ture", "on", "off", "2", "disabled", "   "])
     def test_load_server_config_exits_on_invalid_verify_ssl_env(self, monkeypatch, caplog, env_var, bad_value):
+        from unifi_mcp_shared import bootstrap
+
+        monkeypatch.setattr(bootstrap, "_TRUSTED_VARS", None)
         monkeypatch.setenv(env_var, bad_value)
         with caplog.at_level(logging.CRITICAL), pytest.raises(SystemExit) as exc:
             self._load()
         assert exc.value.code == 2
         critical = [r.getMessage() for r in caplog.records if r.levelno == logging.CRITICAL]
-        assert critical == ["Invalid boolean for verify_ssl; use true or false."]
+        assert critical == [f"Invalid boolean for {env_var}; use true or false."]
+
+    @pytest.mark.parametrize(
+        ("own", "shared", "named"),
+        [
+            ("ture", "true", "UNIFI_NETWORK_VERIFY_SSL"),
+            (None, "ture", "UNIFI_VERIFY_SSL"),
+            ("", "ture", "UNIFI_VERIFY_SSL"),
+        ],
+    )
+    def test_invalid_verify_ssl_names_the_level_it_came_from(self, monkeypatch, caplog, own, shared, named):
+        """A bad shared value stops every server, so the error says which variable to fix."""
+        from unifi_mcp_shared import bootstrap
+
+        monkeypatch.setattr(bootstrap, "_TRUSTED_VARS", None)
+        if own is not None:
+            monkeypatch.setenv("UNIFI_NETWORK_VERIFY_SSL", own)
+        monkeypatch.setenv("UNIFI_VERIFY_SSL", shared)
+        with caplog.at_level(logging.CRITICAL), pytest.raises(SystemExit) as exc:
+            self._load()
+        assert exc.value.code == 2
+        critical = [r.getMessage() for r in caplog.records if r.levelno == logging.CRITICAL]
+        assert critical == [f"Invalid boolean for {named}; use true or false."]
+
+    def test_invalid_verify_ssl_from_a_dotenv_is_tagged(self, monkeypatch, caplog):
+        from unifi_mcp_shared import bootstrap
+
+        monkeypatch.setattr(bootstrap, "_TRUSTED_VARS", frozenset())
+        monkeypatch.setenv("UNIFI_NETWORK_VERIFY_SSL", "ture")
+        with caplog.at_level(logging.CRITICAL), pytest.raises(SystemExit):
+            self._load()
+        critical = [r.getMessage() for r in caplog.records if r.levelno == logging.CRITICAL]
+        assert critical == ["Invalid boolean for UNIFI_NETWORK_VERIFY_SSL (from a .env file); use true or false."]
 
     def test_debug_log_masks_secrets(self, monkeypatch, caplog):
         monkeypatch.setenv("UNIFI_NETWORK_HOST", "192.0.2.1")
