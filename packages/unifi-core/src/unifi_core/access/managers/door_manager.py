@@ -19,6 +19,7 @@ from typing import Any, Dict, List
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
 from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +121,7 @@ class DoorManager:
         """
         if not door_id:
             raise ValueError("door_id is required")
+        door_id = object_id(door_id, "door")
         try:
             if self._cm.has_api_client:
                 doors = await self._cm.api_client.get_doors()
@@ -191,6 +193,7 @@ class DoorManager:
         """
         if not door_id:
             raise ValueError("door_id is required")
+        door_id = object_id(door_id, "door")
         if duration < 1:
             raise ValueError("duration must be at least 1 second")
 
@@ -214,6 +217,7 @@ class DoorManager:
 
         Tries the API client first, then falls back to the proxy path.
         """
+        door_id = object_id(door_id, "door")
         try:
             if self._cm.has_api_client:
                 await self._cm.api_client.unlock_door(door_id)
@@ -250,6 +254,7 @@ class DoorManager:
         """
         if not door_id:
             raise ValueError("door_id is required")
+        door_id = object_id(door_id, "door")
 
         # Get current state for preview
         current = await self.get_door_status(door_id)
@@ -270,6 +275,7 @@ class DoorManager:
 
         Tries the API client first, then falls back to the proxy path.
         """
+        door_id = object_id(door_id, "door")
         try:
             if self._cm.has_api_client:
                 from unifi_access_api.models.door import DoorLockRule, DoorLockRuleType

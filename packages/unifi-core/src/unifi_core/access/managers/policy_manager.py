@@ -19,6 +19,7 @@ from typing import Any, Dict, List
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
 from unifi_core.exceptions import UniFiConnectionError
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ class PolicyManager:
         """
         if not policy_id:
             raise ValueError("policy_id is required")
+        policy_id = object_id(policy_id, "policy")
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for get_policy")
         try:
@@ -95,6 +97,7 @@ class PolicyManager:
         """
         if not policy_id:
             raise ValueError("policy_id is required")
+        policy_id = object_id(policy_id, "policy")
         if not changes:
             raise ValueError("changes dict must not be empty")
 
@@ -108,6 +111,7 @@ class PolicyManager:
 
     async def apply_update_policy(self, policy_id: str, changes: Dict[str, Any]) -> Dict[str, Any]:
         """Execute the policy update on the controller."""
+        policy_id = object_id(policy_id, "policy")
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for update_policy")
         try:
