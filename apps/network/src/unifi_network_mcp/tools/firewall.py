@@ -11,7 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import create_preview, delete_preview, toggle_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, http_status
 from unifi_core.merge import deep_merge
 from unifi_core.network.models.firewall import (
     FirewallGroup,
@@ -277,13 +277,30 @@ async def toggle_firewall_policy(
 
 
 async def _lockout_error(policy: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The preview's refusal of a policy that would cut off device management, or None."""
+    """The preview's refusal of a policy that would cut off device management, or None.
+
+    The check reads the controller's firewall zones. When that read fails the
+    preview cannot vouch for the policy, so it refuses with the exception class
+    and status only: controller errors can quote the request URL.
+    """
     if not firewall_lockout_candidate(policy):
         return None
     try:
         await firewall_manager.check_firewall_policy_lockout(policy)
     except ValueError as e:
         return {"success": False, "error": str(e)}
+    except Exception as e:
+        status = http_status(e)
+        detail = type(e).__name__ if status is None else f"{type(e).__name__}, HTTP {status}"
+        logger.error("Firewall lockout check failed: %s", detail)
+        return {
+            "success": False,
+            "error": (
+                f"Could not check whether this policy would cut off device management: reading the "
+                f"firewall zones failed ({detail}). Nothing was changed. Check that the controller is "
+                "reachable (unifi_list_firewall_zones reads the same data), then request the preview again."
+            ),
+        }
     return None
 
 

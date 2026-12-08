@@ -135,3 +135,80 @@ async def test_outlet_preview_carries_the_block():
 
     assert preview["reachability"] == BLOCK
     dm.assess_outlet_state.assert_awaited_once_with("aa:bb:cc:dd:ee:02", 2, False)
+
+
+_ZONE_READ_URL = "https://controller-host-sentinel.example:443/proxy/network/v2/api/site/default/firewall/zone-matrix"
+_LOCKOUT_POLICY = {
+    "name": "lockout",
+    "action": "BLOCK",
+    "source": {"zone_id": "z-internal", "matching_target": "ANY"},
+    "destination": {"zone_id": "z-gateway", "matching_target": "ANY"},
+}
+
+
+def _manager_whose_zone_read_fails():
+    """The real core lockout check over a zone read that fails with a URL-quoting controller error."""
+    from aiounifi.errors import RequestError
+
+    from unifi_core.network.managers.firewall_manager import FirewallManager
+
+    manager = FirewallManager(MagicMock())
+    manager.get_firewall_zones = AsyncMock(
+        side_effect=RequestError(f"Call {_ZONE_READ_URL} received 502 Bad Gateway: session=abc123")
+    )
+    manager.create_firewall_policy = AsyncMock()
+    manager.update_firewall_policy = AsyncMock()
+    return manager
+
+
+def _assert_zone_read_refusal(result, caplog):
+    import logging
+
+    assert result["success"] is False
+    assert "reading the firewall zones failed (RequestError, HTTP 502)" in result["error"]
+    assert "Nothing was changed" in result["error"]
+    for leaked in ("controller-host-sentinel", "abc123", "zone-matrix"):
+        assert leaked not in result["error"]
+        assert leaked not in caplog.text
+    assert any(r.levelno >= logging.ERROR for r in caplog.records)
+    assert all(r.exc_info is None for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_firewall_create_preview_reports_a_failed_zone_read(caplog):
+    import logging
+
+    manager = _manager_whose_zone_read_fails()
+    with patch("unifi_network_mcp.tools.firewall.firewall_manager", manager):
+        from unifi_network_mcp.tools.firewall import create_firewall_policy
+
+        with caplog.at_level(logging.DEBUG):
+            result = await create_firewall_policy(policy_data=dict(_LOCKOUT_POLICY), confirm=False)
+
+    _assert_zone_read_refusal(result, caplog)
+    manager.create_firewall_policy.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_firewall_update_preview_reports_a_failed_zone_read(caplog):
+    import logging
+
+    manager = _manager_whose_zone_read_fails()
+    current = {
+        "_id": "p1",
+        "name": "existing",
+        "action": "ALLOW",
+        "enabled": True,
+        **{k: v for k, v in _LOCKOUT_POLICY.items() if k in ("source", "destination")},
+    }
+    with (
+        patch("unifi_network_mcp.tools.firewall.firewall_manager", manager),
+        patch("unifi_network_mcp.tools.firewall._read_policy", AsyncMock(return_value=current)),
+    ):
+        from unifi_network_mcp.tools.firewall import update_firewall_policy
+
+        with caplog.at_level(logging.DEBUG):
+            result = await update_firewall_policy(policy_id="p1", update_data={"action": "BLOCK"}, confirm=False)
+
+    _assert_zone_read_refusal(result, caplog)
+    manager.update_firewall_policy.assert_not_called()
