@@ -139,6 +139,12 @@ from unifi_api.graphql.types.network.gateway_settings import (
 from unifi_api.graphql.types.network.ips_suppression import (
     IpsSuppressions as NetworkIpsSuppressionsType,
 )
+from unifi_api.graphql.types.network.matter import (
+    MatterNode as NetworkMatterNodeType,
+)
+from unifi_api.graphql.types.network.matter import (
+    ThreadNetwork as NetworkThreadNetworkType,
+)
 from unifi_api.graphql.types.network.mdns import MdnsSettings as NetworkMdnsSettingsType
 from unifi_api.graphql.types.network.nat import (
     NatRule as NetworkNatRuleType,
@@ -642,6 +648,12 @@ def build_type_registry() -> TypeRegistry:
         NetworkUserGroupType,
         "detail",
     )
+
+    # network/matter (Network 11+ read-only)
+    reg.register_type("network", "thread-networks", NetworkThreadNetworkType)
+    reg.register_type("network", "matter/nodes", NetworkMatterNodeType)
+    reg.register_tool_type("unifi_list_thread_networks", NetworkThreadNetworkType, "list")
+    reg.register_tool_type("unifi_list_matter_nodes", NetworkMatterNodeType, "list")
 
     # protect/cameras
     reg.register_type("protect", "cameras", ProtectCameraType)

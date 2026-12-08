@@ -55,6 +55,7 @@ NETWORK_CATEGORY_MAP = {
     "dns": "dns",
     "dynamic_dns": "dynamic_dns",
     "gateway_settings": "gateway_settings",
+    "matter": "matter",
 }
 
 # Backward-compatible alias

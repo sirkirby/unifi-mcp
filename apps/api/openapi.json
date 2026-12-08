@@ -4902,6 +4902,188 @@
         "title": "LegacyFirewallRuleModel",
         "type": "object"
       },
+      "MatterFabricModel": {
+        "additionalProperties": true,
+        "properties": {
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fabric label.",
+            "title": "Label"
+          },
+          "vendor_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Matter vendor ID of the fabric controller.",
+            "title": "Vendor Id"
+          },
+          "vendor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Vendor name when known by the controller.",
+            "title": "Vendor Name"
+          }
+        },
+        "title": "MatterFabricModel",
+        "type": "object"
+      },
+      "MatterNodeModel": {
+        "additionalProperties": true,
+        "properties": {
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thread channel.",
+            "title": "Channel"
+          },
+          "controller": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ecosystem the node was commissioned into.",
+            "title": "Controller"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Commissioning requested timestamp (ISO 8601 UTC).",
+            "title": "Created At"
+          },
+          "device_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Device name reported by the node.",
+            "title": "Device Name"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Commissioning error code when commissioning failed.",
+            "title": "Error Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Commissioning finished timestamp (ISO 8601 UTC).",
+            "title": "Finished At"
+          },
+          "has_identify": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the node supports Identify.",
+            "title": "Has Identify"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display name.",
+            "title": "Name"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Matter node ID.",
+            "title": "Node Id"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Commissioning status (e.g. COMMISSIONED).",
+            "title": "Status"
+          },
+          "thread_client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Controller ID linking to client records retrieved via unifi_list_clients(filter_type='thread').",
+            "title": "Thread Client Id"
+          }
+        },
+        "title": "MatterNodeModel",
+        "type": "object"
+      },
       "MdnsSettingsModel": {
         "additionalProperties": true,
         "properties": {
@@ -7248,6 +7430,46 @@
         "title": "Page[LegacyFirewallRuleModel]",
         "type": "object"
       },
+      "Page_MatterNodeModel_": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MatterNodeModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "render_hint": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Hint"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Page[MatterNodeModel]",
+        "type": "object"
+      },
       "Page_NatRuleModel_": {
         "additionalProperties": true,
         "properties": {
@@ -7766,6 +7988,46 @@
           "items"
         ],
         "title": "Page[SmartDetectionModel]",
+        "type": "object"
+      },
+      "Page_ThreadNetworkModel_": {
+        "additionalProperties": true,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadNetworkModel"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "render_hint": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Render Hint"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Page[ThreadNetworkModel]",
         "type": "object"
       },
       "Page_TrafficRouteModel_": {
@@ -10418,6 +10680,252 @@
           }
         },
         "title": "TeleportSettingsModel",
+        "type": "object"
+      },
+      "ThreadBorderRouterModel": {
+        "additionalProperties": true,
+        "properties": {
+          "extended_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thread extended address.",
+            "title": "Extended Address"
+          },
+          "first_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First seen timestamp (ISO 8601 UTC).",
+            "title": "First Seen"
+          },
+          "fresh": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether the router advertisement is current.",
+            "title": "Fresh"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Border router IP address.",
+            "title": "Ip"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last seen timestamp (ISO 8601 UTC).",
+            "title": "Last Seen"
+          },
+          "mac": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Border router MAC address.",
+            "title": "Mac"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Model name.",
+            "title": "Model"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Border router name.",
+            "title": "Name"
+          },
+          "network_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thread network name.",
+            "title": "Network Name"
+          },
+          "reporter_mac": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MAC of the UniFi device that reported the router.",
+            "title": "Reporter Mac"
+          },
+          "thread_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thread version advertised by the router.",
+            "title": "Thread Version"
+          },
+          "vendor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Vendor name.",
+            "title": "Vendor"
+          }
+        },
+        "title": "ThreadBorderRouterModel",
+        "type": "object"
+      },
+      "ThreadNetworkModel": {
+        "additionalProperties": true,
+        "properties": {
+          "border_routers": {
+            "description": "Border routers on this network.",
+            "items": {
+              "$ref": "#/components/schemas/ThreadBorderRouterModel"
+            },
+            "title": "Border Routers",
+            "type": "array"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IEEE 802.15.4 channel.",
+            "title": "Channel"
+          },
+          "controller": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ecosystem managing the network (e.g. HOME_ASSISTANT).",
+            "title": "Controller"
+          },
+          "device_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thread devices counted on this network.",
+            "title": "Device Count"
+          },
+          "extended_pan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Extended PAN ID.",
+            "title": "Extended Pan Id"
+          },
+          "fabrics": {
+            "description": "Matter fabrics present on this network.",
+            "items": {
+              "$ref": "#/components/schemas/MatterFabricModel"
+            },
+            "title": "Fabrics",
+            "type": "array"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last seen timestamp (ISO 8601 UTC).",
+            "title": "Last Seen"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Thread network name.",
+            "title": "Name"
+          }
+        },
+        "title": "ThreadNetworkModel",
         "type": "object"
       },
       "ThreatManagementSettingsModel": {
@@ -23146,6 +23654,95 @@
         ]
       }
     },
+    "/v1/sites/{site_id}/matter/nodes": {
+      "get": {
+        "description": "List Matter nodes commissioned through the Network 11+ console (session auth required; setup/pairing codes are never returned). thread_client_id links to the matching client record retrieved via unifi_list_clients(filter_type='thread').",
+        "operationId": "list_matter_nodes_v1_sites__site_id__matter_nodes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Controller UUID; omit to use default",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID; omit to use default",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_MatterNodeModel_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Matter Nodes",
+        "tags": [
+          "network/matter"
+        ]
+      }
+    },
     "/v1/sites/{site_id}/mdns-settings": {
       "get": {
         "operationId": "get_mdns_settings_v1_sites__site_id__mdns_settings_get",
@@ -27164,6 +27761,95 @@
         "summary": "Get Teleport Settings",
         "tags": [
           "network/vpn"
+        ]
+      }
+    },
+    "/v1/sites/{site_id}/thread-networks": {
+      "get": {
+        "description": "List Thread networks detected by the Network 11+ console (session auth required). Commissioned Matter nodes link to Thread client records via thread_client_id (unifi_list_clients(filter_type='thread')).",
+        "operationId": "list_thread_networks_v1_sites__site_id__thread_networks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "description": "Controller UUID; omit to use default",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID; omit to use default",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadNetworkModel_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Thread Networks",
+        "tags": [
+          "network/matter"
         ]
       }
     },

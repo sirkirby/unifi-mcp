@@ -8043,6 +8043,21 @@
       }
     },
     {
+      "name": "unifi_list_matter_nodes",
+      "product": "network",
+      "category": "matter",
+      "permission_action": "read",
+      "read_only_hint": true,
+      "auth_method": "local_only",
+      "manager_attr": "matter_manager",
+      "manager_method": "list_matter_nodes",
+      "input_schema": {
+        "properties": {},
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "unifi_list_nat_rules",
       "product": "network",
       "category": "nat",
@@ -8201,6 +8216,21 @@
       "auth_method": "either",
       "manager_attr": "routing_manager",
       "manager_method": "get_routes",
+      "input_schema": {
+        "properties": {},
+        "type": "object",
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "unifi_list_thread_networks",
+      "product": "network",
+      "category": "matter",
+      "permission_action": "read",
+      "read_only_hint": true,
+      "auth_method": "local_only",
+      "manager_attr": "matter_manager",
+      "manager_method": "list_thread_networks",
       "input_schema": {
         "properties": {},
         "type": "object",

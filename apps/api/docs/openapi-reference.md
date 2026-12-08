@@ -1273,6 +1273,41 @@ Collect bounded, read-only Network event evidence for one incident window. Retur
 **Returns:** `object`
 
 
+## network/matter
+
+### `GET /v1/sites/{site_id}/matter/nodes` — List Matter Nodes
+
+
+List Matter nodes commissioned through the Network 11+ console (session auth required; setup/pairing codes are never returned). thread_client_id links to the matching client record retrieved via unifi_list_clients(filter_type='thread').
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `limit` (query)
+- `cursor` (query)
+- `controller` (query)
+
+
+**Returns:** `Page_MatterNodeModel_`
+
+### `GET /v1/sites/{site_id}/thread-networks` — List Thread Networks
+
+
+List Thread networks detected by the Network 11+ console (session auth required). Commissioned Matter nodes link to Thread client records via thread_client_id (unifi_list_clients(filter_type='thread')).
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `limit` (query)
+- `cursor` (query)
+- `controller` (query)
+
+
+**Returns:** `Page_ThreadNetworkModel_`
+
+
 ## network/mdns
 
 ### `GET /v1/sites/{site_id}/mdns-settings` — Get Mdns Settings
