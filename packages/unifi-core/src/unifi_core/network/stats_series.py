@@ -108,18 +108,27 @@ def series_rows(response: Any, *, site_id: Optional[str] = None) -> List[Dict[st
     return rows
 
 
-def _reducer(field: str) -> Callable[[List[float]], float]:
-    """How points of one metric combine into a coarser bucket.
+def _reducer(field: str) -> Callable[[List[Tuple[float, float]]], float]:
+    """How ``(value, duration)`` points of one metric combine into a coarser bucket.
 
     The engine spreads counters across its points, so byte and packet points
     carry fractions; their sums are rounded to the whole numbers the legacy
-    reports hold.
+    reports hold. Averages are weighted by each point's duration, because a
+    bucket can mix hourly and 8-hour points (see :func:`refine_rows`).
     """
     if field.endswith(("Bytes", "Packets")):
-        return lambda values: round(sum(values))
+        return lambda points: round(sum(value for value, _ in points))
     if field.startswith("max") or field.startswith("distinct") or field.endswith("S"):
-        return max
-    return lambda values: sum(values) / len(values)
+        return lambda points: max(value for value, _ in points)
+    return lambda points: sum(value * weight for value, weight in points) / sum(weight for _, weight in points)
+
+
+def _point_weight(point: Mapping[str, Any]) -> float:
+    """A point's duration, the weight of its averages; 1 when it reports none."""
+    duration = point.get("duration")
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration > 0:
+        return duration
+    return 1
 
 
 def _bucket_start(timestamp: int, granularity: str, tz: tzinfo = timezone.utc) -> int:
@@ -167,15 +176,16 @@ def legacy_rows(
     report spells per-band counters (``ng-num_sta``). ``tz`` is the site's
     time zone, where daily and monthly buckets begin.
     """
-    collected: Dict[int, Dict[str, Tuple[str, List[float]]]] = {}
+    collected: Dict[int, Dict[str, Tuple[str, List[Tuple[float, float]]]]] = {}
     for row in rows:
         for point in row.get("series") or []:
             timestamp = point.get("timestamp") if isinstance(point, dict) else None
             if not isinstance(timestamp, int) or not start_ms <= timestamp < end_ms:
                 continue
             bucket = collected.setdefault(_bucket_start(timestamp, granularity, tz), {})
+            weight = _point_weight(point)
             for target, source, value in _point_values(point, fields, nested):
-                bucket.setdefault(target, (source, []))[1].append(value)
+                bucket.setdefault(target, (source, []))[1].append((value, weight))
     folded: Dict[int, Dict[str, Any]] = {}
     for bucket_start, metrics in collected.items():
         folded[bucket_start] = {target: _reducer(source)(values) for target, (source, values) in metrics.items()}
@@ -251,17 +261,25 @@ def refine_rows(coarse: Iterable[Mapping[str, Any]], fine: Iterable[Mapping[str,
         if cut is None:
             refined.append(dict(row))
             continue
-        seen: set = set()
-        series = []
-        for point in coarse_points:
-            if isinstance(point, dict) and isinstance(point.get("timestamp"), int) and point["timestamp"] < cut:
-                series.append(point)
-        for point in fine_points or []:
-            stamp = point.get("timestamp") if isinstance(point, dict) else None
-            if isinstance(stamp, int) and stamp >= cut and stamp not in seen:
-                seen.add(stamp)
-                series.append(point)
+        series = [
+            point
+            for point in coarse_points
+            if isinstance(point, dict) and isinstance(point.get("timestamp"), int) and point["timestamp"] < cut
+        ]
+        series += [point for point in _unique_by_timestamp(fine_points or []) if point["timestamp"] >= cut]
         refined.append({**row, "series": series})
     for identity, points in fine_by_identity.items():
-        refined.append({**fine_rows[identity], "series": points})
+        refined.append({**fine_rows[identity], "series": _unique_by_timestamp(points)})
     return refined
+
+
+def _unique_by_timestamp(points: Iterable[Any]) -> List[Any]:
+    """Points in order, keeping the first one at each timestamp."""
+    seen: set = set()
+    unique = []
+    for point in points:
+        stamp = point.get("timestamp") if isinstance(point, dict) else None
+        if isinstance(stamp, int) and stamp not in seen:
+            seen.add(stamp)
+            unique.append(point)
+    return unique

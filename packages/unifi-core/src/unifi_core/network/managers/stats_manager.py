@@ -388,7 +388,7 @@ class StatsManager:
         rows = await self._series_site_rows(
             schema, start_ms, end_ms, device_mac=device_mac, client_mac=client_mac, projection=projection
         )
-        if rows and stats_series.needs_recent_detail(start_ms, end_ms, granularity):
+        if stats_series.needs_recent_detail(start_ms, end_ms, granularity):
             # Over a week the engine answers in UTC-aligned 8-hour blocks; its hourly
             # points for the last week put each hour on the right local day.
             recent = await self._series_site_rows(

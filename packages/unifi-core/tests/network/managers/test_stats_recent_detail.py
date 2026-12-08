@@ -215,3 +215,64 @@ def test_refine_drops_repeated_hourly_timestamps():
         {"timestamp": BLOCK, "rxBytes": 5},
         {"timestamp": BLOCK + HOUR, "rxBytes": 6},
     ]
+
+
+def test_refine_drops_repeated_timestamps_on_rows_only_the_hourly_read_reports():
+    fine = [
+        _row([{"timestamp": BLOCK, "rxBytes": 5}], deviceMac=GW_MAC),
+        _row([{"timestamp": BLOCK, "rxBytes": 5}, {"timestamp": BLOCK + HOUR, "rxBytes": 6}], deviceMac=GW_MAC),
+    ]
+
+    (row,) = stats_series.refine_rows([], fine)
+    folded = stats_series.legacy_rows([row], {"rxBytes": "rx_bytes"}, start_ms=0, end_ms=2 * BLOCK, granularity="daily")
+
+    assert [p["timestamp"] for p in row["series"]] == [BLOCK, BLOCK + HOUR]
+    assert folded[0]["rx_bytes"] == 11
+
+
+def test_averages_weight_each_point_by_its_duration():
+    """A day of two 8-hour blocks at 0% and eight hourly points at 100% averages 33.3%, not 80%."""
+    points = [
+        {"timestamp": 0, "duration": BLOCK, "avgCpuUtilizationPct": 0, "rxBytes": 10},
+        {"timestamp": BLOCK, "duration": BLOCK, "avgCpuUtilizationPct": 0, "rxBytes": 10},
+    ] + [
+        {"timestamp": 2 * BLOCK + h * HOUR, "duration": HOUR, "avgCpuUtilizationPct": 100, "rxBytes": 1}
+        for h in range(8)
+    ]
+
+    (row,) = stats_series.legacy_rows(
+        [{"series": points}],
+        {"avgCpuUtilizationPct": "cpu", "rxBytes": "rx_bytes"},
+        start_ms=0,
+        end_ms=24 * HOUR,
+        granularity="daily",
+    ).values()
+
+    assert row["cpu"] == pytest.approx(100 / 3)
+    assert row["rx_bytes"] == 28
+
+
+@pytest.mark.asyncio
+async def test_hourly_points_are_used_when_the_month_read_is_empty(monkeypatch):
+    monkeypatch.setattr("unifi_core.network.managers.stats_manager._now_ms", lambda: END)
+    manager, connection = _manager()
+
+    async def request(api_request):
+        path = api_request.path
+        if path.startswith("/self"):
+            return [{"site_id": SITE}]
+        if path.startswith("/get/setting/locale"):
+            return [{"key": "locale", "timezone": "America/New_York"}]
+        if path.startswith("/recent/series"):
+            if "period=MONTH" in path:
+                return []
+            return [{"siteId": SITE, "deviceMac": GW_MAC, "series": _week_points()}]
+        raise AssertionError(f"unexpected request {path}")
+
+    connection.request = AsyncMock(side_effect=request)
+
+    rows = await manager._series(
+        "portTrafficBySiteByDevice", {"rxBytes": "lan-rx_bytes"}, START, END, "daily", device_mac=GW_MAC
+    )
+
+    assert rows[_local(2026, 12, 1)]["lan-rx_bytes"] == 395 * GB
