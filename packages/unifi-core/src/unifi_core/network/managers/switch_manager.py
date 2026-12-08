@@ -23,6 +23,7 @@ from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.mac import canonical_mac, normalize_mac
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
@@ -73,13 +74,7 @@ class SwitchManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/portconf")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/portconf")
             self._connection._update_cache(cache_key, data)
             return data
         except Exception as e:
