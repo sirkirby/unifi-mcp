@@ -11,7 +11,11 @@ from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.site import Site  # Import Site model
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
-from unifi_core.network.managers.connection_manager import ConnectionManager, SettingsControllerRejection
+from unifi_core.network.managers.connection_manager import (
+    ConnectionManager,
+    SettingsControllerRejection,
+    sanitized_controller_error,
+)
 from unifi_core.network.models.ips_suppression import (
     IpsSuppressionCreate,
     IpsSuppressionDelete,
@@ -43,6 +47,19 @@ from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
 logger = logging.getLogger("unifi-network-mcp")
+
+
+def _backup_failure(operation: str, error: Exception) -> Exception:
+    """Log a failed backup command by operation and class only; return its sanitized replacement.
+
+    aiounifi's error text quotes the request URL (with the controller's address),
+    so neither the log line nor the raised error repeats it. Raise the result
+    ``from None`` so the original is not chained onto it either.
+    """
+    sanitized = sanitized_controller_error(error, "backup")
+    logger.error("Error %s: %s", operation, str(sanitized))
+    return sanitized
+
 
 CACHE_PREFIX_SYSINFO = "system_info"
 CACHE_PREFIX_SETTINGS = "settings"
@@ -191,11 +208,10 @@ class SystemManager:
             if isinstance(response, dict) and response.get("url"):
                 logger.info("Backup creation requested successfully.")
                 return response
-            logger.error("Unexpected backup response: %s", response)
+            logger.error("Unexpected backup response: %s", type(response).__name__)
             return None
         except Exception as e:
-            logger.error("Error creating backup: %s", e, exc_info=True)
-            raise
+            raise _backup_failure("creating a backup", e) from None
 
     async def restore_backup(self, backup_data: bytes) -> bool:
         """Restore a controller configuration from backup.
@@ -257,8 +273,7 @@ class SystemManager:
                 return response.get("data", [])
             return []
         except Exception as e:
-            logger.error("Error listing backups: %s", e, exc_info=True)
-            raise
+            raise _backup_failure("listing backups", e) from None
 
     async def delete_backup(self, filename: str) -> bool:
         """Delete a backup file from the controller.
@@ -279,8 +294,7 @@ class SystemManager:
             logger.info("Backup '%s' deleted successfully.", filename)
             return True
         except Exception as e:
-            logger.error("Error deleting backup '%s': %s", filename, e, exc_info=True)
-            raise
+            raise _backup_failure(f"deleting backup '{filename}'", e) from None
 
     async def get_autobackup_settings(self) -> Dict[str, Any]:
         """Get auto-backup settings from the controller.

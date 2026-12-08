@@ -191,6 +191,34 @@ def _reported_status(exc: BaseException) -> Optional[int]:
     return int(match.group(1)) if match else None
 
 
+def controller_failure_message(error: BaseException, what: str) -> str:
+    """Fixed text for a failed controller request: exception class, HTTP status when known, 403 hint.
+
+    Never quotes the exception: aiounifi's text carries the request URL, and with
+    it the controller's address.
+    """
+    status = _reported_status(error)
+    detail = type(error).__name__ if status is None else f"{type(error).__name__}, HTTP {status}"
+    message = f"Controller {what} request failed ({detail})."
+    return f"{message} {_FORBIDDEN_HINT}" if status == 403 else message
+
+
+def sanitized_controller_error(error: BaseException, what: str) -> Exception:
+    """A new exception with only :func:`controller_failure_message` text, for raising ``from None``.
+
+    Keeps the aiounifi class when it can, so callers that map a class (a 503's
+    ``ServiceUnavailable``, a 403's ``Forbidden``) still can; anything else
+    becomes a ``RequestError``.
+    """
+    message = controller_failure_message(error, what)
+    if isinstance(error, AiounifiException):
+        try:
+            return type(error)(message)
+        except Exception:
+            pass
+    return RequestError(message)
+
+
 def _add_forbidden_hint(error: BaseException) -> None:
     """Append the fixed permission hint to a 403's message, in place and once."""
     message = error.args[0] if error.args else ""
@@ -1876,10 +1904,7 @@ class ConnectionManager:
     @staticmethod
     def _settings_failure_message(error: BaseException) -> str:
         """Fixed settings-failure text: exception class, HTTP status when known, 403 hint."""
-        status = _reported_status(error)
-        detail = type(error).__name__ if status is None else f"{type(error).__name__}, HTTP {status}"
-        message = f"Controller settings request failed ({detail})."
-        return f"{message} {_FORBIDDEN_HINT}" if status == 403 else message
+        return controller_failure_message(error, "settings")
 
     async def _request_with_reauthentication(self, api_request: ApiRequest | ApiRequestV2) -> Any:
         """Make a request to the controller API, re-authenticating once on LoginRequired."""
