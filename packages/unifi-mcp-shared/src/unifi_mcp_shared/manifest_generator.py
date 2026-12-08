@@ -167,6 +167,10 @@ def _generate_manifest(
             tool_data["permission_category"] = meta.permission_category
         if meta.permission_action:
             tool_data["permission_action"] = meta.permission_action
+        if meta.risk:
+            tool_data["risk"] = meta.risk
+        if meta.destructive_gate:
+            tool_data["destructive_gate"] = list(meta.destructive_gate)
 
         tools.append(tool_data)
 
