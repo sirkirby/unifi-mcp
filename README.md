@@ -23,7 +23,7 @@ Leverage agents and agentic AI workflows to manage your UniFi deployment.
 | Server | Status | Tools | Package |
 |--------|--------|-------|---------|
 | [Network](apps/network/) | Stable | 223 | [`unifi-network-mcp`](https://pypi.org/project/unifi-network-mcp/) |
-| [Protect](apps/protect/) | Stable | 68 | [`unifi-protect-mcp`](https://pypi.org/project/unifi-protect-mcp/) |
+| [Protect](apps/protect/) | Stable | 72 | [`unifi-protect-mcp`](https://pypi.org/project/unifi-protect-mcp/) |
 | [Access](apps/access/) | Stable | 38 | [`unifi-access-mcp`](https://pypi.org/project/unifi-access-mcp/) |
 | [Site Manager](apps/sitemanager/) | Beta | 9 | [`unifi-sitemanager-mcp`](https://pypi.org/project/unifi-sitemanager-mcp/) |
 | [InnerSpace](apps/innerspace/) | Beta | 24 | [`unifi-innerspace-mcp`](https://pypi.org/project/unifi-innerspace-mcp/) |
@@ -475,7 +475,7 @@ This is a monorepo with shared packages:
 ```
 apps/
   network/          # UniFi Network MCP server (stable, 223 tools)
-  protect/          # UniFi Protect MCP server (stable, 68 tools)
+  protect/          # UniFi Protect MCP server (stable, 72 tools)
   access/           # UniFi Access MCP server (stable, 38 tools)
   sitemanager/      # UniFi Site Manager MCP server (beta, cloud, read-only, 9 tools)
   innerspace/       # UniFi InnerSpace MCP server (beta, console login, 24 tools: 9 reads, 15 writes)

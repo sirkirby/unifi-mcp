@@ -37,6 +37,7 @@ PROTECT_CATEGORY_MAP = {
     "recognition": "recognition",
     "system": "system",
     "alarm": "alarm",
+    "ai": "ai",
 }
 
 # Backward-compatible alias

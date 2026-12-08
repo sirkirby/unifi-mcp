@@ -42,6 +42,7 @@ the exact variable to set.
 
 | Category | Create | Update | Delete | Notes |
 |----------|--------|--------|--------|-------|
+| `ai` | — | `UNIFI_POLICY_PROTECT_AI_UPDATE` | — | NVR-wide AI policy switches (object indexing, AI summary, speech to text, face and plate recognition) |
 | `alarm` | `UNIFI_POLICY_PROTECT_ALARM_CREATE` | `UNIFI_POLICY_PROTECT_ALARM_UPDATE` | `UNIFI_POLICY_PROTECT_ALARM_DELETE` | Arm/disarm profiles and create/update/delete alarm rules |
 | `cameras` | — | `UNIFI_POLICY_PROTECT_CAMERAS_UPDATE` | — | IR, HDR, recording, PTZ, reboot |
 | `chimes` | — | `UNIFI_POLICY_PROTECT_CHIMES_UPDATE` | — | Volume, repeat, trigger |

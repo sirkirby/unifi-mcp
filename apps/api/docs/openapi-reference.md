@@ -2629,6 +2629,39 @@ No native ``protect_get_sensor`` tool exists — filter from LIST.
 
 ## protect/system
 
+### `GET /v1/sites/{site_id}/ai-devices` — List Ai Devices
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `object`
+
+### `GET /v1/sites/{site_id}/ai-policies` — List Ai Policies
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `object`
+
+### `GET /v1/sites/{site_id}/ai-settings` — Get Ai Settings
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `object`
+
 ### `GET /v1/sites/{site_id}/alarm-profiles` — Alarm List Profiles
 
 
