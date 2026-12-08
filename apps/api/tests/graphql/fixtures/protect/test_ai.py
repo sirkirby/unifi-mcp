@@ -2,12 +2,13 @@
 
 # tool: protect_list_ai_devices
 # tool: protect_get_ai_settings
+# tool: protect_list_ai_policies
 """
 
 from __future__ import annotations
 
 import pytest
-from unifi_core.protect.models.ai import AiDevice, AiFeatureSetting, AiSettings
+from unifi_core.protect.models.ai import AiDevice, AiFeatureSetting, AiPolicy, AiSettings
 
 from tests.graphql.fixtures._helpers import bootstrap, graphql_query, stub_managers
 
@@ -54,3 +55,23 @@ async def test_protect_ai_settings(tmp_path, monkeypatch):
     result = body["data"]["protect"]["aiSettings"]
     assert result["aiReportingEnabled"] is False
     assert result["features"][0]["feature"] == "face_recognition"
+
+
+@pytest.mark.asyncio
+async def test_protect_ai_policies(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await bootstrap(tmp_path, product="protect")
+    stub_managers(
+        monkeypatch,
+        {
+            ("protect", "ai_manager", "list_ai_policies"): [
+                AiPolicy(type="aiSummary", enabled=True, camera_ids=[]),
+                AiPolicy(type="speechToText", enabled=False, camera_ids=["cam-1"]),
+            ],
+        },
+    )
+    body = await graphql_query(app, key, f'{{ protect {{ aiPolicies(controller: "{cid}") {{ policies count }} }} }}')
+    assert body.get("errors") is None, body
+    result = body["data"]["protect"]["aiPolicies"]
+    assert result["count"] == 2
+    assert result["policies"][1] == {"type": "speechToText", "enabled": False, "camera_ids": ["cam-1"]}

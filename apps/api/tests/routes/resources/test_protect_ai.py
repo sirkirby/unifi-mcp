@@ -1,9 +1,9 @@
-"""REST routes for Protect AI devices and AI settings."""
+"""REST routes for Protect AI devices, AI settings and AI policies."""
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from unifi_core.protect.managers.ai_manager import AiManager
-from unifi_core.protect.models.ai import AiDevice, AiFeatureSetting, AiSettings
+from unifi_core.protect.models.ai import AiDevice, AiFeatureSetting, AiPolicy, AiSettings
 
 from tests.routes.resources.test_protect_events_system import _bootstrap, _stub_connection
 
@@ -25,7 +25,9 @@ async def test_list_ai_devices_route(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(AiManager, "list_ai_devices", fake)
     r = await _get(app, key, f"/v1/sites/default/ai-devices?controller={cid}")
     assert r.status_code == 200, r.text
-    assert r.json()["data"]["devices"][0]["id"] == "aik-1"
+    device = r.json()["data"]["devices"][0]
+    assert device["id"] == "aik-1"
+    assert "is_connected" in device and device["is_connected"] is None
 
 
 @pytest.mark.asyncio
@@ -59,12 +61,18 @@ async def test_list_ai_policies_route(tmp_path, monkeypatch) -> None:
     _stub_connection(app, cid)
 
     async def fake(self):
-        return [{"type": "aiSummary", "enabled": False, "cameras": []}]
+        return [AiPolicy(type="aiSummary", enabled=False, camera_ids=[]), AiPolicy(type="deepUnderstanding")]
 
     monkeypatch.setattr(AiManager, "list_ai_policies", fake)
     r = await _get(app, key, f"/v1/sites/default/ai-policies?controller={cid}")
     assert r.status_code == 200, r.text
-    assert r.json()["data"] == {"policies": [{"type": "aiSummary", "enabled": False, "cameras": []}], "count": 1}
+    assert r.json()["data"] == {
+        "policies": [
+            {"type": "aiSummary", "enabled": False, "camera_ids": []},
+            {"type": "deepUnderstanding", "enabled": None, "camera_ids": None},
+        ],
+        "count": 2,
+    }
 
 
 def test_ai_policy_update_dispatches_to_the_applying_method() -> None:

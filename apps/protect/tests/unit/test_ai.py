@@ -149,9 +149,25 @@ async def test_policy_tool_preview_then_confirm():
     assert done["success"] is True and done["data"]["current"] == {"enabled": True}
     assert bad["success"] is False and "does not report" in bad["error"]
     assert listed["data"]["count"] == 1
+    assert listed["data"]["policies"][0] == {"type": "aiSummary", "enabled": True, "camera_ids": []}
 
 
-def test_policy_update_tool_is_gated_as_a_system_update():
+@pytest.mark.asyncio
+async def test_reads_keep_null_fields_so_unreported_status_stays_visible():
+    from unifi_protect_mcp.tools import ai as ai_tools
+
+    mgr, _ = _manager([{"type": "aiSummary", "enabled": True}])
+    with patch.object(ai_tools, "ai_manager", mgr):
+        listed = await ai_tools.protect_list_ai_policies()
+    assert listed["data"]["policies"] == [{"type": "aiSummary", "enabled": True, "camera_ids": None}]
+
+    mgr, _ = _manager(BOOTSTRAP)
+    with patch.object(ai_tools, "ai_manager", mgr):
+        devices = (await ai_tools.protect_list_ai_devices())["data"]["devices"]
+    assert all("is_connected" in d for d in devices)
+
+
+def test_policy_update_tool_is_gated_in_the_ai_category():
     import json
     from pathlib import Path
 
@@ -160,5 +176,5 @@ def test_policy_update_tool_is_gated_as_a_system_update():
     manifest = json.loads((Path(unifi_protect_mcp.__file__).parent / "tools_manifest.json").read_text())
     tools = {t["name"]: t for t in manifest["tools"]}
     upd = tools["protect_update_ai_policy"]
-    assert (upd["permission_category"], upd["permission_action"]) == ("system", "update")
+    assert (upd["permission_category"], upd["permission_action"]) == ("ai", "update")
     assert tools["protect_list_ai_policies"]["annotations"]["readOnlyHint"] is True

@@ -42,7 +42,7 @@ from unifi_core.incident_collection import (
 from unifi_api.graphql.context import GraphQLContext
 from unifi_api.graphql.permissions import IsRead
 from unifi_api.graphql.types.incident_evidence import IncidentEvidence
-from unifi_api.graphql.types.protect.ai import AiDeviceList, AiSettings
+from unifi_api.graphql.types.protect.ai import AiDeviceList, AiPolicyList, AiSettings
 from unifi_api.graphql.types.protect.alarms import (
     AlarmCatalog,
     AlarmProfileList,
@@ -952,6 +952,18 @@ async def _fetch_ai_settings(ctx: GraphQLContext, controller: str) -> Any:
     return await ctx.cache.get_or_fetch(key, _do)
 
 
+async def _fetch_ai_policies(ctx: GraphQLContext, controller: str) -> list:
+    key = f"protect/ai-policies/{controller}"
+
+    async def _do() -> list:
+        async with ctx.sessionmaker() as session:
+            mgr = await ctx.manager_factory.get_domain_manager(session, controller, "protect", "ai_manager")
+            await ctx.manager_factory.get_connection_manager(session, controller, "protect")
+            return list(await mgr.list_ai_policies())
+
+    return await ctx.cache.get_or_fetch(key, _do)
+
+
 async def _fetch_viewers(ctx: GraphQLContext, controller: str) -> list:
     key = f"protect/viewers/{controller}"
 
@@ -1846,3 +1858,18 @@ class ProtectQuery:
         if raw is None:
             return None
         return AiSettings.from_manager_output(raw)
+
+    @strawberry.field(
+        permission_classes=[IsRead],
+        description="List the NVR AI policies ({policies, count}) with each switch and camera scope.",
+    )
+    async def ai_policies(
+        self,
+        info: Info,
+        controller: strawberry.ID,
+    ) -> AiPolicyList | None:
+        ctx: GraphQLContext = info.context
+        raw = await _fetch_ai_policies(ctx, controller)
+        if raw is None:
+            return None
+        return AiPolicyList.from_manager_output(raw)

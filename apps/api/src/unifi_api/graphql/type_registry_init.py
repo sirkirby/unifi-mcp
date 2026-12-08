@@ -253,6 +253,7 @@ from unifi_api.graphql.types.network.wlan import (
     Wlan as NetworkWlanType,
 )
 from unifi_api.graphql.types.protect.ai import AiDeviceList as ProtectAiDeviceListType
+from unifi_api.graphql.types.protect.ai import AiPolicyList as ProtectAiPolicyListType
 from unifi_api.graphql.types.protect.ai import AiSettings as ProtectAiSettingsType
 from unifi_api.graphql.types.protect.alarms import (
     AlarmCatalog as ProtectAlarmCatalogType,
@@ -779,6 +780,7 @@ def build_type_registry() -> TypeRegistry:
     )
     reg.register_tool_type("protect_list_ai_devices", ProtectAiDeviceListType, "detail")
     reg.register_tool_type("protect_get_ai_settings", ProtectAiSettingsType, "detail")
+    reg.register_tool_type("protect_list_ai_policies", ProtectAiPolicyListType, "detail")
 
     # access/doors
     reg.register_type("access", "doors", AccessDoorType)

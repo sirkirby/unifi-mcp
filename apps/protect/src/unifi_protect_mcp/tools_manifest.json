@@ -2462,7 +2462,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Returns the NVR's AI feature settings: face recognition, face enhance, license plate recognition, recognize anything (search), speech to text, AI summary, and deep understanding, each with its enabled switch and camera scope, plus the smart-detection flags. Read-only.",
+      "description": "Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags.",
       "name": "protect_get_ai_settings",
       "schema": {
         "input": {
@@ -3836,7 +3836,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Lists the AI Keys and AI Ports adopted by Protect (including virtual ones such as Keystone) with connection state, firmware, and, for AI Ports, the paired cameras and capacity. Reads the NVR's private bootstrap data; the public API does not expose these devices.",
+      "description": "List the AI Keys and AI Ports adopted by Protect: connection state, firmware, and for AI Ports the paired cameras and capacity.",
       "name": "protect_list_ai_devices",
       "schema": {
         "input": {
@@ -3935,7 +3935,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Lists the NVR AI policies (object indexing, AI summary, speech to text, license plate and face recognition legacy switches, deep understanding) with their enabled state and camera scope: an empty cameras list is NVR-wide, null means the NVR reported no scope. Read-only.",
+      "description": "List the AI policies the NVR reports, with each policy's switch and camera scope.",
       "name": "protect_list_ai_policies",
       "schema": {
         "input": {
@@ -6940,10 +6940,10 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Switches one NVR-wide AI policy on or off. Get the current state from protect_list_ai_policies. Requires confirm=True to apply; the result is read back from the NVR. Refuses a policy whose scope is camera-specific or unreported. If the change was sent but could not be read back, the error says the outcome is unknown: check protect_list_ai_policies before retrying. Another client editing the same policy at the same moment can overwrite the change. Uses a private NVR endpoint.",
+      "description": "Switch one NVR-wide AI policy on or off (preview, then confirm=True). Camera-scoped policies are refused; an 'outcome unknown' error means check protect_list_ai_policies before retrying.",
       "name": "protect_update_ai_policy",
       "permission_action": "update",
-      "permission_category": "system",
+      "permission_category": "ai",
       "schema": {
         "input": {
           "properties": {
@@ -6956,7 +6956,7 @@
               "type": "boolean"
             },
             "policy_type": {
-              "description": "AI policy to switch",
+              "description": "AI policy type, as listed by protect_list_ai_policies",
               "enum": [
                 "objectIndexing",
                 "aiSummary",

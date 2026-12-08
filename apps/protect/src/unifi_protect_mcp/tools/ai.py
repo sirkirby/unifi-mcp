@@ -1,6 +1,7 @@
-"""AI device tools for UniFi Protect MCP server.
+"""AI tools for UniFi Protect MCP server.
 
-Read-only visibility into AI Keys, AI Ports and the NVR's AI feature settings.
+AI Keys, AI Ports, the NVR's AI feature settings, and the NVR-wide AI policy switches.
+Null fields are kept: a null connection status or camera scope means Protect did not report it.
 """
 
 import logging
@@ -10,7 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import preview_response
-from unifi_core.protect.models.ai import AiDeviceList
+from unifi_core.protect.models.ai import AiDeviceList, AiPolicyList
 from unifi_protect_mcp.runtime import ai_manager, server
 
 logger = logging.getLogger(__name__)
@@ -19,9 +20,8 @@ logger = logging.getLogger(__name__)
 @server.tool(
     name="protect_list_ai_devices",
     description=(
-        "Lists the AI Keys and AI Ports adopted by Protect (including virtual ones such as Keystone) "
-        "with connection state, firmware, and, for AI Ports, the paired cameras and capacity. "
-        "Reads the NVR's private bootstrap data; the public API does not expose these devices."
+        "List the AI Keys and AI Ports adopted by Protect: connection state, firmware, "
+        "and for AI Ports the paired cameras and capacity."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -29,8 +29,8 @@ async def protect_list_ai_devices() -> Dict[str, Any]:
     """List Protect AI Keys and AI Ports."""
     logger.info("protect_list_ai_devices tool called")
     try:
-        devices = [d.model_dump(exclude_none=True) for d in await ai_manager.list_ai_devices()]
-        data = AiDeviceList(devices=devices, count=len(devices)).model_dump(exclude_none=True)
+        devices = await ai_manager.list_ai_devices()
+        data = AiDeviceList(devices=devices, count=len(devices)).model_dump()
         return {"success": True, "data": data}
     except Exception as e:
         logger.error("Error listing AI devices: %s", e, exc_info=True)
@@ -40,9 +40,7 @@ async def protect_list_ai_devices() -> Dict[str, Any]:
 @server.tool(
     name="protect_get_ai_settings",
     description=(
-        "Returns the NVR's AI feature settings: face recognition, face enhance, license plate recognition, "
-        "recognize anything (search), speech to text, AI summary, and deep understanding, each with its "
-        "enabled switch and camera scope, plus the smart-detection flags. Read-only."
+        "Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -50,7 +48,7 @@ async def protect_get_ai_settings() -> Dict[str, Any]:
     """Get Protect AI feature settings."""
     logger.info("protect_get_ai_settings tool called")
     try:
-        data = (await ai_manager.get_ai_settings()).model_dump(exclude_none=True)
+        data = (await ai_manager.get_ai_settings()).model_dump()
         return {"success": True, "data": data}
     except Exception as e:
         logger.error("Error getting AI settings: %s", e, exc_info=True)
@@ -59,11 +57,7 @@ async def protect_get_ai_settings() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_list_ai_policies",
-    description=(
-        "Lists the NVR AI policies (object indexing, AI summary, speech to text, license plate and face "
-        "recognition legacy switches, deep understanding) with their enabled state and camera scope: an empty "
-        "cameras list is NVR-wide, null means the NVR reported no scope. Read-only."
-    ),
+    description="List the AI policies the NVR reports, with each policy's switch and camera scope.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def protect_list_ai_policies() -> Dict[str, Any]:
@@ -71,7 +65,7 @@ async def protect_list_ai_policies() -> Dict[str, Any]:
     logger.info("protect_list_ai_policies tool called")
     try:
         policies = await ai_manager.list_ai_policies()
-        return {"success": True, "data": {"policies": policies, "count": len(policies)}}
+        return {"success": True, "data": AiPolicyList(policies=policies, count=len(policies)).model_dump()}
     except Exception as e:
         logger.error("Error listing AI policies: %s", e, exc_info=True)
         return {"success": False, "error": f"Failed to list AI policies: {e}"}
@@ -80,14 +74,12 @@ async def protect_list_ai_policies() -> Dict[str, Any]:
 @server.tool(
     name="protect_update_ai_policy",
     description=(
-        "Switches one NVR-wide AI policy on or off. Get the current state from protect_list_ai_policies. "
-        "Requires confirm=True to apply; the result is read back from the NVR. Refuses a policy whose scope "
-        "is camera-specific or unreported. If the change was sent but could not be read back, the error says "
-        "the outcome is unknown: check protect_list_ai_policies before retrying. Another client editing "
-        "the same policy at the same moment can overwrite the change. Uses a private NVR endpoint."
+        "Switch one NVR-wide AI policy on or off (preview, then confirm=True). "
+        "Camera-scoped policies are refused; an 'outcome unknown' error means check "
+        "protect_list_ai_policies before retrying."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
-    permission_category="system",
+    permission_category="ai",
     permission_action="update",
 )
 async def protect_update_ai_policy(
@@ -95,7 +87,7 @@ async def protect_update_ai_policy(
         Literal[
             "objectIndexing", "aiSummary", "speechToText", "lprLegacy", "faceRecognitionLegacy", "deepUnderstanding"
         ],
-        Field(description="AI policy to switch"),
+        Field(description="AI policy type, as listed by protect_list_ai_policies"),
     ],
     enabled: Annotated[bool, Field(description="True to turn the policy on, false to turn it off")],
     confirm: Annotated[

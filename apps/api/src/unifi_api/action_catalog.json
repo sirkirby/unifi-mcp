@@ -3776,7 +3776,7 @@
     {
       "name": "protect_update_ai_policy",
       "product": "protect",
-      "category": "system",
+      "category": "ai",
       "permission_action": "update",
       "read_only_hint": false,
       "auth_method": "local_only",
@@ -3789,7 +3789,7 @@
             "type": "boolean"
           },
           "policy_type": {
-            "description": "AI policy to switch",
+            "description": "AI policy type, as listed by protect_list_ai_policies",
             "enum": [
               "objectIndexing",
               "aiSummary",

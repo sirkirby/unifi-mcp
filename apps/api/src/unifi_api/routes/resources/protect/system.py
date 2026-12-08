@@ -442,17 +442,4 @@ async def list_ai_policies(
     site_id: str,
     controller=Depends(resolve_controller),
 ) -> dict:
-    require_capability(controller, "protect")
-    factory = request.app.state.manager_factory
-    sm = request.app.state.sessionmaker
-    async with sm() as session:
-        mgr = await factory.get_domain_manager(session, controller.id, "protect", "ai_manager")
-        cm = await factory.get_connection_manager(session, controller.id, "protect")
-        await _maybe_set_site(cm, site_id)
-        policies = await mgr.list_ai_policies()
-    registry = request.app.state.serializer_registry
-    serializer = registry.serializer_for_tool("protect_list_ai_policies")
-    return {
-        "data": serializer.serialize(policies),
-        "render_hint": registry.render_hint_for_tool("protect_list_ai_policies"),
-    }
+    return await _ai_read(request, site_id, controller, "protect_list_ai_policies", "list_ai_policies")

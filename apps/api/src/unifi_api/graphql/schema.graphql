@@ -214,6 +214,12 @@ type AiDeviceList {
   count: Int
 }
 
+"""Wrapper for protect_list_ai_policies — {policies, count}."""
+type AiPolicyList {
+  policies: JSON
+  count: Int
+}
+
 """
 Result of protect_get_ai_settings — AI feature switches and camera scope.
 """
@@ -3482,6 +3488,11 @@ type ProtectQuery {
   Get the NVR's AI feature settings (face recognition, plates, search, ...).
   """
   aiSettings(controller: ID!): AiSettings
+
+  """
+  List the NVR AI policies ({policies, count}) with each switch and camera scope.
+  """
+  aiPolicies(controller: ID!): AiPolicyList
 }
 
 """UniFi Protect NVR-level system info (pass-through)."""
