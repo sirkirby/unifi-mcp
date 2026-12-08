@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Tuple
 from aiounifi.errors import Forbidden, NoPermission, TwoFaTokenRequired, Unauthorized
 from aiounifi.models.api import ApiRequest
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import (
     ConnectionManager,
@@ -173,6 +173,22 @@ class VpnManager:
             List of VPN client configuration dictionaries
         """
         return await self.get_vpn_configs(include_clients=True, include_servers=False)
+
+    async def _get_remote_user_sessions(self) -> List[Dict[str, Any]]:
+        """Read remote-user VPN sessions from the dedicated statistics endpoint."""
+        try:
+            response = await self._connection.request(ApiRequest(method="get", path="/stat/remoteuservpn"))
+            if not isinstance(response, list) or not all(isinstance(item, dict) for item in response):
+                raise UniFiMalformedResponseError("Controller returned an invalid remote-user VPN response")
+            return response
+        except Exception as exc:
+            logger.error("Error fetching remote-user VPN sessions: %s", type(exc).__name__)
+            raise
+
+    async def get_vpn_server_connected_client_count(self, server_id: str) -> int:
+        """Count active remote-user sessions belonging to one VPN server network ID."""
+        sessions = await self._get_remote_user_sessions()
+        return sum(session.get("network_id") == server_id and session.get("up") is True for session in sessions)
 
     async def get_vpn_servers(self) -> List[Dict[str, Any]]:
         """Get list of VPN server configurations for the current site.
