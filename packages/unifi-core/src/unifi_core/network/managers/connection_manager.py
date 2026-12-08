@@ -751,10 +751,47 @@ class ConnectionManager:
             rules.update(dict.fromkeys(collect_secret_values(payload), False))
         return rules
 
+    @staticmethod
+    def _has_timeout_in_chain(error: BaseException) -> bool:
+        """True when ``error`` or any chained exception is a ``TimeoutError``."""
+        seen: set[int] = set()
+        current: BaseException | None = error
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            if isinstance(current, TimeoutError):
+                return True
+            current = current.__cause__ or current.__context__
+        return False
+
+    def _connection_error_classification(self, error: BaseException) -> tuple[ErrorCategory | None, int | None]:
+        """Classify a controller connection error and extract its reported HTTP status."""
+        status = _reported_status(error)
+        if self._is_mfa_required_error(error):
+            return ErrorCategory.AUTHENTICATION, status
+        if is_certificate_error(error):
+            return ErrorCategory.CONNECTION, status
+        if self._is_unreachable_error(error):
+            category = ErrorCategory.TIMEOUT if self._has_timeout_in_chain(error) else ErrorCategory.CONNECTION
+            return category, status
+        if status is not None:
+            if status == 401:
+                return ErrorCategory.AUTHENTICATION, status
+            if status == 403:
+                return ErrorCategory.PERMISSION, status
+            if status == 429:
+                return ErrorCategory.RATE_LIMITED, status
+            if 500 <= status <= 599:
+                return ErrorCategory.CONNECTION, status
+            if 400 <= status <= 499:
+                return ErrorCategory.INVALID_RESPONSE, status
+        return None, status
+
     def _record_connection_error(self, error: BaseException) -> str:
-        category = ErrorCategory.AUTHENTICATION if self._is_mfa_required_error(error) else None
-        self._support_attempt = connection_attempt_failed(error, category=category)
-        failure = connection_failure("Connecting to the Network controller failed.", error, category=category)
+        category, status = self._connection_error_classification(error)
+        self._support_attempt = connection_attempt_failed(error, category=category, http_status=status)
+        failure = connection_failure(
+            "Connecting to the Network controller failed.", error, status=status, category=category
+        )
         message = self._sanitize_connection_error(error)
         if isinstance(failure, ControllerAuthFailed):
             message = self._with_auth_failure_hint(message)
@@ -1054,18 +1091,50 @@ class ConnectionManager:
             ):
                 self._connected_event.set()
                 return True
-            if self.username and self.password and await self._initialize_session():
+            session_attempted = bool(self.username and self.password)
+            if session_attempted and await self._initialize_session():
                 self._key_mode = False
                 self._connected_event.set()
                 return True
             if _time.monotonic() < self._key_retry_until:
                 return False
+            session_state = (
+                (dict(self._support_attempt), self._last_connection_error, self._last_connection_failure)
+                if session_attempted and self._last_connection_error is not None
+                else None
+            )
             async with self._connect_lock:
                 succeeded = await self._initialize_key()
                 self._key_retry_until = 0.0 if succeeded else _time.monotonic() + _RECONNECT_BLOCK_BASE_SECONDS
                 if succeeded:
                     self._connected_event.set()
+                elif session_state is not None:
+                    self._restore_session_failure(session_state)
                 return succeeded
+
+    def _restore_session_failure(
+        self,
+        session_state: tuple[dict, Optional[str], Optional[tuple[str, ControllerConnectionFailed]]],
+    ) -> None:
+        """After both login and API key failed, report both causes.
+
+        The login failure keeps the category and typed failure (it ran first and
+        drives the remediation); the key probe's fixed-text cause is appended so
+        its exception class is not lost.
+        """
+        key_message = self._last_connection_error
+        support_attempt, session_message, session_failure = session_state
+        self._support_attempt = support_attempt
+        if not key_message or not session_message:
+            self._last_connection_error = session_message
+            self._last_connection_failure = session_failure
+            return
+        hint = self.auth_failure_hint
+        if hint and hint in session_message:
+            key_message = key_message.removesuffix(f" {hint}")
+        message = f"{session_message} API-key fallback also failed: {key_message}"
+        self._last_connection_error = message
+        self._last_connection_failure = (message, session_failure[1]) if session_failure is not None else None
 
     @property
     def has_api_key(self) -> bool:
@@ -1166,11 +1235,17 @@ class ConnectionManager:
                 self._initialized = True
                 self._auth_generation += 1
                 self._last_connection_error = None
+                self._last_connection_failure = None
                 self._support_attempt = connection_attempt_succeeded()
                 self._connected_event.set()
                 return True
-        except AuthenticationRateLimitError:
-            self._last_connection_error = "API-key capability probe rate limited; retry later."
+        except AuthenticationRateLimitError as error:
+            self._record_key_failure(
+                error,
+                "API-key capability probe rate limited; retry later.",
+                category=ErrorCategory.RATE_LIMITED,
+                status=429,
+            )
             return False
         except Exception as error:
             logger.warning("API-key legacy capability probe failed: %s", type(error).__name__)
@@ -1178,8 +1253,10 @@ class ConnectionManager:
                 # The Integration API is on the same TLS endpoint; it would fail the same check.
                 self._record_key_certificate_failure(error)
             else:
-                self._last_connection_error = (
-                    "API-key capability probe failed; verify controller connectivity and API key."
+                self._record_key_failure(
+                    error,
+                    f"API-key capability probe failed ({type(error).__name__}); "
+                    "verify controller connectivity and API key.",
                 )
             return False
         finally:
@@ -1198,10 +1275,17 @@ class ConnectionManager:
                 self._key_mode = True
                 self._initialized = True
                 self._last_connection_error = None
+                self._last_connection_failure = None
+                self._support_attempt = connection_attempt_succeeded()
                 self._connected_event.set()
                 return True
-            except AuthenticationRateLimitError:
-                self._last_connection_error = "API-key capability probe rate limited; retry later."
+            except AuthenticationRateLimitError as error:
+                self._record_key_failure(
+                    error,
+                    "API-key capability probe rate limited; retry later.",
+                    category=ErrorCategory.RATE_LIMITED,
+                    status=429,
+                )
                 return False
             except CertificateVerificationError as error:
                 self._record_key_certificate_failure(error)
@@ -1209,8 +1293,11 @@ class ConnectionManager:
             except UniFiAuthError:
                 continue
         self._integration_prefix = None
-        self._last_connection_error = self._with_auth_failure_hint(
-            "No usable Network authentication path. Verify the API key or session credentials."
+        auth_error = UniFiAuthError("No usable Network authentication path. Verify the API key or session credentials.")
+        self._record_key_failure(
+            auth_error,
+            self._with_auth_failure_hint(str(auth_error)),
+            category=ErrorCategory.AUTHENTICATION,
         )
         return False
 
@@ -1228,11 +1315,28 @@ class ConnectionManager:
             middlewares=(certificate_safe_middleware(env_prefix=self.tls_env_prefix), *middlewares),
         )
 
-    def _record_key_certificate_failure(self, error: BaseException) -> None:
-        self._last_connection_error = (
-            f"{type(error).__name__}: {certificate_error_hint(env_prefix=self.tls_env_prefix)}"
+    def _record_key_failure(
+        self,
+        error: BaseException,
+        message: str,
+        *,
+        category: ErrorCategory | None = None,
+        status: int | None = None,
+    ) -> None:
+        """Record an API-key capability probe failure across error text, support status, and typed failure."""
+        if category is None:
+            category, status = self._connection_error_classification(error)
+        self._support_attempt = connection_attempt_failed(error, category=category, http_status=status)
+        self._last_connection_error = message
+        self._last_connection_failure = (
+            message,
+            connection_failure("Connecting to the Network controller failed.", error, status=status, category=category),
         )
-        logger.warning("%s", certificate_error_hint(env_prefix=self.tls_env_prefix))
+
+    def _record_key_certificate_failure(self, error: BaseException) -> None:
+        hint = certificate_error_hint(env_prefix=self.tls_env_prefix)
+        self._record_key_failure(error, f"{type(error).__name__}: {hint}", category=ErrorCategory.CONNECTION)
+        logger.warning("%s", hint)
 
     async def request_integration(self, path: str, params: dict | None = None) -> dict:
         """Bounded public inventory GET; never reuse cookies or forward redirects."""
