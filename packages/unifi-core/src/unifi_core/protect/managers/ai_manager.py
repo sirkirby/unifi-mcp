@@ -90,26 +90,36 @@ class AiManager:
             raise ValueError(f"Protect returned an invalid ai-policies entry ({type(p).__name__}).")
         if not isinstance(p.get("type"), str):
             raise ValueError("Protect returned an ai-policies entry without a policy type.")
-        cams = camera_ids(p.get("cameras"), f"{p['type']}.cameras")
-        return {"type": p["type"], "enabled": p.get("enabled"), "cameras": cams or []}
+        enabled = p.get("enabled")
+        if enabled is not None and not isinstance(enabled, bool):
+            raise ValueError(f"Protect reported a non-boolean enabled for {p['type']!r} ({type(enabled).__name__}).")
+        # ``cameras`` stays None when Protect does not report a scope: unknown, not NVR-wide.
+        return {"type": p["type"], "enabled": enabled, "cameras": camera_ids(p.get("cameras"), f"{p['type']}.cameras")}
 
-    async def _current_policy(self, policy_type: str) -> Dict[str, Any]:
-        """Return the one NVR-wide policy of this type, refusing anything a toggle cannot safely act on."""
-        if policy_type not in TOGGLE_AI_POLICIES:
-            raise ValueError(f"Unsupported AI policy {policy_type!r}; supported: {', '.join(TOGGLE_AI_POLICIES)}.")
-        matches = [p for p in await self.list_ai_policies() if p["type"] == policy_type]
+    @staticmethod
+    def _require_toggleable(matches: List[Dict[str, Any]], policy_type: str) -> Dict[str, Any]:
+        """Exactly one row, with a boolean switch and an explicit empty (NVR-wide) camera scope."""
         if not matches:
             raise ValueError(f"This Protect console does not report the {policy_type!r} AI policy.")
         if len(matches) > 1:
             raise ValueError(f"Protect reports {len(matches)} {policy_type!r} AI policies; refusing to guess which.")
         policy = matches[0]
         if not isinstance(policy["enabled"], bool):
-            raise ValueError(f"Protect reports a non-boolean enabled for {policy_type!r}; refusing to change it.")
+            raise ValueError(f"Protect reports no boolean enabled for {policy_type!r}; refusing to change it.")
+        if policy["cameras"] is None:
+            raise ValueError(f"Protect reports no camera scope for {policy_type!r}; cannot confirm it is NVR-wide.")
         if policy["cameras"]:
             raise ValueError(
                 f"{policy_type!r} is camera-scoped on this console; this tool only switches NVR-wide policies."
             )
         return policy
+
+    async def _current_policy(self, policy_type: str) -> Dict[str, Any]:
+        """Return the one NVR-wide policy of this type, refusing anything a toggle cannot safely act on."""
+        if policy_type not in TOGGLE_AI_POLICIES:
+            raise ValueError(f"Unsupported AI policy {policy_type!r}; supported: {', '.join(TOGGLE_AI_POLICIES)}.")
+        matches = [p for p in await self.list_ai_policies() if p["type"] == policy_type]
+        return self._require_toggleable(matches, policy_type)
 
     async def update_ai_policy(self, policy_type: str, enabled: bool) -> Dict[str, Any]:
         """Preview an AI policy switch: current and proposed state, no write."""
@@ -134,21 +144,23 @@ class AiManager:
         # Raw request: the reply body is unused and may be empty, which the JSON helper would reject.
         await self._cm.client.api_request_raw(f"ai-policies/{policy_type}", method="patch", json={"enabled": enabled})
         try:
-            after = [p for p in await self.list_ai_policies() if p["type"] == policy_type]
+            rows = await self.list_ai_policies()
         except Exception as exc:
             raise AiPolicyVerificationError(
                 f"Sent the {policy_type!r} change but could not read it back ({exc}); outcome unknown."
             ) from exc
-        if len(after) != 1 or not isinstance(after[0]["enabled"], bool):
+        try:
+            after = self._require_toggleable([p for p in rows if p["type"] == policy_type], policy_type)
+        except ValueError as exc:
             raise AiPolicyVerificationError(
-                f"Sent the {policy_type!r} change but the read-back was malformed; outcome unknown."
-            )
-        if after[0]["enabled"] is not enabled:
+                f"Sent the {policy_type!r} change but the read-back was malformed ({exc}); outcome unknown."
+            ) from exc
+        if after["enabled"] is not enabled:
             raise ValueError(
-                f"Protect accepted the request but {policy_type!r} still reports enabled={after[0]['enabled']}."
+                f"Protect accepted the request but {policy_type!r} still reports enabled={after['enabled']}."
             )
         return {
             "policy_type": policy_type,
             "previous": {"enabled": before["enabled"]},
-            "current": {"enabled": after[0]["enabled"]},
+            "current": {"enabled": after["enabled"]},
         }

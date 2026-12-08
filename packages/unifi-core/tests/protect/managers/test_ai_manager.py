@@ -426,7 +426,7 @@ async def test_failed_read_back_after_a_sent_write_reports_an_unknown_outcome():
 )
 async def test_malformed_read_back_is_unverified_not_a_mismatch(after):
     mgr, _ = _policy_manager({"aiSummary": False}, after_patch=lambda: after)
-    with pytest.raises(AiPolicyVerificationError, match="read-back was malformed"):
+    with pytest.raises(AiPolicyVerificationError, match="outcome unknown"):
         await mgr.apply_ai_policy_update("aiSummary", True)
 
 
@@ -438,3 +438,46 @@ async def test_pre_write_read_failure_is_a_plain_error_and_sends_nothing():
     with pytest.raises(ConnectionError):
         await AiManager(cm).apply_ai_policy_update("aiSummary", True)
     cm.client.api_request_raw.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "row",
+    [{"type": "aiSummary", "enabled": False}, {"type": "aiSummary", "enabled": False, "cameras": None}],
+    ids=["cameras-missing", "cameras-null"],
+)
+async def test_unknown_policy_scope_is_never_written(row):
+    cm = MagicMock()
+    cm.client.api_request = AsyncMock(return_value=[row])
+    cm.client.api_request_raw = AsyncMock()
+    mgr = AiManager(cm)
+    assert (await mgr.list_ai_policies())[0]["cameras"] is None  # reported as unknown, not as NVR-wide
+    with pytest.raises(ValueError, match="no camera scope"):
+        await mgr.update_ai_policy("aiSummary", True)
+    with pytest.raises(ValueError, match="no camera scope"):
+        await mgr.apply_ai_policy_update("aiSummary", True)
+    cm.client.api_request_raw.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "after",
+    [
+        [{"type": "aiSummary", "enabled": True, "cameras": ["cam-1"]}],
+        [{"type": "aiSummary", "enabled": True}],
+    ],
+    ids=["became-camera-scoped", "scope-dropped"],
+)
+async def test_read_back_must_still_be_nvr_wide(after):
+    mgr, _ = _policy_manager({"aiSummary": False}, after_patch=lambda: after)
+    with pytest.raises(AiPolicyVerificationError, match="read-back was malformed"):
+        await mgr.apply_ai_policy_update("aiSummary", True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [{"status": "invalid"}, "true", 1])
+async def test_list_ai_policies_rejects_non_boolean_enabled(enabled):
+    cm = MagicMock()
+    cm.client.api_request = AsyncMock(return_value=[{"type": "aiSummary", "enabled": enabled, "cameras": []}])
+    with pytest.raises(ValueError, match="non-boolean enabled"):
+        await AiManager(cm).list_ai_policies()
