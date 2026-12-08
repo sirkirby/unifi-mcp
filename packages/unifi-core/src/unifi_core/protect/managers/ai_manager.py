@@ -48,7 +48,13 @@ class AiManager:
             )
         devices: List[AiDevice] = []
         for key, kind in (("aiprocessors", "ai_key"), ("aiports", "ai_port")):
-            for entry in raw.get(key) or []:
+            if key not in raw:
+                continue
+            collection = raw[key]
+            if not isinstance(collection, list):
+                # A present-but-invalid collection is a bad controller response, not "no hardware".
+                raise ValueError(f"Protect returned an unexpected {key} collection ({type(collection).__name__}).")
+            for entry in collection:
                 if isinstance(entry, dict):
                     devices.append(ai_device_from_raw(entry, kind))
         return devices
@@ -61,6 +67,9 @@ class AiManager:
             raise ValueError("Protect bootstrap carried no NVR section.")
         if "aiFeatureSettings" not in nvr:
             raise ValueError("This Protect version does not report AI feature settings (no aiFeatureSettings).")
+        block = nvr["aiFeatureSettings"]
+        if not isinstance(block, dict):
+            raise ValueError(f"Protect returned unexpected aiFeatureSettings ({type(block).__name__}).")
         return ai_settings_from_raw(nvr)
 
     async def list_ai_policies(self) -> List[Dict[str, Any]]:

@@ -88,6 +88,16 @@ def _s(v: Any) -> Optional[str]:
     return None if v is None else str(v)
 
 
+def _connection_status(raw: dict) -> Optional[bool]:
+    """Prefer ``isConnected``; fall back to ``state``; ``None`` when neither reports a status."""
+    if raw.get("isConnected") is not None:
+        return raw["isConnected"]
+    state = raw.get("state")
+    if state is None:
+        return None
+    return state == "CONNECTED"
+
+
 def ai_device_from_raw(raw: dict, kind: str) -> AiDevice:
     """Shape one raw bootstrap ``aiprocessors`` / ``aiports`` entry."""
     paired = raw.get("pairedCameras")
@@ -99,7 +109,7 @@ def ai_device_from_raw(raw: dict, kind: str) -> AiDevice:
         type=_s(raw.get("type")),
         market_name=_s(raw.get("marketName")),
         state=_s(raw.get("state")),
-        is_connected=raw.get("isConnected") if "isConnected" in raw else (raw.get("state") == "CONNECTED"),
+        is_connected=_connection_status(raw),
         is_adopted=raw.get("isAdopted"),
         is_updating=raw.get("isUpdating"),
         firmware_version=_s(raw.get("firmwareVersion")),
@@ -114,7 +124,9 @@ def ai_device_from_raw(raw: dict, kind: str) -> AiDevice:
 
 def ai_settings_from_raw(nvr: dict) -> AiSettings:
     """Shape ``nvr.aiFeatureSettings`` plus the NVR smart-detection flags."""
-    block = nvr.get("aiFeatureSettings") or {}
+    block = nvr.get("aiFeatureSettings")
+    if not isinstance(block, dict):
+        block = {}  # AiManager rejects invalid sections before shaping; keep the shaper total.
     rows: List[AiFeatureSetting] = []
     for name, key in AI_FEATURE_KEYS.items():
         item = block.get(key)

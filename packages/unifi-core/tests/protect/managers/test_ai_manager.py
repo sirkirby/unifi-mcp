@@ -132,11 +132,64 @@ async def test_unexpected_bootstrap_shape_is_a_clear_error():
         await mgr.list_ai_devices()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"aiprocessors": {"id": "key-1"}, "aiports": []},
+        {"aiprocessors": None, "aiports": []},
+        {"aiprocessors": [], "aiports": None},
+        {"aiports": "oops"},
+    ],
+)
+async def test_present_but_invalid_device_collection_is_an_error_not_no_hardware(raw):
+    mgr, _ = _manager(raw)
+    with pytest.raises(ValueError, match="unexpected (aiprocessors|aiports) collection"):
+        await mgr.list_ai_devices()
+
+
+@pytest.mark.asyncio
+async def test_one_collection_absent_and_the_other_empty_is_still_valid():
+    mgr, _ = _manager({"aiports": []})
+    assert await mgr.list_ai_devices() == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("block", [None, [], [{"faceRecognitionSettings": {}}], "oops"])
+async def test_invalid_ai_feature_settings_section_is_an_error_not_an_empty_success(block):
+    mgr, _ = _manager({"nvr": {"aiFeatureSettings": block}})
+    with pytest.raises(ValueError, match="unexpected aiFeatureSettings"):
+        await mgr.get_ai_settings()
+
+
+@pytest.mark.asyncio
+async def test_empty_ai_feature_settings_dict_is_a_valid_empty_result():
+    mgr, _ = _manager({"nvr": {"aiFeatureSettings": {}}})
+    assert (await mgr.get_ai_settings()).features == []
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ({}, None),  # neither field reported: unknown, not disconnected
+        ({"isConnected": None}, None),
+        ({"state": "CONNECTED"}, True),
+        ({"state": "DISCONNECTED"}, False),
+        ({"isConnected": True, "state": "DISCONNECTED"}, True),  # explicit flag wins
+        ({"isConnected": False, "state": "CONNECTED"}, False),
+        ({"isConnected": None, "state": "CONNECTED"}, True),
+    ],
+)
+def test_connection_status_is_unknown_when_not_reported(raw, expected):
+    assert ai_device_from_raw(raw, "ai_port").is_connected is expected
+
+
 def test_models_tolerate_missing_and_malformed_fields():
     assert ai_device_from_raw({}, "ai_key").model_dump(exclude_none=True)["kind"] == "ai_key"
     assert ai_device_from_raw({"pairedCameras": "oops"}, "ai_port").paired_camera_ids is None
     assert ai_settings_from_raw({"aiFeatureSettings": {"faceRecognitionSettings": "oops"}}).features == []
     assert ai_settings_from_raw({}).features == []
+    assert ai_settings_from_raw({"aiFeatureSettings": [{"faceRecognitionSettings": {}}]}).features == []
 
 
 # ---------------------------------------------------------------------------
