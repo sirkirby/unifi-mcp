@@ -35,6 +35,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import aiohttp
@@ -460,3 +462,20 @@ def drive_path(version: int, *segments: str) -> str:
     """A path under the Drive API root, e.g. ``drive_path(1, "services", "nfs", "settings")``."""
     root = DRIVE_API_V1 if version == 1 else DRIVE_API_V2
     return "/".join((root, *segments))
+
+
+@asynccontextmanager
+async def reads_before_a_change(what: str) -> AsyncIterator[None]:
+    """Wrap the reads a confirmed write makes before its change request.
+
+    A hold budget that runs out here, or a read that goes unanswered, means the
+    change was never sent: both become :class:`DriveWriteNotSent`.
+    """
+    try:
+        yield
+    except WriteRequestTimeout:
+        raise DriveWriteNotSent(f"{what}: {_NOT_SENT}") from None
+    except DriveWriteOutcomeUnknown:
+        raise DriveWriteNotSent(
+            f"{what}: UniFi Drive did not answer a check made before the change, so nothing was changed"
+        ) from None
