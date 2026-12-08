@@ -80,6 +80,11 @@ def test_zones_match_by_name_when_there_is_no_zone_key():
     assert firewall_lockout_refusal(policy, zones) is not None
 
 
+def test_a_custom_zone_named_gateway_is_not_the_gateway_zone():
+    zones = [*ZONES, {"_id": "z-custom", "name": "Gateway", "zone_key": ""}]
+    assert firewall_lockout_refusal(_policy(destination={"zone_id": "z-custom"}), zones) is None
+
+
 def test_missing_fields_default_to_matching_everything():
     policy = {"action": "BLOCK", "source": {"zone_id": "z-internal"}, "destination": {"zone_id": "z-gateway"}}
     assert firewall_lockout_refusal(policy, ZONES) is not None

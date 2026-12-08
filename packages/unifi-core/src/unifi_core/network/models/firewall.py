@@ -563,10 +563,16 @@ _TCP_PROTOCOLS = frozenset({"", "all", "tcp", "tcp_udp"})
 
 
 def _zone_kind(zone_id: Any, zones: List[Dict[str, Any]]) -> str:
-    """The zone's canonical key (``zone_key``, else its lowercased name), or ``""``."""
+    """The zone's canonical key, or ``""``.
+
+    Built-in zones carry ``zone_key`` (internal, external, gateway, vpn, ...); a
+    custom zone carries ``zone_key: ""`` and never matches a built-in, whatever
+    its name. Only a zone record with no ``zone_key`` field falls back to its name.
+    """
     for zone in zones:
         if isinstance(zone, dict) and zone_id and zone_id in (zone.get("_id"), zone.get("id")):
-            return str(zone.get("zone_key") or zone.get("name") or "").lower()
+            key = zone["zone_key"] if "zone_key" in zone else zone.get("name")
+            return str(key or "").lower()
     return ""
 
 

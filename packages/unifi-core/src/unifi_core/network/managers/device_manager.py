@@ -18,6 +18,7 @@ from unifi_core.network.models.devices import (
     normalize_radio_channel,
     normalize_radio_ht,
 )
+from unifi_core.network.reachability import assess_device_ip, assess_outlet, assess_radio, read_topology
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -318,6 +319,42 @@ class DeviceManager:
         except ValueError as e:
             raise UniFiValidationError(str(e)) from None
 
+    @staticmethod
+    def _radio_entry(device_raw: Dict[str, Any], radio_id: str) -> Optional[Dict[str, Any]]:
+        return next(
+            (e for e in device_raw.get("radio_table", []) if e.get("radio") == radio_id or e.get("name") == radio_id),
+            None,
+        )
+
+    async def assess_radio_update(self, device_mac: str, radio_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """The ``reachability`` block for a radio change (:func:`assess_radio`).
+
+        The minimum-RSSI threshold judged is the one the radio ends up with:
+        the update's values over the radio's current ones.
+
+        Raises:
+            UniFiNotFoundError: If the device does not exist.
+            UniFiValidationError: The threshold would disconnect a mesh device uplinking through this radio.
+        """
+        device = await self.get_device_details(device_mac)  # raises on miss
+        entry = self._radio_entry(device.raw, radio_id) or {}
+        effective = dict(updates)
+        if "min_rssi_enabled" in updates or "min_rssi" in updates:
+            effective["min_rssi_enabled"] = updates.get("min_rssi_enabled", entry.get("min_rssi_enabled"))
+            effective["min_rssi"] = updates.get("min_rssi", entry.get("min_rssi"))
+        band = entry.get("radio") or (radio_id if radio_id in ("na", "ng", "6e") else None)
+        return assess_radio(await read_topology(self._connection), device.raw, band, effective)
+
+    async def assess_outlet_state(self, device_mac: str, outlet_index: int, relay_state: bool) -> Dict[str, Any]:
+        """The ``reachability`` block for an outlet change (:func:`assess_outlet`); never refuses.
+
+        Raises:
+            UniFiNotFoundError: If the device does not exist.
+        """
+        device = await self.get_device_details(device_mac)  # raises on miss
+        topology = await read_topology(self._connection, clients=False, networks=False)
+        return assess_outlet(topology, device.raw, outlet_index, relay_state)
+
     async def update_device_radio(self, device_mac: str, radio_id: str, updates: Dict[str, Any]) -> bool:
         """Update radio settings for a specific band on a device with radios.
 
@@ -362,6 +399,8 @@ class DeviceManager:
             if not matched:
                 logger.error("Radio '%s' not found on device [redacted].", radio_id)
                 return False
+            if updates:
+                await self.assess_radio_update(device_mac, radio_id, updates)  # raises on refusal
             if not updates and antenna is None:
                 logger.info("Radio '%s' on device [redacted] already uses the requested antenna.", radio_id)
                 return True
@@ -675,18 +714,23 @@ class DeviceManager:
         keywords of :func:`ip_settings_change`. Returns its result plus the
         device's ``mac``, ``name``, ``model`` and current address ``ip``.
 
+        Also returns ``reachability``, :func:`assess_device_ip`'s block.
+
         Raises:
             UniFiNotFoundError: If the device does not exist.
             UniFiValidationError: :func:`ip_settings_change` refuses the change,
-                or the requested static ip is another adopted device's address.
+                the requested static ip is another adopted device's address, or
+                it is outside the device's management network.
         """
         device, change = await self._ip_settings_change(device_mac, mode, fields)
+        reachability = assess_device_ip(await read_topology(self._connection), device.raw, change)
         return {
             "mac": device.raw.get("mac", device_mac),
             "name": device.raw.get("name") or device.raw.get("model"),
             "model": device.raw.get("model"),
             "ip": device.raw.get("ip"),
             **change,
+            "reachability": reachability,
         }
 
     async def set_device_ip_settings(self, device_mac: str, mode: str, **fields: Any) -> bool:
@@ -709,6 +753,7 @@ class DeviceManager:
         if change["unchanged"]:
             logger.info("IP settings on device [redacted] are already as requested")
             return True
+        assess_device_ip(await read_topology(self._connection), device.raw, change)  # raises on refusal
         if "_id" not in device.raw:
             logger.error("Cannot set IP settings for [redacted]: missing _id in raw payload.")
             return False
