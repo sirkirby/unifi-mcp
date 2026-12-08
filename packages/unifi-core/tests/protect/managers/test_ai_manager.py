@@ -8,7 +8,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from unifi_core.protect.managers.ai_manager import AiManager, AiPolicyVerificationError
-from unifi_core.protect.models.ai import ai_device_from_raw, ai_settings_from_raw
+from unifi_core.protect.models.ai import AiPolicy, ai_device_from_raw, ai_settings_from_raw
+from unifi_core.write_verification import READBACK_SETTLE_DELAYS_SECONDS
 
 BOOTSTRAP = {
     "aiprocessors": [
@@ -298,15 +299,15 @@ class FakePolicyClient:
 def _policy_manager(state, accept_patch=True, after_patch=None):
     cm = MagicMock()
     cm.client = FakePolicyClient(state, accept_patch, after_patch)
-    return AiManager(cm), cm.client
+    return AiManager(cm, readback_sleep=AsyncMock()), cm.client
 
 
 @pytest.mark.asyncio
 async def test_list_ai_policies_shapes_rows():
     mgr, _ = _policy_manager({"aiSummary": False, "lprLegacy": True})
     assert await mgr.list_ai_policies() == [
-        {"type": "aiSummary", "enabled": False, "cameras": []},
-        {"type": "lprLegacy", "enabled": True, "cameras": []},
+        AiPolicy(type="aiSummary", enabled=False, camera_ids=[]),
+        AiPolicy(type="lprLegacy", enabled=True, camera_ids=[]),
     ]
 
 
@@ -322,7 +323,12 @@ async def test_policy_preview_never_writes():
 async def test_policy_apply_patches_then_reads_back():
     mgr, client = _policy_manager({"aiSummary": False})
     result = await mgr.apply_ai_policy_update("aiSummary", True)
-    assert result == {"policy_type": "aiSummary", "previous": {"enabled": False}, "current": {"enabled": True}}
+    assert result == {
+        "policy_type": "aiSummary",
+        "changed": True,
+        "previous": {"enabled": False},
+        "current": {"enabled": True},
+    }
     assert ("patch", "ai-policies/aiSummary", {"enabled": True}) in client.calls
     assert client.calls[-1][:2] == ("get", "ai-policies")  # read-back came after the write
 
@@ -332,6 +338,34 @@ async def test_policy_apply_fails_loudly_when_nvr_ignores_the_change():
     mgr, _ = _policy_manager({"aiSummary": False}, accept_patch=False)
     with pytest.raises(ValueError, match="still reports enabled=False"):
         await mgr.apply_ai_policy_update("aiSummary", True)
+    # The read-back was retried over the whole bounded settle wait before giving up.
+    assert [c.args[0] for c in mgr._readback_sleep.await_args_list] == list(READBACK_SETTLE_DELAYS_SECONDS)
+
+
+@pytest.mark.asyncio
+async def test_policy_apply_waits_for_a_change_the_nvr_applies_late():
+    reads = iter([False, False, True])
+
+    def late():
+        return [{"type": "aiSummary", "enabled": next(reads), "cameras": []}]
+
+    mgr, _ = _policy_manager({"aiSummary": False}, after_patch=late)
+    result = await mgr.apply_ai_policy_update("aiSummary", True)
+    assert result["changed"] is True and result["current"] == {"enabled": True}
+    assert mgr._readback_sleep.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_policy_already_in_requested_state_is_not_written():
+    mgr, client = _policy_manager({"aiSummary": True})
+    result = await mgr.apply_ai_policy_update("aiSummary", True)
+    assert result == {
+        "policy_type": "aiSummary",
+        "changed": False,
+        "previous": {"enabled": True},
+        "current": {"enabled": True},
+    }
+    assert [c[0] for c in client.calls] == ["get"]
 
 
 @pytest.mark.asyncio
@@ -451,7 +485,7 @@ async def test_unknown_policy_scope_is_never_written(row):
     cm.client.api_request = AsyncMock(return_value=[row])
     cm.client.api_request_raw = AsyncMock()
     mgr = AiManager(cm)
-    assert (await mgr.list_ai_policies())[0]["cameras"] is None  # reported as unknown, not as NVR-wide
+    assert (await mgr.list_ai_policies())[0].camera_ids is None  # reported as unknown, not as NVR-wide
     with pytest.raises(ValueError, match="no camera scope"):
         await mgr.update_ai_policy("aiSummary", True)
     with pytest.raises(ValueError, match="no camera scope"):
@@ -470,7 +504,7 @@ async def test_unknown_policy_scope_is_never_written(row):
 )
 async def test_read_back_must_still_be_nvr_wide(after):
     mgr, _ = _policy_manager({"aiSummary": False}, after_patch=lambda: after)
-    with pytest.raises(AiPolicyVerificationError, match="read-back was malformed"):
+    with pytest.raises(AiPolicyVerificationError, match="no longer shows one NVR-wide policy"):
         await mgr.apply_ai_policy_update("aiSummary", True)
 
 
@@ -481,3 +515,14 @@ async def test_list_ai_policies_rejects_non_boolean_enabled(enabled):
     cm.client.api_request = AsyncMock(return_value=[{"type": "aiSummary", "enabled": enabled, "cameras": []}])
     with pytest.raises(ValueError, match="non-boolean enabled"):
         await AiManager(cm).list_ai_policies()
+
+
+@pytest.mark.parametrize("field", ["isAdopted", "isUpdating", "isThirdPartyDevice"])
+def test_ai_device_rejects_non_boolean_flags(field):
+    with pytest.raises(ValueError, match=f"non-boolean {field}"):
+        ai_device_from_raw({"id": "ai-1", field: "true"}, "ai_key")
+
+
+def test_ai_settings_rejects_non_boolean_reporting_flag():
+    with pytest.raises(ValueError, match="non-boolean isAiReportingEnabled"):
+        ai_settings_from_raw({"aiFeatureSettings": {}, "isAiReportingEnabled": 1})

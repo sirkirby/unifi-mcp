@@ -7,13 +7,19 @@ Integration API has no endpoint for any of these.
 
 from __future__ import annotations
 
-import logging
-from typing import Any, Dict, List
+import asyncio
+from typing import Any, Awaitable, Callable, Dict, List
 
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
-from unifi_core.protect.models.ai import AiDevice, AiSettings, ai_device_from_raw, ai_settings_from_raw, camera_ids
-
-logger = logging.getLogger(__name__)
+from unifi_core.protect.models.ai import (
+    AiDevice,
+    AiPolicy,
+    AiSettings,
+    ai_device_from_raw,
+    ai_policy_from_raw,
+    ai_settings_from_raw,
+)
+from unifi_core.write_verification import settle_readback
 
 # Policies that are a plain on/off switch for the whole NVR. Camera-scoped and
 # re-verification policies carry extra fields and are not writable through this manager.
@@ -34,8 +40,15 @@ class AiPolicyVerificationError(ValueError):
 class AiManager:
     """Reads AI Key / AI Port inventory and AI feature settings."""
 
-    def __init__(self, connection_manager: ProtectConnectionManager) -> None:
+    def __init__(
+        self,
+        connection_manager: ProtectConnectionManager,
+        *,
+        readback_sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    ) -> None:
+        """``readback_sleep`` waits between read-backs while a write settles; tests pass a fake."""
         self._cm = connection_manager
+        self._readback_sleep = readback_sleep
 
     async def _raw_bootstrap(self) -> Dict[str, Any]:
         raw = await self._cm.client.api_request("bootstrap")
@@ -77,48 +90,36 @@ class AiManager:
             raise ValueError(f"Protect returned unexpected aiFeatureSettings ({type(block).__name__}).")
         return ai_settings_from_raw(nvr)
 
-    async def list_ai_policies(self) -> List[Dict[str, Any]]:
+    async def list_ai_policies(self) -> List[AiPolicy]:
         """Return the NVR AI policies (private ``ai-policies`` endpoint)."""
         raw = await self._cm.client.api_request("ai-policies")
         if not isinstance(raw, list):
             raise ValueError("Protect returned an unexpected ai-policies document.")
-        return [self._policy_row(p) for p in raw]
+        return [ai_policy_from_raw(p) for p in raw]
 
     @staticmethod
-    def _policy_row(p: Any) -> Dict[str, Any]:
-        if not isinstance(p, dict):
-            raise ValueError(f"Protect returned an invalid ai-policies entry ({type(p).__name__}).")
-        if not isinstance(p.get("type"), str):
-            raise ValueError("Protect returned an ai-policies entry without a policy type.")
-        enabled = p.get("enabled")
-        if enabled is not None and not isinstance(enabled, bool):
-            raise ValueError(f"Protect reported a non-boolean enabled for {p['type']!r} ({type(enabled).__name__}).")
-        # ``cameras`` stays None when Protect does not report a scope: unknown, not NVR-wide.
-        return {"type": p["type"], "enabled": enabled, "cameras": camera_ids(p.get("cameras"), f"{p['type']}.cameras")}
-
-    @staticmethod
-    def _require_toggleable(matches: List[Dict[str, Any]], policy_type: str) -> Dict[str, Any]:
+    def _require_toggleable(matches: List[AiPolicy], policy_type: str) -> AiPolicy:
         """Exactly one row, with a boolean switch and an explicit empty (NVR-wide) camera scope."""
         if not matches:
             raise ValueError(f"This Protect console does not report the {policy_type!r} AI policy.")
         if len(matches) > 1:
             raise ValueError(f"Protect reports {len(matches)} {policy_type!r} AI policies; refusing to guess which.")
         policy = matches[0]
-        if not isinstance(policy["enabled"], bool):
+        if not isinstance(policy.enabled, bool):
             raise ValueError(f"Protect reports no boolean enabled for {policy_type!r}; refusing to change it.")
-        if policy["cameras"] is None:
+        if policy.camera_ids is None:
             raise ValueError(f"Protect reports no camera scope for {policy_type!r}; cannot confirm it is NVR-wide.")
-        if policy["cameras"]:
+        if policy.camera_ids:
             raise ValueError(
                 f"{policy_type!r} is camera-scoped on this console; this tool only switches NVR-wide policies."
             )
         return policy
 
-    async def _current_policy(self, policy_type: str) -> Dict[str, Any]:
+    async def _current_policy(self, policy_type: str) -> AiPolicy:
         """Return the one NVR-wide policy of this type, refusing anything a toggle cannot safely act on."""
         if policy_type not in TOGGLE_AI_POLICIES:
             raise ValueError(f"Unsupported AI policy {policy_type!r}; supported: {', '.join(TOGGLE_AI_POLICIES)}.")
-        matches = [p for p in await self.list_ai_policies() if p["type"] == policy_type]
+        matches = [p for p in await self.list_ai_policies() if p.type == policy_type]
         return self._require_toggleable(matches, policy_type)
 
     async def update_ai_policy(self, policy_type: str, enabled: bool) -> Dict[str, Any]:
@@ -128,21 +129,12 @@ class AiManager:
         current = await self._current_policy(policy_type)
         return {
             "policy_type": policy_type,
-            "current_state": {"enabled": current["enabled"]},
+            "current_state": {"enabled": current.enabled},
             "proposed_changes": {"enabled": enabled},
         }
 
-    async def apply_ai_policy_update(self, policy_type: str, enabled: bool) -> Dict[str, Any]:
-        """Switch an AI policy on or off, then read it back.
-
-        Raises ``AiPolicyVerificationError`` when the PATCH was sent but the read-back failed
-        or was malformed: the write may or may not have taken effect.
-        """
-        if not isinstance(enabled, bool):
-            raise ValueError("enabled must be true or false.")
-        before = await self._current_policy(policy_type)
-        # Raw request: the reply body is unused and may be empty, which the JSON helper would reject.
-        await self._cm.client.api_request_raw(f"ai-policies/{policy_type}", method="patch", json={"enabled": enabled})
+    async def _read_back(self, policy_type: str) -> AiPolicy:
+        """Read the policy after a sent write; any failure leaves the outcome unknown."""
         try:
             rows = await self.list_ai_policies()
         except Exception as exc:
@@ -150,17 +142,45 @@ class AiManager:
                 f"Sent the {policy_type!r} change but could not read it back ({exc}); outcome unknown."
             ) from exc
         try:
-            after = self._require_toggleable([p for p in rows if p["type"] == policy_type], policy_type)
+            return self._require_toggleable([p for p in rows if p.type == policy_type], policy_type)
         except ValueError as exc:
             raise AiPolicyVerificationError(
-                f"Sent the {policy_type!r} change but the read-back was malformed ({exc}); outcome unknown."
+                f"Sent the {policy_type!r} change but the read-back no longer shows one NVR-wide policy ({exc}); "
+                "outcome unknown."
             ) from exc
-        if after["enabled"] is not enabled:
+
+    async def apply_ai_policy_update(self, policy_type: str, enabled: bool) -> Dict[str, Any]:
+        """Switch an AI policy on or off, then read it back until it shows the change.
+
+        A policy already in the requested state is not written (``changed`` is false).
+        Raises ``AiPolicyVerificationError`` when the PATCH was sent but the read-back failed
+        or no longer shows one NVR-wide policy: the write may or may not have taken effect.
+        """
+        if not isinstance(enabled, bool):
+            raise ValueError("enabled must be true or false.")
+        before = await self._current_policy(policy_type)
+        if before.enabled is enabled:
+            return {
+                "policy_type": policy_type,
+                "changed": False,
+                "previous": {"enabled": before.enabled},
+                "current": {"enabled": before.enabled},
+            }
+        # Raw request: the reply body is unused and may be empty, which the JSON helper would reject.
+        await self._cm.client.api_request_raw(f"ai-policies/{policy_type}", method="patch", json={"enabled": enabled})
+        settled = await settle_readback(
+            lambda: self._read_back(policy_type),
+            lambda policy: policy.enabled is enabled,
+            sleep=self._readback_sleep,
+        )
+        if not settled.matched:
             raise ValueError(
-                f"Protect accepted the request but {policy_type!r} still reports enabled={after['enabled']}."
+                f"Protect accepted the request but {policy_type!r} still reports enabled={settled.value.enabled} "
+                f"after waiting {settled.waited_seconds:.1f}s."
             )
         return {
             "policy_type": policy_type,
-            "previous": {"enabled": before["enabled"]},
-            "current": {"enabled": after["enabled"]},
+            "changed": True,
+            "previous": {"enabled": before.enabled},
+            "current": {"enabled": settled.value.enabled},
         }

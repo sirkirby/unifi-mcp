@@ -2,6 +2,7 @@
 
 - ``protect_list_ai_devices`` → ``AiDeviceList`` of ``AiDevice`` rows (AI Key / AI Port)
 - ``protect_get_ai_settings`` → ``AiSettings`` of ``AiFeatureSetting`` rows
+- ``protect_list_ai_policies`` → ``AiPolicyList`` of ``AiPolicy`` rows
 
 All shapes are read-only. Network identifiers (MAC, host, GUID) are deliberately not
 part of the models.
@@ -86,6 +87,23 @@ class AiSettings(BaseModel):
     ai_reporting_enabled: Optional[bool] = Field(default=None, description="NVR AI reporting", json_schema_extra=_RO)
 
 
+class AiPolicy(BaseModel):
+    """One NVR AI policy from the private ``ai-policies`` endpoint."""
+
+    type: str = Field(description="Policy type, e.g. aiSummary", json_schema_extra=_RO)
+    enabled: Optional[bool] = Field(default=None, description="Policy switch", json_schema_extra=_RO)
+    camera_ids: Optional[List[str]] = Field(
+        default=None,
+        description="Camera IDs the policy is limited to; empty means NVR-wide, null means Protect reported no scope",
+        json_schema_extra=_RO,
+    )
+
+
+class AiPolicyList(BaseModel):
+    policies: List[AiPolicy] = Field(default_factory=list, json_schema_extra=_RO)
+    count: int = Field(default=0, json_schema_extra=_RO)
+
+
 # Scalar NVR ``smartDetection`` fields surfaced as-is; anything else in the block is dropped.
 SMART_DETECTION_FIELDS = (
     "enable",
@@ -149,11 +167,11 @@ def ai_device_from_raw(raw: dict, kind: str) -> AiDevice:
         market_name=_s(raw.get("marketName")),
         state=_s(raw.get("state")),
         is_connected=_connection_status(raw),
-        is_adopted=raw.get("isAdopted"),
-        is_updating=raw.get("isUpdating"),
+        is_adopted=_optional_bool(raw.get("isAdopted"), "isAdopted"),
+        is_updating=_optional_bool(raw.get("isUpdating"), "isUpdating"),
         firmware_version=_s(raw.get("firmwareVersion")),
         latest_firmware_version=_s(raw.get("latestFirmwareVersion")),
-        is_third_party=raw.get("isThirdPartyDevice"),
+        is_third_party=_optional_bool(raw.get("isThirdPartyDevice"), "isThirdPartyDevice"),
         connected_since=raw.get("connectedSince"),
         paired_camera_ids=paired,
         paired_camera_count=len(paired) if paired is not None else None,
@@ -169,6 +187,24 @@ def _smart_detection(value: Any) -> Optional[Dict[str, Any]]:
         for k in SMART_DETECTION_FIELDS
         if k in value and (value[k] is None or isinstance(value[k], (bool, str, int, float)))
     }
+
+
+def ai_policy_from_raw(raw: Any) -> AiPolicy:
+    """Shape one ``ai-policies`` row; a row without a type or with a non-boolean switch is an error.
+
+    ``camera_ids`` stays ``None`` when Protect does not report a scope: unknown, not NVR-wide.
+    """
+    if not isinstance(raw, dict):
+        raise ValueError(f"Protect returned an invalid ai-policies entry ({type(raw).__name__}).")
+    policy_type = raw.get("type")
+    if not isinstance(policy_type, str):
+        raise ValueError("Protect returned an ai-policies entry without a policy type.")
+    enabled = raw.get("enabled")
+    if enabled is not None and not isinstance(enabled, bool):
+        raise ValueError(f"Protect reported a non-boolean enabled for {policy_type!r} ({type(enabled).__name__}).")
+    return AiPolicy(
+        type=policy_type, enabled=enabled, camera_ids=camera_ids(raw.get("cameras"), f"{policy_type}.cameras")
+    )
 
 
 def ai_settings_from_raw(nvr: dict) -> AiSettings:
@@ -200,5 +236,5 @@ def ai_settings_from_raw(nvr: dict) -> AiSettings:
     return AiSettings(
         features=rows,
         smart_detection=_smart_detection(nvr.get("smartDetection")),
-        ai_reporting_enabled=nvr.get("isAiReportingEnabled"),
+        ai_reporting_enabled=_optional_bool(nvr.get("isAiReportingEnabled"), "isAiReportingEnabled"),
     )
