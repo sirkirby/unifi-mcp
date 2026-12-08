@@ -694,7 +694,7 @@ class DeviceManager:
 
         target = next(network for network in networks if network.get("_id") == network_id)
         upstream_raw = None
-        uplink = device.raw.get("last_uplink") or device.raw.get("uplink")
+        uplink = device.raw.get("uplink") or device.raw.get("last_uplink")
         if isinstance(uplink, dict) and uplink.get("type") == "wire" and uplink.get("uplink_mac"):
             try:
                 upstream = await self.get_device_details(uplink["uplink_mac"])
@@ -793,8 +793,8 @@ class DeviceManager:
         result = verify_write(
             operation="update",
             requested={"mgmt_network_id": network_id},
-            before={"mgmt_network_id": device.raw.get("mgmt_network_id")},
-            after={"mgmt_network_id": after_device.raw.get("mgmt_network_id")},
+            before={"mgmt_network_id": preview["current"]["mgmt_network_id"]},
+            after={"mgmt_network_id": after_change["current"]["mgmt_network_id"]},
             metadata=verification,
         )
         return replace(result, resource=after_change["current"])

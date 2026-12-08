@@ -293,3 +293,116 @@ async def test_external_dhcp_acknowledgment_is_in_preview_warnings():
 
     assert any("External DHCP" in warning for warning in preview["warnings"])
     assert preview["can_confirm"] is True
+
+
+async def test_set_default_readback_accepts_omitted_management_id():
+    before = raw_device(mgmt_network_id="management")
+    after = raw_device()
+    del after["mgmt_network_id"]
+    manager, connection = manager_with(before)
+    connection.request.side_effect = [copy.deepcopy(NETWORKS), {}]
+    manager.get_device_details.side_effect = [
+        MagicMock(mac=MAC, raw=before),
+        MagicMock(mac=MAC, raw=after),
+    ]
+
+    result = await manager.set_device_management_network(MAC, "default")
+
+    assert result.success is True
+    assert result.mutation_applied is True
+    assert result.persisted_fields == ("mgmt_network_id",)
+    assert result.resource == {"mgmt_network_id": "default", "name": "Default"}
+    put = connection.request.await_args_list[1].args[0]
+    assert put.data == {"mgmt_network_id": "default"}
+
+
+def test_custom_uplink_carries_native_target():
+    upstream = {
+        "port_table": [
+            {
+                "port_idx": 1,
+                "tagged_vlan_mgmt": "custom",
+                "native_networkconf_id": "default",
+                "tagged_networkconf_ids": ["management"],
+            }
+        ]
+    }
+
+    check = management_uplink_check(
+        raw_device(uplink={"type": "wire", "uplink_remote_port": 1}),
+        upstream,
+        DEFAULT,
+    )
+
+    assert check["status"] == "verified"
+    assert "native" in check["detail"]
+
+
+@pytest.mark.parametrize(
+    ("tagged_networkconf_ids", "expected"),
+    [([], "blocked"), (None, "unknown"), (["management"], "verified")],
+)
+def test_custom_uplink_requires_explicit_tagged_membership(tagged_networkconf_ids, expected):
+    upstream = {
+        "port_table": [
+            {
+                "port_idx": 1,
+                "tagged_vlan_mgmt": "custom",
+                "native_networkconf_id": "default",
+                "tagged_networkconf_ids": tagged_networkconf_ids,
+            }
+        ]
+    }
+
+    check = management_uplink_check(
+        raw_device(uplink={"type": "wire", "uplink_remote_port": 1}),
+        upstream,
+        MANAGEMENT,
+    )
+
+    assert check["status"] == expected
+
+
+async def test_current_uplink_wins_over_last_uplink():
+    current_mac = "aa:bb:cc:00:00:03"
+    raw = raw_device(
+        uplink={"type": "wire", "uplink_mac": current_mac, "uplink_remote_port": 2},
+        last_uplink={"type": "wire", "uplink_mac": "aa:bb:cc:00:00:02", "uplink_remote_port": 1},
+    )
+    manager, _ = manager_with(raw)
+    manager.get_device_details.side_effect = [
+        MagicMock(mac=MAC, raw=raw),
+        MagicMock(
+            raw={
+                "port_table": [
+                    {"port_idx": 1, "forward": "native", "native_networkconf_id": "default"},
+                    {"port_idx": 2, "forward": "all"},
+                ]
+            }
+        ),
+    ]
+
+    preview = await manager.preview_device_management_network(MAC, "management")
+
+    assert manager.get_device_details.await_args_list[1].args[0] == current_mac
+    assert preview["uplink_check"]["status"] == "verified"
+    assert preview["uplink_check"]["port_idx"] == 2
+
+
+def test_dhcp_relay_refusal_is_explicit():
+    relay = {**MANAGEMENT, "dhcpd_enabled": False, "dhcp_relay_enabled": True}
+
+    with pytest.raises(ValueError, match="DHCP relay.*not supported"):
+        management_network_change(raw_device(), [DEFAULT, relay], "management", external_dhcp_ack=True)
+
+
+async def test_vlan_only_noop_does_not_require_acknowledgment():
+    networks = [DEFAULT, {**MANAGEMENT, "purpose": "vlan-only"}]
+    manager, connection = manager_with(raw_device(mgmt_network_id="management"), network_response=networks)
+
+    result = await manager.set_device_management_network(MAC, "management")
+
+    assert result.success is True
+    assert result.mutation_applied is False
+    assert connection.request.await_count == 1
+    assert connection.request.await_args.args[0].method == "get"

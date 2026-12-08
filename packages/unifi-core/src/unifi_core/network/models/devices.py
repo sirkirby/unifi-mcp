@@ -472,17 +472,6 @@ def management_network_change(
     if len(targets) != 1:
         raise ValueError("The target management network was not found or is ambiguous.")
     target = targets[0]
-    if target.get("enabled") is False:
-        raise ValueError("The target management network is disabled.")
-    if target.get("purpose") not in {"corporate", "vlan-only"}:
-        raise ValueError("The target must be a corporate or VLAN-only network, not a WAN, VPN, or guest network.")
-    if target.get("purpose") == "corporate" and target.get("dhcpd_enabled") is not True:
-        raise ValueError("The target corporate network must report DHCP enabled.")
-    if target.get("purpose") == "vlan-only" and not external_dhcp_ack:
-        raise ValueError(
-            "A VLAN-only target requires explicit acknowledgment that the device's uplink provides external DHCP."
-        )
-
     current_id = device_raw.get("mgmt_network_id")
     current_network = next((network for network in networks if network.get("_id") == current_id), None)
     if current_id is None:
@@ -497,11 +486,29 @@ def management_network_change(
             result["name"] = network["name"]
         return result
 
-    return {
+    change = {
         "current": view(current_id, current_network),
         "requested": view(network_id, target),
         "unchanged": current_id == network_id,
     }
+    if change["unchanged"]:
+        return change
+
+    if target.get("enabled") is False:
+        raise ValueError("The target management network is disabled.")
+    if target.get("purpose") not in {"corporate", "vlan-only"}:
+        raise ValueError("The target must be a corporate or VLAN-only network, not a WAN, VPN, or guest network.")
+    if target.get("purpose") == "corporate" and target.get("dhcpd_enabled") is not True:
+        if target.get("dhcp_relay_enabled") is True:
+            raise ValueError(
+                "Corporate targets using DHCP relay are not supported; choose a network with controller DHCP enabled."
+            )
+        raise ValueError("The target corporate network must report DHCP enabled.")
+    if target.get("purpose") == "vlan-only" and not external_dhcp_ack:
+        raise ValueError(
+            "A VLAN-only target requires explicit acknowledgment that the device's uplink provides external DHCP."
+        )
+    return change
 
 
 def management_uplink_check(
@@ -509,7 +516,7 @@ def management_uplink_check(
 ) -> Dict[str, Any]:
     """Best-effort check that a wired switch uplink carries the target network."""
     target_id = target_network.get("_id")
-    uplink = device_raw.get("last_uplink") or device_raw.get("uplink")
+    uplink = device_raw.get("uplink") or device_raw.get("last_uplink")
     result: Dict[str, Any] = {"target_network_id": target_id}
 
     def finish(status: str, detail: str, **context: Any) -> Dict[str, Any]:
@@ -553,13 +560,20 @@ def management_uplink_check(
             return finish("verified", "The target network is the upstream port's native network.")
         return finish("blocked", "The native-only upstream switch port does not carry the target network.")
     if port.get("forward") == "customize" or port.get("tagged_vlan_mgmt") == "custom":
+        native_id = port.get("native_networkconf_id")
+        if native_id == target_id:
+            return finish("verified", "The target network is the custom upstream port's native network.")
         excluded = port.get("excluded_networkconf_ids")
+        if excluded is not None and not isinstance(excluded, list):
+            return finish("unknown", "The custom upstream switch port's excluded-network list is unreadable.")
         if isinstance(excluded, list) and target_id in excluded:
             return finish("blocked", "The custom upstream switch port excludes the target network.")
         included = port.get("tagged_networkconf_ids")
-        if isinstance(included, list) and included and target_id not in included:
+        if not isinstance(included, list):
+            return finish("unknown", "The custom upstream switch port does not report its tagged networks.")
+        if target_id not in included:
             return finish("blocked", "The custom upstream switch port does not include the target network.")
-        return finish("verified", "The custom upstream switch port does not exclude the target network.")
+        return finish("verified", "The target network is tagged on the custom upstream switch port.")
     return finish("unknown", "The upstream switch port's forwarding mode is unrecognized; verify VLAN delivery.")
 
 
