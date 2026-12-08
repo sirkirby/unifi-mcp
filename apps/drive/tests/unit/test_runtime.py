@@ -36,7 +36,11 @@ WRITE_TOOLS = {
     "drive_add_nfs_connection",
     "drive_update_nfs_connection",
     "drive_remove_nfs_connection",
+    "drive_create_storage_pool",
+    "drive_add_disk_to_storage_pool",
 }
+# Write tools that erase or remove something.
+DESTRUCTIVE_TOOLS = {"drive_remove_nfs_connection", "drive_create_storage_pool", "drive_add_disk_to_storage_pool"}
 
 
 def test_test_session_runs_unconfigured():
@@ -90,18 +94,17 @@ def test_read_tools_are_read_only_and_categorized():
         assert tools[name]["permission_category"] in DRIVE_CATEGORY_MAP
 
 
-def test_write_tools_preview_first_and_only_removal_is_destructive():
+def test_write_tools_preview_first_and_only_removal_and_erasure_are_destructive():
     tools = {tool["name"]: tool for tool in MANIFEST["tools"]}
     for name in WRITE_TOOLS:
         tool = tools[name]
         assert tool["annotations"]["readOnlyHint"] is False, name
         assert "confirm" in tool["schema"]["input"]["properties"], name
         assert tool["permission_category"] in DRIVE_CATEGORY_MAP, name
-        expected = name == "drive_remove_nfs_connection"
-        assert tool["annotations"]["destructiveHint"] is expected, name
+        assert tool["annotations"]["destructiveHint"] is (name in DESTRUCTIVE_TOOLS), name
 
 
-def test_no_tool_erases_or_deletes_storage():
+def test_no_tool_is_named_for_erasing_or_deleting_storage():
     names = {tool["name"] for tool in MANIFEST["tools"]}
     assert not any(word in name for name in names for word in ("erase", "delete", "format", "wipe"))
 

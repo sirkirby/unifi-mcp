@@ -230,6 +230,7 @@ def _build_drive_managers() -> dict[str, Callable[..., Any]]:
     from unifi_core.drive.managers.shared_drive_manager import SharedDriveManager
     from unifi_core.drive.managers.snapshot_manager import SnapshotManager
     from unifi_core.drive.managers.storage_manager import StorageManager
+    from unifi_core.drive.managers.storage_pool_manager import StoragePoolManager
     from unifi_core.drive.managers.system_manager import DriveSystemManager
     from unifi_core.drive.managers.user_manager import DriveUserManager
 
@@ -243,6 +244,7 @@ def _build_drive_managers() -> dict[str, Callable[..., Any]]:
         "shared_drive_manager": lambda cm: SharedDriveManager(cm),
         "snapshot_manager": lambda cm: SnapshotManager(cm, SharedDriveManager(cm)),
         "storage_manager": lambda cm: StorageManager(cm),
+        "storage_pool_manager": lambda cm: StoragePoolManager(cm),
         "system_manager": lambda cm: DriveSystemManager(cm),
         "user_manager": lambda cm: DriveUserManager(cm),
     }

@@ -1,14 +1,24 @@
-"""Storage pools, RAID groups and disk slots from ``GET /proxy/drive/api/v2/storage``, and pool usage."""
+"""Storage pools, RAID groups and disk slots from ``GET /proxy/drive/api/v2/storage``, and pool usage.
+
+Also the input of the storage pool writes (:class:`StoragePoolCreateInput`,
+:class:`PoolDiskAddInput`) and the description of the disk such a write erases (:class:`DiskToErase`).
+A write names its disk by bay *and* by the serial number expected in that bay,
+so a mistyped bay number is refused instead of erasing another disk.
+"""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from unifi_core.drive.models._coerce import as_dict, as_list, flag, number, text
 
 EMPTY_DISK_STATE = "empty"
+
+#: RAID levels the Drive web app knows. Which of them a new pool may use comes from the NAS itself
+#: (``modelSpecs.storage.preferRaidLevels`` in ``GET /proxy/drive/api/v1/systems/info``).
+RaidLevel = Literal["raid1", "raid5", "raid6", "raid10"]
 
 
 class RaidGroup(BaseModel):
@@ -222,3 +232,121 @@ def storage_pool_usage_from_api(raw: Any, *, pool_id: str | None = None) -> Stor
         m365_bytes=m365,
         system_bytes=system,
     )
+
+
+# ---------------------------------------------------------------------------
+# Writes
+# ---------------------------------------------------------------------------
+
+
+def _slot(value: Any) -> Any:
+    # Bays are numbered as printed on the NAS; Drive reports them as strings.
+    return str(value) if isinstance(value, int) and not isinstance(value, bool) else value
+
+
+def _serial(value: Any) -> Any:
+    return value.strip() if isinstance(value, str) else value
+
+
+class StoragePoolCreateInput(BaseModel):
+    """Input: a new storage pool built from one unassigned disk, which Drive erases."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slot_id: str = Field(
+        pattern=r"^[1-9][0-9]{0,2}$", description="Bay number of the disk, as printed on the NAS (drive_list_disks)"
+    )
+    serial: str = Field(
+        min_length=1,
+        max_length=64,
+        description="Serial number of the disk expected in that bay; the write is refused if the bay holds another",
+    )
+    raid_level: RaidLevel = Field(
+        default="raid5",
+        description=(
+            "RAID level the pool is configured for. A pool smaller than the level needs runs without it until "
+            "disks are added (one disk: no redundancy)."
+        ),
+    )
+
+    _slot_id = field_validator("slot_id", mode="before")(_slot)
+    _serial_value = field_validator("serial", mode="before")(_serial)
+
+
+class PoolDiskAddInput(BaseModel):
+    """Input: an unassigned disk to add to an existing storage pool's RAID group, which Drive erases."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pool_id: str = Field(
+        pattern=r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+        description="Storage pool id (drive_list_storage_pools)",
+    )
+    slot_id: str = Field(
+        pattern=r"^[1-9][0-9]{0,2}$", description="Bay number of the disk, as printed on the NAS (drive_list_disks)"
+    )
+    serial: str = Field(
+        min_length=1,
+        max_length=64,
+        description="Serial number of the disk expected in that bay; the write is refused if the bay holds another",
+    )
+    raid_group_id: str | None = Field(
+        default=None,
+        pattern=r"^[0-9A-Za-z:_-]{1,64}$",
+        description="RAID group to add the disk to; may be left out when the pool has one RAID group",
+    )
+
+    _slot_id = field_validator("slot_id", mode="before")(_slot)
+    _serial_value = field_validator("serial", mode="before")(_serial)
+
+
+class DiskToErase(BaseModel):
+    """The disk a storage write erases, as read from the NAS just before the write."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    slot_id: str = Field(description="Bay number")
+    serial: str = Field(description="Disk serial number")
+    model: str | None = Field(default=None, description="Disk model")
+    type: str | None = Field(default=None, description="HDD or SSD")
+    size_bytes: int = Field(description="Raw disk size in bytes")
+    sector_format: str | None = Field(default=None, description="Sector format, such as 512E")
+
+
+def disk_to_erase_from_api(raw: Any) -> DiskToErase:
+    disk = as_dict(raw)
+    return DiskToErase(
+        slot_id=str(disk.get("slotId")),
+        serial=str(disk.get("serial")),
+        model=text(disk.get("model")),
+        type=text(disk.get("type")),
+        size_bytes=_int(disk.get("size")) or 0,
+        sector_format=text(disk.get("sectorFormat")),
+    )
+
+
+def raid_protection_disks(level: str, disks: int) -> int | None:
+    """Disks' worth of space a RAID group of ``disks`` disks gives to protection, as the Drive web app counts it.
+
+    ``None`` for a level the web app has no rule for. A group smaller than its
+    level needs runs at a lower level: one disk has no protection at all.
+    """
+    if disks < 1:
+        return None
+    if level == "raid5":
+        return 1 if disks > 1 else 0
+    if level == "raid6":
+        return 2 if disks >= 4 else disks // 2
+    if level == "raid10":
+        return 0 if disks == 1 else disks // 2
+    if level == "raid1":
+        return disks - 1
+    return None
+
+
+def approx_capacity_bytes(level: str, disk_sizes: list[int]) -> int | None:
+    """Usable space of a RAID group before filesystem overhead: data disks times the smallest disk."""
+    protection = raid_protection_disks(level, len(disk_sizes))
+    if protection is None or not disk_sizes:
+        return None
+    return (len(disk_sizes) - protection) * min(disk_sizes)

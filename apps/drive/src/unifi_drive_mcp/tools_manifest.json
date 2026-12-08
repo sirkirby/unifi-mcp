@@ -1,8 +1,10 @@
 {
-  "count": 28,
+  "count": 30,
   "generated_by": "scripts/generate_tool_manifest.py",
   "module_map": {
+    "drive_add_disk_to_storage_pool": "unifi_drive_mcp.tools.storage",
     "drive_add_nfs_connection": "unifi_drive_mcp.tools.nfs",
+    "drive_create_storage_pool": "unifi_drive_mcp.tools.storage",
     "drive_get_disk_stats": "unifi_drive_mcp.tools.performance",
     "drive_get_fan_profile": "unifi_drive_mcp.tools.performance",
     "drive_get_file_services": "unifi_drive_mcp.tools.file_services",
@@ -27,6 +29,134 @@
   },
   "note": "Auto-generated with full schemas from tool decorators. Do not edit manually.",
   "tools": [
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "auth_method": "local_only",
+      "description": "Adds one unassigned disk to an existing storage pool's RAID group, growing the pool or giving a one-disk pool redundancy. UniFi Drive ERASES the disk. Name it by bay (slot_id) and by the serial number expected in that bay, both from drive_list_disks, and the pool by pool_id from drive_list_storage_pools; raid_group_id is needed only when the pool has more than one RAID group. The call is refused if the bay holds another disk, if the disk belongs to a pool, is a hot spare, is not optimal or is at risk, if it is smaller than the RAID group's smallest disk or of another type or sector format, if the pool is not idle (fullyOperational or noDataProtectionYet), or while another pool is busy. Drive rebuilds the pool in the background, which can take many hours. Storage pool IDs are scoped to the UniFi Drive tool family. Requires confirm=true to execute; without it, returns a preview.",
+      "name": "drive_add_disk_to_storage_pool",
+      "permission_action": "update",
+      "permission_category": "storage",
+      "schema": {
+        "input": {
+          "properties": {
+            "confirm": {
+              "description": "When true, erases the disk and adds it to the pool. When false (default), returns a preview.",
+              "type": "boolean"
+            },
+            "pool_id": {
+              "description": "Storage pool id (drive_list_storage_pools)",
+              "type": "string"
+            },
+            "raid_group_id": {
+              "description": "RAID group to add the disk to; only needed when the pool has several",
+              "type": "string"
+            },
+            "serial": {
+              "description": "Serial number of the disk in that bay (drive_list_disks)",
+              "type": "string"
+            },
+            "slot_id": {
+              "description": "Bay number of the disk as printed on the NAS, e.g. \"8\"",
+              "type": "string"
+            }
+          },
+          "required": [
+            "pool_id",
+            "slot_id",
+            "serial"
+          ],
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "Add Disk To Storage Pool"
+    },
     {
       "annotations": {
         "destructiveHint": false,
@@ -379,6 +509,135 @@
         }
       },
       "title": "UniFi Drive Batch Status"
+    },
+    {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "auth_method": "local_only",
+      "description": "Creates a storage pool from one unassigned disk. UniFi Drive ERASES the disk. Name it by bay (slot_id) and by the serial number expected in that bay, both from drive_list_disks; the call is refused if the bay holds another disk, if the disk belongs to a pool or is a hot spare, if it is not optimal or is at risk, or while another pool is being created, formatted, mounted, removed or updated. raid_level is the level the pool is configured for and must be one the NAS offers for new pools; a pool of one disk has no redundancy until disks are added (drive_add_disk_to_storage_pool). Drive builds the pool in the background, so it shows as creating or formatting at first. Storage pool IDs are scoped to the UniFi Drive tool family. Requires confirm=true to execute; without it, returns a preview.",
+      "name": "drive_create_storage_pool",
+      "permission_action": "create",
+      "permission_category": "storage",
+      "schema": {
+        "input": {
+          "properties": {
+            "confirm": {
+              "description": "When true, erases the disk and creates the pool. When false (default), returns a preview.",
+              "type": "boolean"
+            },
+            "raid_level": {
+              "description": "RAID level the pool is configured for (default raid5)",
+              "enum": [
+                "raid1",
+                "raid5",
+                "raid6",
+                "raid10"
+              ],
+              "type": "string"
+            },
+            "serial": {
+              "description": "Serial number of the disk in that bay (drive_list_disks)",
+              "type": "string"
+            },
+            "slot_id": {
+              "description": "Bay number of the disk as printed on the NAS, e.g. \"8\"",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slot_id",
+            "serial"
+          ],
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "Create Storage Pool"
     },
     {
       "annotations": {

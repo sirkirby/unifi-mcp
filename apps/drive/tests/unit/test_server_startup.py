@@ -37,6 +37,8 @@ DOMAIN_TOOLS = {
     "drive_list_snapshots",
     "drive_list_users",
     "drive_list_groups",
+    "drive_create_storage_pool",
+    "drive_add_disk_to_storage_pool",
 }
 META_TOOLS = {"drive_tool_index", "drive_execute", "drive_batch", "drive_batch_status", "drive_batch_cancel"}
 
@@ -80,7 +82,13 @@ def test_eager_category_filter(tmp_path):
         tmp_path, {**CONFIGURED, "UNIFI_TOOL_REGISTRATION_MODE": "eager", "UNIFI_ENABLED_CATEGORIES": "storage"}
     )
 
-    assert run.tool_names & DOMAIN_TOOLS == {"drive_list_storage_pools", "drive_list_disks", "drive_get_storage_usage"}
+    assert run.tool_names & DOMAIN_TOOLS == {
+        "drive_list_storage_pools",
+        "drive_list_disks",
+        "drive_get_storage_usage",
+        "drive_create_storage_pool",
+        "drive_add_disk_to_storage_pool",
+    }
 
 
 def test_a_tool_call_reports_an_unreachable_nas_without_its_address_or_password(tmp_path):
@@ -108,4 +116,40 @@ def test_policy_denies_a_write_before_any_request(tmp_path):
     payload = run.calls[0]["structuredContent"]
     assert payload["success"] is False
     assert "disabled by policy for nfs_connection" in payload["error"]
+    assert run.network_attempts == ""
+
+
+def test_policy_denies_creating_a_storage_pool_before_any_request(tmp_path):
+    run = run_server(
+        tmp_path,
+        {**CONFIGURED, "UNIFI_TOOL_REGISTRATION_MODE": "eager", "UNIFI_POLICY_DRIVE_STORAGE_CREATE": "false"},
+        calls=(("drive_create_storage_pool", {"slot_id": "8", "serial": "FAKESERIAL8", "confirm": True}),),
+    )
+
+    payload = run.calls[0]["structuredContent"]
+    assert payload["success"] is False
+    assert "disabled by policy for storage" in payload["error"]
+    assert run.network_attempts == ""
+
+
+def test_policy_denies_adding_a_disk_to_a_pool_before_any_request(tmp_path):
+    run = run_server(
+        tmp_path,
+        {**CONFIGURED, "UNIFI_TOOL_REGISTRATION_MODE": "eager", "UNIFI_POLICY_DRIVE_STORAGE_UPDATE": "false"},
+        calls=(
+            (
+                "drive_add_disk_to_storage_pool",
+                {
+                    "pool_id": "44444444-4444-4444-8444-444444444444",
+                    "slot_id": "8",
+                    "serial": "FAKESERIAL8",
+                    "confirm": True,
+                },
+            ),
+        ),
+    )
+
+    payload = run.calls[0]["structuredContent"]
+    assert payload["success"] is False
+    assert "disabled by policy for storage" in payload["error"]
     assert run.network_attempts == ""

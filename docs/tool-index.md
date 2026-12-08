@@ -187,7 +187,7 @@ See [InnerSpace permissions](../apps/innerspace/docs/permissions.md#meta-tools-a
 
 ### Drive differences
 
-The Drive server has 22 domain tools: eighteen reads and four writes that preview
+The Drive server has 24 domain tools: eighteen reads and six writes that preview
 before they change anything. It follows the shared model, with these points:
 
 - In `lazy` mode it lists only the meta-tools, like Network, Protect and

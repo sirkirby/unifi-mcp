@@ -452,3 +452,129 @@ _STORAGE_USAGE = {
 
 def storage_usage() -> dict[str, Any]:
     return copy.deepcopy(_STORAGE_USAGE)
+
+
+# Storage with a second pool and an unassigned disk, captured from UniFi OS 6.0.18 /
+# Drive 4.4.31 (UNAS Pro 8) and trimmed. Pool and RAID group ids and serials are synthetic.
+SPARE_POOL_ID = "44444444-4444-4444-8444-444444444444"
+SPARE_RAID_GROUP_ID = "eeeeeeee:ffffffff:00000000:11111111"
+SPARE_SLOT = "8"
+SPARE_SERIAL = "FAKESERIAL8"
+SPARE_SIZE = 10000831348736
+BIG_DISK_SIZE = 12000138625024
+
+
+def _disk(slot: str, serial: str, size: int, *, pool: str = "", group: str = "", **extra: Any) -> dict[str, Any]:
+    return {
+        **_empty_slot(slot),
+        "location": "",
+        "metadataGroupId": "",
+        "poolId": pool,
+        "raidGroupId": group,
+        "type": "HDD",
+        "state": "optimal",
+        "rpm": 5400,
+        "model": "WDC WD100EMAZ-00WJTA0" if size == SPARE_SIZE else "WDC WD120EMAZ-11BLFA0",
+        "size": size,
+        "sata": "SATA 3.2",
+        "ata": "ACS-2,",
+        "firmware": "83.H0A83",
+        "sectorFormat": "512E",
+        "serial": serial,
+        "temperature": 32,
+        "powerOnHours": 64077,
+        **extra,
+    }
+
+
+def _storage_with_spare() -> dict[str, Any]:
+    body = storage()
+    body["pools"][0]["dataScrubbing"] = {"status": "idle", "estimate": None, "schedule": {"enabled": False}}
+    body["pools"].append(
+        {
+            "number": 2,
+            "id": SPARE_POOL_ID,
+            "preferLevel": "raid5",
+            "type": "lvm",
+            "status": "fullyOperational",
+            "capacity": 59957043003392,
+            "usage": 52583814529024,
+            "activeRaidGroupId": SPARE_RAID_GROUP_ID,
+            "raidGroups": [
+                {
+                    "number": 1,
+                    "id": SPARE_RAID_GROUP_ID,
+                    "remnantReason": "",
+                    "isSSDCache": False,
+                    "currentLevel": "raid5",
+                    "configLevel": "raid5",
+                    "currentProtection": 1,
+                    "expectedProtection": 1,
+                    "recommendedDiskSize": BIG_DISK_SIZE,
+                    "progress": 0,
+                    "estimate": 0,
+                }
+            ],
+            "initializingStatus": "successful",
+            "dataScrubbing": {"status": "idle", "estimate": None, "schedule": {"enabled": False}},
+        }
+    )
+    body["disks"][1:7] = [
+        _disk(str(slot), f"FAKESERIAL{slot}", BIG_DISK_SIZE, pool=SPARE_POOL_ID, group=SPARE_RAID_GROUP_ID)
+        for slot in range(2, 8)
+    ]
+    body["disks"][7] = _disk(SPARE_SLOT, SPARE_SERIAL, SPARE_SIZE)
+    body["expansions"] = []
+    return body
+
+
+def storage_with_spare(**spare: Any) -> dict[str, Any]:
+    """Pool 1 (one disk), pool 2 (six disks, raid5) and an unassigned disk in bay 8; ``spare`` overrides its keys."""
+    body = _storage_with_spare()
+    body["disks"][7].update(spare)
+    return body
+
+
+def storage_systems_info(**storage_spec: Any) -> dict[str, Any]:
+    """``GET v1/systems/info`` trimmed to the storage model specs and feature flags."""
+    spec = {
+        "fileSystem": "Btrfs",
+        "multiplePools": True,
+        "ssdCache": True,
+        "globalHotSpare": True,
+        "preferRaidLevels": ["raid5", "raid6", "raid10"],
+        "displayableRaidLevels": ["raid1", "raid5", "raid6", "raid10"],
+        "raidGroupCountLimit": {"raid1": 1, "raid10": 1},
+        "slotCount": 8,
+        **storage_spec,
+    }
+    return {
+        "err": None,
+        "type": "single",
+        "data": {
+            "firmwareVersion": "6.0.18",
+            "modelSpecs": {"storage": spec},
+            "features": {
+                "storage": {"setup": {"supported": True}, "pool": {"supported": True}},
+                "drive": {
+                    "dataSync": {"supported": False},
+                    "recordSize": {"supported": False},
+                    "compressionLevel": {"supported": False},
+                    "deduplication": {"supported": False},
+                },
+            },
+        },
+    }
+
+
+def users_me(*, owner: bool) -> dict[str, Any]:
+    return {
+        "err": None,
+        "type": "single",
+        "data": {
+            "id": "55555555-5555-4555-8555-555555555555",
+            "isOwner": owner,
+            "roles": [{"level": 2, "systemKey": "super_administrator"}],
+            "status": "active",
+        },
+    }

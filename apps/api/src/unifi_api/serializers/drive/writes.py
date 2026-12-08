@@ -19,6 +19,8 @@ WRITE_TOOLS = (
     "drive_add_nfs_connection",
     "drive_update_nfs_connection",
     "drive_remove_nfs_connection",
+    "drive_create_storage_pool",
+    "drive_add_disk_to_storage_pool",
 )
 
 
@@ -47,6 +49,11 @@ def _data(tool_name: str, result: Any) -> dict[str, Any]:
         if not isinstance(client, str):
             raise SerializerContractError(f"tool '{tool_name}' returned {type(result).__name__}, not an NFS change")
         return {"removed": client}
+    if tool_name in ("drive_create_storage_pool", "drive_add_disk_to_storage_pool"):
+        written = result[1] if isinstance(result, tuple) and len(result) == 2 else None
+        if not callable(getattr(written, "as_data", None)):
+            raise SerializerContractError(f"tool '{tool_name}' returned {type(result).__name__}, not (plan, result)")
+        return written.as_data()
     raise SerializerContractError(f"tool '{tool_name}' is not a Drive write")
 
 

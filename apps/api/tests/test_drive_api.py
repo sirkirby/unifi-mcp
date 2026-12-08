@@ -28,12 +28,17 @@ from tests.drive_data import (
     MISSING_DRIVE_ID,
     NAS_HOST,
     NEW_CLIENT,
+    NEW_POOL_ID,
     NFS_SETTINGS,
     OTHER_CLIENT,
     OTHER_DRIVE_ID,
     PERSONAL_DRIVE_ID,
     POOL_ID,
+    RAID_GROUP_ID,
     RSYNC_PASSWORD,
+    SPARE_SERIAL,
+    STORAGE_POOLS,
+    STORAGE_SYSTEMS_INFO,
     USER_ID,
     V1,
     V2,
@@ -41,6 +46,7 @@ from tests.drive_data import (
     bootstrap,
     drive_cm,
     install,
+    storage_with_spare,
     transport_failure,
 )
 from tests.innerspace_data import client, credentials, graphql
@@ -626,6 +632,8 @@ async def test_new_read_actions_fail_without_echoing_the_value(tmp_path, tool, a
         ("drive_add_nfs_connection", {"client": NEW_CLIENT, "shared_drives": [{"id": DRIVE_ID}]}),
         ("drive_update_nfs_connection", {"client": CLIENT, "async_writes": True}),
         ("drive_remove_nfs_connection", {"client": CLIENT}),
+        ("drive_create_storage_pool", {"slot_id": "2", "serial": SPARE_SERIAL}),
+        ("drive_add_disk_to_storage_pool", {"pool_id": POOL_ID, "slot_id": "2", "serial": SPARE_SERIAL}),
     ],
 )
 async def test_a_preview_sends_nothing(tmp_path, tool, args):
@@ -973,3 +981,125 @@ async def test_a_successful_probe_heals_a_cached_client_whose_login_is_paused(tm
     recovered = await _get(app, headers, f"{BASE}/system")
     assert recovered.status_code == 200, recovered.text
     assert factory._connection_cache[key] is not blocked
+
+
+# ---------------------------------------------------------------------------
+# Storage pool writes
+# ---------------------------------------------------------------------------
+
+
+def _nas_with_spare() -> FakeDrive:
+    return FakeDrive(storage=storage_with_spare(), systems_info=dict(STORAGE_SYSTEMS_INFO))
+
+
+@pytest.mark.asyncio
+async def test_confirmed_pool_creation_posts_once_and_reads_the_new_pool_back(tmp_path):
+    nas = _nas_with_spare()
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app, headers, cid, "drive_create_storage_pool", {"slot_id": "2", "serial": SPARE_SERIAL}, confirm=True
+    )
+
+    assert result["success"] is True, result
+    assert result["render_hint"] == {"kind": "detail"}
+    data = result["data"]
+    assert data["verified"] is True
+    assert (data["pool"]["id"], data["pool"]["status"]) == (NEW_POOL_ID, "creating")
+    assert (data["disk"]["slot_id"], data["disk"]["pool_id"]) == ("2", NEW_POOL_ID)
+    assert nas.changes == [
+        (
+            "POST",
+            STORAGE_POOLS,
+            {"preferLevel": "raid5", "raidGroups": [{"isSSDCache": False, "slotIds": ["2"]}], "isForce": True},
+        )
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"slot_id": "1", "serial": "SYNTHETIC-SERIAL-1"},  # the disk in pool 1
+        {"slot_id": "2", "serial": "SOMEONE-ELSES-DISK"},
+    ],
+)
+async def test_confirmed_pool_creation_never_touches_a_disk_in_a_pool_or_another_serial(tmp_path, args):
+    nas = _nas_with_spare()
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(app, headers, cid, "drive_create_storage_pool", args, confirm=True)
+
+    assert result["success"] is False
+    assert "mutation_applied" not in result
+    assert nas.changes == []
+
+
+@pytest.mark.asyncio
+async def test_pool_creation_refuses_a_bad_bay_before_any_request(tmp_path):
+    nas = _nas_with_spare()
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app, headers, cid, "drive_create_storage_pool", {"slot_id": "../2", "serial": SPARE_SERIAL}, confirm=True
+    )
+
+    assert result["success"] is False
+    assert nas.requests == []
+
+
+@pytest.mark.asyncio
+async def test_pool_creation_sent_without_an_answer_is_unknown_never_success(tmp_path):
+    nas = _nas_with_spare()
+    nas.faults[("POST", STORAGE_POOLS)] = transport_failure("POST", STORAGE_POOLS)
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app, headers, cid, "drive_create_storage_pool", {"slot_id": "2", "serial": SPARE_SERIAL}, confirm=True
+    )
+
+    assert result["success"] is False
+    assert result["mutation_applied"] is None
+    assert (await _audit(app))[-1].error_kind == "write_outcome_unknown"
+
+
+@pytest.mark.asyncio
+async def test_confirmed_disk_addition_patches_once_and_reads_the_disk_back(tmp_path):
+    nas = FakeDrive(storage=storage_with_spare(size=16000900661248))
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app,
+        headers,
+        cid,
+        "drive_add_disk_to_storage_pool",
+        {"pool_id": POOL_ID, "slot_id": "2", "serial": SPARE_SERIAL},
+        confirm=True,
+    )
+
+    assert result["success"] is True, result
+    data = result["data"]
+    assert data["verified"] is True and data["pool"]["status"] == "expanding"
+    assert (data["disk"]["slot_id"], data["disk"]["pool_id"]) == ("2", POOL_ID)
+    assert nas.changes == [
+        ("PATCH", f"{STORAGE_POOLS}/{POOL_ID}", {"assignDisks": [{"raidGroupId": RAID_GROUP_ID, "slotIds": ["2"]}]})
+    ]
+
+
+@pytest.mark.asyncio
+async def test_confirmed_disk_addition_refuses_a_smaller_disk_and_sends_nothing(tmp_path):
+    nas = FakeDrive(storage=storage_with_spare())
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app,
+        headers,
+        cid,
+        "drive_add_disk_to_storage_pool",
+        {"pool_id": POOL_ID, "slot_id": "2", "serial": SPARE_SERIAL},
+        confirm=True,
+    )
+
+    assert result["success"] is False
+    assert "mutation_applied" not in result
+    assert nas.changes == []
