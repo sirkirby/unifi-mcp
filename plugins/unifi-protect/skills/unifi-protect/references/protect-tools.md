@@ -243,6 +243,19 @@ Lists and manages UniFi Protect Known Faces / named face recognition groups. Rea
 
 ---
 
+## AI
+
+Reads the console's AI devices (such as an AI Key) and NVR-wide AI settings, and switches individual AI policies (such as AI summaries or face and plate recognition) on or off. Policy switches are gated by the `ai` permission category.
+
+<!-- AUTO:tools:ai -->
+<!-- /AUTO:tools:ai -->
+
+**Tips:**
+- Read the policies first: the update tool previews the current and proposed state before it changes anything.
+- A policy switch applies to the whole NVR, not one camera; camera scope is shown on the policy, not set here.
+
+---
+
 ## Common Scenarios
 
 ### "What's happening on the cameras right now?"
