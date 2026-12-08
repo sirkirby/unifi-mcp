@@ -626,11 +626,12 @@ async def get_mgmt_settings() -> Dict[str, Any]:
 # ---- Backup Management ----
 
 
-# Core's Network connection replaces a failed settings read or write with fixed
-# text: the exception class, the HTTP status when known, and a fixed 403 hint.
-# Only that exact text may pass through; anything else can quote the request URL.
+# Core replaces a failed settings request (and, from the core release after
+# 0.4.116, a failed backup command) with fixed text: the exception class, the
+# HTTP status when known, and a fixed 403 hint. Only that exact text may pass
+# through; anything else can quote the request URL.
 _CORE_SETTINGS_FAILURE = re.compile(
-    r"Controller settings request failed \(\w+(?:, HTTP \d{3})?\)\."
+    r"Controller (?:settings|backup) request failed \(\w+(?:, HTTP \d{3})?\)\."
     r"(?: The Network account lacks permission for this operation; "
     r"some operations, such as backups, need the Full Admin role\.)?"
 )
@@ -648,7 +649,9 @@ def _controller_failure(operation: str, error: Exception, guidance: str = _RETRY
     text = str(error)
     if _CORE_SETTINGS_FAILURE.fullmatch(text):
         logger.error("Failed to %s: %s", operation, type(error).__name__)
-        return {"success": False, "error": f"Failed to {operation}: {text}"}
+        # A 403's text already names the role; any other failure gets the caller's guidance.
+        suffix = "" if "Full Admin" in text else f" {guidance}"
+        return {"success": False, "error": f"Failed to {operation}: {text}{suffix}"}
     status = http_status(error)
     detail = type(error).__name__ if status is None else f"{type(error).__name__}, HTTP {status}"
     logger.error("Failed to %s: %s", operation, detail)

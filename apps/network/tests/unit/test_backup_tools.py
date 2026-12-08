@@ -731,7 +731,8 @@ class TestBackupCommandFailuresLeakNothing:
             result = await system.update_autobackup_settings(update_data={"autobackup_max_files": 2}, confirm=False)
 
         self._assert_clean(result, caplog)
-        assert result["error"].startswith("Failed to prepare auto-backup settings preview (RequestError, HTTP 500).")
+        assert result["error"].startswith("Failed to prepare auto-backup settings preview")
+        assert "RequestError, HTTP 500" in result["error"] and "backup list" in result["error"]
 
     @pytest.mark.asyncio
     async def test_a_retention_confirm_whose_backup_list_fails(self, monkeypatch, caplog):
@@ -753,7 +754,8 @@ class TestBackupCommandFailuresLeakNothing:
             result = await system.list_backups()
 
         self._assert_clean(result, caplog)
-        assert result["error"].startswith("Failed to list backups (RequestError, HTTP 500).")
+        assert result["error"].startswith("Failed to list backups")
+        assert "RequestError, HTTP 500" in result["error"] and "then retry" in result["error"]
 
     @pytest.mark.asyncio
     async def test_a_forbidden_backup_command_names_the_role(self, monkeypatch, caplog):
@@ -782,3 +784,46 @@ class TestBackupCommandFailuresLeakNothing:
 
         self._assert_clean(result, caplog)
         assert "unifi_list_backups" in result["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Controller backup request failed (Forbidden, HTTP 403). The Network account lacks permission for this "
+        "operation; some operations, such as backups, need the Full Admin role.",
+        "Controller backup request failed (RequestError, HTTP 500).",
+    ],
+)
+async def test_cores_fixed_backup_failure_text_passes_through(monkeypatch, text):
+    """Core's sanitized backup error already carries the status and the role hint; keep them."""
+    from aiounifi.errors import RequestError
+
+    from unifi_network_mcp.tools import system
+
+    manager = MagicMock()
+    manager.list_backups = AsyncMock(side_effect=RequestError(text))
+    monkeypatch.setattr(system, "system_manager", manager)
+
+    result = await system.list_backups()
+
+    assert result["success"] is False
+    assert result["error"].startswith(f"Failed to list backups: {text}")
+
+
+@pytest.mark.asyncio
+async def test_text_that_only_starts_like_cores_is_not_passed_through(monkeypatch):
+    from aiounifi.errors import RequestError
+
+    from unifi_network_mcp.tools import system
+
+    manager = MagicMock()
+    manager.list_backups = AsyncMock(
+        side_effect=RequestError("Controller backup request failed (RequestError). Call https://host-x/cmd/backup")
+    )
+    monkeypatch.setattr(system, "system_manager", manager)
+
+    result = await system.list_backups()
+
+    assert "host-x" not in result["error"]
+    assert result["error"].startswith("Failed to list backups (RequestError).")
