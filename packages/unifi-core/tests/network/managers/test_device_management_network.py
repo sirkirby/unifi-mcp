@@ -10,11 +10,24 @@ from pydantic import ValidationError
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
 from unifi_core.network.managers.device_manager import DeviceManager
 from unifi_core.network.models._actions import SetDeviceManagementNetworkInput
-from unifi_core.network.models.devices import management_network_change
+from unifi_core.network.models.devices import management_network_change, management_uplink_check
 
 MAC = "aa:bb:cc:00:00:01"
-DEFAULT = {"_id": "default", "name": "Default", "purpose": "corporate", "enabled": True}
-MANAGEMENT = {"_id": "management", "name": "Management", "purpose": "corporate", "enabled": True}
+DEFAULT = {
+    "_id": "default",
+    "name": "Default",
+    "purpose": "corporate",
+    "enabled": True,
+    "dhcpd_enabled": True,
+    "attr_hidden_id": "LAN",
+}
+MANAGEMENT = {
+    "_id": "management",
+    "name": "Management",
+    "purpose": "corporate",
+    "enabled": True,
+    "dhcpd_enabled": True,
+}
 NETWORKS = [DEFAULT, MANAGEMENT]
 _UNSET = object()
 
@@ -48,6 +61,7 @@ def manager_with(raw, network_response=_UNSET):
 def test_input_validates_mac_and_network_id():
     value = SetDeviceManagementNetworkInput(device_mac=MAC, network_id=" management ")
     assert value.network_id == "management"
+    assert value.external_dhcp_ack is False
     with pytest.raises(ValidationError):
         SetDeviceManagementNetworkInput(device_mac="hall-ap", network_id="management")
     with pytest.raises(ValidationError):
@@ -78,6 +92,7 @@ def test_model_detects_noop():
         (raw_device(config_network={"type": "static"}), "management", {}, "DHCP"),
         (raw_device(), "missing", {}, "not found"),
         (raw_device(), "management", {"enabled": False}, "disabled"),
+        (raw_device(), "management", {"dhcpd_enabled": False}, "DHCP enabled"),
         (raw_device(), "management", {"purpose": "guest"}, "corporate or VLAN-only"),
     ],
 )
@@ -98,6 +113,9 @@ async def test_preview_reads_but_does_not_write():
     request = connection.request.await_args.args[0]
     assert (request.method, request.path) == ("get", "/rest/networkconf")
     assert connection.request.await_count == 1
+    assert preview["can_confirm"] is True
+    assert preview["uplink_check"]["status"] == "unknown"
+    assert "no uplink" in preview["warnings"][0]
 
 
 async def test_preview_requires_a_session_before_reading_device_state():
@@ -130,6 +148,7 @@ async def test_set_writes_only_management_network_and_verifies_readback():
     assert result.mutation_applied is True
     assert result.persisted_fields == ("mgmt_network_id",)
     assert result.resource == {"mgmt_network_id": "management", "name": "Management"}
+    assert result.metadata == {"verification_scope": "controller_saved_setting", "reachability": "not_verified"}
     put = connection.request.await_args_list[1].args[0]
     assert (put.method, put.path) == ("put", "/rest/device/device-1")
     assert put.data == {"mgmt_network_id": "management"}
@@ -191,3 +210,86 @@ async def test_readback_mismatch_reports_dropped_field():
     assert result.success is False
     assert result.mutation_applied is True
     assert result.dropped_fields == ("mgmt_network_id",)
+
+
+def test_missing_management_network_means_default_and_noops():
+    raw = raw_device()
+    del raw["mgmt_network_id"]
+
+    change = management_network_change(raw, NETWORKS, "default")
+
+    assert change["unchanged"] is True
+    assert change["current"] == {"mgmt_network_id": "default", "name": "Default"}
+
+
+def test_vlan_only_target_requires_external_dhcp_acknowledgment():
+    networks = copy.deepcopy(NETWORKS)
+    networks[1]["purpose"] = "vlan-only"
+    with pytest.raises(ValueError, match="external DHCP"):
+        management_network_change(raw_device(), networks, "management")
+
+    change = management_network_change(raw_device(), networks, "management", external_dhcp_ack=True)
+    assert change["unchanged"] is False
+
+
+def test_mesh_uplink_returns_an_explicit_warning():
+    check = management_uplink_check(
+        raw_device(last_uplink={"type": "wireless"}),
+        None,
+        MANAGEMENT,
+    )
+    assert check["status"] == "unknown"
+    assert "mesh or non-wired" in check["warning"]
+
+
+async def test_preview_returns_a_verified_switch_uplink():
+    raw = raw_device(last_uplink={"type": "wire", "uplink_mac": "aa:bb:cc:00:00:02", "uplink_remote_port": 1})
+    manager, _ = manager_with(raw)
+    manager.get_device_details.side_effect = [
+        MagicMock(mac=MAC, raw=raw),
+        MagicMock(raw={"port_table": [{"port_idx": 1, "forward": "all"}]}),
+    ]
+
+    preview = await manager.preview_device_management_network(MAC, "management")
+
+    assert preview["can_confirm"] is True
+    assert preview["uplink_check"]["status"] == "verified"
+    assert preview["uplink_check"]["port_idx"] == 1
+    assert preview["warnings"] == []
+
+
+async def test_blocked_uplink_is_reported_and_never_written():
+    raw = raw_device(last_uplink={"type": "wire", "uplink_mac": "aa:bb:cc:00:00:02", "uplink_remote_port": 1})
+    manager, connection = manager_with(raw)
+    manager.get_device_details.side_effect = [
+        MagicMock(mac=MAC, raw=raw),
+        MagicMock(raw={"port_table": [{"port_idx": 1, "forward": "native", "native_networkconf_id": "default"}]}),
+    ]
+
+    result = await manager.set_device_management_network(MAC, "management")
+
+    assert result.success is False
+    assert result.mutation_applied is False
+    assert "does not carry" in result.error
+    assert connection.request.await_count == 1
+    assert connection.request.await_args.args[0].method == "get"
+
+
+async def test_confirm_preserves_specific_validation_refusal():
+    manager, connection = manager_with(raw_device(), network_response=[DEFAULT, {**MANAGEMENT, "enabled": False}])
+
+    result = await manager.set_device_management_network(MAC, "management")
+
+    assert result.success is False
+    assert result.mutation_applied is False
+    assert result.error == "The target management network is disabled."
+    assert connection.request.await_count == 1
+
+
+async def test_external_dhcp_acknowledgment_is_in_preview_warnings():
+    manager, _ = manager_with(raw_device(), network_response=[DEFAULT, {**MANAGEMENT, "purpose": "vlan-only"}])
+
+    preview = await manager.preview_device_management_network(MAC, "management", external_dhcp_ack=True)
+
+    assert any("External DHCP" in warning for warning in preview["warnings"])
+    assert preview["can_confirm"] is True

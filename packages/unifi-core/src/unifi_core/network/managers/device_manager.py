@@ -22,6 +22,7 @@ from unifi_core.network.models.devices import (
     ip_settings_change,
     ip_settings_view,
     management_network_change,
+    management_uplink_check,
     normalize_radio_channel,
     normalize_radio_ht,
 )
@@ -676,9 +677,9 @@ class DeviceManager:
             raise
 
     async def _management_network_change(
-        self, device_mac: str, network_id: str
+        self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
     ) -> tuple[Device, List[Dict[str, Any]], Dict[str, Any]]:
-        """Build a fresh preview after proving the session and reading both resources."""
+        """Build a fresh preview with target-DHCP and best-effort uplink checks."""
         if not await self._connection.ensure_session_connected():
             raise UniFiValidationError("Changing a device management network requires Network session authentication")
         device = await self.get_device_details(device_mac)
@@ -687,9 +688,23 @@ class DeviceManager:
         if not isinstance(networks, list) or not all(isinstance(item, dict) for item in networks):
             raise UniFiMalformedResponseError("Controller returned an invalid network list response")
         try:
-            change = management_network_change(device.raw, networks, network_id)
+            change = management_network_change(device.raw, networks, network_id, external_dhcp_ack=external_dhcp_ack)
         except ValueError as exc:
             raise UniFiValidationError(str(exc)) from None
+
+        target = next(network for network in networks if network.get("_id") == network_id)
+        upstream_raw = None
+        uplink = device.raw.get("last_uplink") or device.raw.get("uplink")
+        if isinstance(uplink, dict) and uplink.get("type") == "wire" and uplink.get("uplink_mac"):
+            try:
+                upstream = await self.get_device_details(uplink["uplink_mac"])
+                upstream_raw = upstream.raw
+            except Exception as exc:
+                logger.error("Failed to read device uplink for management-network preview: %s", type(exc).__name__)
+        uplink_check = management_uplink_check(device.raw, upstream_raw, target)
+        warnings = [uplink_check["warning"]] if uplink_check.get("warning") else []
+        if external_dhcp_ack and target.get("purpose") == "vlan-only":
+            warnings.append("External DHCP on the target VLAN was acknowledged but cannot be verified.")
         return (
             device,
             networks,
@@ -698,18 +713,32 @@ class DeviceManager:
                 "name": device.raw.get("name") or device.raw.get("model"),
                 "model": device.raw.get("model"),
                 **change,
+                "can_confirm": uplink_check["status"] != "blocked",
+                "uplink_check": uplink_check,
+                "warnings": warnings,
             },
         )
 
-    async def preview_device_management_network(self, device_mac: str, network_id: str) -> Dict[str, Any]:
+    async def preview_device_management_network(
+        self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
+    ) -> Dict[str, Any]:
         """Describe a management-network change without writing to the device."""
-        _, _, preview = await self._management_network_change(device_mac, network_id)
+        _, _, preview = await self._management_network_change(
+            device_mac, network_id, external_dhcp_ack=external_dhcp_ack
+        )
         return preview
 
-    async def set_device_management_network(self, device_mac: str, network_id: str) -> WriteVerificationResult:
-        """Change only ``mgmt_network_id`` and verify the value on a fresh read."""
+    async def set_device_management_network(
+        self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
+    ) -> WriteVerificationResult:
+        """Change only ``mgmt_network_id`` and verify the stored setting on a fresh read."""
+        verification = {"verification_scope": "controller_saved_setting", "reachability": "not_verified"}
         try:
-            device, networks, preview = await self._management_network_change(device_mac, network_id)
+            device, networks, preview = await self._management_network_change(
+                device_mac, network_id, external_dhcp_ack=external_dhcp_ack
+            )
+        except (UniFiValidationError, UniFiNotFoundError) as exc:
+            return failed_write(str(exc), operation="update", mutation_applied=False)
         except Exception as exc:
             logger.error("Failed to prepare device management network update: %s", type(exc).__name__)
             return failed_write(
@@ -718,7 +747,9 @@ class DeviceManager:
                 mutation_applied=False,
             )
         if preview["unchanged"]:
-            return noop_write(resource=preview["current"])
+            return noop_write(resource=preview["current"], metadata=verification)
+        if not preview["can_confirm"]:
+            return failed_write(preview["uplink_check"]["detail"], operation="update", mutation_applied=False)
         device_id = device.raw.get("_id")
         if not device_id:
             return failed_write("Device record has no ID; no changes were applied", operation="update")
@@ -749,7 +780,9 @@ class DeviceManager:
 
         try:
             after_device = await self.get_device_details(device_mac)
-            after_change = management_network_change(after_device.raw, networks, network_id)
+            after_change = management_network_change(
+                after_device.raw, networks, network_id, external_dhcp_ack=external_dhcp_ack
+            )
         except Exception as exc:
             logger.error("Failed to read back device management network: %s", type(exc).__name__)
             return failed_write(
@@ -762,6 +795,7 @@ class DeviceManager:
             requested={"mgmt_network_id": network_id},
             before={"mgmt_network_id": device.raw.get("mgmt_network_id")},
             after={"mgmt_network_id": after_device.raw.get("mgmt_network_id")},
+            metadata=verification,
         )
         return replace(result, resource=after_change["current"])
 

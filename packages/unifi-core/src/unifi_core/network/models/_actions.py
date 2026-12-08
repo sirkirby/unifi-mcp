@@ -220,6 +220,10 @@ class SetDeviceManagementNetworkInput(BaseModel):
 
     device_mac: str = Field(description="MAC address of the device (from unifi_list_devices)")
     network_id: str = Field(description="Target management network ID (from unifi_list_networks)")
+    external_dhcp_ack: bool = Field(
+        default=False,
+        description="Acknowledge that a VLAN-only target has external DHCP on the device's uplink",
+    )
 
     @field_validator("device_mac")
     @classmethod
