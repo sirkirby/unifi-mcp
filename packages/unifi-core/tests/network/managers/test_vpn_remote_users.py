@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiounifi.errors import RequestError
+from unifi_core.exceptions import UniFiMalformedResponseError
 from unifi_core.network.managers.vpn_manager import VpnManager
 
 
@@ -43,7 +44,7 @@ async def test_no_active_sessions_is_zero() -> None:
 async def test_malformed_session_response_is_not_an_empty_count(response) -> None:
     manager, _ = manager_with(response)
 
-    with pytest.raises(RuntimeError, match="invalid remote-user VPN response"):
+    with pytest.raises(UniFiMalformedResponseError, match="invalid remote-user VPN response"):
         await manager.get_vpn_server_connected_client_count("server-a")
 
 

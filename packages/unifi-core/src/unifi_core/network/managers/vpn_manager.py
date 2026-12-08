@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Tuple
 from aiounifi.errors import Forbidden, NoPermission, TwoFaTokenRequired, Unauthorized
 from aiounifi.models.api import ApiRequest
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import (
     ConnectionManager,
@@ -179,7 +179,7 @@ class VpnManager:
         try:
             response = await self._connection.request(ApiRequest(method="get", path="/stat/remoteuservpn"))
             if not isinstance(response, list) or not all(isinstance(item, dict) for item in response):
-                raise RuntimeError("Controller returned an invalid remote-user VPN response")
+                raise UniFiMalformedResponseError("Controller returned an invalid remote-user VPN response")
             return response
         except Exception as exc:
             logger.error("Error fetching remote-user VPN sessions: %s", type(exc).__name__)
