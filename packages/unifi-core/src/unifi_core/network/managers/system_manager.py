@@ -9,6 +9,7 @@ import aiohttp
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.site import Site  # Import Site model
 
+from unifi_core.exceptions import UniFiMalformedResponseError
 from unifi_core.network.managers.connection_manager import ConnectionManager, SettingsControllerRejection
 from unifi_core.network.models.ips_suppression import (
     IpsSuppressionCreate,
@@ -703,7 +704,8 @@ class SystemManager:
         try:
             if self._connection.controller is None:
                 raise RuntimeError("Network controller session unavailable")
-            await self._connection.refresh_handler("devices")
+            if await self._connection.refresh_handler("devices") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /stat/device")
             controller = self._connection.controller
             if controller is None:
                 raise RuntimeError("Network controller session unavailable")
