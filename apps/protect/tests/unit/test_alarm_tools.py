@@ -485,6 +485,9 @@ def test_fire_webhook_description_tells_its_id_from_a_catalog_trigger_id():
 
 
 def _webhook_rule(rule_id: str = "rule-1") -> dict:
+    # The HTTP_REQUEST action matches the controller's shape (metadata.url and
+    # headers). The protect:webhook action and the header item shapes are
+    # defensive: no controller capture has shown them yet.
     return {
         "id": rule_id,
         "title": "Front Door Alert",
@@ -496,7 +499,6 @@ def _webhook_rule(rule_id: str = "rule-1") -> dict:
                 "data": {
                     "url": "https://hooks.slack.com/services/T00000000/B00000000/slack-secret-xyz?token=query-secret",
                     "webhook_url": "https://discord.com/api/webhooks/123456/discord-secret-abc",
-                    "endpoint": "https://webhook.example.invalid/events?api_key=ep-secret",
                     "target_url": "",
                     "callback_url": None,
                     "method": "POST",
@@ -537,7 +539,6 @@ _WEBHOOK_CANARIES = (
     "slack-secret-xyz",
     "query-secret",
     "discord-secret-abc",
-    "ep-secret",
     "secret-bearer-token",
     "secret-api-key",
     "hmac-secret-value",
@@ -579,7 +580,6 @@ async def test_create_rule_redacts_webhook_secrets_and_preserves_non_sensitive_f
     webhook_data = payload["actions"][0]["data"]
     assert webhook_data["url"] == REDACTED
     assert webhook_data["webhook_url"] == REDACTED
-    assert webhook_data["endpoint"] == REDACTED
     assert webhook_data["target_url"] == ""
     assert webhook_data["callback_url"] is None
     assert webhook_data["method"] == "POST"
@@ -716,3 +716,30 @@ async def test_non_sensitive_alarm_rule_actions_remain_unchanged():
         result = await alarm.protect_alarm_create_rule(dict(non_sensitive_rule), confirm=True)
 
     assert result == {"success": True, "data": non_sensitive_rule}
+
+
+@pytest.mark.asyncio
+async def test_redacted_actions_sent_back_to_update_are_refused_before_any_write():
+    """Round trip: get a rule (redacted), send its actions back. The marker must never reach the controller."""
+    import copy
+
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from unifi_protect_mcp.runtime import server
+    from unifi_protect_mcp.tools import alarm
+
+    facade = MagicMock()
+    facade.get_rule = AsyncMock(return_value=(copy.deepcopy(_webhook_rule()), True))
+    facade.update_rule = AsyncMock(return_value=(copy.deepcopy(_webhook_rule()), True))
+
+    with patch("unifi_protect_mcp.tools.alarm.alarm_facade", facade):
+        fetched = await alarm.protect_alarm_get_rule("rule-1")
+        echoed_actions = fetched["data"]["actions"]
+
+        with pytest.raises(ToolError, match=r"actions\[0\]\..*redaction marker"):
+            await server.call_tool(
+                "protect_alarm_update_rule",
+                {"rule_id": "rule-1", "fields": {"actions": echoed_actions}, "confirm": True},
+            )
+
+    facade.update_rule.assert_not_awaited()

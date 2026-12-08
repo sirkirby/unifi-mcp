@@ -34,7 +34,7 @@ from unifi_core.protect.models.alarms import (
     profile_list_from_controller,
     status_from_controller,
 )
-from unifi_core.redaction import REDACTED, is_sensitive_key, redact_sensitive_fields
+from unifi_core.redaction import redact_sensitive_fields
 from unifi_protect_mcp.runtime import alarm_facade, server, should_redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
@@ -74,60 +74,14 @@ def _is_blank(profile_id: Optional[str]) -> bool:
     return profile_id is not None and not profile_id.strip()
 
 
-_WEBHOOK_URL_KEYS = frozenset(
-    {
-        "url",
-        "webhook_url",
-        "webhookurl",
-        "target_url",
-        "targeturl",
-        "callback_url",
-        "callbackurl",
-        "endpoint",
-    }
-)
-
-
-def _redact_action_value(obj: Any) -> Any:
-    """Recursively redact webhook URLs and sensitive header list items within alarm actions."""
-    if isinstance(obj, dict):
-        header_name = obj.get("name") or obj.get("key")
-        if (
-            isinstance(header_name, str)
-            and is_sensitive_key(header_name)
-            and "value" in obj
-            and obj["value"] is not None
-            and not isinstance(obj["value"], bool)
-        ):
-            return {k: (REDACTED if k == "value" else _redact_action_value(v)) for k, v in obj.items()}
-        return {
-            k: (
-                REDACTED
-                if isinstance(k, str) and k.lower() in _WEBHOOK_URL_KEYS and isinstance(v, str) and v
-                else _redact_action_value(v)
-            )
-            for k, v in obj.items()
-        }
-    if isinstance(obj, list):
-        return [_redact_action_value(item) for item in obj]
-    return obj
-
-
-def _redact_alarm_actions(obj: Any) -> Any:
-    """Walk an alarm rule or response envelope and sanitize any ``actions`` blocks."""
-    if isinstance(obj, dict):
-        return {k: (_redact_action_value(v) if k == "actions" else _redact_alarm_actions(v)) for k, v in obj.items()}
-    if isinstance(obj, list):
-        return [_redact_alarm_actions(item) for item in obj]
-    return obj
-
-
 def _sanitize_alarm_response(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Redact sensitive fields and webhook action secrets according to Protect redaction policy."""
-    if not should_redact_sensitive_fields():
-        return payload
-    redacted = redact_sensitive_fields(payload, redact_sensitive=True)
-    return _redact_alarm_actions(redacted)
+    """Apply Protect's response redaction policy.
+
+    Core's redactor hides webhook URLs and header values inside a rule's
+    ``actions`` as well as secret-named keys, and the write-back guard refuses
+    those markers if an agent sends the actions back.
+    """
+    return redact_sensitive_fields(payload, redact_sensitive=should_redact_sensitive_fields())
 
 
 @server.tool(

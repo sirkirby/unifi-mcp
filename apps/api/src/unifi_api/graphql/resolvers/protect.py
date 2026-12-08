@@ -1415,7 +1415,7 @@ class ProtectQuery:
                 "count": len(raw) if isinstance(raw, list) else 0,
             }
         )
-        return AlarmRuleList.from_manager_output(wrapped)
+        return AlarmRuleList.from_manager_output(wrapped, redact_sensitive=ctx.redact_sensitive_fields)
 
     @strawberry.field(
         permission_classes=[IsRead],
@@ -1431,7 +1431,7 @@ class ProtectQuery:
         raw = await _fetch_alarm_rule(ctx, controller, str(id))
         if raw is None:
             return None
-        return AlarmRule.from_manager_output(raw)
+        return AlarmRule.from_manager_output(raw, redact_sensitive=ctx.redact_sensitive_fields)
 
     @strawberry.field(
         permission_classes=[IsRead],
