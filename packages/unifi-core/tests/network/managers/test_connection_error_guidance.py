@@ -373,10 +373,93 @@ async def test_dual_auth_failure_preserves_session_classification_over_key_probe
     }
     assert last_error is not None
     assert last_error.startswith(expected_error_prefix)
-    assert "API-key capability probe failed" not in last_error
+    # The key probe's cause follows the login's, so its exception class survives.
+    assert last_error.endswith(
+        "API-key fallback also failed: API-key capability probe failed (ClientConnectionError); "
+        "verify controller connectivity and API key."
+    )
     expected_failure_cls = ControllerConnectTimeout if expected_category == "timeout" else ControllerConnectionFailed
     assert type(failure) is expected_failure_cls
     assert failure.status == expected_status
     for secret in ("private-user", "private-password", "private-api-key", "192.0.2.1"):
         assert secret not in repr(status)
         assert secret not in last_error
+
+
+@pytest.mark.asyncio
+async def test_dual_auth_both_failed_reports_both_exception_classes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Login and API key both configured, both fail at transport level: neither cause is dropped."""
+    monkeypatch.setenv("UNIFI_CONTROLLER_TYPE", "proxy")
+    cm = ConnectionManager(
+        "192.0.2.1", "private-user", "private-password", auth=UniFiAuth(api_key="private-api-key"), max_retries=1
+    )
+    controller = MagicMock()
+    controller.connectivity = MagicMock(is_unifi_os=True)
+    controller.login = AsyncMock(
+        side_effect=RequestError("Error requesting data from https://192.0.2.1:443/api/auth/login: Connection refused")
+    )
+    probe_session = MagicMock()
+    probe_session.closed = False
+    probe_session.get.side_effect = aiohttp.ServerDisconnectedError("handshake dropped")
+    probe_session.close = AsyncMock()
+
+    with (
+        patch.object(cm_module, "Controller", return_value=controller),
+        patch.object(cm.unifi_auth, "get_api_key_session", new=AsyncMock(return_value=probe_session)),
+    ):
+        try:
+            assert await cm.initialize() is False
+            last_error = cm.last_connection_error
+            failure = cm.initialization_failure
+            not_connected = cm.not_connected_message()
+        finally:
+            await cm.cleanup()
+
+    assert last_error.startswith("RequestError: cannot reach the controller")
+    assert "API-key fallback also failed: API-key capability probe failed (ServerDisconnectedError)" in last_error
+    # The typed failure keeps the login's category, and its text carries both causes.
+    assert type(failure) is ControllerConnectionFailed
+    assert "RequestError" in str(failure) and "ServerDisconnectedError" in str(failure)
+    assert "ServerDisconnectedError" in not_connected
+    for secret in ("private-user", "private-password", "private-api-key", "192.0.2.1"):
+        assert secret not in last_error
+
+
+@pytest.mark.asyncio
+async def test_dual_auth_both_rejected_states_the_auth_hint_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UNIFI_CONTROLLER_TYPE", "proxy")
+    hint = "UNIFI_PASSWORD is set but not used; set UNIFI_NETWORK_PASSWORD."
+    cm = ConnectionManager(
+        "192.0.2.1",
+        "user",
+        "password",
+        auth=UniFiAuth(api_key="synthetic-key"),
+        max_retries=1,
+        auth_failure_hint=hint,
+    )
+    controller = MagicMock()
+    controller.connectivity = MagicMock(is_unifi_os=True)
+    controller.login = AsyncMock(side_effect=LoginRequired("login required"))
+    rejected = MagicMock(status=401)
+    probe_context = MagicMock()
+    probe_context.__aenter__ = AsyncMock(return_value=rejected)
+    probe_context.__aexit__ = AsyncMock(return_value=False)
+    probe_session = MagicMock()
+    probe_session.closed = False
+    probe_session.get.return_value = probe_context
+    probe_session.close = AsyncMock()
+
+    with (
+        patch.object(cm_module, "Controller", return_value=controller),
+        patch.object(cm.unifi_auth, "get_api_key_session", new=AsyncMock(return_value=probe_session)),
+        patch.object(cm, "request_integration", new=AsyncMock(side_effect=cm_module.UniFiAuthError("rejected"))),
+    ):
+        try:
+            assert await cm.initialize() is False
+            last_error = cm.last_connection_error
+        finally:
+            await cm.cleanup()
+
+    assert "API-key fallback also failed: No usable Network authentication path." in last_error
+    assert last_error.count(hint) == 1, last_error
+    assert last_error.index(hint) < last_error.index("API-key fallback")

@@ -1109,8 +1109,32 @@ class ConnectionManager:
                 if succeeded:
                     self._connected_event.set()
                 elif session_state is not None:
-                    self._support_attempt, self._last_connection_error, self._last_connection_failure = session_state
+                    self._restore_session_failure(session_state)
                 return succeeded
+
+    def _restore_session_failure(
+        self,
+        session_state: tuple[dict, Optional[str], Optional[tuple[str, ControllerConnectionFailed]]],
+    ) -> None:
+        """After both login and API key failed, report both causes.
+
+        The login failure keeps the category and typed failure (it ran first and
+        drives the remediation); the key probe's fixed-text cause is appended so
+        its exception class is not lost.
+        """
+        key_message = self._last_connection_error
+        support_attempt, session_message, session_failure = session_state
+        self._support_attempt = support_attempt
+        if not key_message or not session_message:
+            self._last_connection_error = session_message
+            self._last_connection_failure = session_failure
+            return
+        hint = self.auth_failure_hint
+        if hint and hint in session_message:
+            key_message = key_message.removesuffix(f" {hint}")
+        message = f"{session_message} API-key fallback also failed: {key_message}"
+        self._last_connection_error = message
+        self._last_connection_failure = (message, session_failure[1]) if session_failure is not None else None
 
     @property
     def has_api_key(self) -> bool:
