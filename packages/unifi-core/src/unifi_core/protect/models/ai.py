@@ -9,7 +9,7 @@ part of the models.
 
 from __future__ import annotations
 
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -78,20 +78,59 @@ class AiFeatureSetting(BaseModel):
 
 class AiSettings(BaseModel):
     features: List[AiFeatureSetting] = Field(default_factory=list, json_schema_extra=_RO)
-    smart_detection: Optional[Any] = Field(
-        default=None, description="NVR smartDetection block (JSON pass-through)", json_schema_extra=_RO
+    smart_detection: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="NVR smart-detection switches (allowlisted scalar fields only)",
+        json_schema_extra=_RO,
     )
     ai_reporting_enabled: Optional[bool] = Field(default=None, description="NVR AI reporting", json_schema_extra=_RO)
+
+
+# Scalar NVR ``smartDetection`` fields surfaced as-is; anything else in the block is dropped.
+SMART_DETECTION_FIELDS = (
+    "enable",
+    "faceRecognition",
+    "licensePlateRecognition",
+    "precision",
+    "ulpUserFaceGroupLinking",
+)
 
 
 def _s(v: Any) -> Optional[str]:
     return None if v is None else str(v)
 
 
+def _optional_bool(value: Any, field: str) -> Optional[bool]:
+    if value is None or isinstance(value, bool):
+        return value
+    raise ValueError(f"Protect reported a non-boolean {field} ({type(value).__name__}).")
+
+
+def camera_ids(value: Any, field: str) -> Optional[List[str]]:
+    """Validate a camera-ID list. ``None`` stays ``None``; anything but a list of IDs is an error.
+
+    Entries may be plain ID strings or objects carrying a string ``id``; only the ID is kept,
+    so no other field of a camera object can leak through.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, list):
+        raise ValueError(f"Protect reported {field} as {type(value).__name__}, expected a list of camera IDs.")
+    ids: List[str] = []
+    for item in value:
+        if isinstance(item, str):
+            ids.append(item)
+        elif isinstance(item, dict) and isinstance(item.get("id"), str):
+            ids.append(item["id"])
+        else:
+            raise ValueError(f"Protect reported an invalid camera entry in {field} ({type(item).__name__}).")
+    return ids
+
+
 def _connection_status(raw: dict) -> Optional[bool]:
     """Prefer ``isConnected``; fall back to ``state``; ``None`` when neither reports a status."""
     if raw.get("isConnected") is not None:
-        return raw["isConnected"]
+        return _optional_bool(raw["isConnected"], "isConnected")
     state = raw.get("state")
     if state is None:
         return None
@@ -100,8 +139,8 @@ def _connection_status(raw: dict) -> Optional[bool]:
 
 def ai_device_from_raw(raw: dict, kind: str) -> AiDevice:
     """Shape one raw bootstrap ``aiprocessors`` / ``aiports`` entry."""
-    paired = raw.get("pairedCameras")
     is_port = kind == "ai_port"
+    paired = camera_ids(raw.get("pairedCameras"), "pairedCameras") if is_port else None
     return AiDevice(
         id=_s(raw.get("id")),
         kind=kind,
@@ -116,33 +155,50 @@ def ai_device_from_raw(raw: dict, kind: str) -> AiDevice:
         latest_firmware_version=_s(raw.get("latestFirmwareVersion")),
         is_third_party=raw.get("isThirdPartyDevice"),
         connected_since=raw.get("connectedSince"),
-        paired_camera_ids=[str(c) for c in paired] if is_port and isinstance(paired, list) else None,
-        paired_camera_count=len(paired) if is_port and isinstance(paired, list) else None,
+        paired_camera_ids=paired,
+        paired_camera_count=len(paired) if paired is not None else None,
         capacity_points=raw.get("aiPortCapacityPoints") if is_port else None,
     )
 
 
+def _smart_detection(value: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(value, dict):
+        return None
+    return {
+        k: value[k]
+        for k in SMART_DETECTION_FIELDS
+        if k in value and (value[k] is None or isinstance(value[k], (bool, str, int, float)))
+    }
+
+
 def ai_settings_from_raw(nvr: dict) -> AiSettings:
-    """Shape ``nvr.aiFeatureSettings`` plus the NVR smart-detection flags."""
+    """Shape ``nvr.aiFeatureSettings`` plus the NVR smart-detection flags.
+
+    A missing section or a missing/null feature yields no row; a present feature that is
+    not an object, or carries a malformed switch or camera list, is an error.
+    """
     block = nvr.get("aiFeatureSettings")
+    if block is None:
+        block = {}
     if not isinstance(block, dict):
-        block = {}  # AiManager rejects invalid sections before shaping; keep the shaper total.
+        raise ValueError(f"Protect returned unexpected aiFeatureSettings ({type(block).__name__}).")
     rows: List[AiFeatureSetting] = []
     for name, key in AI_FEATURE_KEYS.items():
         item = block.get(key)
-        if not isinstance(item, dict):
+        if item is None:
             continue
-        cams = item.get("cameras")
+        if not isinstance(item, dict):
+            raise ValueError(f"Protect returned unexpected {key} ({type(item).__name__}).")
         rows.append(
             AiFeatureSetting(
                 feature=name,
-                enabled=item.get("enabled"),
-                all_cameras=item.get("allCameras"),
-                camera_ids=[str(c) for c in cams] if isinstance(cams, list) else None,
+                enabled=_optional_bool(item.get("enabled"), f"{key}.enabled"),
+                all_cameras=_optional_bool(item.get("allCameras"), f"{key}.allCameras"),
+                camera_ids=camera_ids(item.get("cameras"), f"{key}.cameras"),
             )
         )
     return AiSettings(
         features=rows,
-        smart_detection=nvr.get("smartDetection"),
+        smart_detection=_smart_detection(nvr.get("smartDetection")),
         ai_reporting_enabled=nvr.get("isAiReportingEnabled"),
     )

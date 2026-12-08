@@ -8,10 +8,10 @@ Integration API has no endpoint for any of these.
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
-from unifi_core.protect.models.ai import AiDevice, AiSettings, ai_device_from_raw, ai_settings_from_raw
+from unifi_core.protect.models.ai import AiDevice, AiSettings, ai_device_from_raw, ai_settings_from_raw, camera_ids
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,10 @@ TOGGLE_AI_POLICIES = (
     "faceRecognitionLegacy",
     "deepUnderstanding",
 )
+
+
+class AiPolicyVerificationError(ValueError):
+    """The PATCH was sent, but its outcome could not be confirmed (read-back failed or was malformed)."""
 
 
 class AiManager:
@@ -55,8 +59,9 @@ class AiManager:
                 # A present-but-invalid collection is a bad controller response, not "no hardware".
                 raise ValueError(f"Protect returned an unexpected {key} collection ({type(collection).__name__}).")
             for entry in collection:
-                if isinstance(entry, dict):
-                    devices.append(ai_device_from_raw(entry, kind))
+                if not isinstance(entry, dict):
+                    raise ValueError(f"Protect returned an invalid {key} entry ({type(entry).__name__}).")
+                devices.append(ai_device_from_raw(entry, kind))
         return devices
 
     async def get_ai_settings(self) -> AiSettings:
@@ -77,19 +82,34 @@ class AiManager:
         raw = await self._cm.client.api_request("ai-policies")
         if not isinstance(raw, list):
             raise ValueError("Protect returned an unexpected ai-policies document.")
-        return [
-            {"type": p.get("type"), "enabled": p.get("enabled"), "cameras": list(p.get("cameras") or [])}
-            for p in raw
-            if isinstance(p, dict)
-        ]
+        return [self._policy_row(p) for p in raw]
+
+    @staticmethod
+    def _policy_row(p: Any) -> Dict[str, Any]:
+        if not isinstance(p, dict):
+            raise ValueError(f"Protect returned an invalid ai-policies entry ({type(p).__name__}).")
+        if not isinstance(p.get("type"), str):
+            raise ValueError("Protect returned an ai-policies entry without a policy type.")
+        cams = camera_ids(p.get("cameras"), f"{p['type']}.cameras")
+        return {"type": p["type"], "enabled": p.get("enabled"), "cameras": cams or []}
 
     async def _current_policy(self, policy_type: str) -> Dict[str, Any]:
+        """Return the one NVR-wide policy of this type, refusing anything a toggle cannot safely act on."""
         if policy_type not in TOGGLE_AI_POLICIES:
             raise ValueError(f"Unsupported AI policy {policy_type!r}; supported: {', '.join(TOGGLE_AI_POLICIES)}.")
-        for policy in await self.list_ai_policies():
-            if policy["type"] == policy_type:
-                return policy
-        raise ValueError(f"This Protect console does not report the {policy_type!r} AI policy.")
+        matches = [p for p in await self.list_ai_policies() if p["type"] == policy_type]
+        if not matches:
+            raise ValueError(f"This Protect console does not report the {policy_type!r} AI policy.")
+        if len(matches) > 1:
+            raise ValueError(f"Protect reports {len(matches)} {policy_type!r} AI policies; refusing to guess which.")
+        policy = matches[0]
+        if not isinstance(policy["enabled"], bool):
+            raise ValueError(f"Protect reports a non-boolean enabled for {policy_type!r}; refusing to change it.")
+        if policy["cameras"]:
+            raise ValueError(
+                f"{policy_type!r} is camera-scoped on this console; this tool only switches NVR-wide policies."
+            )
+        return policy
 
     async def update_ai_policy(self, policy_type: str, enabled: bool) -> Dict[str, Any]:
         """Preview an AI policy switch: current and proposed state, no write."""
@@ -103,18 +123,32 @@ class AiManager:
         }
 
     async def apply_ai_policy_update(self, policy_type: str, enabled: bool) -> Dict[str, Any]:
-        """Switch an AI policy on or off, then read it back."""
+        """Switch an AI policy on or off, then read it back.
+
+        Raises ``AiPolicyVerificationError`` when the PATCH was sent but the read-back failed
+        or was malformed: the write may or may not have taken effect.
+        """
         if not isinstance(enabled, bool):
             raise ValueError("enabled must be true or false.")
         before = await self._current_policy(policy_type)
-        await self._cm.client.api_request(f"ai-policies/{policy_type}", method="patch", json={"enabled": enabled})
-        after: Optional[Dict[str, Any]] = await self._current_policy(policy_type)
-        if after["enabled"] is not enabled:
+        # Raw request: the reply body is unused and may be empty, which the JSON helper would reject.
+        await self._cm.client.api_request_raw(f"ai-policies/{policy_type}", method="patch", json={"enabled": enabled})
+        try:
+            after = [p for p in await self.list_ai_policies() if p["type"] == policy_type]
+        except Exception as exc:
+            raise AiPolicyVerificationError(
+                f"Sent the {policy_type!r} change but could not read it back ({exc}); outcome unknown."
+            ) from exc
+        if len(after) != 1 or not isinstance(after[0]["enabled"], bool):
+            raise AiPolicyVerificationError(
+                f"Sent the {policy_type!r} change but the read-back was malformed; outcome unknown."
+            )
+        if after[0]["enabled"] is not enabled:
             raise ValueError(
-                f"Protect accepted the request but {policy_type!r} still reports enabled={after['enabled']}."
+                f"Protect accepted the request but {policy_type!r} still reports enabled={after[0]['enabled']}."
             )
         return {
             "policy_type": policy_type,
             "previous": {"enabled": before["enabled"]},
-            "current": {"enabled": after["enabled"]},
+            "current": {"enabled": after[0]["enabled"]},
         }

@@ -7,7 +7,7 @@ an adopted virtual AI Key and two AI Ports; identifiers are synthetic.
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from unifi_core.protect.managers.ai_manager import AiManager
+from unifi_core.protect.managers.ai_manager import AiManager, AiPolicyVerificationError
 from unifi_core.protect.models.ai import ai_device_from_raw, ai_settings_from_raw
 
 BOOTSTRAP = {
@@ -184,12 +184,80 @@ def test_connection_status_is_unknown_when_not_reported(raw, expected):
     assert ai_device_from_raw(raw, "ai_port").is_connected is expected
 
 
-def test_models_tolerate_missing_and_malformed_fields():
+def test_models_tolerate_missing_fields():
     assert ai_device_from_raw({}, "ai_key").model_dump(exclude_none=True)["kind"] == "ai_key"
-    assert ai_device_from_raw({"pairedCameras": "oops"}, "ai_port").paired_camera_ids is None
-    assert ai_settings_from_raw({"aiFeatureSettings": {"faceRecognitionSettings": "oops"}}).features == []
+    assert ai_device_from_raw({}, "ai_port").paired_camera_ids is None  # absent stays unknown
     assert ai_settings_from_raw({}).features == []
-    assert ai_settings_from_raw({"aiFeatureSettings": [{"faceRecognitionSettings": {}}]}).features == []
+    assert ai_settings_from_raw({"aiFeatureSettings": {"faceRecognitionSettings": None}}).features == []
+
+
+@pytest.mark.parametrize("paired", ["oops", {"id": "cam-1"}, [None], [1], [{"name": "no id"}]])
+def test_malformed_paired_cameras_is_an_error(paired):
+    with pytest.raises(ValueError, match="pairedCameras"):
+        ai_device_from_raw({"pairedCameras": paired}, "ai_port")
+
+
+def test_paired_camera_objects_keep_only_their_id():
+    port = ai_device_from_raw({"pairedCameras": [{"id": "cam-1", "host": "192.0.2.50", "mac": "AA:BB"}]}, "ai_port")
+    assert port.paired_camera_ids == ["cam-1"] and port.paired_camera_count == 1
+    assert "192.0.2" not in repr(port.model_dump())
+
+
+def test_non_boolean_is_connected_is_an_error():
+    with pytest.raises(ValueError, match="isConnected"):
+        ai_device_from_raw({"isConnected": "yes"}, "ai_key")
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        {"faceRecognitionSettings": "oops"},
+        {"faceRecognitionSettings": False},
+        {"faceRecognitionSettings": {"enabled": "true"}},
+        {"faceRecognitionSettings": {"enabled": True, "cameras": "cam-1"}},
+        {"faceRecognitionSettings": {"enabled": True, "allCameras": 1}},
+    ],
+)
+def test_malformed_known_feature_is_an_error_not_a_missing_row(block):
+    with pytest.raises(ValueError, match="faceRecognitionSettings"):
+        ai_settings_from_raw({"aiFeatureSettings": block})
+
+
+def test_settings_shaper_rejects_non_object_section():
+    with pytest.raises(ValueError, match="unexpected aiFeatureSettings"):
+        ai_settings_from_raw({"aiFeatureSettings": [{"faceRecognitionSettings": {}}]})
+
+
+def test_smart_detection_is_an_allowlisted_scalar_projection():
+    nvr = {
+        "aiFeatureSettings": {},
+        "smartDetection": {
+            "enable": True,
+            "faceRecognition": True,
+            "licensePlateRecognition": False,
+            "precision": "auto",
+            "ulpUserFaceGroupLinking": "linked",
+            "host": "192.0.2.9",
+            "nested": {"secret": "x"},
+        },
+    }
+    assert ai_settings_from_raw(nvr).smart_detection == {
+        "enable": True,
+        "faceRecognition": True,
+        "licensePlateRecognition": False,
+        "precision": "auto",
+        "ulpUserFaceGroupLinking": "linked",
+    }
+    assert ai_settings_from_raw({"smartDetection": {"precision": {"bad": 1}}}).smart_detection == {}
+    assert ai_settings_from_raw({"smartDetection": "oops"}).smart_detection is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collection", [[None], ["key-1"], [{"id": "k"}, 7]])
+async def test_invalid_device_rows_are_an_error_not_skipped(collection):
+    mgr, _ = _manager({"aiprocessors": collection, "aiports": []})
+    with pytest.raises(ValueError, match="invalid aiprocessors entry"):
+        await mgr.list_ai_devices()
 
 
 # ---------------------------------------------------------------------------
@@ -198,26 +266,38 @@ def test_models_tolerate_missing_and_malformed_fields():
 
 
 class FakePolicyClient:
-    """Stateful stand-in for the NVR ai-policies endpoint: a PATCH changes what the next GET returns."""
+    """Stateful stand-in for the NVR ai-policies endpoint: a PATCH changes what the next GET returns.
 
-    def __init__(self, state, accept_patch=True):
+    PATCH goes through ``api_request_raw`` and returns an empty body, as the real NVR may.
+    ``after_patch`` optionally replaces the GET behaviour once a PATCH was sent.
+    """
+
+    def __init__(self, state, accept_patch=True, after_patch=None):
         self.state = {k: {"type": k, "enabled": v, "cameras": []} for k, v in state.items()}
         self.accept_patch = accept_patch
+        self.after_patch = after_patch
+        self.patched = False
         self.calls = []
 
     async def api_request(self, path, method="get", json=None, **_):
+        assert method == "get" and path == "ai-policies", "writes must use api_request_raw"
         self.calls.append((method, path, json))
-        if path == "ai-policies":
-            return list(self.state.values())
+        if self.patched and self.after_patch is not None:
+            return self.after_patch()
+        return [dict(v) for v in self.state.values()]
+
+    async def api_request_raw(self, path, method="get", json=None, **_):
+        self.calls.append((method, path, json))
         policy = path.split("/", 1)[1]
         if self.accept_patch:
             self.state[policy]["enabled"] = json["enabled"]
-        return self.state[policy]
+        self.patched = True
+        return b""
 
 
-def _policy_manager(state, accept_patch=True):
+def _policy_manager(state, accept_patch=True, after_patch=None):
     cm = MagicMock()
-    cm.client = FakePolicyClient(state, accept_patch)
+    cm.client = FakePolicyClient(state, accept_patch, after_patch)
     return AiManager(cm), cm.client
 
 
@@ -273,3 +353,88 @@ async def test_policy_missing_on_console_is_an_error_and_enabled_must_be_bool():
     with pytest.raises(ValueError, match="true or false"):
         await mgr.apply_ai_policy_update("aiSummary", "yes")
     assert all(c[0] == "get" for c in client.calls)
+
+
+@pytest.mark.asyncio
+async def test_policy_apply_tolerates_an_empty_patch_reply():
+    mgr, client = _policy_manager({"deepUnderstanding": False})
+    result = await mgr.apply_ai_policy_update("deepUnderstanding", True)
+    assert result["current"] == {"enabled": True}
+    assert [c[0] for c in client.calls] == ["get", "patch", "get"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rows", "match"),
+    [
+        ([{"type": "aiSummary", "enabled": "false", "cameras": []}], "non-boolean enabled"),
+        ([{"type": "aiSummary", "enabled": False, "cameras": ["cam-1"]}], "camera-scoped"),
+        ([{"type": "aiSummary", "enabled": False}, {"type": "aiSummary", "enabled": True}], "refusing to guess"),
+    ],
+)
+async def test_policy_write_requires_one_well_typed_nvr_wide_policy(rows, match):
+    cm = MagicMock()
+    cm.client.api_request = AsyncMock(return_value=rows)
+    cm.client.api_request_raw = AsyncMock()
+    mgr = AiManager(cm)
+    with pytest.raises(ValueError, match=match):
+        await mgr.apply_ai_policy_update("aiSummary", True)
+    cm.client.api_request_raw.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rows",
+    [[None], [{"type": "aiSummary", "enabled": False, "cameras": []}, {"enabled": True}]],
+    ids=["null-row", "row-without-type"],
+)
+async def test_list_ai_policies_rejects_invalid_rows(rows):
+    cm = MagicMock()
+    cm.client.api_request = AsyncMock(return_value=rows)
+    with pytest.raises(ValueError, match="ai-policies entry"):
+        await AiManager(cm).list_ai_policies()
+
+
+@pytest.mark.asyncio
+async def test_list_ai_policies_rejects_a_string_camera_list():
+    cm = MagicMock()
+    cm.client.api_request = AsyncMock(return_value=[{"type": "aiSummary", "enabled": True, "cameras": "cam-1"}])
+    with pytest.raises(ValueError, match="aiSummary.cameras"):
+        await AiManager(cm).list_ai_policies()
+
+
+@pytest.mark.asyncio
+async def test_failed_read_back_after_a_sent_write_reports_an_unknown_outcome():
+    def boom():
+        raise ConnectionError("NVR went away")
+
+    mgr, client = _policy_manager({"aiSummary": False}, after_patch=boom)
+    with pytest.raises(AiPolicyVerificationError, match="outcome unknown"):
+        await mgr.apply_ai_policy_update("aiSummary", True)
+    assert ("patch", "ai-policies/aiSummary", {"enabled": True}) in client.calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "after",
+    [
+        [{"type": "aiSummary", "enabled": 1, "cameras": []}],
+        [],
+        [{"type": "aiSummary", "enabled": True, "cameras": []}, {"type": "aiSummary", "enabled": True, "cameras": []}],
+    ],
+    ids=["non-bool", "missing", "duplicate"],
+)
+async def test_malformed_read_back_is_unverified_not_a_mismatch(after):
+    mgr, _ = _policy_manager({"aiSummary": False}, after_patch=lambda: after)
+    with pytest.raises(AiPolicyVerificationError, match="read-back was malformed"):
+        await mgr.apply_ai_policy_update("aiSummary", True)
+
+
+@pytest.mark.asyncio
+async def test_pre_write_read_failure_is_a_plain_error_and_sends_nothing():
+    cm = MagicMock()
+    cm.client.api_request = AsyncMock(side_effect=ConnectionError("down"))
+    cm.client.api_request_raw = AsyncMock()
+    with pytest.raises(ConnectionError):
+        await AiManager(cm).apply_ai_policy_update("aiSummary", True)
+    cm.client.api_request_raw.assert_not_awaited()
