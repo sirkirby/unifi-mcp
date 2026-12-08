@@ -8,7 +8,10 @@ Integration API has no endpoint for any of these.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any, Awaitable, Callable, Dict, List
+
+from uiprotect.exceptions import BadRequest
 
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 from unifi_core.protect.models.ai import (
@@ -31,6 +34,16 @@ TOGGLE_AI_POLICIES = (
     "faceRecognitionLegacy",
     "deepUnderstanding",
 )
+
+
+# uiprotect BadRequest exposes the HTTP status only in its fixed message format.
+_POLICY_ENDPOINT_NOT_FOUND = re.compile(
+    r"^Request failed: (?:https?://[^/\s]+)?/proxy/protect/api/ai-policies - Status: 404 - Reason:"
+)
+
+
+class AiFeatureUnsupportedError(ValueError):
+    """The requested AI capability was absent from this Protect controller."""
 
 
 class AiPolicyVerificationError(ValueError):
@@ -60,7 +73,9 @@ class AiManager:
         """Return AI Keys first, then AI Ports."""
         raw = await self._raw_bootstrap()
         if "aiprocessors" not in raw and "aiports" not in raw:
-            raise ValueError(
+            if not isinstance(raw.get("nvr"), dict):
+                raise ValueError("Protect bootstrap carried no NVR section.")
+            raise AiFeatureUnsupportedError(
                 "This Protect version does not report AI devices (no aiprocessors or aiports in bootstrap)."
             )
         devices: List[AiDevice] = []
@@ -84,7 +99,9 @@ class AiManager:
         if not isinstance(nvr, dict):
             raise ValueError("Protect bootstrap carried no NVR section.")
         if "aiFeatureSettings" not in nvr:
-            raise ValueError("This Protect version does not report AI feature settings (no aiFeatureSettings).")
+            raise AiFeatureUnsupportedError(
+                "This Protect version does not report AI feature settings (no aiFeatureSettings)."
+            )
         block = nvr["aiFeatureSettings"]
         if not isinstance(block, dict):
             raise ValueError(f"Protect returned unexpected aiFeatureSettings ({type(block).__name__}).")
@@ -92,7 +109,12 @@ class AiManager:
 
     async def list_ai_policies(self) -> List[AiPolicy]:
         """Return the NVR AI policies (private ``ai-policies`` endpoint)."""
-        raw = await self._cm.client.api_request("ai-policies")
+        try:
+            raw = await self._cm.client.api_request("ai-policies")
+        except BadRequest as exc:
+            if _POLICY_ENDPOINT_NOT_FOUND.match(str(exc)):
+                raise AiFeatureUnsupportedError("This Protect version does not expose AI policies.") from None
+            raise
         if not isinstance(raw, list):
             raise ValueError("Protect returned an unexpected ai-policies document.")
         return [ai_policy_from_raw(p) for p in raw]
