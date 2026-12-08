@@ -71,6 +71,13 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     # ACL ordering previews against the live chain, so the AST walker binds the
     # read call; dispatch must point at the write.
     "unifi_set_acl_rule_order": ("acl_manager", "set_acl_rule_order"),
+    # Previews run the manager's lockout and operator-path refusals first, so the
+    # walker binds those checks; dispatch points at the writes, which run them too.
+    "unifi_create_acl_rule": ("acl_manager", "create_acl_rule"),
+    "unifi_update_acl_rule": ("acl_manager", "update_acl_rule"),
+    "unifi_create_firewall_policy": ("firewall_manager", "create_firewall_policy"),
+    "unifi_create_route": ("routing_manager", "create_route"),
+    "unifi_update_route": ("routing_manager", "update_route"),
     # =========================================================================
     # Network — lookup-then-act tools whose preview needs current state
     # =========================================================================

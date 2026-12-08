@@ -233,7 +233,12 @@ class TestDeviceManagerWifi:
         switch.raw = {"_id": "sw1", "mac": "aa:bb:cc:dd:ee:ff", "type": "usw", "name": "Switch"}
         ap = MagicMock()
         ap.mac = "11:22:33:44:55:66"
-        ap.raw = {"_id": "ap1", "mac": "11:22:33:44:55:66", "type": "uap", "uplink": {"uplink_mac": "aa:bb:cc:dd:ee:ff"}}
+        ap.raw = {
+            "_id": "ap1",
+            "mac": "11:22:33:44:55:66",
+            "type": "uap",
+            "uplink": {"uplink_mac": "aa:bb:cc:dd:ee:ff"},
+        }
 
         mock_connection.controller = MagicMock()
         mock_connection.controller.devices.update = AsyncMock()

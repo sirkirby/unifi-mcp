@@ -12,7 +12,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, WithJsonSchema
 
 from unifi_core.confirmation import delete_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.models.vpn import (
     VpnAlternateAddressError,
     VpnAlternateAddressToolInput,
@@ -313,6 +313,8 @@ async def update_vpn_server_state(
     try:
         current = await vpn_manager.get_vpn_server_details(server_id)
         if not confirm:
+            if not enabled:
+                await vpn_manager.check_vpn_server_disable(current)
             return redact_sensitive_fields(
                 update_preview(
                     resource_type="vpn_server",
@@ -334,7 +336,7 @@ async def update_vpn_server_state(
         if not write_result.success:
             payload["error"] = f"Failed to update state for VPN server {server_id}: {write_result.error}"
         return redact_sensitive_fields(payload, redact_sensitive=redact_sensitive)
-    except UniFiNotFoundError as e:
+    except (UniFiNotFoundError, UniFiValidationError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating state for VPN server %s: %s", server_id, e, exc_info=True)

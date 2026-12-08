@@ -11,6 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import toggle_preview, update_preview
+from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.managers.client_manager import (
     FixedApAuthError,
     FixedApNotFoundError,
@@ -275,6 +276,7 @@ async def block_client(
 
         # Return preview when confirm=false
         if not confirm:
+            await client_manager.check_block_client(mac_address)
             return toggle_preview(
                 resource_type="client",
                 resource_id=mac_address,
@@ -294,6 +296,8 @@ async def block_client(
                 "message": f"Client {mac_address} blocked successfully.",
             }
         return {"success": False, "error": f"Failed to block client {mac_address}."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error blocking client [redacted]: %s", type(e).__name__)
         return {"success": False, "error": f"Failed to block client {mac_address}: {e}"}

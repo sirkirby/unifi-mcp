@@ -1,0 +1,72 @@
+"""Previews return the same refusals the confirmed writes raise, without writing."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from unifi_core.exceptions import UniFiValidationError
+
+
+@pytest.mark.asyncio
+async def test_firewall_create_preview_refuses_a_management_lockout():
+    with patch("unifi_network_mcp.tools.firewall.firewall_manager") as fm:
+        fm.check_firewall_policy_lockout = AsyncMock(side_effect=ValueError("Refusing this policy"))
+        fm.create_firewall_policy = AsyncMock()
+        from unifi_network_mcp.tools.firewall import create_firewall_policy
+
+        result = await create_firewall_policy(
+            policy_data={
+                "name": "lockout",
+                "action": "BLOCK",
+                "source": {"zone_id": "z-internal", "matching_target": "ANY"},
+                "destination": {"zone_id": "z-gateway", "matching_target": "ANY"},
+            },
+            confirm=False,
+        )
+
+    assert result == {"success": False, "error": "Refusing this policy"}
+    fm.create_firewall_policy.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_acl_create_preview_refuses_a_device_lockout():
+    with patch("unifi_network_mcp.tools.acl.acl_manager") as am:
+        am.check_acl_rule_lockout = AsyncMock(side_effect=UniFiValidationError("Refusing this ACL rule"))
+        am.create_acl_rule = AsyncMock()
+        from unifi_network_mcp.tools.acl import create_acl_rule
+
+        result = await create_acl_rule(name="deny", acl_index=1, action="BLOCK", network_id="lan", confirm=False)
+
+    assert result == {"success": False, "error": "Refusing this ACL rule"}
+    am.create_acl_rule.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_block_client_preview_refuses_this_servers_own_host():
+    with patch("unifi_network_mcp.tools.clients.client_manager") as cm:
+        cm.get_client_details = AsyncMock(return_value=SimpleNamespace(raw={"name": "me", "ip": "192.168.1.50"}))
+        cm.check_block_client = AsyncMock(side_effect=UniFiValidationError("Refusing to block this client"))
+        cm.block_client = AsyncMock()
+        from unifi_network_mcp.tools.clients import block_client
+
+        result = await block_client("aa:bb:cc:dd:ee:ff", confirm=False)
+
+    assert result == {"success": False, "error": "Refusing to block this client"}
+    cm.block_client.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_static_route_preview_refuses_a_destination_inside_a_local_network():
+    with patch("unifi_network_mcp.tools.routing.routing_manager") as rm:
+        rm.check_route_destination = AsyncMock(side_effect=UniFiValidationError("Refusing this static route"))
+        rm.create_route = AsyncMock()
+        rm._connection = MagicMock(site="default")
+        from unifi_network_mcp.tools.routing import create_route
+
+        result = await create_route(name="steal", network="192.168.1.0/24", nexthop="10.0.0.2", confirm=False)
+
+    assert result == {"success": False, "error": "Refusing this static route"}
+    rm.create_route.assert_not_called()

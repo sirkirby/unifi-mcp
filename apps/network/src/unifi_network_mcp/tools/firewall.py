@@ -12,9 +12,11 @@ from pydantic import Field
 
 from unifi_core.confirmation import create_preview, delete_preview, toggle_preview, update_preview
 from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.merge import deep_merge
 from unifi_core.network.models.firewall import (
     FirewallGroup,
     firewall_group_from_controller,
+    firewall_lockout_candidate,
     firewall_zone_from_controller,
     legacy_firewall_rule_from_controller,
     legacy_policy_error,
@@ -231,6 +233,8 @@ async def toggle_firewall_policy(
         new_state = not current_state
 
         if not confirm:
+            if new_state and (refusal := await _lockout_error({**policy, "enabled": True})):
+                return refusal
             return toggle_preview(
                 resource_type="firewall_policy",
                 resource_id=policy_id,
@@ -270,6 +274,17 @@ async def toggle_firewall_policy(
     except Exception as e:
         logger.error("Error toggling firewall policy %s: %s", policy_id, e, exc_info=True)
         return {"success": False, "error": f"Failed to toggle firewall policy {policy_id}: {e}"}
+
+
+async def _lockout_error(policy: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The preview's refusal of a policy that would cut off device management, or None."""
+    if not firewall_lockout_candidate(policy):
+        return None
+    try:
+        await firewall_manager.check_firewall_policy_lockout(policy)
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
+    return None
 
 
 def _validate_zone_targeting(validated_data: Dict[str, Any]) -> str | None:
@@ -464,6 +479,8 @@ async def create_firewall_policy(
     policy_name = validated_data.get("name", "Unnamed Policy")
 
     if not confirm:
+        if refusal := await _lockout_error(validated_data):
+            return refusal
         return redact_sensitive_fields(
             create_preview(
                 resource_type="firewall_policy",
@@ -580,6 +597,8 @@ async def update_firewall_policy(
             validated_data = prepare_policy_update(current, validated_data)
         except ValueError as e:
             return {"success": False, "error": str(e)}
+        if not confirm and (refusal := await _lockout_error(deep_merge(current, validated_data))):
+            return refusal
 
         if not confirm:
             return redact_sensitive_fields(
