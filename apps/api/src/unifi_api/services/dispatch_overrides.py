@@ -78,6 +78,8 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     "unifi_create_firewall_policy": ("firewall_manager", "create_firewall_policy"),
     "unifi_create_route": ("routing_manager", "create_route"),
     "unifi_update_route": ("routing_manager", "update_route"),
+    "unifi_update_port_profile": ("switch_manager", "update_port_profile"),
+    "unifi_delete_port_profile": ("switch_manager", "delete_port_profile"),
     # =========================================================================
     # Network — lookup-then-act tools whose preview needs current state
     # =========================================================================

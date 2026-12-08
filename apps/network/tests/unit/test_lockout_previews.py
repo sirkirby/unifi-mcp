@@ -70,3 +70,68 @@ async def test_static_route_preview_refuses_a_destination_inside_a_local_network
 
     assert result == {"success": False, "error": "Refusing this static route"}
     rm.create_route.assert_not_called()
+
+
+# --- reachability-class tools: the preview carries the block, or the refusal ---------
+
+BLOCK = {"target": "t", "operator_path": "unknown", "recovery": "r"}
+
+
+@pytest.mark.asyncio
+async def test_network_previews_carry_the_reachability_block_or_refuse():
+    from unifi_core.network.reachability import ReachabilityRefusal
+
+    current = {"_id": "lan", "name": "Default", "purpose": "corporate"}
+    with patch("unifi_network_mcp.tools.network.network_manager") as nm:
+        nm.get_network_details = AsyncMock(return_value=current)
+        nm.assess_network_change = AsyncMock(return_value=BLOCK)
+        from unifi_network_mcp.tools.network import delete_network, update_network
+
+        preview = await update_network(network_id="lan", update_data={"name": "Main"}, confirm=False)
+        nm.assess_network_change = AsyncMock(side_effect=ReachabilityRefusal("Refusing to delete network"))
+        refused = await delete_network(network_id="lan", confirm=False)
+
+    assert preview["reachability"] == BLOCK
+    assert refused == {"success": False, "error": "Refusing to delete network"}
+
+
+@pytest.mark.asyncio
+async def test_switch_port_previews_carry_the_block_or_refuse():
+    from unifi_core.network.reachability import ReachabilityRefusal
+
+    plan = {"current": [], "merged": [{"port_idx": 3}], "changed_ports": [], "added_ports": [3]}
+    plan.update({"removed_ports": [], "kept_ports": [], "reachability": BLOCK})
+    switch = "aa:bb:cc:dd:ee:01"
+    with patch("unifi_network_mcp.tools.switch.switch_manager") as sm:
+        sm.plan_port_overrides = AsyncMock(return_value=plan)
+        from unifi_network_mcp.tools.switch import delete_port_profile, set_switch_port_profile
+
+        preview = await set_switch_port_profile(
+            mac_address=switch, port_overrides=[{"port_idx": 3, "portconf_id": "p"}], confirm=False
+        )
+        sm.plan_port_overrides = AsyncMock(side_effect=ReachabilityRefusal("Refusing this port change"))
+        refused = await set_switch_port_profile(
+            mac_address=switch, port_overrides=[{"port_idx": 1, "portconf_id": "p"}], confirm=False
+        )
+        sm.assess_port_profile_change = AsyncMock(side_effect=ReachabilityRefusal("Refusing deleting"))
+        refused_delete = await delete_port_profile(profile_id="p", confirm=False)
+
+    assert preview["preview"]["will_create"]["reachability"] == BLOCK
+    assert refused == {"success": False, "error": "Refusing this port change"}
+    assert refused_delete == {"success": False, "error": "Refusing deleting"}
+
+
+@pytest.mark.asyncio
+async def test_outlet_preview_carries_the_block():
+    pdu = {"name": "Rack PDU", "outlets": [{"index": 2, "name": "Modem", "has_relay": True, "relay_state": True}]}
+    with patch("unifi_network_mcp.tools.devices.device_manager") as dm:
+        dm.get_pdu_outlets = AsyncMock(return_value=pdu)
+        dm.assess_outlet_state = AsyncMock(return_value=BLOCK)
+        from unifi_network_mcp.tools.devices import set_outlet_state
+
+        preview = await set_outlet_state(
+            mac_address="aa:bb:cc:dd:ee:02", outlet_index=2, relay_state=False, confirm=False
+        )
+
+    assert preview["reachability"] == BLOCK
+    dm.assess_outlet_state.assert_awaited_once_with("aa:bb:cc:dd:ee:02", 2, False)

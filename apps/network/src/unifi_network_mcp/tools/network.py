@@ -13,6 +13,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import create_preview, delete_preview, toggle_preview, update_preview
+from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.models.ap_group import (
     from_controller as ap_group_from_controller,
 )
@@ -511,17 +512,23 @@ async def update_network(
                 "addresses. Verify before setting confirm=true."
             )
         warnings = warnings or None
-        return redact_sensitive_fields(
-            update_preview(
-                resource_type="network",
-                resource_id=network_id,
-                resource_name=current.get("name"),
-                current_state=current,
-                updates=validated_data,
-                warnings=warnings,
-            ),
-            redact_sensitive=redact_sensitive,
+        try:
+            reachability = await network_manager.assess_network_change(network_id, validated_data, existing=current)
+        except UniFiValidationError as e:
+            return {"success": False, "error": str(e)}
+        except Exception as e:
+            logger.error("Error checking network %s: %s", network_id, type(e).__name__)
+            return {"success": False, "error": f"Failed to check network update for {network_id}: {e}"}
+        preview = update_preview(
+            resource_type="network",
+            resource_id=network_id,
+            resource_name=current.get("name"),
+            current_state=current,
+            updates=validated_data,
+            warnings=warnings,
         )
+        preview["reachability"] = reachability
+        return redact_sensitive_fields(preview, redact_sensitive=redact_sensitive)
 
     updated_fields_list = list(validated_data.keys())
     logger.info("Attempting to update network '%s' with fields: %s", network_id, ", ".join(updated_fields_list))
@@ -541,6 +548,8 @@ async def update_network(
             logger.error("Network update had unpersisted fields (%s): %s", network_id, write_result.error)
         return redact_sensitive_fields(payload, redact_sensitive=redact_sensitive)
 
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating network %s: %s", network_id, e, exc_info=True)
         return {"success": False, "error": f"Failed to update network {network_id}: {e}"}
@@ -582,18 +591,18 @@ async def delete_network(
                 ),
             }
         if not confirm:
-            return redact_sensitive_fields(
-                delete_preview(
-                    resource_type="network",
-                    resource_id=network_id,
-                    resource_data=current,
-                    resource_name=current.get("name", network_id),
-                    warnings=[
-                        "Dependent WLANs, clients, routes, and firewall policies may lose connectivity or become invalid"
-                    ],
-                ),
-                redact_sensitive=redact_sensitive,
+            reachability = await network_manager.assess_network_change(network_id, existing=current)
+            preview = delete_preview(
+                resource_type="network",
+                resource_id=network_id,
+                resource_data=current,
+                resource_name=current.get("name", network_id),
+                warnings=[
+                    "Dependent WLANs, clients, routes, and firewall policies may lose connectivity or become invalid"
+                ],
             )
+            preview["reachability"] = reachability
+            return redact_sensitive_fields(preview, redact_sensitive=redact_sensitive)
 
         success = await network_manager.delete_network(network_id)
         if success:
@@ -603,6 +612,8 @@ async def delete_network(
                 "message": f"Network '{current.get('name', network_id)}' deleted successfully.",
             }
         return {"success": False, "error": f"Failed to delete network '{network_id}'."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error deleting network %s: %s", network_id, e, exc_info=True)
         return {"success": False, "error": f"Failed to delete network {network_id}: {e}"}

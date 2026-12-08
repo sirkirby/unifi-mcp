@@ -611,6 +611,8 @@ async def update_device_radio(
                 updates=proposed,
             )
             preview["warnings"] = warnings
+            radio_updates = {k: v for k, v in validated_data.items() if k != "antenna_id"}
+            preview["reachability"] = await device_manager.assess_radio_update(mac_address, radio, radio_updates)
             if antenna_choice is not None and antenna_choice["unchanged"] and set(validated_data) == {"antenna_id"}:
                 preview["message"] = (
                     f"{device_name} already uses antenna '{antenna_choice['requested']['name']}' on every radio; "
@@ -1146,6 +1148,7 @@ async def set_device_ip_settings(
             if cleared:
                 preview["cleared"] = cleared
             preview["current_address"] = change.get("ip")
+            preview["reachability"] = change.get("reachability")
             if unchanged:
                 preview["message"] = "IP settings are already as requested; confirming changes nothing."
             return preview
@@ -1419,6 +1422,7 @@ async def set_outlet_state(
                 "All other outlets on this strip will be left untouched (their existing overrides are preserved)."
             )
             preview["warnings"] = warnings
+            preview["reachability"] = await device_manager.assess_outlet_state(mac_address, outlet_index, relay_state)
             return preview
 
         result = await device_manager.set_outlet_state(
