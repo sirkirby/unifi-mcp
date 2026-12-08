@@ -8,7 +8,10 @@ plan again and apply in one call, so the write is built from fresh state
 rather than from the preview.
 
 ``PATCH nfs/advanced-settings`` with ``connections`` replaces the whole
-connection list; it is how the Drive web app writes it. Every change to one client
+connection list; it is how the Drive web app writes it. Older Drive (4.4.31) has
+no ``PATCH`` there and answers it with 404; it takes the same body with ``PUT``,
+and its ``nfs/advanced-settings`` holds nothing but the list, so the change is
+sent again with ``PUT`` (see ``_write_nfs_connections``). Every change to one client
 therefore sends every other client exactly as it was read (see
 :func:`unifi_core.drive.models.services.connections_for_put`). Two NFS writes
 must not interleave, or the second would send a list without the first one's
@@ -44,6 +47,7 @@ from pydantic import ValidationError
 
 from unifi_core.drive.managers.connection_manager import (
     DriveConnectionManager,
+    DriveMethodNotSupported,
     DriveWriteNotSent,
     DriveWriteOutcomeUnknown,
     drive_path,
@@ -479,6 +483,23 @@ class FileServiceManager:
         await self.apply_nfs_change(change)
         return change
 
+    async def _write_nfs_connections(self, connections: list[dict[str, Any]]) -> None:
+        """Replace Drive's NFS connection list with ``connections``.
+
+        ``PATCH`` with the list alone keeps Drive's other NFS settings as they
+        are. A Drive that has no ``PATCH`` for this endpoint (404 or 405) saved
+        nothing, so the same body goes out once more with ``PUT``, the only
+        write those versions take; their settings hold nothing but the list.
+        Any other error is raised as it is, with no second request.
+        """
+        path = drive_path(1, "services", "nfs", "advanced-settings")
+        body = {"connections": connections}
+        try:
+            await self._connection.patch(path, body)
+        except DriveMethodNotSupported:
+            logger.info("[drive] UniFi Drive has no PATCH for the NFS connection list; writing it with PUT.")
+            await self._connection.put(path, body)
+
     async def apply_nfs_change(self, change: NfsChange) -> NfsConnection | None:
         """Write the planned list and return the client's connection as read back (``None`` once removed).
 
@@ -497,10 +518,7 @@ class FileServiceManager:
                     "The NFS connection list changed since this change was planned (another write, or an edit in "
                     "the Drive web UI). Nothing was written; run the change again."
                 )
-        # The list alone: Drive keeps its other NFS settings as they are.
-        await self._connection.patch(
-            drive_path(1, "services", "nfs", "advanced-settings"), {"connections": change.connections}
-        )
+        await self._write_nfs_connections(change.connections)
         after = await self.list_nfs_connections()
         found = next((entry for entry in after if _same_client(entry.client, change.client)), None)
         missing_others = [

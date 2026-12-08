@@ -525,6 +525,30 @@ async def test_a_drive_nfs_change_whose_last_re_read_runs_out_of_budget_is_not_s
     assert ticket.request_sent is True
 
 
+async def test_a_drive_nfs_put_fallback_with_no_budget_left_is_not_sent(drive, drive_console) -> None:
+    """Drive has no PATCH for the list, and the budget runs out before the PUT that replaces it."""
+    files = FileServiceManager(drive, SharedDriveManager(drive))
+    drive_console.reply("GET", _NFS, drive_fx.nfs_advanced(), always=True)
+    drive_console.reply("PATCH", _NFS, {"err": {"msg": "not here"}}, status=404)
+    gate, clock = _nearly_spent_gate()
+    patch = drive.patch
+
+    async def patch_then_run_out(*args, **kwargs):
+        try:
+            return await patch(*args, **kwargs)
+        finally:
+            clock.value = 11
+
+    drive.patch = patch_then_run_out
+    async with gate.write():
+        change = await files.plan_remove_nfs_connection(drive_fx.CLIENT)
+        # The 404 changed nothing and the PUT never went out.
+        with pytest.raises(DriveWriteNotSent, match="nothing was changed"):
+            await files.apply_nfs_change(change)
+    assert len(drive_console.calls("PATCH", _NFS)) == 1
+    assert drive_console.calls("PUT", _NFS) == []
+
+
 async def test_a_drive_request_outside_a_write_is_not_bounded(drive, drive_console) -> None:
     drive_console.reply("GET", _NFS, drive_fx.nfs_advanced(), delay=0.02)
     gate, clock = _nearly_spent_gate()
