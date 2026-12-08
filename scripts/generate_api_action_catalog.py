@@ -220,11 +220,17 @@ def _source_path(repo_root: Path, product: str, package: str, module: str) -> Pa
     return repo_root / f"apps/{product}/src/{package}" / relative
 
 
+# MCP call arguments that never reach the manager: the REST envelope carries
+# confirm, and preview_token is the MCP preview handshake.
+MCP_ENVELOPE_ARGUMENTS = frozenset({"confirm", "preview_token"})
+
+
 def _api_input_schema(tool: dict[str, Any], *, product: str, name: str, path: Path) -> dict[str, Any]:
     """Return the strict action-args schema derived from one MCP tool schema.
 
-    The REST action envelope carries ``confirm`` separately, so it is removed
-    from the generated args schema. Unknown top-level kwargs are rejected to
+    The REST action envelope carries ``confirm`` separately, and
+    ``preview_token`` belongs to the MCP preview handshake (the API runs its own
+    previews), so both are removed from the generated args schema. Unknown top-level kwargs are rejected to
     preserve the MCP server's strict-dispatch contract.
     """
     raw = tool.get("schema", {}).get("input")
@@ -235,12 +241,13 @@ def _api_input_schema(tool: dict[str, Any], *, product: str, name: str, path: Pa
         raise CatalogGenerationError(f"{product}:{name} in {path}: schema.input.properties must be an object")
 
     schema = copy.deepcopy(raw)
-    schema["properties"].pop("confirm", None)
+    for argument in MCP_ENVELOPE_ARGUMENTS:
+        schema["properties"].pop(argument, None)
     required = schema.get("required")
     if required is not None:
         if not isinstance(required, list) or not all(isinstance(item, str) for item in required):
             raise CatalogGenerationError(f"{product}:{name} in {path}: schema.input.required must be a string array")
-        filtered_required = [item for item in required if item != "confirm"]
+        filtered_required = [item for item in required if item not in MCP_ENVELOPE_ARGUMENTS]
         if filtered_required:
             schema["required"] = filtered_required
         else:
@@ -386,8 +393,8 @@ def render_catalog(
                 and value.kind not in {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}
             }
             input_schema = tool.get("schema", {}).get("input", {})
-            public_parameters = set(input_schema.get("properties", {})) - {"confirm"}
-            public_required = set(input_schema.get("required", [])) - {"confirm"}
+            public_parameters = set(input_schema.get("properties", {})) - MCP_ENVELOPE_ARGUMENTS
+            public_required = set(input_schema.get("required", [])) - MCP_ENVELOPE_ARGUMENTS
             translator = translator_specs.get(name)
             dispatched = set(translator.manager_parameters) if translator is not None else public_parameters
             unexpected = set() if accepts_kwargs else dispatched - accepted

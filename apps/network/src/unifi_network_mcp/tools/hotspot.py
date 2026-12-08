@@ -158,6 +158,7 @@ Vouchers can have:
 - Data caps: Total data transfer limit in MB""",
     permission_category="vouchers",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_voucher(
@@ -255,6 +256,7 @@ async def create_voucher(
     description="Revoke/delete a hotspot voucher by its ID, preventing further use",
     permission_category="vouchers",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def revoke_voucher(

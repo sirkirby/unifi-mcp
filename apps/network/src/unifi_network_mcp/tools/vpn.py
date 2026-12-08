@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
     ),
     permission_category="vpn_servers",
     permission_action="update",
+    risk="none",
     auth="local_only",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
@@ -139,6 +140,7 @@ async def get_vpn_client_details(
     description="Enable or disable a specific VPN client by ID. Requires confirmation.",
     permission_category="vpn_clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_vpn_client_state(
@@ -189,6 +191,7 @@ async def update_vpn_client_state(
     description="Delete a VPN client configuration by ID. Requires confirmation.",
     permission_category="vpn_clients",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_vpn_client(
@@ -292,6 +295,7 @@ async def get_vpn_server_details(
     description="Enable or disable a specific VPN server by ID. Requires confirmation.",
     permission_category="vpn_servers",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_vpn_server_state(
@@ -379,6 +383,7 @@ async def get_teleport_settings() -> Dict[str, Any]:
     ),
     permission_category="vpn_servers",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_teleport_settings(

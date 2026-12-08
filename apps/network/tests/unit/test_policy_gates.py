@@ -57,9 +57,32 @@ def test_permissions_doc_lists_every_gate_the_manifest_registers():
     registered = {
         (NETWORK_CATEGORY_MAP.get(category, category), action)
         for category, action in policy_gates()
-        if action != "read"
+        if action not in {"read", "destructive"}
     }
     documented = _documented_gates()
 
     assert sorted(registered - documented) == [], "gated in the manifest but missing from docs/permissions.md"
     assert sorted(documented - registered) == [], "listed in docs/permissions.md but no tool gates on it"
+
+
+def test_permissions_doc_names_every_destructive_gate():
+    """Each category holding a data-erasing tool documents its destructive variable."""
+    doc = _PERMISSIONS_DOC.read_text(encoding="utf-8")
+    categories = {
+        NETWORK_CATEGORY_MAP.get(category, category) for category, action in policy_gates() if action == "destructive"
+    }
+    assert categories, "expected at least one data-erasing tool"
+    assert "`UNIFI_POLICY_NETWORK_DESTRUCTIVE`" in doc
+    for category in sorted(categories):
+        assert f"`UNIFI_POLICY_NETWORK_{category.upper()}_DESTRUCTIVE`" in doc
+
+
+def test_destructive_gate_variables_are_not_unknown(caplog):
+    os.environ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE"] = "true"
+    try:
+        unknown = check_unknown_policy_env_vars(
+            "network", logging.getLogger("test_policy_gates"), policy_gates(), NETWORK_CATEGORY_MAP
+        )
+    finally:
+        del os.environ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE"]
+    assert unknown == []

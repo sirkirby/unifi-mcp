@@ -110,6 +110,7 @@ Specify destination network in CIDR format (e.g., "10.0.0.0/24") and
 next-hop IP address (e.g., "192.168.1.1").""",
     permission_category="routes",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_route(
@@ -175,6 +176,7 @@ async def create_route(
 Can modify name, destination network, next-hop, distance, or enabled status.""",
     permission_category="routes",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_route(

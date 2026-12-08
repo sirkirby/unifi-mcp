@@ -319,7 +319,8 @@ VPN_FIREWALL_ZONE_WARNING = (
     "A failed result may represent a partial write and is not a rollback. Requires confirmation.",
     permission_category="networks",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_network(
     network_id: Annotated[
@@ -554,6 +555,7 @@ async def update_network(
     ),
     permission_category="networks",
     permission_action="delete",
+    risk="reachability",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_network(
@@ -618,6 +620,7 @@ async def delete_network(
     ),
     permission_category="networks",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_network(
@@ -915,6 +918,7 @@ async def get_wlan_details(
     "A failed result may represent a partial write and is not a rollback. Requires confirmation.",
     permission_category="wlans",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_wlan(
@@ -1024,6 +1028,7 @@ async def update_wlan(
     ),
     permission_category="wlans",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_wlan(
@@ -1131,6 +1136,7 @@ async def create_wlan(
     ),
     permission_category="wlans",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_wlan(
@@ -1193,6 +1199,7 @@ async def delete_wlan(
     description="Toggle a WLAN/SSID on or off. Requires confirmation.",
     permission_category="wlans",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_wlan(
@@ -1310,6 +1317,7 @@ async def get_ap_group_details(
     description="Create a new AP group to control which APs broadcast which SSIDs. Requires confirmation.",
     permission_category="wlans",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_ap_group(
@@ -1369,6 +1377,7 @@ async def create_ap_group(
     ),
     permission_category="wlans",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_ap_group(
@@ -1436,6 +1445,7 @@ async def update_ap_group(
     ),
     permission_category="wlans",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_ap_group(

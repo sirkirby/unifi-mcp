@@ -115,6 +115,7 @@ async def get_acl_rule_details(
     "Requires confirmation.",
     permission_category="acl_rules",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_acl_rule(
@@ -231,6 +232,7 @@ async def create_acl_rule(
     "Requires confirmation.",
     permission_category="acl_rules",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_acl_rule(
@@ -321,6 +323,7 @@ async def update_acl_rule(
     "may block device communication. Removing a BLOCK rule may open access.",
     permission_category="acl_rules",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_acl_rule(
@@ -380,6 +383,7 @@ async def delete_acl_rule(
     "Requires confirmation.",
     permission_category="acl_rules",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_acl_rule_order(

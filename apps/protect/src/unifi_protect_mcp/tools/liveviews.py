@@ -70,6 +70,7 @@ async def protect_list_liveviews() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="liveview",
     permission_action="create",
+    risk="none",
 )
 async def protect_create_liveview(
     name: Annotated[str, Field(description="Display name for the new liveview (e.g., 'Front Yard Cameras')")],
@@ -121,6 +122,7 @@ async def protect_create_liveview(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="liveview",
     permission_action="delete",
+    risk="none",
 )
 async def protect_delete_liveview(
     liveview_id: Annotated[str, Field(description="Liveview UUID (from protect_list_liveviews)")],

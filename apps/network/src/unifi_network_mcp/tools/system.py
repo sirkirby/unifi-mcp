@@ -76,6 +76,7 @@ async def get_mdns_settings() -> Dict[str, Any]:
     ),
     permission_category="system",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_mdns_settings(
@@ -141,6 +142,7 @@ async def update_mdns_settings(
     ),
     permission_category="system",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_threat_management_settings(
@@ -261,6 +263,7 @@ def _preview_fields(request: IpsSuppressionCreate | IpsSuppressionDelete, prepar
     ),
     permission_category="system",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def create_ips_suppression(
@@ -311,6 +314,7 @@ async def create_ips_suppression(
     ),
     permission_category="system",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_ips_suppression(
@@ -509,6 +513,7 @@ async def get_snmp_settings() -> Dict[str, Any]:
     "Requires confirm=true to apply changes.",
     permission_category="snmp",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_snmp_settings(
@@ -648,6 +653,7 @@ async def list_backups() -> Dict[str, Any]:
     "Returns the backup metadata on success. Requires confirmation.",
     permission_category="system",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_backup(
@@ -685,6 +691,7 @@ async def create_backup(
     "Requires confirmation.",
     permission_category="system",
     permission_action="delete",
+    risk="erases_data",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_backup(
@@ -746,6 +753,7 @@ async def get_autobackup_settings() -> Dict[str, Any]:
     "Requires confirmation.",
     permission_category="system",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_autobackup_settings(

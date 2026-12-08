@@ -271,6 +271,7 @@
       "name": "innerspace_create_attenuation_object_type",
       "permission_action": "create",
       "permission_category": "attenuation",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -397,6 +398,7 @@
       "name": "innerspace_create_attenuation_objects",
       "permission_action": "create",
       "permission_category": "attenuation",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -599,6 +601,7 @@
       "name": "innerspace_create_wall_type",
       "permission_action": "create",
       "permission_category": "wall_types",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -730,6 +733,7 @@
       "name": "innerspace_create_walls",
       "permission_action": "create",
       "permission_category": "walls",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2023,6 +2027,7 @@
       "name": "innerspace_remove_attenuation_objects",
       "permission_action": "delete",
       "permission_category": "attenuation",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2149,6 +2154,7 @@
       "name": "innerspace_remove_walls",
       "permission_action": "delete",
       "permission_category": "walls",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2275,6 +2281,7 @@
       "name": "innerspace_rename_floor_plan",
       "permission_action": "update",
       "permission_category": "floor_plans",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2396,6 +2403,7 @@
       "name": "innerspace_reorder_floor_plans",
       "permission_action": "update",
       "permission_category": "floor_plans",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2515,6 +2523,7 @@
       "name": "innerspace_set_floor_attenuation",
       "permission_action": "update",
       "permission_category": "floor_plans",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2643,6 +2652,7 @@
       "name": "innerspace_set_plan_scale",
       "permission_action": "delete",
       "permission_category": "floor_plans",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2802,6 +2812,7 @@
       "name": "innerspace_set_project_unit",
       "permission_action": "update",
       "permission_category": "project",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -2982,6 +2993,7 @@
       "name": "innerspace_update_attenuation_object_type",
       "permission_action": "update",
       "permission_category": "attenuation",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -3134,6 +3146,7 @@
       "name": "innerspace_update_attenuation_objects",
       "permission_action": "update",
       "permission_category": "attenuation",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -3354,6 +3367,7 @@
       "name": "innerspace_update_wall_type",
       "permission_action": "update",
       "permission_category": "wall_types",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -3518,6 +3532,7 @@
       "name": "innerspace_update_walls",
       "permission_action": "update",
       "permission_category": "walls",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,

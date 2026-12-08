@@ -97,6 +97,7 @@ async def get_client_group_details(
     "Requires confirmation.",
     permission_category="client_group",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_client_group(
@@ -156,6 +157,7 @@ async def create_client_group(
     "current values are automatically preserved. Requires confirmation.",
     permission_category="client_group",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_client_group(
@@ -211,6 +213,7 @@ async def update_client_group(
     "WARNING: Deleting a group may affect OON policies and firewall rules that reference it.",
     permission_category="client_group",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_client_group(

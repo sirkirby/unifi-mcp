@@ -82,6 +82,7 @@
       "name": "protect_acknowledge_event",
       "permission_action": "update",
       "permission_category": "event",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -196,6 +197,7 @@
       "name": "protect_alarm_arm",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -307,6 +309,7 @@
       "name": "protect_alarm_create_rule",
       "permission_action": "create",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -421,6 +424,7 @@
       "name": "protect_alarm_delete_rule",
       "permission_action": "delete",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -535,6 +539,7 @@
       "name": "protect_alarm_disarm",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -646,6 +651,7 @@
       "name": "protect_alarm_fire_webhook",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1272,6 +1278,7 @@
       "name": "protect_alarm_update_rule",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1621,6 +1628,7 @@
       "name": "protect_create_liveview",
       "permission_action": "create",
       "permission_category": "liveview",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1740,6 +1748,7 @@
       "name": "protect_delete_known_face",
       "permission_action": "delete",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1854,6 +1863,7 @@
       "name": "protect_delete_known_license_plate",
       "permission_action": "delete",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1968,6 +1978,7 @@
       "name": "protect_delete_liveview",
       "permission_action": "delete",
       "permission_category": "liveview",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2082,6 +2093,7 @@
       "name": "protect_delete_recording",
       "permission_action": "delete",
       "permission_category": "recording",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5428,6 +5440,7 @@
       "name": "protect_merge_known_faces",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5547,6 +5560,7 @@
       "name": "protect_ptz_move",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5675,6 +5689,7 @@
       "name": "protect_ptz_preset",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5794,6 +5809,7 @@
       "name": "protect_ptz_zoom",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5920,6 +5936,7 @@
       "name": "protect_reboot_camera",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6154,6 +6171,7 @@
       "name": "protect_rename_camera_detection_area",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6520,6 +6538,7 @@
       "name": "protect_toggle_recording",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6639,6 +6658,7 @@
       "name": "protect_toggle_rtsp",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6822,6 +6842,7 @@
       "name": "protect_trigger_chime",
       "permission_action": "update",
       "permission_category": "chime",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6944,6 +6965,7 @@
       "name": "protect_update_ai_policy",
       "permission_action": "update",
       "permission_category": "ai",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7071,6 +7093,7 @@
       "name": "protect_update_camera_settings",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7190,6 +7213,7 @@
       "name": "protect_update_chime",
       "permission_action": "update",
       "permission_category": "chime",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7309,6 +7333,7 @@
       "name": "protect_update_known_face",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -7462,6 +7487,7 @@
       "name": "protect_update_known_license_plate",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -7615,6 +7641,7 @@
       "name": "protect_update_light",
       "permission_action": "update",
       "permission_category": "light",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7734,6 +7761,7 @@
       "name": "protect_update_sensor_settings",
       "permission_action": "update",
       "permission_category": "sensor",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7853,6 +7881,7 @@
       "name": "protect_update_viewer",
       "permission_action": "update",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {

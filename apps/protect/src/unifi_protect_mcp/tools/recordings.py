@@ -193,6 +193,7 @@ async def protect_export_clip(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recording",
     permission_action="delete",
+    risk="none",
 )
 async def protect_delete_recording(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras) to delete recordings for.")],

@@ -79,6 +79,7 @@ def _invalid(exc: ValidationError) -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="shared_drive",
     permission_action="create",
+    risk="none",
 )
 async def drive_create_shared_drive(
     name: Annotated[str, Field(description="Shared drive name; SMB and NFS (/var/nfs/shared/<name>) use it as is")],

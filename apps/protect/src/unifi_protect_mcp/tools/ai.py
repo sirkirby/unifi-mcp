@@ -81,6 +81,7 @@ async def protect_list_ai_policies() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="ai",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_ai_policy(
     policy_type: Annotated[

@@ -104,6 +104,7 @@ async def get_port_profile_details(
     "stp_bpdu_guard_enabled + stp_uplink (Edge = 'enabled'/true/false). Requires confirmation.",
     permission_category="switch",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_port_profile(
@@ -230,7 +231,8 @@ async def create_port_profile(
     "Note: system profiles with attr_no_edit=true cannot be modified. Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_port_profile(
     profile_id: Annotated[str, Field(description="The ID of the profile to update")],
@@ -327,6 +329,7 @@ async def update_port_profile(
     "WARNING: Switch ports using this profile will revert to defaults. Requires confirmation.",
     permission_category="switch",
     permission_action="delete",
+    risk="reachability",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_port_profile(
@@ -547,7 +550,8 @@ def _aggregation_warnings(plan: Dict[str, Any]) -> List[str]:
     + "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_switch_port_profile(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],
@@ -593,6 +597,7 @@ async def set_switch_port_profile(
     "connected PoE device, causing it to reboot. Requires confirmation.",
     permission_category="switch",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def power_cycle_port(
@@ -634,7 +639,8 @@ async def power_cycle_port(
     + "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def configure_port_mirror(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],
@@ -683,7 +689,8 @@ async def configure_port_mirror(
     "remove_port_idxs, and the preview warns about any that do. " + _OVERRIDES_MERGE + "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def configure_port_aggregation(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],
@@ -730,6 +737,7 @@ async def configure_port_aggregation(
     "stp_version: 'stp' or 'rstp' (default). Requires confirmation.",
     permission_category="switch",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_switch_stp(
@@ -775,6 +783,7 @@ async def update_switch_stp(
     "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_jumbo_frames(

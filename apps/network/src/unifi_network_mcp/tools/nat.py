@@ -118,6 +118,7 @@ async def get_nat_rule(
     ),
     permission_category="nat",
     permission_action="create",
+    risk="none",
     auth="local_only",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
@@ -142,6 +143,7 @@ async def create_nat_rule(rule_data: _WRITE, confirm: bool = False) -> Dict[str,
     ),
     permission_category="nat",
     permission_action="update",
+    risk="none",
     auth="local_only",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
@@ -171,6 +173,7 @@ async def update_nat_rule(rule_id: _ID, update_data: _WRITE, confirm: bool = Fal
     ),
     permission_category="nat",
     permission_action="delete",
+    risk="none",
     auth="local_only",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
@@ -195,6 +198,7 @@ async def delete_nat_rule(rule_id: _ID, confirm: bool = False) -> Dict[str, Any]
     ),
     permission_category="nat",
     permission_action="update",
+    risk="none",
     auth="local_only",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )

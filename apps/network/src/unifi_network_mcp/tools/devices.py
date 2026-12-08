@@ -196,6 +196,7 @@ async def get_device_details(
     description="Reboot a specific device by MAC address",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def reboot_device(
@@ -245,6 +246,7 @@ async def reboot_device(
     description="Rename a device in the Unifi Network controller by MAC address",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def rename_device(
@@ -293,6 +295,7 @@ async def rename_device(
     description="Adopt a pending device into the Unifi Network by MAC address",
     permission_category="devices",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def adopt_device(
@@ -346,6 +349,7 @@ async def adopt_device(
     description="Initiate a firmware upgrade for a device by MAC address (uses cached firmware by default)",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def upgrade_device(
@@ -451,7 +455,8 @@ async def get_device_radio(
     ),
     permission_category="devices",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_device_radio(
     mac_address: Annotated[
@@ -638,6 +643,7 @@ async def update_device_radio(
     "Works on any UniFi device (switches, APs, gateways). Requires confirmation.",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def locate_device(
@@ -681,6 +687,7 @@ async def locate_device(
     "Useful after manual changes or to resolve config drift. Requires confirmation.",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def force_provision_device(
@@ -722,6 +729,7 @@ async def force_provision_device(
     "use unifi_get_speedtest_status to poll for results.",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def trigger_speedtest(
@@ -843,6 +851,7 @@ async def list_rogue_aps(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def trigger_rf_scan(
@@ -954,6 +963,7 @@ async def list_available_channels() -> Dict[str, Any]:
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_device_led(
@@ -1008,6 +1018,7 @@ async def set_device_led(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_device_outdoor_mode(
@@ -1067,7 +1078,8 @@ async def set_device_outdoor_mode(
     ),
     permission_category="devices",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_device_ip_settings(
     mac_address: Annotated[str, Field(description="MAC address of the device (from unifi_list_devices)")],
@@ -1157,6 +1169,7 @@ async def set_device_ip_settings(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="reachability",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def toggle_device(
@@ -1197,6 +1210,7 @@ async def toggle_device(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_site_leds(
@@ -1289,6 +1303,7 @@ async def get_pdu_outlets(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="reachability",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_outlet_state(

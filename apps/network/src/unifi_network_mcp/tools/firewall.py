@@ -180,6 +180,7 @@ async def get_firewall_policy_details(
     description="Enable or disable a specific firewall policy by ID.",
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_firewall_policy(
@@ -344,6 +345,7 @@ async def _read_policy(policy_id: str) -> Dict[str, Any] | None:
     ),
     permission_category="firewall_policies",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_firewall_policy(
@@ -516,6 +518,7 @@ async def create_firewall_policy(
     ),
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_firewall_policy(
@@ -710,6 +713,7 @@ async def get_firewall_policy_ordering(
     ),
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def reorder_firewall_policies(
@@ -862,6 +866,7 @@ async def get_firewall_policy_order(
     ),
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_firewall_policy_order(
@@ -955,6 +960,7 @@ async def list_firewall_zones() -> Dict[str, Any]:
     "Returns a V2 controller ObjectID, not an Integration API UUID. Requires confirmation.",
     permission_category="firewall",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     auth="both",
 )
@@ -997,6 +1003,7 @@ async def create_firewall_zone(
     "unifi_list_firewall_zones; it is a V2 controller ObjectID, not an Integration API UUID. Requires confirmation.",
     permission_category="firewall",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     auth="both",
 )
@@ -1056,6 +1063,7 @@ async def update_firewall_zone(
     "not an Integration API UUID. Requires confirmation.",
     permission_category="firewall",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     auth="both",
 )
@@ -1212,6 +1220,7 @@ async def get_firewall_group_details(
     "Requires confirmation.",
     permission_category="firewall",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_firewall_group(
@@ -1263,6 +1272,7 @@ async def create_firewall_group(
     "automatically preserved. Accepted fields are name and members; group_type cannot be changed. Requires confirmation.",
     permission_category="firewall",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_firewall_group(
@@ -1315,6 +1325,7 @@ async def update_firewall_group(
     "WARNING: Firewall policies referencing this group via ip_group_id or port_group_id may break.",
     permission_category="firewall",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_firewall_group(
@@ -1352,6 +1363,7 @@ async def delete_firewall_group(
     ),
     permission_category="firewall_policies",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_firewall_policy(

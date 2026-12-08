@@ -59,6 +59,7 @@ require at least one domain. INTERNET routes must target one or more explicit
 CLIENTs with valid unicast MAC addresses, through a verified WAN or VPN client network.""",
     permission_category="traffic_routes",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_traffic_route(
@@ -234,6 +235,7 @@ ALL_CLIENTS, NETWORK targets and other network types are rejected.
 At least one field must be provided.""",
     permission_category="traffic_routes",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_traffic_route(
@@ -385,6 +387,7 @@ Enabling an INTERNET route requires explicit CLIENT targets with valid unicast M
 addresses and a verified WAN or VPN client network.""",
     permission_category="traffic_routes",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_traffic_route(
