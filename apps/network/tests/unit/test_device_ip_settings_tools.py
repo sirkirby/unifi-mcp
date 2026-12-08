@@ -7,6 +7,16 @@ import pytest
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.network.managers.device_manager import DeviceManager
+from unifi_core.network.reachability import Topology
+
+
+@pytest.fixture(autouse=True)
+def _empty_topology(monkeypatch):
+    """These tests cover the IP settings tool; Core's reachability tests cover the topology read and its refusals."""
+    monkeypatch.setattr(
+        "unifi_core.network.managers.device_manager.read_topology", AsyncMock(return_value=Topology(devices=[]))
+    )
+
 
 MAC = "aa:bb:cc:00:00:01"
 CONFIG = {
