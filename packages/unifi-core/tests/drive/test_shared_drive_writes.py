@@ -102,6 +102,17 @@ async def test_a_pool_without_redundancy_is_warned_about(shared, console):
     assert any("noDataProtectionYet" in warning for warning in plan.warnings)
 
 
+@pytest.mark.parametrize("status", ["repairing", "replacing", "raidGroupCreationFailed"])
+async def test_a_pool_still_rebuilding_redundancy_is_warned_about(shared, console, status):
+    storage = fx.storage_with_spare()
+    next(pool for pool in storage["pools"] if pool["id"] == fx.SPARE_POOL_ID)["status"] = status
+    _script_reads(console, storage=storage)
+
+    plan = await shared.plan_create_shared_drive(_create())
+
+    assert any(status in warning and "redundancy" in warning for warning in plan.warnings)
+
+
 @pytest.mark.parametrize("name", ["media", "MEDIA", "Shared_Drive"])
 async def test_a_taken_name_is_refused_ignoring_case(shared, console, name):
     _script_reads(console)
@@ -121,6 +132,15 @@ async def test_a_personal_drive_name_does_not_block_a_shared_one(shared, console
 @pytest.mark.parametrize("name", ["root", "Homes", "USERS"])
 async def test_a_reserved_name_is_refused(shared, console, name):
     _script_reads(console)
+
+    with pytest.raises(UniFiValidationError, match="reserves the name"):
+        await shared.plan_create_shared_drive(_create(name=name))
+
+
+@pytest.mark.parametrize("name", ["public", "PUBLIC", "Public"])
+async def test_a_reserved_name_in_mixed_case_is_refused(shared, console, name):
+    _script_reads(console)
+    console.reply("GET", BLACKLIST, {"err": None, "type": "single", "data": ["Public"]}, always=True)
 
     with pytest.raises(UniFiValidationError, match="reserves the name"):
         await shared.plan_create_shared_drive(_create(name=name))

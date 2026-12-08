@@ -52,6 +52,12 @@ _POOL_STATUSES_FOR_NEW_DRIVES = frozenset(
     }
 )
 
+#: Pool statuses with no redundancy left: one more disk failure loses data.
+_POOL_STATUSES_AT_RISK = frozenset({"noDataProtectionYet", "atRisk"})
+
+#: Pool statuses the web app still offers whose redundancy is being rebuilt or never finished.
+_POOL_STATUSES_DEGRADED = frozenset({"repairing", "replacing", "raidGroupCreationFailed"})
+
 #: Optional drive features and the value the web app's form starts them at.
 _FEATURE_DEFAULTS = {"dataSync": "standard", "recordSize": "128K", "compressionLevel": "default"}
 
@@ -151,7 +157,7 @@ class SharedDriveManager:
             )
         if not isinstance(reserved, list):
             raise UniFiMalformedResponseError("UniFi Drive returned an unreadable list of reserved names.")
-        if request.name.lower() in strings(reserved):
+        if request.name.casefold() in {name.casefold() for name in strings(reserved)}:
             raise UniFiValidationError(f"UniFi Drive reserves the name {request.name!r}; pick another.")
 
         pools = [pool for pool in as_list(as_dict(storage).get("pools")) if isinstance(pool, dict)]
@@ -188,8 +194,14 @@ class SharedDriveManager:
         warnings = [
             "The drive starts with no members; Drive administrators can reach it. Add members in the Drive web app."
         ]
-        if pool.get("status") in ("noDataProtectionYet", "atRisk"):
-            warnings.append(f"{label} is {pool.get('status')}: a disk failure can lose what is stored on this drive.")
+        status = pool.get("status")
+        if status in _POOL_STATUSES_AT_RISK:
+            warnings.append(f"{label} is {status}: a disk failure can lose what is stored on this drive.")
+        elif status in _POOL_STATUSES_DEGRADED:
+            warnings.append(
+                f"{label} is {status}: its redundancy is not complete yet, "
+                "so a disk failure before it finishes can lose what is stored on this drive."
+            )
         return SharedDriveCreatePlan(
             name=request.name,
             storage_pool_id=request.storage_pool_id,
