@@ -658,3 +658,127 @@ class TestAutoBackupErrors:
         )
         assert "Full Admin" in result["error"]
         assert "controller-host-sentinel" not in result["error"]
+
+
+class TestBackupCommandFailuresLeakNothing:
+    """A failed /cmd/backup call reaches no response or tool log with its exception text.
+
+    The controller's error quotes the request URL (and so its address); core's
+    connection sanitizes settings paths but passes backup-command errors through.
+    """
+
+    SENTINEL = "controller-host-sentinel.example"
+    URL = f"https://{SENTINEL}:443/proxy/network/api/s/default/cmd/backup"
+
+    def _system_manager(self, backup_error):
+        from unifi_core.network.managers.connection_manager import ConnectionManager
+        from unifi_core.network.managers.system_manager import SystemManager
+
+        class _Session:
+            closed = False
+
+            async def close(self):
+                return None
+
+        controller = MagicMock()
+        controller.connectivity.config.session = _Session()
+        controller.connectivity.is_unifi_os = True
+
+        async def _request(_api_request):
+            raise backup_error
+
+        controller.request = _request
+        connection = ConnectionManager(self.SENTINEL, "admin", "secret")
+        connection.controller = controller
+        connection._aiohttp_session = controller.connectivity.config.session
+        connection._initialized = True
+        manager = SystemManager(connection)
+        # The settings read is not under test; the backup command goes through the real transport.
+        manager.get_settings = AsyncMock(
+            return_value=[{"key": "super_mgmt", "autobackup_enabled": True, "autobackup_max_files": 10}]
+        )
+        return manager
+
+    def _system(self, monkeypatch, error=None):
+        from aiounifi.errors import RequestError
+
+        from unifi_network_mcp.tools import system
+
+        error = error or RequestError(f"Call {self.URL} received 500 Internal Server Error: token=abc123")
+        monkeypatch.setattr(system, "system_manager", self._system_manager(error))
+        monkeypatch.delenv("UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE", raising=False)
+        monkeypatch.delenv("UNIFI_POLICY_NETWORK_DESTRUCTIVE", raising=False)
+        return system
+
+    def _assert_clean(self, result, caplog):
+        import logging
+
+        assert result["success"] is False
+        for leaked in (self.SENTINEL, "token=abc123", "/cmd/backup"):
+            assert leaked not in result["error"]
+        tool_records = [r for r in caplog.records if r.name == "unifi_network_mcp.tools.system"]
+        assert any(r.levelno >= logging.ERROR for r in tool_records)
+        for record in tool_records:
+            assert record.exc_info is None
+            assert self.SENTINEL not in record.getMessage() and "abc123" not in record.getMessage()
+
+    @pytest.mark.asyncio
+    async def test_a_retention_preview_whose_backup_list_fails(self, monkeypatch, caplog):
+        import logging
+
+        system = self._system(monkeypatch)
+        with caplog.at_level(logging.DEBUG):
+            result = await system.update_autobackup_settings(update_data={"autobackup_max_files": 2}, confirm=False)
+
+        self._assert_clean(result, caplog)
+        assert result["error"].startswith("Failed to prepare auto-backup settings preview (RequestError, HTTP 500).")
+
+    @pytest.mark.asyncio
+    async def test_a_retention_confirm_whose_backup_list_fails(self, monkeypatch, caplog):
+        import logging
+
+        system = self._system(monkeypatch)
+        with caplog.at_level(logging.DEBUG):
+            result = await system.update_autobackup_settings(update_data={"autobackup_max_files": 2}, confirm=True)
+
+        self._assert_clean(result, caplog)
+        assert "run the preview again" in result["error"]
+
+    @pytest.mark.asyncio
+    async def test_listing_backups(self, monkeypatch, caplog):
+        import logging
+
+        system = self._system(monkeypatch)
+        with caplog.at_level(logging.DEBUG):
+            result = await system.list_backups()
+
+        self._assert_clean(result, caplog)
+        assert result["error"].startswith("Failed to list backups (RequestError, HTTP 500).")
+
+    @pytest.mark.asyncio
+    async def test_a_forbidden_backup_command_names_the_role(self, monkeypatch, caplog):
+        import logging
+
+        from aiounifi.errors import Forbidden
+
+        system = self._system(monkeypatch, Forbidden(f"Call {self.URL} received 403 Forbidden"))
+        with caplog.at_level(logging.DEBUG):
+            result = await system.list_backups()
+
+        self._assert_clean(result, caplog)
+        assert "HTTP 403" in result["error"] and "Full Admin" in result["error"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("call", ["create", "delete"])
+    async def test_creating_or_deleting_a_backup(self, monkeypatch, caplog, call):
+        import logging
+
+        system = self._system(monkeypatch)
+        with caplog.at_level(logging.DEBUG):
+            if call == "create":
+                result = await system.create_backup(confirm=True)
+            else:
+                result = await system.delete_backup("autobackup.unf", confirm=True)
+
+        self._assert_clean(result, caplog)
+        assert "unifi_list_backups" in result["error"]
