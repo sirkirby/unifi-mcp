@@ -518,3 +518,99 @@ def test_sanitize_exception_dict_arg_keeps_boolean_flags_visible():
     sanitize_exception(error, {"hunter2"})
 
     assert error.args[0]["data"][0] == {"x_ssh_auth_password_enabled": True, "x_ssh_password": REDACTED}
+
+
+# ---------------------------------------------------------------------------
+# Webhook secrets inside automation actions (Protect alarm rules)
+# ---------------------------------------------------------------------------
+
+
+def _webhook_rule(headers):
+    return {
+        "id": "rule-1",
+        "name": "Arrival",
+        "actions": [
+            {
+                "type": "HTTP_REQUEST",
+                "order": -1,
+                "metadata": {
+                    "url": "https://hooks.example.test/api/webhook/abc123secret",
+                    "method": "POST",
+                    "headers": headers,
+                    "timeout": 30000,
+                    "useThumbnail": True,
+                },
+            }
+        ],
+    }
+
+
+def test_action_webhook_url_and_header_values_are_redacted() -> None:
+    rule = _webhook_rule(
+        [
+            {"name": "Authorization", "value": "Bearer s3cr3t"},
+            {"name": "X-Hook-Key", "value": "vendor-key"},
+            {"name": "Content-Type", "value": "application/json"},
+        ]
+    )
+
+    redacted = redact_sensitive_fields(rule)
+    metadata = redacted["actions"][0]["metadata"]
+
+    assert metadata["url"] == REDACTED
+    assert [h["value"] for h in metadata["headers"]] == [REDACTED, REDACTED, "application/json"]
+    assert [h["name"] for h in metadata["headers"]] == ["Authorization", "X-Hook-Key", "Content-Type"]
+    assert metadata["method"] == "POST"
+    assert metadata["timeout"] == 30000
+    assert redacted["actions"][0]["type"] == "HTTP_REQUEST"
+    # The source is not mutated.
+    assert rule["actions"][0]["metadata"]["url"].startswith("https://")
+
+
+def test_action_headers_as_a_mapping_are_redacted() -> None:
+    redacted = redact_sensitive_fields(_webhook_rule({"Authorization": "Bearer s3cr3t", "Accept": "application/json"}))
+
+    assert redacted["actions"][0]["metadata"]["headers"] == {"Authorization": REDACTED, "Accept": "application/json"}
+
+
+def test_url_outside_actions_is_left_alone() -> None:
+    payload = {"links": {"url": "https://docs.example.test/page"}, "camera": {"snapshot_url": "/snap.jpg"}}
+
+    assert redact_sensitive_fields(payload) == payload
+
+
+def test_action_redaction_respects_the_policy_switch() -> None:
+    rule = _webhook_rule([{"name": "Authorization", "value": "Bearer s3cr3t"}])
+
+    assert redact_sensitive_fields(rule, redact_sensitive=False) is rule
+
+
+def test_redacted_actions_echoed_back_are_caught_by_the_write_back_guard() -> None:
+    """A read, redacted rule sent back as an update must not save the marker as the webhook URL."""
+    redacted = redact_sensitive_fields(_webhook_rule([{"name": "Authorization", "value": "Bearer s3cr3t"}]))
+    arguments = {"rule_id": "rule-1", "actions": redacted["actions"], "confirm": True}
+
+    assert redaction_marker_paths(arguments) == [
+        "actions[0].metadata.url",
+        "actions[0].metadata.headers[0].value",
+    ]
+
+
+def test_marker_anywhere_inside_actions_is_refused() -> None:
+    assert redaction_marker_paths({"actions": [{"metadata": {"note": REDACTED}}, REDACTED]}) == [
+        "actions[0].metadata.note",
+        "actions[1]",
+    ]
+
+
+def test_marker_under_a_plain_key_outside_actions_is_still_allowed() -> None:
+    assert redaction_marker_paths({"name": REDACTED, "metadata": {"url": REDACTED}}) == []
+
+
+def test_action_secrets_do_not_survive_serialization() -> None:
+    rule = _webhook_rule([{"key": "Authorization", "value": "Bearer s3cr3t"}])
+
+    text = json.dumps(redact_sensitive_fields(rule))
+
+    assert "abc123secret" not in text
+    assert "s3cr3t" not in text

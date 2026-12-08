@@ -187,19 +187,92 @@ def redact_value(
     return marker if _is_secret_entry(key, value) else value
 
 
+# Secrets by position rather than by key name. An automation action that calls
+# a webhook (a Protect alarm rule's ``HTTP_REQUEST`` action keeps its target at
+# ``actions[].metadata.url`` with ``headers`` beside it) carries credentials
+# under plain keys: the URL embeds them (Home Assistant webhook ids, Slack and
+# Discord webhook paths, ``?token=`` queries) and the headers carry
+# ``Authorization`` or a vendor key. ``is_sensitive_key`` cannot see either, so
+# inside an ``actions`` list every non-empty string under a ``*url`` key and
+# every header value is treated as a secret. Headers that only describe the
+# body stay visible. The write-back guard reads the same boundary: inside
+# ``actions`` the marker is refused under any key, because redaction may have
+# put it there.
+_ACTIONS_KEY = "actions"
+_NON_SECRET_HEADERS = frozenset({"accept", "content-type"})
+
+
+def _is_url_key(key: Any) -> bool:
+    parts = _segments(key) if isinstance(key, str) else []
+    return bool(parts) and parts[-1] == "url"
+
+
+def _header_is_secret(name: Any, value: Any) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    return not (isinstance(name, str) and name.strip().lower() in _NON_SECRET_HEADERS)
+
+
+def _redact_headers(headers: Any, marker: str) -> Any:
+    if isinstance(headers, Mapping):
+        return {
+            name: marker if _header_is_secret(name, value) else _redact_action(value, marker)
+            for name, value in headers.items()
+        }
+    if isinstance(headers, Sequence) and not isinstance(headers, (str, bytes, bytearray)):
+        redacted = []
+        for item in headers:
+            if isinstance(item, Mapping) and "value" in item:
+                name = item.get("name", item.get("key"))
+                secret = _header_is_secret(name, item["value"])
+                redacted.append(
+                    {
+                        key: marker if key == "value" and secret else _redact_action(value, marker)
+                        for key, value in item.items()
+                    }
+                )
+            else:
+                redacted.append(_redact_action(item, marker))
+        return redacted
+    return headers
+
+
+def _redact_action(value: Any, marker: str) -> Any:
+    """Redact one automation action: shared key rules plus its URLs and headers."""
+    if isinstance(value, Mapping):
+        out = {}
+        for key, item in value.items():
+            if _is_secret_entry(key, item) or (_is_url_key(key) and isinstance(item, str) and item):
+                out[key] = marker
+            elif key == "headers":
+                out[key] = _redact_headers(item, marker)
+            else:
+                out[key] = _redact_action(item, marker)
+        return out
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray)):
+        return [_redact_action(item, marker) for item in value]
+    return value
+
+
 def redact_sensitive_fields(
     obj: Any,
     *,
     redact_sensitive: bool = True,
     marker: str = REDACTED,
 ) -> Any:
-    """Return a redacted copy of ``obj``."""
+    """Return a redacted copy of ``obj``.
+
+    Keys named like secrets are hidden wherever they appear, and webhook URLs
+    and header values inside an ``actions`` list are hidden as well.
+    """
     if not redact_sensitive:
         return obj
     if isinstance(obj, Mapping):
         return {
             key: marker
             if _is_secret_entry(key, value)
+            else _redact_action(value, marker)
+            if key == _ACTIONS_KEY and isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
             else redact_sensitive_fields(value, redact_sensitive=redact_sensitive, marker=marker)
             for key, value in obj.items()
         }
@@ -211,19 +284,34 @@ def redact_sensitive_fields(
 
 
 def redaction_marker_paths(obj: Any, *, marker: str = REDACTED, prefix: str = "") -> list[str]:
-    """Return sensitive-key paths whose value is the redaction marker."""
+    """Return paths whose value is the redaction marker where redaction could have put it.
+
+    That is a key named like a secret anywhere, or any key inside an
+    ``actions`` list (see ``_ACTIONS_KEY``).
+    """
+    return _marker_paths(obj, marker, prefix, in_actions=False)
+
+
+def _marker_paths(obj: Any, marker: str, prefix: str, *, in_actions: bool) -> list[str]:
     paths: list[str] = []
     if isinstance(obj, Mapping):
         for key, value in obj.items():
             key_text = str(key)
             path = f"{prefix}.{key_text}" if prefix else key_text
-            if value == marker and is_sensitive_key(key_text):
+            if value == marker and (in_actions or is_sensitive_key(key_text)):
                 paths.append(path)
-            paths.extend(redaction_marker_paths(value, marker=marker, prefix=path))
+            child_in_actions = in_actions or (
+                key_text == _ACTIONS_KEY
+                and isinstance(value, Sequence)
+                and not isinstance(value, (str, bytes, bytearray))
+            )
+            paths.extend(_marker_paths(value, marker, path, in_actions=child_in_actions))
     elif isinstance(obj, Sequence) and not isinstance(obj, (str, bytes, bytearray)):
         for index, value in enumerate(obj):
             path = f"{prefix}[{index}]" if prefix else f"[{index}]"
-            paths.extend(redaction_marker_paths(value, marker=marker, prefix=path))
+            if value == marker and in_actions:
+                paths.append(path)
+            paths.extend(_marker_paths(value, marker, path, in_actions=in_actions))
     return paths
 
 
