@@ -11,6 +11,10 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-08 — unifi-protect 1.8.6
+
+- `unifi-protect`: the tool reference has an AI section, ready for the AI device, AI settings and AI policy tools in the next server release.
+
 ## 2026-12-08 — unifi-network 1.17.4, unifi-protect 1.8.5, unifi-access 1.5.6, unifi-sitemanager 1.1.5, unifi-drive 1.1.3, unifi-innerspace 1.0.1
 
 - `unifi-drive`: a first Codex or OpenClaw setup now saves the create, update and delete write gates as `false` and the permission mode as `confirm` unless the run sets them, matching Claude Code and InnerSpace. Existing `drive.env` files are unchanged; see the [plugin upgrade guide](docs/plugin-upgrade.md) if you ran a login-only Drive setup before this release.
