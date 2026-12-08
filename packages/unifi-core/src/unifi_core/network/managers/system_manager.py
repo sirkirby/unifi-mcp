@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import time
 from copy import deepcopy
 from dataclasses import replace
 from typing import Any, Dict, List, Optional
@@ -9,7 +10,7 @@ import aiohttp
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.site import Site  # Import Site model
 
-from unifi_core.exceptions import UniFiMalformedResponseError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
 from unifi_core.network.managers.connection_manager import ConnectionManager, SettingsControllerRejection
 from unifi_core.network.models.ips_suppression import (
     IpsSuppressionCreate,
@@ -33,8 +34,10 @@ from unifi_core.network.models.threat_management import (
     threat_management_from_controller,
     threat_management_to_controller_update,
 )
+from unifi_core.network.models.system import autobackup_prune_refusal
 from unifi_core.network.models.threat_posture import ThreatPosture, threat_posture_from_controller
 from unifi_core.operation_gate import write_request_bound
+from unifi_core.policy_gate import PolicyGateChecker
 from unifi_core.redaction import collect_secret_values, sanitize_exception
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
@@ -302,15 +305,41 @@ class SystemManager:
             logger.error("Error getting auto-backup settings: %s", type(e).__name__)
             raise
 
+    async def check_autobackup_retention(self, settings: Dict[str, Any]) -> None:
+        """Refuse a retention change that would delete existing auto backups.
+
+        Allowed when the Network ``system`` destructive gate is open, the gate
+        that also enables deleting a backup directly.
+
+        Raises:
+            UniFiValidationError: The change would prune backups and the gate is closed.
+        """
+        if not any(key in settings for key in ("autobackup_days", "autobackup_max_files")):
+            return
+        if PolicyGateChecker("network").check_destructive("system"):
+            return
+        current = await self.get_autobackup_settings()
+        backups = await self.list_backups()
+        reason = autobackup_prune_refusal(current, settings, backups, time.time())
+        if reason:
+            raise UniFiValidationError(reason)
+
     async def update_autobackup_settings(self, settings: Dict[str, Any]) -> bool:
         """Update auto-backup settings on the controller.
+
+        A retention change that would delete existing auto backups is refused
+        unless the destructive gate is open (:meth:`check_autobackup_retention`).
 
         Args:
             settings: Dict of auto-backup fields to update.
 
         Returns:
             True on success, False on failure.
+
+        Raises:
+            UniFiValidationError: The retention change is refused.
         """
+        await self.check_autobackup_retention(settings)
         try:
             # update_settings handles cache invalidation with correct site-qualified key
             return await self.update_settings("super_mgmt", settings)

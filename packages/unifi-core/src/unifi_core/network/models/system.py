@@ -348,6 +348,79 @@ def autobackup_to_controller_update(fields: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in fields.items() if k in AUTOBACKUPSETTINGS_MUTABLE_FIELDS and v is not None}
 
 
+_RETENTION_KEYS = ("autobackup_days", "autobackup_max_files")
+_SECONDS_PER_DAY = 86400
+
+
+def _as_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _backup_epoch_seconds(raw: Dict[str, Any]) -> Optional[float]:
+    """A backup's creation time in epoch seconds; the controller reports milliseconds."""
+    stamp = raw.get("time", raw.get("created_at", raw.get("timestamp")))
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or stamp <= 0:
+        return None
+    return stamp / 1000 if stamp > 1e11 else float(stamp)
+
+
+def autobackup_prune_refusal(
+    current: Dict[str, Any],
+    updates: Dict[str, Any],
+    backups: List[Dict[str, Any]],
+    now: float,
+) -> Optional[str]:
+    """Why a retention change would delete existing auto backups, or ``None``.
+
+    The controller prunes auto backups (files named ``autobackup_*``) beyond
+    its retention: ``autobackup_days`` when above zero, and
+    ``autobackup_max_files``. Lowering either below what is held now deletes
+    the oldest ones, the same loss as deleting a backup, so callers refuse it
+    unless the destructive gate is open. Both limits are applied, which may
+    refuse a change the controller would keep, never the other way round.
+
+    Only a change that touches a retention field is checked. A backup whose age
+    is unknown counts as pruned by a day limit, so missing data refuses.
+
+    Args:
+        current: The current settings (:meth:`get_autobackup_settings`).
+        updates: The fields being written.
+        backups: The controller's backup list.
+        now: Current time, epoch seconds.
+    """
+    if not any(key in updates for key in _RETENTION_KEYS):
+        return None
+    autos = [b for b in backups if isinstance(b, dict) and str(b.get("filename") or "").startswith("autobackup")]
+    if not autos:
+        return None
+
+    merged = {**current, **updates}
+    days = _as_int(merged.get("autobackup_days")) or 0
+    max_files = _as_int(merged.get("autobackup_max_files"))
+    stamps = [_backup_epoch_seconds(b) for b in autos]
+    pruned = set()
+
+    if max_files is not None and len(autos) > max(max_files, 0):
+        newest_first = sorted(range(len(autos)), key=lambda i: stamps[i] or 0.0, reverse=True)
+        pruned.update(newest_first[max(max_files, 0) :])
+    if days > 0:
+        cutoff = now - days * _SECONDS_PER_DAY
+        pruned.update(i for i, stamp in enumerate(stamps) if stamp is None or stamp < cutoff)
+
+    if not pruned:
+        return None
+    return (
+        f"This retention change would make the controller delete {len(pruned)} of its {len(autos)} existing auto "
+        "backups. Deleting backups needs the destructive gate: set UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true "
+        "(or UNIFI_POLICY_NETWORK_DESTRUCTIVE=true), or keep a retention that holds the current backups."
+    )
+
+
 # ===========================================================================
 # Scope-B read-only models
 # ===========================================================================

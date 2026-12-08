@@ -23,9 +23,11 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
+
+from unifi_core.mac import mac_equal
 
 logger = logging.getLogger(__name__)
 
@@ -553,3 +555,62 @@ def ip_settings_change(
         "requested": requested_view,
         "unchanged": current_view == requested_view,
     }
+
+
+# ---------------------------------------------------------------------------
+# Disabling a device
+# ---------------------------------------------------------------------------
+
+
+def _uplink_parent_mac(device_raw: Dict[str, Any]) -> Optional[str]:
+    """The MAC of the device this one uplinks through: ``uplink``, else ``last_uplink``."""
+    for key in ("uplink", "last_uplink"):
+        block = device_raw.get(key)
+        if isinstance(block, dict) and block.get("uplink_mac"):
+            return str(block["uplink_mac"])
+    return None
+
+
+def _is_gateway(device_raw: Dict[str, Any]) -> bool:
+    device_type = str(device_raw.get("type") or "").lower()
+    return device_type.startswith(_GATEWAY_TYPE_PREFIXES) or isinstance(device_raw.get("wan1"), dict)
+
+
+def device_disable_refusal(device_raw: Dict[str, Any], site_devices: List[Dict[str, Any]]) -> Optional[str]:
+    """Why disabling a device would cut others off, or ``None`` when it would not.
+
+    A disabled device stays adopted and can be re-enabled remotely, but it
+    stops passing traffic, so disabling one that others depend on cuts them
+    off and can cut the controller off too. Refused:
+
+    * a gateway (type ``ugw``/``udm``/``uxg``, or a device reporting a ``wan1``
+      interface), which carries the site's routing;
+    * any device another device uplinks through: some other device's
+      ``uplink.uplink_mac`` (or ``last_uplink.uplink_mac`` when ``uplink``
+      names none) is this device's MAC.
+
+    Re-enabling is never refused; callers check only when disabling.
+    """
+    name = device_raw.get("name") or device_raw.get("mac") or "this device"
+    if _is_gateway(device_raw):
+        return (
+            f"Refusing to disable {name}: it is the site's gateway, and disabling it would cut every device "
+            "and client off, including this server's path to the controller."
+        )
+    mac = device_raw.get("mac")
+    if not mac:
+        return None
+    dependents = sorted(
+        str(other.get("name") or other.get("mac") or "a device")
+        for other in site_devices
+        if isinstance(other, dict)
+        and not mac_equal(other.get("mac"), mac)
+        and mac_equal(_uplink_parent_mac(other), mac)
+    )
+    if dependents:
+        shown = ", ".join(dependents[:5]) + (f" and {len(dependents) - 5} more" if len(dependents) > 5 else "")
+        return (
+            f"Refusing to disable {name}: {len(dependents)} device(s) uplink through it ({shown}), and "
+            "disabling it would cut them off from the controller. Disable those devices first, or move them."
+        )
+    return None

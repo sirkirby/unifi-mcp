@@ -12,6 +12,7 @@ from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.models.devices import (
     OUTDOOR_MODES,
     antenna_change,
+    device_disable_refusal,
     ip_settings_change,
     ip_settings_view,
     normalize_radio_channel,
@@ -725,8 +726,25 @@ class DeviceManager:
             logger.error("Error setting IP settings on device [redacted]: %s", type(e).__name__)
             raise
 
+    async def check_device_disable(self, device_mac: str) -> None:
+        """Refuse disabling a device that others depend on.
+
+        Raises:
+            UniFiNotFoundError: The device does not exist.
+            UniFiValidationError: The device is the gateway, or another device
+                uplinks through it; see :func:`device_disable_refusal`.
+        """
+        device = await self.get_device_details(normalize_mac(device_mac) or device_mac)
+        site_devices = [d.raw if hasattr(d, "raw") else d for d in await self.get_devices()]
+        reason = device_disable_refusal(device.raw, [d for d in site_devices if isinstance(d, dict)])
+        if reason:
+            raise UniFiValidationError(reason)
+
     async def set_device_disabled(self, device_mac: str, disabled: bool) -> bool:
         """Enable or disable a device without unadopting it.
+
+        Disabling is refused for the gateway and for a device other devices
+        uplink through (:meth:`check_device_disable`). Enabling is never refused.
 
         Args:
             device_mac: MAC address of the device.
@@ -734,6 +752,9 @@ class DeviceManager:
 
         Returns:
             True on success, False on failure.
+
+        Raises:
+            UniFiValidationError: Disabling is refused.
         """
         device_mac = normalize_mac(device_mac) or device_mac
         try:
@@ -741,6 +762,8 @@ class DeviceManager:
             if not device or "_id" not in device.raw:
                 logger.error("Cannot set disabled state for [redacted]: Not found or missing ID.")
                 return False
+            if disabled:
+                await self.check_device_disable(device_mac)
             device_id = device.raw["_id"]
 
             api_request = ApiRequest(

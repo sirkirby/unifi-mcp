@@ -18,7 +18,9 @@ pairs, keys are validated against the device's *live* configs, and each
 entry's ``tag`` is looked up from that live config — so callers never guess a
 tag and cannot introduce keys the device does not already expose. Credential-
 and secret-named keys are refused: this tool edits device settings, not
-secrets.
+secrets. Keys that can cut the device off (its network addressing, and the
+pairing identity it uses to reach the controller) and read-only telemetry are
+refused too: see :func:`unwritable_config_reason`.
 """
 
 from __future__ import annotations
@@ -42,6 +44,39 @@ CREDENTIAL_TAG = "credential"
 #: Protect-style device id and require ``is_camera=true`` on the config PUT;
 #: hubs use a MAC-style id and require ``is_camera=false``.
 _PROTECT_STYLE_ID_RE = re.compile(r"^[0-9a-fA-F]{24}$")
+
+#: Network addressing a device needs to keep reaching the controller. The hub
+#: and reader models read live expose none of these, but other models may, and
+#: a wrong value strands the device until someone reaches it physically.
+#: Matched as a whole token of the key (split on ``_``, ``-`` and ``.``).
+_NETWORK_KEY_TOKENS = frozenset(
+    {
+        "ip",
+        "ipv4",
+        "ipv6",
+        "ipaddr",
+        "netmask",
+        "subnet",
+        "gateway",
+        "gw",
+        "dns",
+        "vlan",
+        "dhcp",
+        "mtu",
+        "uplink",
+        "hostname",
+    }
+)
+_KEY_TOKEN_SPLIT_RE = re.compile(r"[_.\-]+")
+
+#: The device's pairing identity with the controller. Overwriting either one
+#: breaks the device's trust with the controller and can strand it.
+_IDENTITY_KEYS = frozenset({"cert_fingerprint", "nacl_public_key"})
+
+#: Telemetry the device reports (power draw, wiring sensors). Read-only: a
+#: write would at best be overwritten by the next report.
+_TELEMETRY_KEY_PREFIXES = ("power_", "wiring_state")
+_TELEMETRY_TAGS = frozenset({"hub_power", "wiring_state"})
 
 
 # ---------------------------------------------------------------------------
@@ -143,6 +178,31 @@ def is_camera_device_id(device_id: Any) -> bool:
     return bool(_PROTECT_STYLE_ID_RE.match(device_id))
 
 
+def unwritable_config_reason(key: Any, tag: Any) -> Optional[str]:
+    """Why a config key may not be written, or ``None`` when it may.
+
+    Refused:
+      * credential and secret keys (:func:`is_sensitive_config`);
+      * the controller pairing identity (``cert_fingerprint``,
+        ``nacl_public_key``), which can leave the device unable to reach the
+        controller;
+      * network addressing (IP, mask, gateway, DNS, VLAN, DHCP, MTU, uplink,
+        hostname), which can strand the device the same way;
+      * telemetry the device reports (``power_*``, ``wiring_state*``, or a
+        ``hub_power``/``wiring_state`` tag), which is read-only.
+    """
+    if is_sensitive_config(key, tag):
+        return "credential or secret"
+    name = str(key or "").lower()
+    if name in _IDENTITY_KEYS:
+        return "controller pairing identity; overwriting it can cut the device off from the controller"
+    if any(token in _NETWORK_KEY_TOKENS for token in _KEY_TOKEN_SPLIT_RE.split(name)):
+        return "network addressing; a wrong value can cut the device off from the controller"
+    if name.startswith(_TELEMETRY_KEY_PREFIXES) or tag in _TELEMETRY_TAGS:
+        return "read-only telemetry the device reports"
+    return None
+
+
 def validate_config_updates(
     updates: Dict[str, Any], current_by_key: Dict[str, Dict[str, Any]]
 ) -> Tuple[bool, Optional[str]]:
@@ -152,14 +212,17 @@ def validate_config_updates(
       * ``updates`` must be non-empty.
       * every key must already exist in ``current_by_key`` (no novel keys).
       * credential-tagged or secret-named keys are refused (this tool edits
-        device settings, not secrets).
+        device settings, not secrets), and so are pairing identity, network
+        addressing and telemetry keys (:func:`unwritable_config_reason`).
 
     Returns ``(True, None)`` when valid, else ``(False, message)``.
     """
     if not updates:
         return False, "No config updates supplied."
 
-    writable = sorted(k for k, e in current_by_key.items() if not is_sensitive_config(k, (e or {}).get("tag")))
+    writable = sorted(
+        k for k, e in current_by_key.items() if unwritable_config_reason(k, (e or {}).get("tag")) is None
+    )
 
     unknown = [k for k in updates if k not in current_by_key]
     if unknown:
@@ -174,6 +237,15 @@ def validate_config_updates(
             False,
             f"Refusing to write credential/secret config key(s): {sorted(protected)}.",
         )
+
+    refused = {}
+    for key in updates:
+        reason = unwritable_config_reason(key, (current_by_key[key] or {}).get("tag"))
+        if reason is not None:
+            refused[key] = reason
+    if refused:
+        detail = "; ".join(f"{key} ({reason})" for key, reason in sorted(refused.items()))
+        return False, f"Refusing to write config key(s): {detail}. Writable keys on this device: {writable}"
 
     return True, None
 
