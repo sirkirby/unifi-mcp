@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "testsupport"))
 import unifi_test_guard  # noqa: E402
 
 unifi_test_guard.protect_test_session()
+unifi_test_guard.isolate_protect_session_store()
 
 from unifi_test_guard import fail_on_outbound_network_access, pytest_configure  # noqa: E402,F401
 
