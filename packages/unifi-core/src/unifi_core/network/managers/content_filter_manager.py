@@ -25,7 +25,6 @@ from aiounifi.models.api import ApiRequestV2
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.merge import deep_merge
-from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.models.content_filter import to_controller_create
 from unifi_core.request_paths import object_id
@@ -58,7 +57,13 @@ class ContentFilterManager:
             api_request = ApiRequestV2(method="get", path="/content-filtering")
             response = await self._connection.request(api_request)
 
-            filters = extract_list_response(response, resource="content filters")
+            filters = (
+                response
+                if isinstance(response, list)
+                else response.get("data", [])
+                if isinstance(response, dict)
+                else []
+            )
 
             self._connection._update_cache(cache_key, filters)
             return filters

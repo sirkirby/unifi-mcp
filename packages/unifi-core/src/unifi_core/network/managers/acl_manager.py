@@ -16,7 +16,6 @@ from aiounifi.models.api import ApiRequestV2
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiOperationError
 from unifi_core.merge import deep_merge
-from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.request_paths import object_id
 
@@ -78,7 +77,13 @@ class AclManager:
             api_request = ApiRequestV2(method="get", path="/acl-rules")
             response = await self._connection.request(api_request)
 
-            rules = extract_list_response(response, resource="ACL rules")
+            rules = (
+                response
+                if isinstance(response, list)
+                else response.get("data", [])
+                if isinstance(response, dict)
+                else []
+            )
 
             if network_id:
                 rules = [r for r in rules if r.get("mac_acl_network_id") == network_id]

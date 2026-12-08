@@ -22,7 +22,6 @@ from aiounifi.models.api import ApiRequest
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.mac import canonical_mac, normalize_mac
 from unifi_core.merge import deep_merge
-from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.request_paths import object_id
@@ -93,7 +92,7 @@ class SwitchManager:
 
         api_request = ApiRequest(method="get", path=f"/rest/portconf/{object_id(profile_id, 'port profile')}")
         response = await self._connection.request(api_request)
-        data = extract_list_response(response, resource="port profile")
+        data = _legacy_rows(response, "/rest/portconf/{id}")
         if not data:
             raise UniFiNotFoundError("port_profile", profile_id)
         return data[0]

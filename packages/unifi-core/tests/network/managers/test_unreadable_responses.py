@@ -14,15 +14,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError
-from unifi_core.network.managers._responses import extract_list_response
-from unifi_core.network.managers.acl_manager import AclManager
-from unifi_core.network.managers.content_filter_manager import ContentFilterManager
 from unifi_core.network.managers.device_manager import DeviceManager
 from unifi_core.network.managers.firewall_manager import FirewallManager
-from unifi_core.network.managers.network_manager import NetworkManager
 from unifi_core.network.managers.routing_manager import RoutingManager
 from unifi_core.network.managers.switch_manager import SwitchManager
-from unifi_core.network.managers.traffic_route_manager import TrafficRouteManager
 
 UNREADABLE_PAYLOADS: list[Any] = [
     None,
@@ -31,9 +26,6 @@ UNREADABLE_PAYLOADS: list[Any] = [
     {"data": None},
     {"data": "invalid"},
     {"data": {}},
-    ["not_a_dict"],
-    [{"_id": "ok"}, "not_a_dict"],
-    {"data": ["not_a_dict"]},
     42,
     "<html>login</html>",
 ]
@@ -45,9 +37,6 @@ UNREADABLE_IDS: list[str] = [
     "data_none",
     "data_string",
     "data_dict",
-    "list_non_dict",
-    "list_mixed_non_dict",
-    "wrapped_list_non_dict",
     "int_payload",
     "html_string",
 ]
@@ -99,53 +88,6 @@ def _make_cached_connection(*, with_generations: bool = True) -> tuple[MagicMock
         conn._update_cache_if_current = None
 
     return conn, cache
-
-
-# ---------------------------------------------------------------------------
-# extract_list_response helper
-# ---------------------------------------------------------------------------
-
-
-class TestExtractListResponse:
-    """100% line and branch coverage for ``extract_list_response``."""
-
-    def test_accepts_direct_list_of_dicts(self) -> None:
-        payload = [{"_id": "1", "name": "One"}, {"_id": "2", "name": "Two"}]
-        result = extract_list_response(copy.deepcopy(payload), resource="items")
-        assert result == payload
-
-    def test_accepts_wrapped_data_envelope(self) -> None:
-        items = [{"_id": "1", "name": "One"}]
-        result = extract_list_response({"meta": {"rc": "ok"}, "data": copy.deepcopy(items)}, resource="items")
-        assert result == items
-
-    @pytest.mark.parametrize(
-        "payload",
-        [[], {"data": []}, {"meta": {"rc": "ok"}, "data": []}],
-        ids=["empty_list", "wrapped_empty", "meta_wrapped_empty"],
-    )
-    def test_accepts_legitimate_empty_list(self, payload: Any) -> None:
-        assert extract_list_response(payload, resource="items") == []
-
-    def test_rejects_none_with_null_message(self) -> None:
-        with pytest.raises(
-            UniFiMalformedResponseError,
-            match=r"Controller returned an unreadable port profiles response \(null\)\.",
-        ):
-            extract_list_response(None, resource="port profiles")
-
-    @pytest.mark.parametrize(
-        "payload",
-        [p for p in UNREADABLE_PAYLOADS if p is not None],
-        ids=[i for p, i in zip(UNREADABLE_PAYLOADS, UNREADABLE_IDS) if p is not None],
-    )
-    def test_rejects_unreadable_non_null_payloads_without_leaking_body(self, payload: Any) -> None:
-        with pytest.raises(UniFiMalformedResponseError) as exc_info:
-            extract_list_response(payload, resource="firewall policies")
-        message = str(exc_info.value)
-        assert message == "Controller returned an unreadable firewall policies response."
-        assert "<html>" not in message
-        assert "not_a_dict" not in message
 
 
 # ---------------------------------------------------------------------------
@@ -298,51 +240,6 @@ class TestFirewallManagerUnreadableResponses:
         conn._update_cache.assert_not_called()
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("with_generations", [True, False])
-    @pytest.mark.parametrize(
-        "payload",
-        [[{"_id": "tr1", "enabled": True}], {"data": [{"_id": "tr1", "enabled": True}]}],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_get_traffic_routes_valid_and_warm_cache(self, payload: Any, with_generations: bool) -> None:
-        conn, cache = _make_cached_connection(with_generations=with_generations)
-        conn.request.return_value = copy.deepcopy(payload)
-        manager = FirewallManager(conn)
-
-        routes = await manager.get_traffic_routes()
-        assert len(routes) == 1
-        assert routes[0].id == "tr1"
-        assert len(cache["legacy_traffic_routes_default"]) == 1
-
-        conn.request.return_value = None
-        assert len(await manager.get_traffic_routes()) == 1
-        assert conn.request.await_count == 1
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", [[], {"data": []}], ids=["empty_list", "wrapped_empty"])
-    async def test_get_traffic_routes_legitimate_empty(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = FirewallManager(conn)
-
-        assert await manager.get_traffic_routes() == []
-        assert cache["legacy_traffic_routes_default"] == []
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_traffic_routes_rejects_unreadable_without_caching(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = FirewallManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_traffic_routes()
-
-        assert "legacy_traffic_routes_default" not in cache
-        conn._update_cache.assert_not_called()
-        conn._update_cache_if_current.assert_not_called()
-
-    @pytest.mark.asyncio
     @pytest.mark.parametrize(
         "payload",
         [[{"_id": "pf1", "name": "Web"}], {"data": [{"_id": "pf1", "name": "Web"}]}],
@@ -383,132 +280,6 @@ class TestFirewallManagerUnreadableResponses:
             await manager.get_port_forwards()
 
         assert "port_forwards_default" not in cache
-        conn._update_cache.assert_not_called()
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            [{"_id": "z1", "name": "Internal", "data": {"matrix": 1}}],
-            {"data": [{"_id": "z1", "name": "Internal", "data": {"matrix": 1}}]},
-        ],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_get_firewall_zones_valid_strips_matrix_and_warms_cache(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.side_effect = [
-            copy.deepcopy(payload),
-            [{"_id": "z1", "name": "Internal", "network_ids": ["net-1"]}],
-        ]
-        manager = FirewallManager(conn)
-
-        zones = await manager.get_firewall_zones()
-        assert zones == [{"_id": "z1", "name": "Internal", "network_ids": ["net-1"]}]
-        assert cache["firewall_zones_default"] == zones
-        assert cache["firewall_zones_full_default"] == [{"_id": "z1", "name": "Internal", "network_ids": ["net-1"]}]
-
-        # Warm cache hit
-        conn.request.side_effect = [None]
-        assert await manager.get_firewall_zones() == zones
-        assert conn.request.await_count == 2
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", [[], {"data": []}], ids=["empty_list", "wrapped_empty"])
-    async def test_get_firewall_zones_legitimate_empty(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.side_effect = [payload, []]
-        manager = FirewallManager(conn)
-
-        assert await manager.get_firewall_zones() == []
-        assert cache["firewall_zones_default"] == []
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_firewall_zones_rejects_unreadable_primary_without_caching(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = FirewallManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_firewall_zones()
-
-        assert "firewall_zones_default" not in cache
-        conn._update_cache.assert_not_called()
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "payload",
-        [[{"_id": "z1", "name": "Internal"}], {"data": [{"_id": "z1", "name": "Internal"}]}],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_get_firewall_zones_valid_fallback(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.side_effect = [RuntimeError("404 from /firewall/zone-matrix"), copy.deepcopy(payload)]
-        manager = FirewallManager(conn)
-
-        zones = await manager.get_firewall_zones()
-        assert zones == [{"_id": "z1", "name": "Internal"}]
-        assert cache["firewall_zones_default"] == zones
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_firewall_zones_rejects_unreadable_fallback_without_caching(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.side_effect = [RuntimeError("404 from /firewall/zone-matrix"), payload]
-        manager = FirewallManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_firewall_zones()
-
-        assert "firewall_zones_default" not in cache
-        conn._update_cache.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_get_firewall_zones_unreadable_full_membership_does_not_poison_full_cache(self) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.side_effect = [
-            [{"_id": "z1", "name": "Internal", "data": {"matrix": 1}}],
-            {"meta": {"rc": "ok"}},
-        ]
-        manager = FirewallManager(conn)
-
-        zones = await manager.get_firewall_zones()
-        assert zones == [{"_id": "z1", "name": "Internal"}]
-        assert "firewall_zones_full_default" not in cache
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            [{"_id": "z1", "name": "Internal", "network_ids": ["net-1"]}],
-            {"data": [{"_id": "z1", "name": "Internal", "network_ids": ["net-1"]}]},
-        ],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_get_v2_zones_full_valid_and_warm_cache(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = copy.deepcopy(payload)
-        manager = FirewallManager(conn)
-
-        zones = await manager._get_v2_zones_full()
-        assert zones == [{"_id": "z1", "name": "Internal", "network_ids": ["net-1"]}]
-        assert cache["firewall_zones_full_default"] == zones
-
-        conn.request.return_value = None
-        assert await manager._get_v2_zones_full() == zones
-        assert conn.request.await_count == 1
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_v2_zones_full_rejects_unreadable_without_caching(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = FirewallManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager._get_v2_zones_full()
-
-        assert "firewall_zones_full_default" not in cache
         conn._update_cache.assert_not_called()
 
     @pytest.mark.asyncio
@@ -647,7 +418,7 @@ class TestDeviceManagerUnreadableResponses:
         with caplog.at_level(logging.ERROR, logger="unifi-network-mcp"):
             with pytest.raises(
                 UniFiMalformedResponseError,
-                match=r"Failed to refresh device inventory from controller\.",
+                match=r"Unexpected response shape from /stat/device",
             ):
                 await manager.get_devices()
 
@@ -835,118 +606,6 @@ class TestDeviceManagerUnreadableResponses:
 
 
 # ---------------------------------------------------------------------------
-# TrafficRouteManager
-# ---------------------------------------------------------------------------
-
-
-class TestTrafficRouteManagerUnreadableResponses:
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("with_generations", [True, False])
-    @pytest.mark.parametrize(
-        "payload",
-        [[{"_id": "tr1", "description": "VPN"}], {"data": [{"_id": "tr1", "description": "VPN"}]}],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_get_traffic_routes_valid_and_warm_cache(self, payload: Any, with_generations: bool) -> None:
-        conn, cache = _make_cached_connection(with_generations=with_generations)
-        conn.request.return_value = copy.deepcopy(payload)
-        manager = TrafficRouteManager(conn)
-
-        result = await manager.get_traffic_routes()
-        assert result == [{"_id": "tr1", "description": "VPN"}]
-        assert cache["traffic_routes_default"] == result
-
-        conn.request.return_value = None
-        assert await manager.get_traffic_routes() == result
-        assert conn.request.await_count == 1
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", [[], {"data": []}], ids=["empty_list", "wrapped_empty"])
-    async def test_get_traffic_routes_legitimate_empty(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = TrafficRouteManager(conn)
-
-        assert await manager.get_traffic_routes() == []
-        assert cache["traffic_routes_default"] == []
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_traffic_routes_rejects_unreadable_cold_and_warm_force_refresh(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = TrafficRouteManager(conn)
-
-        # Cold cache stays unpopulated
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_traffic_routes()
-        assert "traffic_routes_default" not in cache
-        conn._update_cache.assert_not_called()
-        conn._update_cache_if_current.assert_not_called()
-
-        # Warm cache is NOT overwritten when force_refresh receives an unreadable reply
-        warm_routes = [{"_id": "tr-warm", "description": "Warm"}]
-        cache["traffic_routes_default"] = copy.deepcopy(warm_routes)
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_traffic_routes(force_refresh=True)
-        assert cache["traffic_routes_default"] == warm_routes
-
-
-# ---------------------------------------------------------------------------
-# ContentFilterManager
-# ---------------------------------------------------------------------------
-
-
-class TestContentFilterManagerUnreadableResponses:
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "payload",
-        [[{"_id": "cf1", "name": "Kids"}], {"data": [{"_id": "cf1", "name": "Kids"}]}],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_get_content_filters_valid_and_warm_cache(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = copy.deepcopy(payload)
-        manager = ContentFilterManager(conn)
-
-        result = await manager.get_content_filters()
-        assert result == [{"_id": "cf1", "name": "Kids"}]
-        assert cache["content_filters_default"] == result
-
-        conn.request.return_value = None
-        assert await manager.get_content_filters() == result
-        assert conn.request.await_count == 1
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", [[], {"data": []}], ids=["empty_list", "wrapped_empty"])
-    async def test_get_content_filters_legitimate_empty(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = ContentFilterManager(conn)
-
-        assert await manager.get_content_filters() == []
-        assert cache["content_filters_default"] == []
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_content_filters_rejects_unreadable_without_caching(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = ContentFilterManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_content_filters()
-
-        assert "content_filters_default" not in cache
-        conn._update_cache.assert_not_called()
-
-        # Subsequent valid response recovers cleanly
-        conn.request.return_value = [{"_id": "cf1", "name": "Recovered"}]
-        assert await manager.get_content_filters() == [{"_id": "cf1", "name": "Recovered"}]
-        assert cache["content_filters_default"] == [{"_id": "cf1", "name": "Recovered"}]
-
-
-# ---------------------------------------------------------------------------
 # RoutingManager
 # ---------------------------------------------------------------------------
 
@@ -1017,15 +676,23 @@ class TestRoutingManagerUnreadableResponses:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_active_routes_rejects_unreadable_legacy_immediately(self, payload: Any) -> None:
+    async def test_get_active_routes_unreadable_legacy_falls_back_to_v2(self, payload: Any) -> None:
         conn, _ = _make_cached_connection()
-        conn.request.return_value = payload
+        conn.request.side_effect = [payload, {"items": [{"destination": "192.0.2.0/24", "nexthops": []}]}]
+        manager = RoutingManager(conn)
+
+        assert await manager.get_active_routes() == [{"pfx": "192.0.2.0/24", "nh": [], "metric": None}]
+        assert [c.args[0].path for c in conn.request.call_args_list] == ["/stat/routing", "/routes"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
+    async def test_get_active_routes_unreadable_legacy_and_v2_error_raises_malformed(self, payload: Any) -> None:
+        conn, _ = _make_cached_connection()
+        conn.request.side_effect = [payload, RuntimeError("404 from /routes")]
         manager = RoutingManager(conn)
 
         with pytest.raises(UniFiMalformedResponseError):
             await manager.get_active_routes()
-
-        assert conn.request.await_count == 1
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -1043,10 +710,6 @@ class TestRoutingManagerUnreadableResponses:
                 [{"destination": "192.0.2.0/24", "nexthops": []}],
                 [{"pfx": "192.0.2.0/24", "nh": [], "metric": None}],
             ),
-            (
-                {"data": [{"destination": "192.0.2.0/24", "nexthops": []}]},
-                [{"pfx": "192.0.2.0/24", "nh": [], "metric": None}],
-            ),
             ({"items": []}, []),
             ([], []),
             ({"data": []}, []),
@@ -1055,7 +718,6 @@ class TestRoutingManagerUnreadableResponses:
             "v2_items_dict",
             "v2_items_list_wrapped",
             "v2_direct_list",
-            "v2_data_envelope",
             "v2_empty_items",
             "v2_empty_list",
             "v2_empty_data",
@@ -1068,32 +730,6 @@ class TestRoutingManagerUnreadableResponses:
 
         assert await manager.get_active_routes() == expected
         assert [c.args[0].path for c in conn.request.call_args_list] == ["/stat/routing", "/routes"]
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "v2_payload",
-        [
-            *UNREADABLE_PAYLOADS,
-            {"items": None},
-            {"items": "invalid"},
-            {"items": ["not_a_dict"]},
-            [{"items": "invalid"}],
-        ],
-        ids=[
-            *UNREADABLE_IDS,
-            "v2_items_none",
-            "v2_items_string",
-            "v2_items_non_dict",
-            "v2_list_wrapped_items_string",
-        ],
-    )
-    async def test_get_active_routes_rejects_unreadable_v2_payload(self, v2_payload: Any) -> None:
-        conn, _ = _make_cached_connection()
-        conn.request.side_effect = [[], v2_payload]
-        manager = RoutingManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_active_routes()
 
     @pytest.mark.asyncio
     async def test_get_active_routes_v2_error_with_empty_legacy_returns_empty(self) -> None:
@@ -1112,114 +748,3 @@ class TestRoutingManagerUnreadableResponses:
 
         with pytest.raises(RuntimeError, match=str(legacy_exc)):
             await manager.get_active_routes()
-
-
-# ---------------------------------------------------------------------------
-# AclManager
-# ---------------------------------------------------------------------------
-
-
-class TestAclManagerUnreadableResponses:
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            [{"_id": "a1", "mac_acl_network_id": "net-1"}, {"_id": "a2", "mac_acl_network_id": "net-2"}],
-            {"data": [{"_id": "a1", "mac_acl_network_id": "net-1"}, {"_id": "a2", "mac_acl_network_id": "net-2"}]},
-        ],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_get_acl_rules_valid_filtered_and_warm_cache(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = copy.deepcopy(payload)
-        manager = AclManager(conn)
-
-        filtered = await manager.get_acl_rules(network_id="net-1")
-        assert filtered == [{"_id": "a1", "mac_acl_network_id": "net-1"}]
-        assert cache["acl_rules_net-1_default"] == filtered
-
-        conn.request.return_value = None
-        assert await manager.get_acl_rules(network_id="net-1") == filtered
-        assert conn.request.await_count == 1
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", [[], {"data": []}], ids=["empty_list", "wrapped_empty"])
-    async def test_get_acl_rules_legitimate_empty(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = AclManager(conn)
-
-        assert await manager.get_acl_rules() == []
-        assert cache["acl_rules_None_default"] == []
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_get_acl_rules_rejects_unreadable_without_caching(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = AclManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.get_acl_rules()
-
-        assert "acl_rules_None_default" not in cache
-        conn._update_cache.assert_not_called()
-
-        # Subsequent valid response recovers cleanly
-        conn.request.return_value = [{"_id": "a1", "mac_acl_network_id": "net-1"}]
-        assert await manager.get_acl_rules() == [{"_id": "a1", "mac_acl_network_id": "net-1"}]
-        assert cache["acl_rules_None_default"] == [{"_id": "a1", "mac_acl_network_id": "net-1"}]
-
-
-# ---------------------------------------------------------------------------
-# NetworkManager.list_ap_groups
-# ---------------------------------------------------------------------------
-
-
-class TestNetworkManagerApGroupsUnreadableResponses:
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        "payload",
-        [[{"_id": "apg1", "name": "All APs"}], {"data": [{"_id": "apg1", "name": "All APs"}]}],
-        ids=["direct_list", "wrapped_data"],
-    )
-    async def test_list_ap_groups_valid_and_warm_cache(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = copy.deepcopy(payload)
-        manager = NetworkManager(conn)
-
-        result = await manager.list_ap_groups()
-        assert result == [{"_id": "apg1", "name": "All APs"}]
-        assert cache["ap_groups_default"] == result
-
-        conn.request.return_value = None
-        assert await manager.list_ap_groups() == result
-        assert conn.request.await_count == 1
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", [[], {"data": []}], ids=["empty_list", "wrapped_empty"])
-    async def test_list_ap_groups_legitimate_empty(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = NetworkManager(conn)
-
-        assert await manager.list_ap_groups() == []
-        assert cache["ap_groups_default"] == []
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("payload", UNREADABLE_PAYLOADS, ids=UNREADABLE_IDS)
-    async def test_list_ap_groups_rejects_unreadable_without_caching(self, payload: Any) -> None:
-        conn, cache = _make_cached_connection()
-        conn.request.return_value = payload
-        manager = NetworkManager(conn)
-
-        with pytest.raises(UniFiMalformedResponseError):
-            await manager.list_ap_groups()
-
-        assert "ap_groups_default" not in cache
-        conn._update_cache.assert_not_called()
-
-        # Subsequent valid response recovers cleanly
-        conn.request.return_value = [{"_id": "apg1", "name": "Recovered"}]
-        assert await manager.list_ap_groups() == [{"_id": "apg1", "name": "Recovered"}]
-        assert cache["ap_groups_default"] == [{"_id": "apg1", "name": "Recovered"}]

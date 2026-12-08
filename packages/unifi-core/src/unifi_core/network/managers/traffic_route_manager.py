@@ -13,7 +13,6 @@ from aiounifi.models.api import ApiRequestV2
 from unifi_core.auth import AuthenticationStatus, session_credentials_remediation
 from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError
 from unifi_core.mac import canonical_mac
-from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.network_manager import NetworkManager
 from unifi_core.network.models.traffic_routes import (
@@ -192,7 +191,13 @@ class TrafficRouteManager:
             api_request = ApiRequestV2(method="get", path="/trafficroutes", data=None)
             response = await self._connection.request(api_request)
 
-            routes = extract_list_response(response, resource="traffic routes")
+            routes = (
+                response.get("data", [])
+                if isinstance(response, dict)
+                else response
+                if isinstance(response, list)
+                else []
+            )
 
             if cache_generation is not None and callable(update_cache_if_current):
                 update_cache_if_current(cache_key, routes, cache_generation)

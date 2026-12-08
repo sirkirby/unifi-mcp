@@ -9,8 +9,8 @@ from typing import Any, Dict, List, Optional
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 
 from unifi_core.exceptions import UniFiNotFoundError
-from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -66,7 +66,7 @@ class RoutingManager:
             api_request = ApiRequest(method="get", path="/rest/routing")
             response = await self._connection.request(api_request)
 
-            routes = extract_list_response(response, resource="routes")
+            routes = _legacy_rows(response, "/rest/routing")
 
             self._connection._update_cache(cache_key, routes)
             return routes
@@ -91,13 +91,14 @@ class RoutingManager:
         routes: List[Dict[str, Any]] = []
         try:
             response = await self._connection.request(ApiRequest(method="get", path="/stat/routing"))
+            # An unreadable legacy reply is not "no routes": it is recorded like
+            # any other legacy failure, so the V2 table still gets its turn.
+            routes = _legacy_rows(response, "/stat/routing")
         except Exception as e:
             legacy_error = e
             # This endpoint may not exist on all controllers
             if "404" in str(e) or "Not Found" in str(e):
                 logger.debug("Active routes endpoint /stat/routing not available on this controller")
-        else:
-            routes = extract_list_response(response, resource="active routes")
         if routes:
             return routes
 
@@ -111,18 +112,11 @@ class RoutingManager:
             return routes
         # The table arrives as {"items": [...], "truncated": ...}; the
         # connection layer can hand that object back wrapped in a list.
-        if (
-            isinstance(response, list)
-            and len(response) == 1
-            and isinstance(response[0], dict)
-            and "items" in response[0]
-        ):
-            response = response[0]
-        if isinstance(response, dict) and "items" in response:
-            items = extract_list_response({"data": response["items"]}, resource="active routes")
-        else:
-            items = extract_list_response(response, resource="active routes")
-        return [_legacy_active_route(item) for item in items]
+        if isinstance(response, list) and len(response) == 1 and isinstance(response[0], dict):
+            if "items" in response[0]:
+                response = response[0]
+        items = response.get("items", []) if isinstance(response, dict) else response
+        return [_legacy_active_route(item) for item in items or [] if isinstance(item, dict)]
 
     async def get_route_details(self, route_id: str) -> Dict[str, Any]:
         """Get details for a specific route by ID.

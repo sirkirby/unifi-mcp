@@ -7,8 +7,8 @@ from aiounifi.models.device import Device
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import looks_like_mac, mac_equal, normalize_mac
-from unifi_core.network.managers._responses import extract_list_response
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.models.devices import (
     OUTDOOR_MODES,
     antenna_change,
@@ -449,7 +449,7 @@ class DeviceManager:
                 data={"within": within_hours},
             )
             response = await self._connection.request(api_request)
-            result = extract_list_response(response, resource="rogue APs")
+            result = _legacy_rows(response, "/stat/rogueap")
             self._connection._update_cache(cache_key, result, timeout=300)
             return result
         except Exception as e:
@@ -500,7 +500,7 @@ class DeviceManager:
                 path=f"/stat/spectrum-scan/{object_id(ap_mac, 'AP MAC')}",
             )
             response = await self._connection.request(api_request)
-            result = extract_list_response(response, resource="RF scan results")
+            result = _legacy_rows(response, "/stat/spectrum-scan/{mac}")
             self._connection._update_cache(cache_key, result, timeout=60)
             return result
         except Exception as e:
@@ -524,7 +524,7 @@ class DeviceManager:
                 path="/stat/current-channel",
             )
             response = await self._connection.request(api_request)
-            result = extract_list_response(response, resource="available channels")
+            result = _legacy_rows(response, "/stat/current-channel")
             self._connection._update_cache(cache_key, result, timeout=3600)
             return result
         except Exception as e:
