@@ -295,6 +295,8 @@ def get_tool_index(
                 **({"title": t["title"]} if t.get("title") else {}),
                 "description": t.get("description", ""),
                 "auth_method": t.get("auth_method", "local_only"),
+                **({"risk": t["risk"]} if t.get("risk") else {}),
+                **({"destructive_gate": t["destructive_gate"]} if t.get("destructive_gate") else {}),
             }
             for t in all_tools
         ]

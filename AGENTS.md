@@ -235,7 +235,7 @@ All tools MUST remain visible and discoverable regardless of policy gates. Autho
 - `erases_data`: any confirmed call destroys data (formatting, wiping or replacing a disk's contents). Also needs the destructive gate, which is off unless `UNIFI_POLICY_<SERVER>_DESTRUCTIVE` or `UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE` is true. No global level, no `UNIFI_PERMISSIONS_` fallback; action gates never enable it.
 - `reachability`: a wrong call can cut a device off from the controller. Core MUST refuse every unsafe target it can detect, and the preview MUST carry a `reachability` block (current and new management address, checks passed, warning, recovery path).
 - `none`: everything else. Declare it explicitly.
-- Both risk classes require `destructiveHint=True`, a `confirm` parameter and a non-read action; registration refuses them otherwise. Bypass mode never confirms them, a `preview_token` is always required, and `*_batch` refuses them.
+- Any declared class, `none` included, needs a `create`, `update` or `delete` action; registration refuses anything else. Both risk classes also require `destructiveHint=True` and a `confirm` parameter. Bypass mode never confirms them, a `preview_token` is always required, and `*_batch` refuses them.
 - Each server's `RISK_CLASSES` map in `categories.py` MUST list every create, update or delete tool with its class, and the manifest MUST agree with it. Add or change a class only as a reviewed edit to that map.
 - Never ship a write tool before it is classified. Never defer classification to a follow-up.
 - A description that says the tool erases or wipes data, or can leave a device unreachable, MUST declare the matching class.

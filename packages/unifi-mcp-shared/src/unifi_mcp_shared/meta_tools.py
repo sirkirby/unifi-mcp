@@ -454,11 +454,19 @@ def register_meta_tools(
         previous_job_id: str | None = None
 
         for i, op in enumerate(operations):
+            if not isinstance(op, dict):
+                errors.append({"index": i, "error": "Each operation must be an object with a 'tool' field"})
+                continue
             tool = op.get("tool")
             arguments = op.get("arguments", {})
 
-            if not tool:
+            if tool is None or tool == "":
                 errors.append({"index": i, "error": "Missing 'tool' field"})
+                continue
+            # Checked before any lookup: a list or dict here would raise outside
+            # the per-operation handling and abort jobs already started.
+            if not isinstance(tool, str):
+                errors.append({"index": i, "error": "'tool' must be a tool name string"})
                 continue
             risk = forced_preview_risk(tool)
             if risk is not None:

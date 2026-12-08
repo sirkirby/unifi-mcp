@@ -45,13 +45,15 @@ def risk_classification_problems(
     tools = mutating_tools(manifest_tools)
     problems: list[str] = []
     for name in sorted(tools):
-        declared = tools[name].get("risk") or RISK_NONE
+        declared = tools[name].get("risk")
         reviewed = risk_classes.get(name)
+        if not declared:
+            problems.append(f"{name} can change state but declares no risk class at registration; add risk=...")
         if reviewed is None:
             problems.append(f"{name} can change state but has no RISK_CLASSES entry")
         elif reviewed not in RISK_CLASSES:
             problems.append(f"{name} is classified {reviewed!r}; use one of {sorted(RISK_CLASSES)}")
-        elif declared != reviewed:
+        elif declared and declared != reviewed:
             problems.append(f"{name} registers risk={declared!r} but RISK_CLASSES says {reviewed!r}")
     for name in sorted(set(risk_classes) - set(tools)):
         problems.append(f"{name} is in RISK_CLASSES but is not a create, update or delete tool in the manifest")

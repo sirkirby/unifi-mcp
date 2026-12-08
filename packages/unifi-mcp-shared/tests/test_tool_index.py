@@ -132,6 +132,28 @@ class TestGetToolIndex:
         result = get_tool_index(registration_mode=mode, manifest_path=manifest_path, include_schemas=include_schemas)
         assert result["tools"][0]["auth_method"] == requirement
 
+    @pytest.mark.parametrize("mode", ["eager", "lazy", "meta_only"])
+    @pytest.mark.parametrize("include_schemas", [False, True])
+    def test_risk_and_destructive_gate_survive_all_registration_modes(self, tmp_path, mode, include_schemas):
+        gate = ["UNIFI_POLICY_DRIVE_STORAGE_DESTRUCTIVE", "UNIFI_POLICY_DRIVE_DESTRUCTIVE"]
+        register_tool(
+            name="erasing_tool",
+            description="test",
+            permission_category="storage",
+            permission_action="create",
+            risk="erases_data",
+            destructive_gate=gate,
+        )
+        register_tool(name="plain_tool", description="test", permission_action="update", risk="none")
+        manifest_path = tmp_path / "tools_manifest.json"
+        manifest_path.write_text(json.dumps({"tools": [meta.to_dict() for meta in TOOL_REGISTRY.values()]}))
+        result = get_tool_index(registration_mode=mode, manifest_path=manifest_path, include_schemas=include_schemas)
+        tools = {tool["name"]: tool for tool in result["tools"]}
+        assert tools["erasing_tool"]["risk"] == "erases_data"
+        assert tools["erasing_tool"]["destructive_gate"] == gate
+        assert tools["plain_tool"]["risk"] == "none"
+        assert "destructive_gate" not in tools["plain_tool"]
+
     def test_returns_registered_tools(self):
         register_tool(name="tool_a", description="Tool A")
         register_tool(name="tool_b", description="Tool B")

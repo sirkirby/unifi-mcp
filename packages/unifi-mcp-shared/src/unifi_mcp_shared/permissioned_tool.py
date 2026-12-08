@@ -37,6 +37,7 @@ from unifi_mcp_shared.preview_token import (
     takes_preview_token,
 )
 from unifi_mcp_shared.tool_gate import (
+    MUTATING_ACTIONS,
     GateProvider,
     admission_tool_decorator,
     gating_tool_decorator,
@@ -108,9 +109,12 @@ def validate_risk_declaration(
 ) -> str | None:
     """Refuse a risk class the tool cannot honor. Returns the risk, or None when none is declared.
 
-    ``erases_data`` and ``reachability`` force a preview before every confirmed
-    call, so the tool must mutate, take ``confirm`` and be annotated
-    ``destructiveHint=True``.
+    Risk classes describe write tools, so any declared class, ``none``
+    included, needs a ``create``, ``update`` or ``delete`` permission_action.
+    Anything else (a typo such as ``udpate``) would be scheduled as a read and
+    skip exclusive write scheduling. ``erases_data`` and ``reachability`` also
+    force a preview before every confirmed call, so the tool must take
+    ``confirm`` and be annotated ``destructiveHint=True``.
 
     Raises:
         ValueError: If the risk class is unknown or the tool lacks what it requires.
@@ -119,11 +123,17 @@ def validate_risk_declaration(
         return None
     if risk not in RISK_CLASSES:
         raise ValueError(f"Tool {tool_name!r} declares unknown risk {risk!r}; use one of {sorted(RISK_CLASSES)}")
+    is_write = isinstance(action, str) and action.lower() in MUTATING_ACTIONS
     if risk == RISK_NONE:
+        if not is_write:
+            raise ValueError(
+                f"Tool {tool_name!r} declares risk={risk!r}, so it must declare a create, update or delete "
+                f"permission_action (got {action!r})"
+            )
         return risk
     problems = []
-    if not isinstance(action, str) or action.lower() == "read":
-        problems.append("declare a create, update or delete permission_action")
+    if not is_write:
+        problems.append(f"declare a create, update or delete permission_action (got {action!r})")
     if "confirm" not in parameter_names:
         problems.append("take a confirm parameter")
     if (annotations or {}).get("destructiveHint") is not True:

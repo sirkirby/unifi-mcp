@@ -140,6 +140,22 @@ def test_risk_class_on_a_read_only_tool_is_refused(tmp_path):
             return {"success": True}
 
 
+@pytest.mark.parametrize("risk", ["none", "erases_data", "reachability"])
+@pytest.mark.parametrize("action", ["udpate", "Read", "execute"])
+def test_risk_class_needs_a_write_action(tmp_path, risk, action):
+    # A typo'd action would otherwise be scheduled as a read and skip exclusive writes.
+    harness = Harness(tmp_path, ["t"])
+    with pytest.raises(ValueError, match="create, update or delete permission_action"):
+        harness.add("t", risk=risk, action=action)
+
+
+@pytest.mark.parametrize("action", ["create", "UPDATE", "delete"])
+def test_risk_none_registers_on_any_write_action(tmp_path, action):
+    harness = Harness(tmp_path, ["t"])
+    harness.add("t", risk="none", action=action, annotations=NOT_DESTRUCTIVE)
+    assert harness.index["t"]["risk"] == "none"
+
+
 def test_unknown_risk_class_is_refused(tmp_path):
     harness = Harness(tmp_path, ["t"])
     with pytest.raises(ValueError, match="unknown risk"):
@@ -285,7 +301,7 @@ TOOLS = [
     {"name": "list_pools", "permission_action": "read", "description": "List pools"},
     {"name": "create_pool", "permission_action": "create", "risk": "erases_data", "description": "Erases the disk."},
     {"name": "set_ip", "permission_action": "update", "risk": "reachability", "description": "May be unreachable."},
-    {"name": "rename", "permission_action": "update", "description": "Rename a pool."},
+    {"name": "rename", "permission_action": "update", "risk": "none", "description": "Rename a pool."},
 ]
 REVIEWED = {"create_pool": "erases_data", "set_ip": "reachability", "rename": "none"}
 
@@ -312,6 +328,21 @@ def test_registration_and_map_must_agree():
     reviewed = {**REVIEWED, "rename": "reachability"}
     assert risk_classification_problems(TOOLS, reviewed) == [
         "rename registers risk='none' but RISK_CLASSES says 'reachability'"
+    ]
+
+
+def test_a_write_tool_must_declare_its_class_at_registration():
+    # A missing risk kwarg is not read as "none": the classification has to be explicit.
+    tools = [{**t, "risk": None} if t["name"] == "rename" else t for t in TOOLS]
+    assert risk_classification_problems(tools, REVIEWED) == [
+        "rename can change state but declares no risk class at registration; add risk=..."
+    ]
+
+
+def test_registration_and_map_must_agree_on_an_explicit_class():
+    tools = [{**t, "risk": "reachability"} if t["name"] == "rename" else t for t in TOOLS]
+    assert risk_classification_problems(tools, REVIEWED) == [
+        "rename registers risk='reachability' but RISK_CLASSES says 'none'"
     ]
 
 
@@ -386,3 +417,45 @@ async def test_batch_refuses_a_risky_tool_before_starting_a_job(monkeypatch, ris
     assert "cannot run in a batch" in result["errors"][0]["error"]
     assert "drive_execute" in result["errors"][0]["error"]
     assert start.await_count == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("operation", "error"),
+    [
+        ({"tool": ["drive_plain"]}, "'tool' must be a tool name string"),
+        ({"tool": {"name": "drive_plain"}}, "'tool' must be a tool name string"),
+        ({"tool": 7}, "'tool' must be a tool name string"),
+        ({"arguments": {}}, "Missing 'tool' field"),
+        ("drive_plain", "Each operation must be an object"),
+    ],
+)
+async def test_batch_reports_a_malformed_operation_by_index(monkeypatch, operation, error):
+    monkeypatch.setitem(
+        TOOL_REGISTRY, "drive_plain", ToolMetadata(name="drive_plain", description="d", input_schema={}, risk="none")
+    )
+    registered = {}
+
+    def decorator(**kwargs):
+        def wrap(func):
+            registered[kwargs["name"]] = func
+            return func
+
+        return wrap
+
+    start = AsyncMock(return_value={"jobId": "job-1"})
+    register_meta_tools(
+        server=Mock(),
+        tool_decorator=decorator,
+        tool_index_handler=AsyncMock(),
+        start_async_tool=start,
+        get_job_status=AsyncMock(),
+        register_tool=Mock(),
+        prefix="drive",
+    )
+    result = await registered["drive_batch"]([{"tool": "drive_plain"}, operation, {"tool": "drive_plain"}])
+    assert [job["index"] for job in result["jobs"]] == [0, 2]
+    assert len(result["errors"]) == 1
+    assert result["errors"][0]["index"] == 1
+    assert error in result["errors"][0]["error"]
+    assert start.await_count == 2
