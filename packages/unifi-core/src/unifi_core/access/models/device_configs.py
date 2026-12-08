@@ -220,9 +220,7 @@ def validate_config_updates(
     if not updates:
         return False, "No config updates supplied."
 
-    writable = sorted(
-        k for k, e in current_by_key.items() if unwritable_config_reason(k, (e or {}).get("tag")) is None
-    )
+    writable = sorted(k for k, e in current_by_key.items() if unwritable_config_reason(k, (e or {}).get("tag")) is None)
 
     unknown = [k for k in updates if k not in current_by_key]
     if unknown:

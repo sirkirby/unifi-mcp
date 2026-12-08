@@ -13,6 +13,7 @@ from unifi_core.exceptions import (
     UniFiMalformedResponseError,
     UniFiNotFoundError,
     UniFiOperationError,
+    UniFiValidationError,
 )
 from unifi_core.mac import canonical_mac, looks_like_mac, mac_equal, normalize_mac
 from unifi_core.network.managers.connection_manager import (
@@ -21,6 +22,7 @@ from unifi_core.network.managers.connection_manager import (
     controller_error_code,
     response_status,
 )
+from unifi_core.network.operator_path import connection_source_address, parse_address
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import settle_readback
 
@@ -403,14 +405,39 @@ class ClientManager:
             return None
         return response[0]
 
-    async def block_client(self, client_mac: str) -> bool:
-        """Block a client by MAC address.
+    async def check_block_client(self, client_mac: str) -> None:
+        """Refuse blocking the client this server connects to the controller from.
+
+        The client's address (``ip``, else ``last_ip``) is compared with the
+        local address this host routes to the controller from
+        (:func:`connection_source_address`). Behind NAT or a tunnel the two can
+        differ, and then nothing is refused.
 
         Raises:
             UniFiNotFoundError: If the client does not exist.
+            UniFiValidationError: The client is this server's own host.
+        """
+        client = await self.get_client_details(normalize_mac(client_mac) or client_mac, existence_only=True)
+        raw = client if isinstance(client, dict) else getattr(client, "raw", None)
+        raw = raw if isinstance(raw, dict) else {}
+        address = parse_address(raw.get("ip") or raw.get("last_ip"))
+        if address is not None and address == await connection_source_address(self._connection):
+            raise UniFiValidationError(
+                f"Refusing to block this client: its address {address} is the one this server uses to reach the "
+                "controller, so blocking it would cut this server off."
+            )
+
+    async def block_client(self, client_mac: str) -> bool:
+        """Block a client by MAC address.
+
+        Refuses the client this server connects from (:meth:`check_block_client`).
+
+        Raises:
+            UniFiNotFoundError: If the client does not exist.
+            UniFiValidationError: The client is this server's own host.
         """
         client_mac = normalize_mac(client_mac) or client_mac
-        await self.get_client_details(client_mac, existence_only=True)  # raises on miss
+        await self.check_block_client(client_mac)  # raises on miss
         try:
             # Construct ApiRequest
             api_request = ApiRequest(

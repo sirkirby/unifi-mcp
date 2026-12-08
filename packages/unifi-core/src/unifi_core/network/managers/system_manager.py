@@ -27,6 +27,7 @@ from unifi_core.network.models.mdns import (
     mdns_to_controller_update,
     validate_mdns_service_selection,
 )
+from unifi_core.network.models.system import autobackup_prune_refusal
 from unifi_core.network.models.threat_management import (
     ThreatManagementSettings,
     ThreatManagementValidationError,
@@ -34,7 +35,6 @@ from unifi_core.network.models.threat_management import (
     threat_management_from_controller,
     threat_management_to_controller_update,
 )
-from unifi_core.network.models.system import autobackup_prune_refusal
 from unifi_core.network.models.threat_posture import ThreatPosture, threat_posture_from_controller
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.policy_gate import PolicyGateChecker
