@@ -471,7 +471,7 @@ class Fixtures:
             before = state()
             self.check(run("set-env", {rejected: "FAKE-rejected"}).returncode != 0, "NAS refuses shared console input")
             self.check(state() == before, "NAS rejected input changes nothing")
-        for bad_ssl in ("ture", "on", "1"):
+        for bad_ssl in ("ture", "on", "off"):
             before = state()
             result = run("set-env", {"UNIFI_DRIVE_VERIFY_SSL": bad_ssl})
             self.check(result.returncode != 0, f"NAS refuses UNIFI_DRIVE_VERIFY_SSL={bad_ssl}")
@@ -987,7 +987,7 @@ class Fixtures:
                 "innerspace refuses a non-boolean switch",
             )
             self.check(state() == before, "innerspace refused switch changes nothing")
-            for bad_ssl in ("ture", "on", "1"):
+            for bad_ssl in ("ture", "on", "off"):
                 before = state()
                 result = run("set-env", {"UNIFI_INNERSPACE_VERIFY_SSL": bad_ssl})
                 self.check(result.returncode != 0, f"innerspace refuses UNIFI_INNERSPACE_VERIFY_SSL={bad_ssl}")
@@ -2716,7 +2716,7 @@ class Fixtures:
             {base: [sample_value]},
             {f"UNIFI_{product.upper()}_VERIFY_SSL": "ture"},
             {f"UNIFI_{product.upper()}_VERIFY_SSL": "on"},
-            {f"UNIFI_{product.upper()}_VERIFY_SSL": "1"},
+            {f"UNIFI_{product.upper()}_VERIFY_SSL": "off"},
         ):
             invoke(patch, 1)
             self.check(path.read_bytes() == before, "invalid key/provider/type preserved prior configuration")
@@ -2725,6 +2725,10 @@ class Fixtures:
         self.check(get_env(load())[verify_key] == "true", "verify_ssl strips whitespace and normalizes true")
         invoke({verify_key: " FALSE "})
         self.check(get_env(load())[verify_key] == "false", "verify_ssl strips whitespace and normalizes false")
+        invoke({verify_key: "1"})
+        self.check(get_env(load())[verify_key] == "true", "verify_ssl accepts the server's 1 and saves true")
+        invoke({verify_key: "no"})
+        self.check(get_env(load())[verify_key] == "false", "verify_ssl accepts the server's no and saves false")
         invoke({verify_key: None})
         seed()
         # Missing uvx, then missing client: PATH contains no real executable.

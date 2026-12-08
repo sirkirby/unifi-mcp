@@ -240,6 +240,8 @@ FIRST_SETUP_DEFAULTS = {
     "DRIVE": {**dict.fromkeys(DRIVE_SERVER_GATES, "false"), DRIVE_PERMISSION_MODE: "confirm"},
 }
 VERIFY_SSL_KEY = re.compile(r"UNIFI_(?:[A-Z][A-Z0-9_]*_)?VERIFY_SSL")
+VERIFY_SSL_TRUE = ("true", "1", "yes")
+VERIFY_SSL_FALSE = ("false", "0", "no")
 
 
 def validate_product_keys(settings, product):
@@ -280,14 +282,18 @@ def merge_env(existing, patch, product, inherited=None):
             merged[key] = value
     # The result, not the saved file: a patch can replace or delete a bad saved value.
     validate_product_keys(merged, product)
-    # Servers parse Verify SSL without stripping and treat unrecognized values as off, so a typo
-    # or padded value would silently turn certificate verification off.
+    # Accept what the servers accept and save it as true or false. A typo is refused here, at setup,
+    # rather than when the server next starts and refuses it. An empty value is left alone: servers
+    # read it as unset. A blank one is not empty, and a server refuses it.
     for key in sorted(merged):
-        if VERIFY_SSL_KEY.fullmatch(key):
+        if VERIFY_SSL_KEY.fullmatch(key) and merged[key] != "":
             normalized = merged[key].strip().lower()
-            if normalized not in ("true", "false"):
+            if normalized in VERIFY_SSL_TRUE:
+                merged[key] = "true"
+            elif normalized in VERIFY_SSL_FALSE:
+                merged[key] = "false"
+            else:
                 refuse(f"{key} takes true or false; settings unchanged.")
-            merged[key] = normalized
     effective = dict(os.environ if inherited is None else inherited)
     effective.update(merged)
     # Match resolve_env: only the first non-empty level is resolved. Isolated products check their

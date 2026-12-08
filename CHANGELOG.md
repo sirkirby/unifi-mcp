@@ -14,7 +14,7 @@ existing install.
 ## 2026-12-06 — unifi-network 1.17.4, unifi-protect 1.8.5, unifi-access 1.5.6, unifi-sitemanager 1.1.5, unifi-drive 1.1.3, unifi-innerspace 1.0.1
 
 - `unifi-drive`: a first Codex or OpenClaw setup now saves the create, update and delete write gates as `false` and the permission mode as `confirm` unless the run sets them, matching Claude Code and InnerSpace. Existing `drive.env` files are unchanged; see the [plugin upgrade guide](docs/plugin-upgrade.md) if you ran a login-only Drive setup before this release.
-- Setup now strips whitespace around `UNIFI_VERIFY_SSL` and `UNIFI_*_VERIFY_SSL`, normalizes `true` and `false` to lowercase, and refuses unrecognized values (such as typos, `on`, `1` or `yes`) without changing your settings instead of saving a value that silently turns certificate verification off.
+- Setup now checks `UNIFI_VERIFY_SSL` and `UNIFI_*_VERIFY_SSL`: it accepts the values the servers accept (`true`, `1`, `yes`, `false`, `0`, `no`, in any case and with surrounding spaces) and saves them as `true` or `false`, and it refuses anything else (such as a typo, `on` or `off`) without changing your settings, instead of saving a value that silently turns certificate verification off.
 
 ## 2026-12-02 — unifi-innerspace 1.0.0
 

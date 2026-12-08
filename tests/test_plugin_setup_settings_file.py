@@ -730,10 +730,9 @@ def test_innerspace_setup_takes_true_or_false_for_each_switch(key: str, value: s
         module.merge_env({}, {key: value}, "INNERSPACE", inherited={})
 
 
-# The server reads Verify SSL without stripping and treats unrecognized values as off, so a typo
-# or non-boolean turns certificate checking off. Setup strips whitespace, normalizes to lowercase
-# true/false, and refuses anything else.
-@pytest.mark.parametrize("value", ["ture", "yes", "1", "on", "off", "verify", "", "   "])
+# Setup accepts the Verify SSL values the servers accept (true, 1, yes and false, 0, no, in any case
+# and padding), saves them as true or false, and refuses anything else before a server would.
+@pytest.mark.parametrize("value", ["ture", "on", "off", "verify", "   "])
 def test_innerspace_setup_refuses_a_verify_ssl_value_other_than_true_or_false(value: str) -> None:
     module = load_setup_config("network")
     key = "UNIFI_INNERSPACE_VERIFY_SSL"
@@ -753,6 +752,10 @@ def test_innerspace_setup_refuses_a_verify_ssl_value_other_than_true_or_false(va
         (" true ", "true"),
         ("true ", "true"),
         (" FALSE ", "false"),
+        ("1", "true"),
+        (" YES ", "true"),
+        ("0", "false"),
+        ("no", "false"),
     ],
 )
 def test_innerspace_setup_normalizes_verify_ssl_value(value: str, expected: str) -> None:
@@ -1164,7 +1167,7 @@ def _run_bundled(module, client, product: str, patch: dict) -> dict:
 
 
 @pytest.mark.parametrize("product", CONSOLE_PRODUCTS)
-@pytest.mark.parametrize("bad_value", ["ture", "on", "1", "yes", "off", "", "   "])
+@pytest.mark.parametrize("bad_value", ["ture", "on", "off", "   "])
 def test_console_setup_refuses_invalid_verify_ssl_and_leaves_file_untouched(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, product: str, bad_value: str
 ) -> None:
@@ -1186,7 +1189,16 @@ def test_console_setup_refuses_invalid_verify_ssl_and_leaves_file_untouched(
 @pytest.mark.parametrize("product", CONSOLE_PRODUCTS)
 @pytest.mark.parametrize(
     ("raw_value", "expected"),
-    [(" true ", "true"), (" FALSE ", "false"), ("\tTRUE\t", "true"), ("False", "false")],
+    [
+        (" true ", "true"),
+        (" FALSE ", "false"),
+        ("\tTRUE\t", "true"),
+        ("False", "false"),
+        (" 1 ", "true"),
+        ("yes", "true"),
+        ("0", "false"),
+        (" No ", "false"),
+    ],
 )
 def test_console_setup_strips_and_normalizes_verify_ssl(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, product: str, raw_value: str, expected: str
@@ -1202,13 +1214,37 @@ def test_console_setup_strips_and_normalizes_verify_ssl(
     assert f'{key}="{expected}"' in module.settings_path(product).read_text(encoding="utf-8")
 
 
+# A settings file saved before setup checked Verify SSL may hold any value the server reads, such
+# as 1 or yes. An unrelated rerun must not be refused for it: the value is normalized and kept.
+@pytest.mark.parametrize("product", CONSOLE_PRODUCTS)
+@pytest.mark.parametrize(("saved_value", "expected"), [("1", "true"), ("yes", "true"), ("0", "false"), ("NO", "false")])
+def test_console_setup_rerun_keeps_a_saved_verify_ssl_the_server_accepts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, product: str, saved_value: str, expected: str
+) -> None:
+    module = load_setup_config(product.lower())
+    client = _bundled_client(module, tmp_path, monkeypatch, "openclaw")
+    monkeypatch.setattr(module.shutil, "which", lambda name, path=None: "/usr/bin/" + name)
+    key = f"UNIFI_{product}_VERIFY_SSL"
+    login = {f"UNIFI_{product}_HOST": "192.0.2.10", f"UNIFI_{product}_USERNAME": "fixture-user"}
+    _run_bundled(module, client, product, login)
+    path = module.settings_path(product)
+    old = module.read_settings(path)
+    module.write_private(path, module.settings_text({**old, key: saved_value}, "unifi-" + product.lower()).encode())
+
+    saved = _run_bundled(module, client, product, {f"UNIFI_{product}_PORT": "8443"})
+    assert saved[key] == expected
+    assert saved[f"UNIFI_{product}_PORT"] == "8443"
+
+
 @pytest.mark.parametrize("product", ["NETWORK", "PROTECT", "ACCESS", "DRIVE"])
 def test_shared_verify_ssl_is_validated_and_normalized(product: str) -> None:
     module = load_setup_config(product.lower())
-    for bad_value in ("ture", "on", "1", "yes", "off"):
+    for bad_value in ("ture", "on", "off"):
         with pytest.raises(module.SetupError) as refused:
             module.merge_env({}, {"UNIFI_VERIFY_SSL": bad_value}, product, inherited={})
         assert str(refused.value) == "UNIFI_VERIFY_SSL takes true or false; settings unchanged."
+    assert module.merge_env({}, {"UNIFI_VERIFY_SSL": "1"}, product, inherited={}) == {"UNIFI_VERIFY_SSL": "true"}
+    assert module.merge_env({}, {"UNIFI_VERIFY_SSL": "no"}, product, inherited={}) == {"UNIFI_VERIFY_SSL": "false"}
     assert module.merge_env({}, {"UNIFI_VERIFY_SSL": " true "}, product, inherited={}) == {"UNIFI_VERIFY_SSL": "true"}
     assert module.merge_env({}, {"UNIFI_VERIFY_SSL": " FALSE "}, product, inherited={}) == {"UNIFI_VERIFY_SSL": "false"}
     assert module.merge_env({"UNIFI_VERIFY_SSL": "ture"}, {"UNIFI_VERIFY_SSL": None}, product, inherited={}) == {}

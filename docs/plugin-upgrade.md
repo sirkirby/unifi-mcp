@@ -28,13 +28,14 @@ six bundles. Server pins are unchanged.
     UNIFI_POLICY_DRIVE_DELETE=false
   ```
 
-- **Strict `VERIFY_SSL` validation:** setup now trims surrounding whitespace on
-  `UNIFI_VERIFY_SSL` and `UNIFI_*_VERIFY_SSL`, normalizes `true` and `false` to
-  lowercase, and refuses any other value (such as typos, `on`, `1` or `yes`)
-  without modifying the settings file. Previously, an unvalidated typo or padded
-  value could silently turn certificate verification off. If an existing
-  settings file holds an unrecognized `VERIFY_SSL` value, rerun setup with
-  `true` or `false` (or a `null` deletion via `--input-json`) to repair it.
+- **Strict `VERIFY_SSL` validation:** setup now checks `UNIFI_VERIFY_SSL` and
+  `UNIFI_*_VERIFY_SSL`. It accepts the values the servers accept (`true`, `1`,
+  `yes`, `false`, `0`, `no`, in any case and with surrounding spaces), saves
+  them as `true` or `false`, and refuses anything else (such as a typo, `on` or
+  `off`) without modifying the settings file. Previously, an unchecked typo or
+  padded value could silently turn certificate verification off. If an existing
+  settings file holds a value setup refuses, rerun setup with `true` or `false`
+  (or a `null` deletion via `--input-json`) to repair it.
 
 Update these plugins using the ordinary client update steps; existing users who
 already have valid settings need no setup rerun unless they want to disable
