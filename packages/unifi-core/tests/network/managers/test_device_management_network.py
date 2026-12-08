@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from aiounifi.errors import ResponseError
 from pydantic import ValidationError
-from unifi_core.exceptions import UniFiValidationError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
 from unifi_core.network.managers.device_manager import DeviceManager
 from unifi_core.network.models._actions import SetDeviceManagementNetworkInput
 from unifi_core.network.models.devices import management_network_change
@@ -113,7 +113,7 @@ async def test_preview_requires_a_session_before_reading_device_state():
 @pytest.mark.parametrize("response", [None, {}, [None]])
 async def test_preview_rejects_malformed_network_inventory(response):
     manager, _ = manager_with(raw_device(), network_response=response)
-    with pytest.raises(RuntimeError, match="invalid network list"):
+    with pytest.raises(UniFiMalformedResponseError, match="invalid network list"):
         await manager.preview_device_management_network(MAC, "management")
 
 

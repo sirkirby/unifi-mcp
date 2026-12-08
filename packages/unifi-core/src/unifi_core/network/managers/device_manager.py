@@ -685,7 +685,7 @@ class DeviceManager:
         response = await self._connection.request(ApiRequest(method="get", path="/rest/networkconf"))
         networks = response.get("data") if isinstance(response, dict) else response
         if not isinstance(networks, list) or not all(isinstance(item, dict) for item in networks):
-            raise RuntimeError("Controller returned an invalid network list response")
+            raise UniFiMalformedResponseError("Controller returned an invalid network list response")
         try:
             change = management_network_change(device.raw, networks, network_id)
         except ValueError as exc:
