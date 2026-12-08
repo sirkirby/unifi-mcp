@@ -46,7 +46,15 @@ from unifi_mcp_shared.tool_gate import (
 from unifi_mcp_shared.tool_index import normalize_tool_annotations
 
 # Registration kwargs this package understands and FastMCP does not.
-_PROJECT_TOOL_KWARGS = ("permission_category", "permission_action", "risk", "auth", "input_schema", "output_schema")
+_PROJECT_TOOL_KWARGS = (
+    "permission_category",
+    "permission_action",
+    "risk",
+    "destructive_inputs",
+    "auth",
+    "input_schema",
+    "output_schema",
+)
 
 # Tools that accept ``preview_token`` in this process, for StrictKwargFastMCP.
 _preview_token_tools: set[str] = set()
@@ -98,6 +106,30 @@ def require_policy_check_for_mutating_tool(
             "permission_category and permission_action"
         )
     return False
+
+
+def validate_destructive_inputs(tool_name: str, destructive_inputs: Any, risk: str | None) -> bool:
+    """Refuse ``destructive_inputs`` where it cannot mean anything. Returns the flag.
+
+    ``destructive_inputs=True`` marks a routine (``risk="none"``) write tool whose
+    core refuses some inputs unless the category's destructive gate is open, such
+    as a retention change that would prune backups. The tool itself is never
+    gated; the flag only makes the gate's variables valid at startup and lists
+    them on the tool's index entry. An ``erases_data`` tool already carries the
+    gate, and a ``reachability`` tool does not use it.
+
+    Raises:
+        ValueError: If the flag is not a bool or the tool does not declare ``risk="none"``.
+    """
+    if destructive_inputs is None or destructive_inputs is False:
+        return False
+    if destructive_inputs is not True:
+        raise ValueError(f"Tool {tool_name!r} declares destructive_inputs={destructive_inputs!r}; use True or omit it")
+    if risk != RISK_NONE:
+        raise ValueError(
+            f"Tool {tool_name!r} declares destructive_inputs=True, so it must declare risk={RISK_NONE!r} (got {risk!r})"
+        )
+    return True
 
 
 def validate_risk_declaration(
@@ -305,6 +337,7 @@ def create_permissioned_tool(
         category = d_kwargs.pop("permission_category", None)
         action = d_kwargs.pop("permission_action", None)
         risk = d_kwargs.pop("risk", None)
+        destructive_inputs = d_kwargs.pop("destructive_inputs", None)
         auth_method = d_kwargs.pop("auth", None)
 
         # Default to local_only when auth is not specified (backward compatible)
@@ -337,6 +370,7 @@ def create_permissioned_tool(
             # Fast path: read-only tool with no permission declared, just register.
             if not require_policy_check_for_mutating_tool(str(tool_name), category, action, annotations):
                 validate_risk_declaration(str(tool_name), risk, None, annotations, ())
+                validate_destructive_inputs(str(tool_name), destructive_inputs, risk)
                 register_tool_fn(
                     name=tool_name,
                     title=title,
@@ -357,6 +391,7 @@ def create_permissioned_tool(
 
             func_sig = inspect.signature(func)
             validate_risk_declaration(str(tool_name), risk, action, annotations, func_sig.parameters)
+            gated_inputs = validate_destructive_inputs(str(tool_name), destructive_inputs, risk)
             forced_preview = risk in FORCED_PREVIEW_RISKS
             erases_data = risk == RISK_ERASES_DATA
             uses_preview_token = forced_preview or (
@@ -368,7 +403,7 @@ def create_permissioned_tool(
             risk_metadata: dict[str, Any] = {}
             if risk is not None:
                 risk_metadata["risk"] = risk
-            if erases_data:
+            if erases_data or gated_inputs:
                 risk_metadata["destructive_gate"] = policy_gate_checker.destructive_env_var_names(category)
 
             def allowed() -> bool:

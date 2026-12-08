@@ -459,3 +459,92 @@ async def test_batch_reports_a_malformed_operation_by_index(monkeypatch, operati
     assert result["errors"][0]["index"] == 1
     assert error in result["errors"][0]["error"]
     assert start.await_count == 2
+
+
+# --- Routine tools whose dangerous inputs need the destructive gate ---------------------
+
+
+def _add_gated_inputs(harness: Harness, name: str, **kwargs) -> None:
+    @harness.tool(
+        name=name,
+        description="d",
+        permission_category="storage",
+        permission_action="update",
+        annotations=NOT_DESTRUCTIVE,
+        **kwargs,
+    )
+    async def run(slot: int, confirm: bool = False):
+        if not confirm:
+            return {"success": True, "requires_confirmation": True, "preview": {"slot": slot}, "message": "m"}
+        harness.executed.append(name)
+        return {"success": True, "data": {"slot": slot}}
+
+
+def test_destructive_inputs_lists_the_gate_without_changing_the_class(tmp_path):
+    harness = Harness(tmp_path, ["retention"])
+    _add_gated_inputs(harness, "retention", risk="none", destructive_inputs=True)
+    meta = harness.index["retention"]
+    assert meta["risk"] == "none"
+    assert meta["destructive_gate"] == ["UNIFI_POLICY_DRIVE_STORAGE_DESTRUCTIVE", "UNIFI_POLICY_DRIVE_DESTRUCTIVE"]
+    assert "retention" not in preview_token_tools()
+
+
+@pytest.mark.asyncio
+async def test_destructive_inputs_never_gates_the_tool_itself(tmp_path):
+    # Core refuses the dangerous inputs; the routine calls still run with the gate closed.
+    harness = Harness(tmp_path, ["retention_run"])
+    _add_gated_inputs(harness, "retention_run", risk="none", destructive_inputs=True)
+    preview = await harness.call("retention_run", {"slot": 3, "confirm": False})
+    assert preview["requires_confirmation"] is True
+    result = await harness.call("retention_run", {"slot": 3, "confirm": True})
+    assert result["success"] is True and harness.executed == ["retention_run"]
+
+
+@pytest.mark.parametrize("risk", [None, "erases_data", "reachability"])
+def test_destructive_inputs_needs_risk_none(tmp_path, risk):
+    harness = Harness(tmp_path, ["t"])
+    kwargs = {"destructive_inputs": True}
+    if risk is not None:
+        kwargs["risk"] = risk
+    with pytest.raises(ValueError, match="destructive_inputs=True, so it must declare risk='none'"):
+
+        @harness.tool(
+            name="t",
+            description="d",
+            permission_category="storage",
+            permission_action="update",
+            annotations=DESTRUCTIVE,
+            **kwargs,
+        )
+        async def run(slot: int, confirm: bool = False):
+            return {"success": True}
+
+
+def test_destructive_inputs_must_be_a_bool(tmp_path):
+    harness = Harness(tmp_path, ["t"])
+    with pytest.raises(ValueError, match="use True or omit it"):
+        _add_gated_inputs(harness, "t", risk="none", destructive_inputs="yes")
+
+
+def test_destructive_inputs_false_is_the_same_as_omitting_it(tmp_path):
+    harness = Harness(tmp_path, ["t"])
+    _add_gated_inputs(harness, "t", risk="none", destructive_inputs=False)
+    assert "destructive_gate" not in harness.index["t"]
+
+
+def test_policy_gates_include_the_destructive_gate_of_a_category_with_gated_inputs(tmp_path):
+    path = tmp_path / "tools_manifest.json"
+    tools = [
+        {
+            "name": "set_retention",
+            "permission_category": "system",
+            "permission_action": "update",
+            "risk": "none",
+            "destructive_gate": ["UNIFI_POLICY_X_SYSTEM_DESTRUCTIVE", "UNIFI_POLICY_X_DESTRUCTIVE"],
+        },
+        {"name": "rename", "permission_category": "devices", "permission_action": "update", "risk": "none"},
+    ]
+    path.write_text(json.dumps({"tools": tools}), encoding="utf-8")
+    assert policy_gates_from_manifest(path) == frozenset(
+        {("system", "update"), ("system", "destructive"), ("devices", "update")}
+    )

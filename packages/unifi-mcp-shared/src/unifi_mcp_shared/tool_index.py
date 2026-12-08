@@ -46,7 +46,8 @@ class ToolMetadata:
         auth_method: Credential requirement -- local_only, api_key_only, either, or both.
         annotations: MCP ToolAnnotations (readOnlyHint, destructiveHint, idempotentHint, openWorldHint)
         risk: Declared risk class of a tool that can change state (erases_data, reachability or none)
-        destructive_gate: For an erases_data tool, the env vars that enable it, most specific first
+        destructive_gate: Env vars of the category's destructive gate, most specific first: they enable an
+            erases_data tool, or the inputs a routine tool refuses while the gate is closed
     """
 
     name: str
@@ -59,7 +60,7 @@ class ToolMetadata:
     permission_category: str | None = None  # Permission category (e.g., "networks", "devices")
     permission_action: str | None = None  # Permission action (e.g., "create", "update", "delete")
     risk: str | None = None  # Risk class (erases_data, reachability, none)
-    destructive_gate: list[str] | None = None  # Env vars that enable an erases_data tool
+    destructive_gate: list[str] | None = None  # Destructive gate env vars (erases_data tool or gated inputs)
 
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary, excluding None values."""
@@ -200,7 +201,7 @@ def register_tool(
         permission_category: Permission category (e.g., "networks", "devices")
         permission_action: Permission action (e.g., "create", "update", "delete")
         risk: Risk class the tool declared (erases_data, reachability or none)
-        destructive_gate: Env vars that enable an erases_data tool, most specific first
+        destructive_gate: Destructive gate env vars, most specific first (erases_data tool or gated inputs)
     """
     if input_schema is None:
         input_schema = {"type": "object", "properties": {}}
@@ -346,8 +347,9 @@ def policy_gates_from_manifest(manifest_path: Path) -> frozenset[tuple[str, str]
 
     Categories are the manifest shorthand; resolve them through the server's
     category map (``PolicyGateChecker``) before building env var names.
-    A category holding a tool of risk class ``erases_data`` also yields a
-    ``(category, "destructive")`` pair for its destructive gate.
+    A category holding a tool of risk class ``erases_data``, or a routine tool
+    whose dangerous inputs need the destructive gate (one that lists
+    ``destructive_gate``), also yields a ``(category, "destructive")`` pair.
     A missing or unreadable manifest yields no gates.
     """
     manifest = _load_manifest_cached(manifest_path)
@@ -364,7 +366,7 @@ def policy_gates_from_manifest(manifest_path: Path) -> frozenset[tuple[str, str]
         action = tool.get("permission_action")
         if isinstance(category, str) and isinstance(action, str) and category and action:
             gates.add((category, action))
-            if tool.get("risk") == RISK_ERASES_DATA:
+            if tool.get("risk") == RISK_ERASES_DATA or tool.get("destructive_gate"):
                 gates.add((category, DESTRUCTIVE_GATE_ACTION))
     return frozenset(gates)
 
