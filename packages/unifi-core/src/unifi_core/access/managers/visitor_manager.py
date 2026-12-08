@@ -13,8 +13,8 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
-from unifi_core.access.validation import validate_path_segment
 from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError, UniFiNotFoundError
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +180,9 @@ class VisitorManager:
 
     async def get_visitor(self, visitor_id: str) -> Dict[str, Any]:
         """Return one Developer API visitor by its family-scoped UUID."""
-        visitor_id = validate_path_segment(visitor_id, field_name="visitor_id")
+        if not visitor_id:
+            raise ValueError("visitor_id is required")
+        visitor_id = object_id(visitor_id, "visitor")
         try:
             visitor = await self._request(
                 "GET",
@@ -244,7 +246,9 @@ class VisitorManager:
 
     async def delete_visitor(self, visitor_id: str) -> Dict[str, Any]:
         """Fetch current state and preview a Developer API visitor deletion."""
-        visitor_id = validate_path_segment(visitor_id, field_name="visitor_id")
+        if not visitor_id:
+            raise ValueError("visitor_id is required")
+        visitor_id = object_id(visitor_id, "visitor")
         current = await self.get_visitor(visitor_id)
         return {
             "visitor_id": visitor_id,
@@ -255,7 +259,9 @@ class VisitorManager:
 
     async def apply_delete_visitor(self, visitor_id: str) -> Dict[str, Any]:
         """Revoke a visitor through Developer API DELETE, leaving cancelled history."""
-        visitor_id = validate_path_segment(visitor_id, field_name="visitor_id")
+        if not visitor_id:
+            raise ValueError("visitor_id is required")
+        visitor_id = object_id(visitor_id, "visitor")
         try:
             await self._request(
                 "DELETE",

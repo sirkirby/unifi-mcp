@@ -6,11 +6,14 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from unifi_core.access.managers.connection_manager import AccessConnectionManager
 from unifi_core.access.managers.credential_manager import CredentialManager
+from unifi_core.access.managers.device_manager import DeviceManager
 from unifi_core.access.managers.door_manager import DoorManager
+from unifi_core.access.managers.event_manager import EventManager
 from unifi_core.access.managers.policy_manager import PolicyManager
 from unifi_core.access.managers.visitor_manager import VisitorManager
-from unifi_core.access.validation import validate_path_segment
+from unifi_core.request_paths import InvalidRequestPathError
 
 VALID_IDS: list[str] = [
     "550e8400-e29b-41d4-a716-446655440000",
@@ -86,33 +89,115 @@ def _mock_cm(*, has_proxy: bool = True, has_api_client: bool = False) -> MagicMo
 
 
 # ---------------------------------------------------------------------------
-# validate_path_segment
+# Shared helper: Access ids go through unifi_core.request_paths.object_id
 # ---------------------------------------------------------------------------
 
 
-class TestValidatePathSegment:
-    @pytest.mark.parametrize("identifier", VALID_IDS)
-    def test_accepts_valid_identifiers(self, identifier: str) -> None:
-        assert validate_path_segment(identifier, field_name="door_id") == identifier
-
-    def test_default_field_name(self) -> None:
-        assert validate_path_segment("abc-123_XYZ") == "abc-123_XYZ"
-        with pytest.raises(ValueError, match=r"^id is required and must be a non-empty string\.$"):
-            validate_path_segment("")
-
-    @pytest.mark.parametrize("bad_value", EMPTY_OR_NON_STRING_IDS)
-    def test_rejects_empty_whitespace_and_non_strings(self, bad_value: Any) -> None:
-        with pytest.raises(ValueError, match=r"^visitor_id is required and must be a non-empty string\.$"):
-            validate_path_segment(bad_value, field_name="visitor_id")
-
+class TestAccessIdsUseSharedValidator:
+    @pytest.mark.asyncio
     @pytest.mark.parametrize("payload", UNSAFE_PAYLOADS, ids=UNSAFE_IDS)
-    def test_rejects_unsafe_payloads_without_echoing_input(self, payload: str) -> None:
-        with pytest.raises(
-            ValueError,
-            match=r"^Invalid policy_id: contains unsafe characters or path traversal sequences\.$",
-        ) as exc_info:
-            validate_path_segment(payload, field_name="policy_id")
+    async def test_rejection_is_the_shared_error_and_never_echoes_input(self, payload: str) -> None:
+        mgr = PolicyManager(_mock_cm())
+        with pytest.raises(InvalidRequestPathError, match=r"^Invalid policy id$") as exc_info:
+            await mgr.get_policy(payload)
         assert payload not in str(exc_info.value)
+
+    @pytest.mark.asyncio
+    async def test_empty_id_keeps_the_required_message(self) -> None:
+        mgr = VisitorManager(_mock_cm())
+        with pytest.raises(ValueError, match=r"^visitor_id is required$"):
+            await mgr.get_visitor("")
+
+
+# ---------------------------------------------------------------------------
+# Sites outside the four id-taking managers
+# ---------------------------------------------------------------------------
+
+
+class TestDeviceRebootPathValidation:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("device_id", UNSAFE_PAYLOADS, ids=UNSAFE_IDS)
+    async def test_rejects_unsafe_device_id_before_dispatch(self, device_id: str) -> None:
+        cm = _mock_cm()
+        with pytest.raises(InvalidRequestPathError):
+            await DeviceManager(cm).apply_reboot_device(device_id)
+        cm.proxy_request.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_unique_id_posts_its_own_path(self) -> None:
+        cm = _mock_cm()
+        await DeviceManager(cm).apply_reboot_device("f2c1a9e04b7d4c2e9a11")
+        cm.proxy_request.assert_awaited_once_with("POST", "devices/f2c1a9e04b7d4c2e9a11/reboot")
+
+
+class TestActivitySummaryDoorFilter:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("door_id", ["door-1&interval=1", "door-1#x", "../doors", "door 1"])
+    async def test_rejects_door_id_that_would_change_the_query(self, door_id: str) -> None:
+        cm = _mock_cm()
+        with pytest.raises(InvalidRequestPathError):
+            await EventManager(cm).get_activity_summary(door_id=door_id)
+        cm.proxy_request.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_valid_door_id_is_appended(self) -> None:
+        cm = _mock_cm()
+        await EventManager(cm).get_activity_summary(door_id="550e8400-e29b-41d4-a716-446655440000")
+        path = cm.proxy_request.await_args.args[1]
+        assert path.endswith("&door_id=550e8400-e29b-41d4-a716-446655440000")
+
+
+# ---------------------------------------------------------------------------
+# Connection-manager backstop: every Access request path is checked
+# ---------------------------------------------------------------------------
+
+
+def _connected_cm() -> AccessConnectionManager:
+    cm = AccessConnectionManager(host="access.example", username="admin", password="pw", api_key="token")
+    session = MagicMock()
+    session.request = MagicMock(side_effect=AssertionError("request must not be sent"))
+    cm._proxy_session = session
+    cm._proxy_available = True
+    cm._csrf_token = "csrf"
+    cm._api_session = session
+    cm._api_client = MagicMock()
+    cm._api_client_available = True
+    return cm
+
+
+RETARGETING_PATHS = [
+    "credentials/../users/abc",
+    "credentials/x/../../access_policies",
+    "credentials/%2e%2e/users",
+    "devices/abc;x/reboot",
+    "doors\\..\\users",
+    "doors#frag",
+]
+
+
+class TestConnectionManagerRefusesRetargetedPaths:
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("path", RETARGETING_PATHS)
+    @pytest.mark.parametrize("entry", ["proxy_request", "proxy_request_ulp", "proxy_request_users"])
+    async def test_proxy_entry_points(self, entry: str, path: str) -> None:
+        cm = _connected_cm()
+        with pytest.raises(InvalidRequestPathError, match=r"^Invalid controller request path$"):
+            await getattr(cm, entry)("DELETE", path)
+        cm._proxy_session.request.assert_not_called()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("path", RETARGETING_PATHS)
+    async def test_developer_entry_point(self, path: str) -> None:
+        cm = _connected_cm()
+        with pytest.raises(InvalidRequestPathError, match=r"^Invalid controller request path$"):
+            await cm.developer_request("DELETE", path, operation="Delete visitor")
+        cm._api_session.request.assert_not_called()
+
+    def test_query_strings_with_brackets_stay_allowed(self) -> None:
+        from unifi_core.request_paths import is_safe_request_path
+
+        assert is_safe_request_path("dashboard/locations?expand[]=location.thumbnail&expand[]=device.lock_state")
+        assert is_safe_request_path("users/search?including_resource=true&page_num=1&expand=with_last_activity")
 
 
 # ---------------------------------------------------------------------------

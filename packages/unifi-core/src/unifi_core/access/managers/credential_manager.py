@@ -18,8 +18,8 @@ import logging
 from typing import Any, Dict, List
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
-from unifi_core.access.validation import validate_path_segment
 from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,9 @@ class CredentialManager:
 
         Returns an error dict if the endpoint is not available (404).
         """
-        credential_id = validate_path_segment(credential_id, field_name="credential_id")
+        if not credential_id:
+            raise ValueError("credential_id is required")
+        credential_id = object_id(credential_id, "credential")
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for get_credential")
         try:
@@ -136,7 +138,9 @@ class CredentialManager:
 
     async def revoke_credential(self, credential_id: str) -> Dict[str, Any]:
         """Preview a credential revocation. Returns preview data for confirmation."""
-        credential_id = validate_path_segment(credential_id, field_name="credential_id")
+        if not credential_id:
+            raise ValueError("credential_id is required")
+        credential_id = object_id(credential_id, "credential")
 
         current = await self.get_credential(credential_id)
         return {
@@ -149,7 +153,7 @@ class CredentialManager:
 
     async def apply_revoke_credential(self, credential_id: str) -> Dict[str, Any]:
         """Execute the credential revocation on the controller."""
-        credential_id = validate_path_segment(credential_id, field_name="credential_id")
+        credential_id = object_id(credential_id, "credential")
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for revoke_credential")
         try:

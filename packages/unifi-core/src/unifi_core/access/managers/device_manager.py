@@ -24,6 +24,7 @@ from unifi_core.access.models.device_configs import (
 )
 from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError
 from unifi_core.mac import looks_like_mac, mac_equal
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -268,6 +269,7 @@ class DeviceManager:
         Uses the proxy path since device reboot is not exposed by the
         py-unifi-access API client.
         """
+        device_id = object_id(device_id, "device")
         try:
             if self._cm.has_proxy:
                 # The path needs the controller's unique_id, but device_id may

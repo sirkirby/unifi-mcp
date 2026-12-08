@@ -25,6 +25,7 @@ from typing import Any
 from unifi_core.access.managers.connection_manager import reconnects_on_demand
 from unifi_core.access.models.events import event_from_controller, event_identity, with_event_identity
 from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError, UniFiOperationError
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -615,6 +616,10 @@ class EventManager:
         days:
             Number of days to include in the summary (default 7).
         """
+        if door_id:
+            # Appended to the query string raw, so a "&" or "#" in it would add
+            # or cut parameters.
+            door_id = object_id(door_id, "door")
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for get_activity_summary")
 

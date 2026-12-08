@@ -42,6 +42,7 @@ from unifi_core.redaction import (
     strip_origins_from_methods,
     strip_url_origins,
 )
+from unifi_core.request_paths import check_request_path
 from unifi_core.retry import RetryPolicy, retry_with_backoff
 from unifi_core.support_bundle import (
     ConnectivityProbe,
@@ -738,6 +739,7 @@ class AccessConnectionManager:
                 f"The configured token did not authenticate on port {self._api_port}. {remediation}"
             )
 
+        check_request_path(path)
         url = f"https://{self.host}:{self._api_port}/api/v1/developer/{path.lstrip('/')}"
         headers = {
             "Accept": "application/json",
@@ -959,6 +961,7 @@ class AccessConnectionManager:
         if not self._proxy_available or self._proxy_session is None:
             raise self.unavailable_error("Proxy session is not available")
 
+        check_request_path(path)
         url = f"https://{self.host}:{self.port}/proxy/access/api/v2/{path.lstrip('/')}"
         return await self._proxy_request_impl(method, url, "Proxy", **kwargs)
 
@@ -992,6 +995,7 @@ class AccessConnectionManager:
         if not self._proxy_available or self._proxy_session is None:
             raise self.unavailable_error("Proxy session is not available")
 
+        check_request_path(path)
         url = f"https://{self.host}:{self.port}/proxy/access/ulp-go/api/v2/{path.lstrip('/')}"
         return await self._proxy_request_impl(method, url, "ULP proxy", **kwargs)
 
@@ -1024,6 +1028,7 @@ class AccessConnectionManager:
         if not self._proxy_available or self._proxy_session is None:
             raise self.unavailable_error("Proxy session is not available")
 
+        check_request_path(path)
         url = f"https://{self.host}:{self.port}/proxy/users/api/v2/{path.lstrip('/')}"
         return await self._proxy_request_impl(method, url, "Users proxy", **kwargs)
 
