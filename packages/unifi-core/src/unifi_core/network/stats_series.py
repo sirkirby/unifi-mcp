@@ -25,6 +25,15 @@ yields the period's buckets.
 Daily and monthly rows are cut at midnight in the site's time zone, as the
 legacy reports are, not at UTC midnight. A point counts toward the bucket
 its start falls in.
+
+MONTH points are 8-hour blocks aligned to UTC (00:00, 08:00, 16:00), so
+outside zones whose offset is a multiple of 8 hours a local midnight falls
+inside a block and the whole block lands on one day. The engine keeps
+hourly points only for about the last week: a WEEK read ending further back
+returns the same 8-hour blocks. A daily or monthly read longer than a week
+therefore takes the recent part of its window from hourly points
+(:func:`refine_rows`), which place each hour on its own local day for any
+whole-hour offset. Older days can only be as exact as the 8-hour blocks.
 """
 
 from __future__ import annotations
@@ -39,6 +48,7 @@ STATS_SOURCE_MODERN = "MODERN"
 _HOUR_MS = 3_600_000
 _PERIODS = (("HOUR", _HOUR_MS), ("DAY", 24 * _HOUR_MS), ("WEEK", 7 * 24 * _HOUR_MS), ("MONTH", 30 * 24 * _HOUR_MS))
 _BUCKET_MS = {"5minutes": 300_000, "hourly": _HOUR_MS, "daily": 24 * _HOUR_MS}
+WEEK_MS = _PERIODS[2][1]
 
 
 class StatsApiRequest(ApiRequestV2):
@@ -184,3 +194,74 @@ def merge_rows(
         if "bytes" not in row and ("rx_bytes" in row or "tx_bytes" in row):
             row["bytes"] = row.get("rx_bytes", 0) + row.get("tx_bytes", 0)
     return [merged[key] for key in sorted(merged)]
+
+
+def needs_recent_detail(start_ms: int, end_ms: int, granularity: str) -> bool:
+    """Whether a read should take its last week from hourly points (see :func:`refine_rows`).
+
+    Only daily and monthly rows over windows longer than a week need it: shorter
+    windows already read hourly or finer points, and hourly rows over a longer
+    window keep the period's 8-hour buckets.
+    """
+    return granularity in ("daily", "monthly") and end_ms - start_ms > WEEK_MS
+
+
+def _row_identity(row: Mapping[str, Any]) -> Tuple[Tuple[str, Any], ...]:
+    return tuple(
+        sorted(
+            (key, value)
+            for key, value in row.items()
+            if key != "series" and (value is None or isinstance(value, (str, int, float, bool)))
+        )
+    )
+
+
+def _timestamps(points: Iterable[Any]) -> List[int]:
+    return [p["timestamp"] for p in points if isinstance(p, dict) and isinstance(p.get("timestamp"), int)]
+
+
+def refine_rows(coarse: Iterable[Mapping[str, Any]], fine: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Replace the tail of each coarse series with the finer points that cover it.
+
+    Rows match by their keys (site, device or client). For each one the
+    switch happens at the first coarse point that starts at or after the
+    first fine point, so the coarse block before it ends where the fine
+    points take over and no span is counted twice. A row with no coarse
+    point at or after that time keeps its coarse series; a row only the
+    fine read reports is kept whole.
+    """
+    fine_by_identity: Dict[Tuple[Tuple[str, Any], ...], List[Any]] = {}
+    fine_rows: Dict[Tuple[Tuple[str, Any], ...], Mapping[str, Any]] = {}
+    for row in fine:
+        identity = _row_identity(row)
+        fine_by_identity.setdefault(identity, []).extend(row.get("series") or [])
+        fine_rows.setdefault(identity, row)
+
+    refined: List[Dict[str, Any]] = []
+    for row in coarse:
+        identity = _row_identity(row)
+        coarse_points = list(row.get("series") or [])
+        fine_points = fine_by_identity.pop(identity, None)
+        fine_starts = _timestamps(fine_points or [])
+        if not fine_starts:
+            refined.append(dict(row))
+            continue
+        first_fine = min(fine_starts)
+        cut = min((t for t in _timestamps(coarse_points) if t >= first_fine), default=None)
+        if cut is None:
+            refined.append(dict(row))
+            continue
+        seen: set = set()
+        series = []
+        for point in coarse_points:
+            if isinstance(point, dict) and isinstance(point.get("timestamp"), int) and point["timestamp"] < cut:
+                series.append(point)
+        for point in fine_points or []:
+            stamp = point.get("timestamp") if isinstance(point, dict) else None
+            if isinstance(stamp, int) and stamp >= cut and stamp not in seen:
+                seen.add(stamp)
+                series.append(point)
+        refined.append({**row, "series": series})
+    for identity, points in fine_by_identity.items():
+        refined.append({**fine_rows[identity], "series": points})
+    return refined

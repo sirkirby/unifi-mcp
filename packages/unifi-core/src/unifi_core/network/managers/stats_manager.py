@@ -388,6 +388,18 @@ class StatsManager:
         rows = await self._series_site_rows(
             schema, start_ms, end_ms, device_mac=device_mac, client_mac=client_mac, projection=projection
         )
+        if rows and stats_series.needs_recent_detail(start_ms, end_ms, granularity):
+            # Over a week the engine answers in UTC-aligned 8-hour blocks; its hourly
+            # points for the last week put each hour on the right local day.
+            recent = await self._series_site_rows(
+                schema,
+                end_ms - stats_series.WEEK_MS,
+                end_ms,
+                device_mac=device_mac,
+                client_mac=client_mac,
+                projection=projection,
+            )
+            rows = stats_series.refine_rows(rows, recent)
         tz = await self._site_timezone() if rows and granularity in ("daily", "monthly") else timezone.utc
         return stats_series.legacy_rows(
             rows, fields, start_ms=start_ms, end_ms=end_ms, granularity=granularity, nested=nested, tz=tz
