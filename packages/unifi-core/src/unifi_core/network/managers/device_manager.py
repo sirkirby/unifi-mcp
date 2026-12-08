@@ -1,13 +1,19 @@
 import copy
 import logging
+from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
+from aiounifi.errors import Forbidden, NoPermission, TwoFaTokenRequired, Unauthorized
 from aiounifi.models.api import ApiRequest
 from aiounifi.models.device import Device
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import looks_like_mac, mac_equal, normalize_mac
-from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.connection_manager import (
+    ConnectionManager,
+    controller_error_code,
+    response_status,
+)
 from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.models.devices import (
     OUTDOOR_MODES,
@@ -15,11 +21,13 @@ from unifi_core.network.models.devices import (
     device_disable_refusal,
     ip_settings_change,
     ip_settings_view,
+    management_network_change,
     normalize_radio_channel,
     normalize_radio_ht,
 )
 from unifi_core.network.reachability import assess_device_ip, assess_outlet, assess_radio, read_topology
 from unifi_core.request_paths import object_id
+from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
 logger = logging.getLogger("unifi-network-mcp")
 
@@ -666,6 +674,96 @@ class DeviceManager:
         except Exception as e:
             logger.error("Error setting outdoor mode on device [redacted]: %s", type(e).__name__)
             raise
+
+    async def _management_network_change(
+        self, device_mac: str, network_id: str
+    ) -> tuple[Device, List[Dict[str, Any]], Dict[str, Any]]:
+        """Build a fresh preview after proving the session and reading both resources."""
+        if not await self._connection.ensure_session_connected():
+            raise UniFiValidationError("Changing a device management network requires Network session authentication")
+        device = await self.get_device_details(device_mac)
+        response = await self._connection.request(ApiRequest(method="get", path="/rest/networkconf"))
+        networks = response.get("data") if isinstance(response, dict) else response
+        if not isinstance(networks, list) or not all(isinstance(item, dict) for item in networks):
+            raise RuntimeError("Controller returned an invalid network list response")
+        try:
+            change = management_network_change(device.raw, networks, network_id)
+        except ValueError as exc:
+            raise UniFiValidationError(str(exc)) from None
+        return (
+            device,
+            networks,
+            {
+                "mac": device.raw.get("mac", device_mac),
+                "name": device.raw.get("name") or device.raw.get("model"),
+                "model": device.raw.get("model"),
+                **change,
+            },
+        )
+
+    async def preview_device_management_network(self, device_mac: str, network_id: str) -> Dict[str, Any]:
+        """Describe a management-network change without writing to the device."""
+        _, _, preview = await self._management_network_change(device_mac, network_id)
+        return preview
+
+    async def set_device_management_network(self, device_mac: str, network_id: str) -> WriteVerificationResult:
+        """Change only ``mgmt_network_id`` and verify the value on a fresh read."""
+        try:
+            device, networks, preview = await self._management_network_change(device_mac, network_id)
+        except Exception as exc:
+            logger.error("Failed to prepare device management network update: %s", type(exc).__name__)
+            return failed_write(
+                "Failed to prepare device management network update; no changes were applied",
+                operation="update",
+                mutation_applied=False,
+            )
+        if preview["unchanged"]:
+            return noop_write(resource=preview["current"])
+        device_id = device.raw.get("_id")
+        if not device_id:
+            return failed_write("Device record has no ID; no changes were applied", operation="update")
+
+        try:
+            await self._connection.request(
+                ApiRequest(
+                    method="put",
+                    path=f"/rest/device/{object_id(device_id, 'device')}",
+                    data={"mgmt_network_id": network_id},
+                )
+            )
+        except Exception as exc:
+            logger.error("Failed to update device management network: %s", type(exc).__name__)
+            if (
+                isinstance(exc, (Forbidden, NoPermission, TwoFaTokenRequired, Unauthorized))
+                or controller_error_code(exc) is not None
+                or response_status(exc) in {400, 401, 403, 404, 405, 409, 422, 429}
+            ):
+                return failed_write("Controller rejected device management network update", operation="update")
+            return failed_write(
+                "Device management network write outcome uncertain; inspect the device before another update",
+                operation="update",
+                mutation_applied=None,
+            )
+        finally:
+            self._connection._invalidate_cache(CACHE_PREFIX_DEVICES)
+
+        try:
+            after_device = await self.get_device_details(device_mac)
+            after_change = management_network_change(after_device.raw, networks, network_id)
+        except Exception as exc:
+            logger.error("Failed to read back device management network: %s", type(exc).__name__)
+            return failed_write(
+                "Device management network write outcome uncertain; readback failed",
+                operation="update",
+                mutation_applied=None,
+            )
+        result = verify_write(
+            operation="update",
+            requested={"mgmt_network_id": network_id},
+            before={"mgmt_network_id": device.raw.get("mgmt_network_id")},
+            after={"mgmt_network_id": after_device.raw.get("mgmt_network_id")},
+        )
+        return replace(result, resource=after_change["current"])
 
     async def get_device_ip_settings(self, device_mac: str) -> Dict[str, Any]:
         """Return a device's IP settings as ``{mac, name, model, ip, ip_settings}``.

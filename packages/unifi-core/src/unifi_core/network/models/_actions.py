@@ -213,6 +213,30 @@ class SetDeviceIpSettingsInput(BaseModel):
         return value
 
 
+class SetDeviceManagementNetworkInput(BaseModel):
+    """Input for ``unifi_set_device_management_network``."""
+
+    __action_input__: ClassVar[bool] = True
+
+    device_mac: str = Field(description="MAC address of the device (from unifi_list_devices)")
+    network_id: str = Field(description="Target management network ID (from unifi_list_networks)")
+
+    @field_validator("device_mac")
+    @classmethod
+    def validate_mac(cls, value: str) -> str:
+        if not looks_like_mac(value):
+            raise ValueError("must be a valid MAC address")
+        return value
+
+    @field_validator("network_id")
+    @classmethod
+    def validate_network_id(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("must not be empty")
+        return value
+
+
 class SetDeviceOutdoorModeInput(BaseModel):
     """Input for ``unifi_set_device_outdoor_mode``."""
 
