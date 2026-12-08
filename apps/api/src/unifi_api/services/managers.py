@@ -152,6 +152,7 @@ def _build_network_managers() -> dict[str, Callable[..., Any]]:
 
 
 def _build_protect_managers() -> dict[str, Callable[..., Any]]:
+    from unifi_core.protect.managers.ai_manager import AiManager
     from unifi_core.protect.managers.alarm_facade import AlarmRulesFacade
     from unifi_core.protect.managers.alarm_manager import AlarmManager
     from unifi_core.protect.managers.camera_manager import CameraManager
@@ -175,6 +176,7 @@ def _build_protect_managers() -> dict[str, Callable[..., Any]]:
         "recognition_manager": lambda cm: RecognitionManager(cm),
         "recording_manager": lambda cm: RecordingManager(cm),
         "sensor_manager": lambda cm: SensorManager(cm),
+        "ai_manager": lambda cm: AiManager(cm),
         "system_manager": lambda cm: SystemManager(cm),
     }
 

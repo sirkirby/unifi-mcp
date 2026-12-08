@@ -219,6 +219,21 @@ type ActivitySummary {
   buckets: JSON
 }
 
+"""Wrapper for protect_list_ai_devices — {devices, count}."""
+type AiDeviceList {
+  devices: JSON
+  count: Int
+}
+
+"""
+Result of protect_get_ai_settings — AI feature switches and camera scope.
+"""
+type AiSettings {
+  features: JSON
+  smartDetection: JSON
+  aiReportingEnabled: Boolean
+}
+
 """A controller alarm (V1 /list/alarm entry)."""
 type Alarm {
   id: ID
@@ -3470,6 +3485,14 @@ type ProtectQuery {
 
   """List Protect viewers ({viewers, count})."""
   viewers(controller: ID!): ViewerList
+
+  """List Protect AI Keys and AI Ports ({devices, count})."""
+  aiDevices(controller: ID!): AiDeviceList
+
+  """
+  Get the NVR's AI feature settings (face recognition, plates, search, ...).
+  """
+  aiSettings(controller: ID!): AiSettings
 }
 
 """UniFi Protect NVR-level system info (pass-through)."""
@@ -4979,6 +5002,8 @@ Read-only access to UniFi Protect resources.
 
 **Fields:**
 
+- `aiDevices: AiDeviceList`  — List Protect AI Keys and AI Ports ({devices, count}).
+- `aiSettings: AiSettings`  — Get the NVR's AI feature settings (face recognition, plates, search, ...).
 - `alarmCatalog: AlarmCatalog`  — Triggers and actions the Alarm Manager accepts in rules ({triggers, actions, scope}); their ids are the trigger_id/action_id values a rule takes. search filters by id, title or category; includeSchemas adds each entry's options_schema and the scope schema.
 - `alarmProfiles: AlarmProfileList`  — List configured alarm profiles ({profiles, count, complete, coverageNotice}), including each profile's state and state_set_at timestamp. Use arm_compatible to determine whether a profile id can be passed to the arm and disarm actions.
 - `alarmRule: AlarmRule`  — Fetch a single alarm rule (automation) by id.

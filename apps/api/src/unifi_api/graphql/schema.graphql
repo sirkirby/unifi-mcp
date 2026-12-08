@@ -208,6 +208,21 @@ type ActivitySummary {
   buckets: JSON
 }
 
+"""Wrapper for protect_list_ai_devices — {devices, count}."""
+type AiDeviceList {
+  devices: JSON
+  count: Int
+}
+
+"""
+Result of protect_get_ai_settings — AI feature switches and camera scope.
+"""
+type AiSettings {
+  features: JSON
+  smartDetection: JSON
+  aiReportingEnabled: Boolean
+}
+
 """A controller alarm (V1 /list/alarm entry)."""
 type Alarm {
   id: ID
@@ -3459,6 +3474,14 @@ type ProtectQuery {
 
   """List Protect viewers ({viewers, count})."""
   viewers(controller: ID!): ViewerList
+
+  """List Protect AI Keys and AI Ports ({devices, count})."""
+  aiDevices(controller: ID!): AiDeviceList
+
+  """
+  Get the NVR's AI feature settings (face recognition, plates, search, ...).
+  """
+  aiSettings(controller: ID!): AiSettings
 }
 
 """UniFi Protect NVR-level system info (pass-through)."""

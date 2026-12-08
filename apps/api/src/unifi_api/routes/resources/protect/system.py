@@ -9,6 +9,9 @@ Six endpoint families collected here:
   to disambiguate from ``/network/health`` and ``/access/health``)
 - ``GET /protect/system-info``       → ``protect_get_system_info`` (likewise)
 - ``GET /viewers``                   → ``protect_list_viewers``
+- ``GET /ai-devices``                → ``protect_list_ai_devices``
+- ``GET /ai-settings``               → ``protect_get_ai_settings``
+- ``GET /ai-policies``               → ``protect_list_ai_policies``
 
 The ``/protect/...`` prefix is in the URL path — not a router prefix.
 """
@@ -382,4 +385,74 @@ async def list_viewers(
         "items": rows,
         "next_cursor": next_cursor.encode() if next_cursor else None,
         "render_hint": list_hint,
+    }
+
+
+# ---------------------------------------------------------------------------
+# AI devices and AI settings
+# ---------------------------------------------------------------------------
+
+
+async def _ai_read(request: Request, site_id: str, controller, tool: str, method: str) -> dict:
+    require_capability(controller, "protect")
+    factory = request.app.state.manager_factory
+    sm = request.app.state.sessionmaker
+    async with sm() as session:
+        mgr = await factory.get_domain_manager(session, controller.id, "protect", "ai_manager")
+        cm = await factory.get_connection_manager(session, controller.id, "protect")
+        await _maybe_set_site(cm, site_id)
+        payload = await getattr(mgr, method)()
+    type_class, kind = request.app.state.type_registry.lookup_tool(tool)
+    return {"data": type_class.from_manager_output(payload).to_dict(), "render_hint": type_class.render_hint(kind)}
+
+
+@router.get(
+    "/sites/{site_id}/ai-devices",
+    dependencies=[Depends(require_scope(Scope.READ))],
+    tags=["protect/system"],
+)
+async def list_ai_devices(
+    request: Request,
+    site_id: str,
+    controller=Depends(resolve_controller),
+) -> dict:
+    return await _ai_read(request, site_id, controller, "protect_list_ai_devices", "list_ai_devices")
+
+
+@router.get(
+    "/sites/{site_id}/ai-settings",
+    dependencies=[Depends(require_scope(Scope.READ))],
+    tags=["protect/system"],
+)
+async def get_ai_settings(
+    request: Request,
+    site_id: str,
+    controller=Depends(resolve_controller),
+) -> dict:
+    return await _ai_read(request, site_id, controller, "protect_get_ai_settings", "get_ai_settings")
+
+
+@router.get(
+    "/sites/{site_id}/ai-policies",
+    dependencies=[Depends(require_scope(Scope.READ))],
+    tags=["protect/system"],
+)
+async def list_ai_policies(
+    request: Request,
+    site_id: str,
+    controller=Depends(resolve_controller),
+) -> dict:
+    require_capability(controller, "protect")
+    factory = request.app.state.manager_factory
+    sm = request.app.state.sessionmaker
+    async with sm() as session:
+        mgr = await factory.get_domain_manager(session, controller.id, "protect", "ai_manager")
+        cm = await factory.get_connection_manager(session, controller.id, "protect")
+        await _maybe_set_site(cm, site_id)
+        policies = await mgr.list_ai_policies()
+    registry = request.app.state.serializer_registry
+    serializer = registry.serializer_for_tool("protect_list_ai_policies")
+    return {
+        "data": serializer.serialize(policies),
+        "render_hint": registry.render_hint_for_tool("protect_list_ai_policies"),
     }
