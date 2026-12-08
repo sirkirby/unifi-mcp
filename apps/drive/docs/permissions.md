@@ -1,6 +1,6 @@
 # Permission System — Drive Server
 
-The Drive server has 22 domain tools: eighteen reads and four writes. The writes change who can reach the data on the NAS, never the data itself. There is no tool that erases a disk, creates or deletes a storage pool, or creates or deletes a shared drive.
+The Drive server has 23 domain tools: eighteen reads and five writes. Four writes change who can reach the data on the NAS, never the data itself, and `drive_create_shared_drive` adds an empty shared drive. There is no tool that erases a disk, creates or deletes a storage pool, or deletes a shared drive.
 
 | Tool | Policy category | Action |
 |---|---|---|
@@ -13,6 +13,7 @@ The Drive server has 22 domain tools: eighteen reads and four writes. The writes
 | `drive_add_nfs_connection` | `nfs_connections` | create |
 | `drive_update_nfs_connection` | `nfs_connections` | update |
 | `drive_remove_nfs_connection` | `nfs_connections` | delete |
+| `drive_create_shared_drive` | `shared_drives` | create |
 | `drive_list_logs` | `logs` | read |
 | `drive_get_network_throughput`, `drive_get_fan_profile`, `drive_get_disk_stats` | `performance` | read |
 | `drive_get_snapshot_overview`, `drive_list_snapshots` | `snapshots` | read |
@@ -69,7 +70,7 @@ In `lazy` mode the server lists only its meta-tools, like the Network, Protect a
 UNIFI_DRIVE_READ_ONLY=true
 ```
 
-The four writes are refused; every read works.
+The five writes are refused; every read works.
 
 ### NFS changes need a human, file services are off-limits
 

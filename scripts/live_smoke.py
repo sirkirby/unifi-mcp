@@ -36,7 +36,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 API_ACTION_CATALOG = REPO_ROOT / "apps/api/src/unifi_api/action_catalog.json"
 RUN_PREFIX = "codex-smoke"
 # Drive write tools whose preview arguments come from Drive reads.
-DRIVE_PREVIEW_TOOLS = frozenset({"drive_set_file_service", "drive_add_nfs_connection", "drive_update_nfs_connection"})
+DRIVE_PREVIEW_TOOLS = frozenset(
+    {"drive_set_file_service", "drive_add_nfs_connection", "drive_update_nfs_connection", "drive_create_shared_drive"}
+)
+# A shared drive name the safe phase previews and never creates (Drive refuses "-" in drive names).
+DRIVE_SMOKE_SHARED_DRIVE = "codex_smoke_preview"
 # A documentation address (TEST-NET-1): no real host can mount with it.
 DRIVE_SMOKE_NFS_CLIENT = "192.0.2.123"
 # The API resource phase reads the Drive system log up to the start of today (UTC):
@@ -950,6 +954,7 @@ class LiveSmokeRunner:
             "drive_set_file_service": {"drive_get_file_services"},
             "drive_add_nfs_connection": {"drive_list_shared_drives", "drive_list_nfs_connections"},
             "drive_update_nfs_connection": {"drive_list_nfs_connections"},
+            "drive_create_shared_drive": {"drive_list_storage_pools"},
         }
         seed_names: set[str] = set()
         for tool_name, names in dependencies.items():
@@ -1307,6 +1312,18 @@ class LiveSmokeRunner:
             if not isinstance(enabled, bool):
                 return None, "drive_get_file_services did not report whether NFS is on"
             return {"service": "nfs", "enabled": not enabled}, ""
+        if name == "drive_create_shared_drive":
+            pool = next(
+                (
+                    pool
+                    for pool in self.cache.items_from_tool("drive_list_storage_pools", "pools")
+                    if pool.get("id") and pool.get("initializing_status") == "successful"
+                ),
+                None,
+            )
+            if not pool:
+                return None, "no initialized storage pool to preview a shared drive on"
+            return {"name": DRIVE_SMOKE_SHARED_DRIVE, "storage_pool_id": str(pool["id"])}, ""
         if name == "drive_add_nfs_connection":
             drive_id = self.drive_nfs_drive_id()
             if not drive_id:

@@ -28,12 +28,14 @@ from tests.drive_data import (
     MISSING_DRIVE_ID,
     NAS_HOST,
     NEW_CLIENT,
+    NEW_SHARED_DRIVE_ID,
     NFS_SETTINGS,
     OTHER_CLIENT,
     OTHER_DRIVE_ID,
     PERSONAL_DRIVE_ID,
     POOL_ID,
     RSYNC_PASSWORD,
+    SHARED,
     USER_ID,
     V1,
     V2,
@@ -626,6 +628,7 @@ async def test_new_read_actions_fail_without_echoing_the_value(tmp_path, tool, a
         ("drive_add_nfs_connection", {"client": NEW_CLIENT, "shared_drives": [{"id": DRIVE_ID}]}),
         ("drive_update_nfs_connection", {"client": CLIENT, "async_writes": True}),
         ("drive_remove_nfs_connection", {"client": CLIENT}),
+        ("drive_create_shared_drive", {"name": "Media10", "storage_pool_id": POOL_ID}),
     ],
 )
 async def test_a_preview_sends_nothing(tmp_path, tool, args):
@@ -973,3 +976,70 @@ async def test_a_successful_probe_heals_a_cached_client_whose_login_is_paused(tm
     recovered = await _get(app, headers, f"{BASE}/system")
     assert recovered.status_code == 200, recovered.text
     assert factory._connection_cache[key] is not blocked
+
+
+# ---------------------------------------------------------------------------
+# Shared drive creation
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_confirmed_shared_drive_creation_posts_once_and_reads_the_drive_back(tmp_path):
+    nas = FakeDrive()
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app,
+        headers,
+        cid,
+        "drive_create_shared_drive",
+        {"name": "Media10", "storage_pool_id": POOL_ID, "quota_gb": 500},
+        confirm=True,
+    )
+
+    assert result["success"] is True, result
+    assert result["data"]["verified"] is True
+    assert (result["data"]["drive"]["id"], result["data"]["drive"]["name"]) == (NEW_SHARED_DRIVE_ID, "Media10")
+    assert nas.changes == [
+        (
+            "POST",
+            SHARED,
+            {
+                "name": "Media10",
+                "storagePoolId": POOL_ID,
+                "quota": 500,
+                "members": [],
+                "groups": [],
+                "security": "none",
+                "sambaRecycleEnabled": False,
+            },
+        )
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["shared_drive", "Root"])
+async def test_confirmed_shared_drive_creation_refuses_a_taken_or_reserved_name(tmp_path, name):
+    nas = FakeDrive()
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app, headers, cid, "drive_create_shared_drive", {"name": name, "storage_pool_id": POOL_ID}, confirm=True
+    )
+
+    assert result["success"] is False
+    assert "mutation_applied" not in result
+    assert nas.changes == []
+
+
+@pytest.mark.asyncio
+async def test_shared_drive_creation_refuses_a_bad_name_before_any_request(tmp_path):
+    nas = FakeDrive()
+    app, headers, _key, cid = await _app(tmp_path, nas)
+
+    result = await _action(
+        app, headers, cid, "drive_create_shared_drive", {"name": "a/b", "storage_pool_id": POOL_ID}, confirm=True
+    )
+
+    assert result["success"] is False
+    assert nas.requests == []

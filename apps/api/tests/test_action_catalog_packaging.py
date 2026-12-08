@@ -60,7 +60,7 @@ sys.path.insert(0, sys.argv[1])
 sys.meta_path.insert(0, BlockSiblingApps())
 from unifi_api.services.manifest import ManifestRegistry
 registry = ManifestRegistry.load()
-assert len(registry) == 361
+assert len(registry) == 362
 assert registry.has('protect_list_ai_devices')
 assert registry.has('protect_update_ai_policy')
 assert registry.has('unifi_list_clients')
