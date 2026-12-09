@@ -23,6 +23,7 @@ from aiounifi.errors import AiounifiException, Forbidden, RequestError, Response
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from unifi_core.exceptions import http_status
 from unifi_core.network.managers.connection_manager import (
+    CONTROLLER_REASON_WITHHELD,
     ConnectionManager,
     controller_error_code,
     response_status,
@@ -32,6 +33,20 @@ from tests.network.test_incident_collection_cold import _tls_context
 
 HOST = "localhost"
 PRIVATE = "fixture-private-controller-text"
+SECRET = "SECRET_TAIL"
+
+# Controller reasons that are withheld rather than redacted: structure free-text
+# redaction can get wrong, and prose naming a sensitive field.
+REASONS = {
+    "escaped-quote": f'{{"x_passphrase": "prefix\\"{SECRET}"}}',
+    "sensitive-array": f'{{"x_passphrase": ["first-value", "{SECRET}"]}}',
+    "sensitive-object": f'{{"psk": {{"value": "{SECRET}"}}}}',
+    "nested-pair": f'{{"wlan": {{"name": "lab", "x_passphrase": "{SECRET}"}}}}',
+    "pair": f"Invalid x_passphrase={SECRET}",
+    "plain-pair": "Invalid name=lab",
+    "names-a-password": "Password must be 8 characters",
+    "names-a-token": f"Token {SECRET} expired",
+}
 
 
 def _v2_rejection(message: str) -> web.Response:
@@ -70,8 +85,8 @@ async def _controller(request: web.Request) -> web.StreamResponse:
     if path.endswith("/v2-addressed"):
         # The controller quotes its own URL and address, however it was reached.
         return _v2_rejection(f"Proxy at {request.url} refused the call; ask the {request.url.host} admin")
-    if path.endswith("/v2-secret"):
-        return _v2_rejection('Invalid x_passphrase=hunter2-not-submitted in {"api_key": "abc-key-77", "name": "lab"}')
+    if path.startswith("/v2/api/site/default/v2-reason/"):
+        return _v2_rejection(REASONS[path.rsplit("/", 1)[1]])
     if path.endswith("/v2-long"):
         return _v2_rejection("First line.\n\n   Second line " + "x" * 1000)
     if path.endswith("/rate-limited"):
@@ -111,7 +126,7 @@ def _assert_no_controller_text(error: BaseException, records: list[logging.LogRe
     rendered = "".join(traceback.format_exception(error)) + repr(error.args)
     logged = "\n".join(record.getMessage() + (record.exc_text or "") for record in records)
     for text in (rendered, logged):
-        for private in (PRIVATE, HOST, "127.0.0.1", "::1", f":{port}", "https://"):
+        for private in (PRIVATE, SECRET, HOST, "127.0.0.1", "::1", f":{port}", "https://"):
             assert private not in text, (private, text)
     assert not any(record.exc_info for record in records)
 
@@ -224,10 +239,17 @@ async def test_a_reason_quoting_the_controller_address_keeps_only_the_path(contr
 
 
 @pytest.mark.asyncio
-async def test_a_reason_quoting_a_secret_pair_hides_its_value(controller, caplog):
+@pytest.mark.parametrize("case", sorted(REASONS))
+async def test_a_reason_with_structure_or_a_sensitive_field_is_withheld(controller, caplog, case):
     connection, server = controller
-    reason = await _v2_reason(connection, caplog, server.port, "/v2-secret")
-    assert reason == 'Invalid x_passphrase=<redacted> in {"api_key": "<redacted>", "name": "lab"}'
+    reason = await _v2_reason(connection, caplog, server.port, f"/v2-reason/{case}")
+    assert reason == CONTROLLER_REASON_WITHHELD
+
+
+@pytest.mark.asyncio
+async def test_a_plain_reason_is_kept(controller, caplog):
+    connection, server = controller
+    assert await _v2_reason(connection, caplog, server.port, "/v2-error") == "Name is already taken"
 
 
 @pytest.mark.asyncio

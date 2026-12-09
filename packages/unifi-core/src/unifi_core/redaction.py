@@ -632,35 +632,6 @@ def strip_url_origins(text: str, hosts: Iterable[str] = ()) -> str:
     return text
 
 
-# A key and its value written into free text: ``key=value`` with any key, or
-# ``"key": value`` with a quoted key, the way a controller quotes JSON. An
-# unquoted ``Key: value`` is prose ("Password: too short") and is left alone.
-_TEXT_PAIR_RE = re.compile(
-    r"""(?P<key>(?P<quote>["'])(?P<quoted>[A-Za-z_][\w.-]*)(?P=quote)\s*:|(?P<bare>[A-Za-z_][\w.-]*)\s*=)"""
-    r"""(?P<space>\s*)(?P<value>"[^"]*"|'[^']*'|[^\s,;&)}\]]+)"""
-)
-
-
-def redact_sensitive_pairs(text: str, *, marker: str = REDACTED) -> str:
-    """Hide the value of each key/value pair in ``text`` whose key is sensitive.
-
-    The free-text counterpart of ``redact_sensitive_fields``: the same
-    :func:`is_sensitive_key` decision, applied to ``key=value`` and
-    ``"key": value`` written into a message. A quoted value keeps its quotes.
-    """
-    if not text or ("=" not in text and ":" not in text):
-        return text
-
-    def _replace(match: re.Match[str]) -> str:
-        if not is_sensitive_key(match.group("quoted") or match.group("bare")):
-            return match.group(0)
-        value = match.group("value")
-        quote = value[0] if len(value) >= 2 and value[0] in "\"'" and value[-1] == value[0] else ""
-        return f"{match.group('key')}{match.group('space')}{quote}{marker}{quote}"
-
-    return _TEXT_PAIR_RE.sub(_replace, text)
-
-
 def _bare_hosts(hosts: Iterable[str]) -> list[str]:
     """Hostnames from configured hosts, which may carry a scheme, port or path."""
     bare: set[str] = set()

@@ -7,7 +7,6 @@ from unifi_core.redaction import (
     REDACTED,
     is_sensitive_key,
     redact_sensitive_fields,
-    redact_sensitive_pairs,
     redact_value,
     redaction_marker_paths,
 )
@@ -644,20 +643,3 @@ def test_action_secrets_do_not_survive_serialization() -> None:
 
     assert "abc123secret" not in text
     assert "s3cr3t" not in text
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("invalid x_passphrase=hunter2 for wlan", f"invalid x_passphrase={REDACTED} for wlan"),
-        ('{"api_key": "abc123", "name": "lab"}', f'{{"api_key": "{REDACTED}", "name": "lab"}}'),
-        ("{'x_password': 'two words'}", f"{{'x_password': '{REDACTED}'}}"),
-        ("see /hook?token=abc&page=1", f"see /hook?token={REDACTED}&page=1"),
-        # Prose, non-sensitive keys and state flags stay readable.
-        ("Password: must be at least 8 characters", "Password: must be at least 8 characters"),
-        ("name=lab enabled=true", "name=lab enabled=true"),
-        ("", ""),
-    ],
-)
-def test_redact_sensitive_pairs_hides_values_under_sensitive_keys(text, expected):
-    assert redact_sensitive_pairs(text) == expected

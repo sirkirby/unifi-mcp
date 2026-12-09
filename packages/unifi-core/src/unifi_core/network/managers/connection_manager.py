@@ -31,7 +31,7 @@ from unifi_core.mac import mask_exception_macs, mask_macs
 from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import (
     collect_secret_values,
-    redact_sensitive_pairs,
+    is_sensitive_key,
     sanitize_exception,
     scrub_secret_values,
     strip_exception_url_origins,
@@ -123,6 +123,16 @@ _RESPONSE_STATUS_RE = re.compile(r"^Call \S+ received (\d{3})(?!\d)")
 
 # How much of a controller's own rejection message a raised error keeps.
 _CONTROLLER_REASON_LIMIT = 200
+
+# What a raised error carries instead of a reason it cannot vouch for.
+CONTROLLER_REASON_WITHHELD = "controller reason withheld"
+
+# A reason holding any of these quotes structure (a record, a list, a pair),
+# which free-text redaction cannot reliably pick apart.
+_STRUCTURED_REASON_MARKERS = ("{", "[", "=", '":')
+
+# Every identifier-like token, quoted or not, checked against is_sensitive_key.
+_REASON_TOKEN_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 
 # The same message with the body aiounifi quotes after a 429 (``: b'...'``).
 _STATUS_WITH_BODY_RE = re.compile(r"^(Call \S+ received \d{3})(?!\d):")
@@ -280,17 +290,30 @@ def _controller_code(value: Any) -> Optional[str]:
 
 
 def _controller_reason(value: Any) -> Optional[str]:
-    """The controller's own explanation, as one capped line with sensitive pairs hidden.
+    """The controller's own explanation as one capped line, or a fixed note when it is unsafe.
 
     By the time this runs the text has already lost the configured credentials,
     the submitted secret values, MAC addresses and the controller's address.
+    A code-shaped value is kept as it is. Anything else fails closed: a reason
+    that quotes structure, or names any field ``is_sensitive_key`` flags, is
+    replaced by :data:`CONTROLLER_REASON_WITHHELD` rather than redacted, since
+    picking values out of free text cannot be made complete. Plain prose
+    ("Name is already taken") is kept.
     """
     if not isinstance(value, str):
         return None
-    reason = " ".join(redact_sensitive_pairs(value, marker=_CREDENTIAL_MASK).split())
+    if _controller_code(value) is not None:
+        return value
+    reason = " ".join(value.split())
+    if not reason:
+        return None
+    if any(marker in reason for marker in _STRUCTURED_REASON_MARKERS) or any(
+        is_sensitive_key(token) for token in _REASON_TOKEN_RE.findall(reason)
+    ):
+        return CONTROLLER_REASON_WITHHELD
     if len(reason) > _CONTROLLER_REASON_LIMIT:
         reason = reason[: _CONTROLLER_REASON_LIMIT - 1].rstrip() + "\u2026"
-    return reason or None
+    return reason
 
 
 def _safe_controller_body(body: Mapping[str, Any]) -> dict[str, Any]:
@@ -301,8 +324,9 @@ def _safe_controller_body(body: Mapping[str, Any]) -> dict[str, Any]:
     (``data``, ``details`` and every other field) is dropped. Kept: the v2
     status (read by ``http_status``), a code-shaped ``code``, and the message
     (v2 ``message``, v1 ``meta.msg``) as the controller's reason, which a
-    caller needs to see what to fix ("name already taken"); a code-shaped
-    ``meta.msg`` is what ``controller_error_code`` reads.
+    caller needs to see what to fix ("name already taken"), or a fixed note
+    when the reason cannot be vouched for (see ``_controller_reason``); a
+    code-shaped ``meta.msg`` is what ``controller_error_code`` reads.
     """
     if "errorCode" in body:
         safe: dict[str, Any] = {}
