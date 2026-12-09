@@ -7,7 +7,13 @@ an adopted virtual AI Key and two AI Ports; identifiers are synthetic.
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from unifi_core.protect.managers.ai_manager import AiManager, AiPolicyNotToggleable, AiPolicyVerificationError
+from uiprotect.exceptions import BadRequest
+from unifi_core.protect.managers.ai_manager import (
+    AiFeatureUnsupportedError,
+    AiManager,
+    AiPolicyNotToggleable,
+    AiPolicyVerificationError,
+)
 from unifi_core.protect.models.ai import AiPolicy, ai_device_from_raw, ai_settings_from_raw
 from unifi_core.write_verification import READBACK_SETTLE_DELAYS_SECONDS
 
@@ -100,9 +106,9 @@ async def test_list_ai_devices_with_no_ai_hardware_is_empty_not_an_error():
 @pytest.mark.asyncio
 async def test_unavailable_is_an_error_not_an_empty_success():
     mgr, _ = _manager({"nvr": {"name": "old firmware"}})
-    with pytest.raises(ValueError, match="does not report AI devices"):
+    with pytest.raises(AiFeatureUnsupportedError, match="does not report AI devices"):
         await mgr.list_ai_devices()
-    with pytest.raises(ValueError, match="does not report AI feature settings"):
+    with pytest.raises(AiFeatureUnsupportedError, match="does not report AI feature settings"):
         await mgr.get_ai_settings()
 
 
@@ -526,6 +532,32 @@ def test_ai_device_rejects_non_boolean_flags(field):
 def test_ai_settings_rejects_non_boolean_reporting_flag():
     with pytest.raises(ValueError, match="non-boolean isAiReportingEnabled"):
         ai_settings_from_raw({"aiFeatureSettings": {}, "isAiReportingEnabled": 1})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("raw", [{}, {"error": "restarting"}, {"nvr": None}])
+async def test_missing_ai_inventory_requires_a_valid_nvr_section(raw):
+    mgr, _ = _manager(raw)
+    with pytest.raises(ValueError, match="no NVR section"):
+        await mgr.list_ai_devices()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "status", "error_type"),
+    [
+        ("/proxy/protect/api/ai-policies", 404, AiFeatureUnsupportedError),
+        ("/login/ai-policies", 404, BadRequest),
+        ("/proxy/protect/api/ai-policies", 400, BadRequest),
+    ],
+)
+async def test_only_a_missing_ai_policy_endpoint_is_unsupported(path, status, error_type):
+    mgr, cm = _manager(None)
+    cm.client.api_request.side_effect = BadRequest(
+        f"Request failed: https://nvr.invalid{path} - Status: {status} - Reason: error"
+    )
+    with pytest.raises(error_type):
+        await mgr.list_ai_policies()
 
 
 # --- Turning off a policy that may discard stored data needs the destructive gate ---
