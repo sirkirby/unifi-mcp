@@ -26,6 +26,9 @@ SCHEMA_VERSION = 1
 GENERATED_BY = "scripts/generate_api_action_catalog.py"
 DEFAULT_OUTPUT = Path("apps/api/src/unifi_api/action_catalog.json")
 MUTATION_ACTIONS = frozenset({"create", "update", "delete"})
+# Kept local for the same reason as META_TOOL_SUFFIXES; a contract test keeps
+# it equal to unifi_core.policy_gate.RISK_CLASSES.
+RISK_CLASSES = frozenset({"erases_data", "reachability", "none"})
 # Kept local so the drift checker remains runnable after the standalone API
 # test target removes MCP packages from the workspace environment. A contract
 # test keeps this tuple synchronized with unifi_mcp_shared.meta_tools.
@@ -220,11 +223,17 @@ def _source_path(repo_root: Path, product: str, package: str, module: str) -> Pa
     return repo_root / f"apps/{product}/src/{package}" / relative
 
 
+# MCP call arguments that never reach the manager: the REST envelope carries
+# confirm, and preview_token is the MCP preview handshake.
+MCP_ENVELOPE_ARGUMENTS = frozenset({"confirm", "preview_token"})
+
+
 def _api_input_schema(tool: dict[str, Any], *, product: str, name: str, path: Path) -> dict[str, Any]:
     """Return the strict action-args schema derived from one MCP tool schema.
 
-    The REST action envelope carries ``confirm`` separately, so it is removed
-    from the generated args schema. Unknown top-level kwargs are rejected to
+    The REST action envelope carries ``confirm`` separately, and
+    ``preview_token`` belongs to the MCP preview handshake (the API runs its own
+    previews), so both are removed from the generated args schema. Unknown top-level kwargs are rejected to
     preserve the MCP server's strict-dispatch contract.
     """
     raw = tool.get("schema", {}).get("input")
@@ -235,18 +244,46 @@ def _api_input_schema(tool: dict[str, Any], *, product: str, name: str, path: Pa
         raise CatalogGenerationError(f"{product}:{name} in {path}: schema.input.properties must be an object")
 
     schema = copy.deepcopy(raw)
-    schema["properties"].pop("confirm", None)
+    for argument in MCP_ENVELOPE_ARGUMENTS:
+        schema["properties"].pop(argument, None)
     required = schema.get("required")
     if required is not None:
         if not isinstance(required, list) or not all(isinstance(item, str) for item in required):
             raise CatalogGenerationError(f"{product}:{name} in {path}: schema.input.required must be a string array")
-        filtered_required = [item for item in required if item != "confirm"]
+        filtered_required = [item for item in required if item not in MCP_ENVELOPE_ARGUMENTS]
         if filtered_required:
             schema["required"] = filtered_required
         else:
             schema.pop("required", None)
     schema["additionalProperties"] = False
     return schema
+
+
+def _risk_fields(tool: dict[str, Any], *, product: str, name: str, path: Path, mutation: bool) -> dict[str, Any]:
+    """The manifest's risk class and destructive gate, which the API enforces as the MCP server does.
+
+    Every write carries ``risk``; a write that erases data, or whose inputs
+    need the destructive gate, also carries ``destructive_gate``: the variables
+    that open it, most specific first. Reads carry neither.
+    """
+    risk = tool.get("risk")
+    gate = tool.get("destructive_gate")
+    if not mutation:
+        if risk not in (None, "none") or gate:
+            raise CatalogGenerationError(f"{product}:{name} in {path}: a read tool cannot declare a risk class")
+        return {}
+    if risk not in RISK_CLASSES:
+        raise CatalogGenerationError(
+            f"{product}:{name} in {path}: write tool risk must be one of {sorted(RISK_CLASSES)}, got {risk!r}"
+        )
+    fields: dict[str, Any] = {"risk": risk}
+    if gate is not None:
+        if not isinstance(gate, list) or not gate or not all(isinstance(item, str) and item for item in gate):
+            raise CatalogGenerationError(f"{product}:{name} in {path}: destructive_gate must be a string array")
+        fields["destructive_gate"] = list(gate)
+    elif risk == "erases_data":
+        raise CatalogGenerationError(f"{product}:{name} in {path}: an erases_data tool must name its destructive_gate")
+    return fields
 
 
 def render_catalog(
@@ -386,8 +423,8 @@ def render_catalog(
                 and value.kind not in {inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD}
             }
             input_schema = tool.get("schema", {}).get("input", {})
-            public_parameters = set(input_schema.get("properties", {})) - {"confirm"}
-            public_required = set(input_schema.get("required", [])) - {"confirm"}
+            public_parameters = set(input_schema.get("properties", {})) - MCP_ENVELOPE_ARGUMENTS
+            public_required = set(input_schema.get("required", [])) - MCP_ENVELOPE_ARGUMENTS
             translator = translator_specs.get(name)
             dispatched = set(translator.manager_parameters) if translator is not None else public_parameters
             unexpected = set() if accepts_kwargs else dispatched - accepted
@@ -410,19 +447,19 @@ def render_catalog(
         if not isinstance(category, str) or not category:
             module = path.stem
             category = module
-        actions.append(
-            {
-                "name": name,
-                "product": product,
-                "category": category,
-                "permission_action": permission_action,
-                "read_only_hint": read_only_hint,
-                "auth_method": tool.get("auth_method", "local_only"),
-                "manager_attr": manager_attr,
-                "manager_method": manager_method,
-                "input_schema": _api_input_schema(tool, product=product, name=name, path=path),
-            }
-        )
+        action: dict[str, Any] = {
+            "name": name,
+            "product": product,
+            "category": category,
+            "permission_action": permission_action,
+            "read_only_hint": read_only_hint,
+            "auth_method": tool.get("auth_method", "local_only"),
+            "manager_attr": manager_attr,
+            "manager_method": manager_method,
+            "input_schema": _api_input_schema(tool, product=product, name=name, path=path),
+        }
+        action.update(_risk_fields(tool, product=product, name=name, path=path, mutation=not read_only_hint))
+        actions.append(action)
 
         if product == "sitemanager":
             actions[-1]["connection_kind"] = "sitemanager_account"

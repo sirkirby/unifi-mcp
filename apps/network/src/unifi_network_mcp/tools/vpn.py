@@ -12,7 +12,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, WithJsonSchema
 
 from unifi_core.confirmation import delete_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.models.vpn import (
     VpnAlternateAddressError,
     VpnAlternateAddressToolInput,
@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
     ),
     permission_category="vpn_servers",
     permission_action="update",
+    risk="none",
     auth="local_only",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
@@ -139,6 +140,7 @@ async def get_vpn_client_details(
     description="Enable or disable a specific VPN client by ID. Requires confirmation.",
     permission_category="vpn_clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_vpn_client_state(
@@ -189,6 +191,7 @@ async def update_vpn_client_state(
     description="Delete a VPN client configuration by ID. Requires confirmation.",
     permission_category="vpn_clients",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_vpn_client(
@@ -292,6 +295,7 @@ async def get_vpn_server_details(
     description="Enable or disable a specific VPN server by ID. Requires confirmation.",
     permission_category="vpn_servers",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_vpn_server_state(
@@ -309,6 +313,8 @@ async def update_vpn_server_state(
     try:
         current = await vpn_manager.get_vpn_server_details(server_id)
         if not confirm:
+            if not enabled:
+                await vpn_manager.check_vpn_server_disable(current)
             return redact_sensitive_fields(
                 update_preview(
                     resource_type="vpn_server",
@@ -330,7 +336,7 @@ async def update_vpn_server_state(
         if not write_result.success:
             payload["error"] = f"Failed to update state for VPN server {server_id}: {write_result.error}"
         return redact_sensitive_fields(payload, redact_sensitive=redact_sensitive)
-    except UniFiNotFoundError as e:
+    except (UniFiNotFoundError, UniFiValidationError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating state for VPN server %s: %s", server_id, e, exc_info=True)
@@ -379,6 +385,7 @@ async def get_teleport_settings() -> Dict[str, Any]:
     ),
     permission_category="vpn_servers",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_teleport_settings(

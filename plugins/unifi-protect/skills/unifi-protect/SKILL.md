@@ -74,6 +74,10 @@ The category segment is the server's config key (`CAMERAS`, `LIGHTS`, `CHIMES`, 
 
 Always preview first and show the user before confirming.
 
+**AI policies** — `protect_update_ai_policy` refuses to turn **off** face recognition, plate recognition or object indexing, because the library or index they built may be discarded. That needs the destructive gate: `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` (or `UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`). Turning a policy on, and the other policies, stay routine.
+
+`protect_delete_recording` deletes nothing: the Protect API has no recording delete, so it explains the NVR retention policy instead.
+
 ## Response Format
 
 All tools return: `{"success": true, "data": ...}`, `{"success": false, "error": "..."}`, or `{"success": true, "requires_confirmation": true, "preview": ...}`. Always check `success` first.

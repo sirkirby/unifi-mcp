@@ -396,6 +396,10 @@ class ProtectConnectionManager:
                 password=self.password,
                 api_key=self._api_key,
                 max_retries=SDK_MAX_RETRIES,
+                # The SDK would otherwise save the console session cookie to a
+                # world-readable file under the user's config directory and reuse
+                # it across processes. Keep it in memory: one login per start.
+                store_sessions=False,
                 **tls_options,
             )
         except BaseException:

@@ -12,12 +12,13 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, flag, number, text
 
 
-class SharedDrive(BaseModel):
+class SharedDrive(CoreModel):
     """A shared drive (Drive's name for a share)."""
 
     model_config = ConfigDict(extra="ignore")
@@ -86,7 +87,7 @@ def validate_drive_name(value: Any) -> str:
     return value
 
 
-class SharedDriveCreateInput(BaseModel):
+class SharedDriveCreateInput(CoreModel):
     """Input: a new shared drive on a storage pool."""
 
     model_config = ConfigDict(extra="forbid")

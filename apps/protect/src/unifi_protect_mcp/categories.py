@@ -93,3 +93,39 @@ def setup_lazy_loading(server, tool_decorator: Callable) -> LazyToolLoader:
         LazyToolLoader instance
     """
     return _shared_setup_lazy_loading(server, tool_decorator, TOOL_MODULE_MAP)
+
+
+# Reviewed risk class of every create, update or delete tool: erases_data,
+# reachability or none. The manifest must agree (tests/test_manifest_risk_classification.py).
+# Change an entry only as a reviewed edit; a write tool with no entry fails CI.
+RISK_CLASSES: dict[str, str] = {
+    "protect_acknowledge_event": "none",
+    "protect_alarm_arm": "none",
+    "protect_alarm_create_rule": "none",
+    "protect_alarm_delete_rule": "none",
+    "protect_alarm_disarm": "none",
+    "protect_alarm_fire_webhook": "none",
+    "protect_alarm_update_rule": "none",
+    "protect_create_liveview": "none",
+    "protect_delete_known_face": "none",
+    "protect_delete_known_license_plate": "none",
+    "protect_delete_liveview": "none",
+    "protect_delete_recording": "none",
+    "protect_merge_known_faces": "none",
+    "protect_ptz_move": "none",
+    "protect_ptz_preset": "none",
+    "protect_ptz_zoom": "none",
+    "protect_reboot_camera": "none",
+    "protect_rename_camera_detection_area": "none",
+    "protect_toggle_recording": "none",
+    "protect_toggle_rtsp": "none",
+    "protect_trigger_chime": "none",
+    "protect_update_ai_policy": "none",
+    "protect_update_camera_settings": "none",
+    "protect_update_chime": "none",
+    "protect_update_known_face": "none",
+    "protect_update_known_license_plate": "none",
+    "protect_update_light": "none",
+    "protect_update_sensor_settings": "none",
+    "protect_update_viewer": "none",
+}

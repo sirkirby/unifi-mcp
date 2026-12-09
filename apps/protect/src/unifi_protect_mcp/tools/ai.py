@@ -75,12 +75,15 @@ async def protect_list_ai_policies() -> Dict[str, Any]:
     name="protect_update_ai_policy",
     description=(
         "Switch one NVR-wide AI policy on or off (preview, then confirm=True). "
+        "Turning off face, plate or object-index policies needs the Protect AI destructive gate. "
         "Camera-scoped policies are refused; an 'outcome unknown' error means check "
         "protect_list_ai_policies before retrying."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="ai",
     permission_action="update",
+    risk="none",
+    destructive_inputs=True,
 )
 async def protect_update_ai_policy(
     policy_type: Annotated[

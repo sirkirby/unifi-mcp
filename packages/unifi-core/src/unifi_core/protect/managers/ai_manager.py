@@ -46,6 +46,11 @@ class AiPolicyGateRefused(ValueError):
     """Turning this policy off may discard stored data and the destructive gate is closed."""
 
 
+class AiPolicyNotToggleable(ValueError):
+    """The switch is refused before anything is sent: the policy type is not one a switch may act on,
+    or the console does not report exactly one NVR-wide row of it with a boolean switch."""
+
+
 def ai_policy_off_refusal(policy_type: str, currently_enabled: bool, enabled: bool) -> str | None:
     """Why switching *policy_type* is refused, or ``None`` when it is allowed."""
     if enabled or not currently_enabled or policy_type not in GATED_OFF_AI_POLICIES:
@@ -129,16 +134,22 @@ class AiManager:
     def _require_toggleable(matches: List[AiPolicy], policy_type: str) -> AiPolicy:
         """Exactly one row, with a boolean switch and an explicit empty (NVR-wide) camera scope."""
         if not matches:
-            raise ValueError(f"This Protect console does not report the {policy_type!r} AI policy.")
+            raise AiPolicyNotToggleable(f"This Protect console does not report the {policy_type!r} AI policy.")
         if len(matches) > 1:
-            raise ValueError(f"Protect reports {len(matches)} {policy_type!r} AI policies; refusing to guess which.")
+            raise AiPolicyNotToggleable(
+                f"Protect reports {len(matches)} {policy_type!r} AI policies; refusing to guess which."
+            )
         policy = matches[0]
         if not isinstance(policy.enabled, bool):
-            raise ValueError(f"Protect reports no boolean enabled for {policy_type!r}; refusing to change it.")
+            raise AiPolicyNotToggleable(
+                f"Protect reports no boolean enabled for {policy_type!r}; refusing to change it."
+            )
         if policy.camera_ids is None:
-            raise ValueError(f"Protect reports no camera scope for {policy_type!r}; cannot confirm it is NVR-wide.")
+            raise AiPolicyNotToggleable(
+                f"Protect reports no camera scope for {policy_type!r}; cannot confirm it is NVR-wide."
+            )
         if policy.camera_ids:
-            raise ValueError(
+            raise AiPolicyNotToggleable(
                 f"{policy_type!r} is camera-scoped on this console; this tool only switches NVR-wide policies."
             )
         return policy
@@ -146,7 +157,9 @@ class AiManager:
     async def _current_policy(self, policy_type: str) -> AiPolicy:
         """Return the one NVR-wide policy of this type, refusing anything a toggle cannot safely act on."""
         if policy_type not in TOGGLE_AI_POLICIES:
-            raise ValueError(f"Unsupported AI policy {policy_type!r}; supported: {', '.join(TOGGLE_AI_POLICIES)}.")
+            raise AiPolicyNotToggleable(
+                f"policy_type is not a supported AI policy; supported: {', '.join(TOGGLE_AI_POLICIES)}."
+            )
         matches = [p for p in await self.list_ai_policies() if p.type == policy_type]
         return self._require_toggleable(matches, policy_type)
 

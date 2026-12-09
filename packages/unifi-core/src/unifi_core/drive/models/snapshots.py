@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, as_list, flag, number, text
 
 # Drive writes ``*`` for "every day" and day numbers 0 (Sunday) to 6.
@@ -21,7 +22,7 @@ _EVERY_DAY = "*"
 _WEEKDAYS = frozenset(str(day) for day in range(7))
 
 
-class SnapshotSchedule(BaseModel):
+class SnapshotSchedule(CoreModel):
     """When Drive takes scheduled snapshots of one drive."""
 
     model_config = ConfigDict(extra="ignore")
@@ -49,7 +50,7 @@ class SnapshotSchedule(BaseModel):
     )
 
 
-class DriveSnapshotStatus(BaseModel):
+class DriveSnapshotStatus(CoreModel):
     """One drive's snapshot settings and state."""
 
     model_config = ConfigDict(extra="ignore")
@@ -100,7 +101,7 @@ class DriveSnapshotStatus(BaseModel):
     schedule: SnapshotSchedule | None = Field(default=None, description="Snapshot schedule")
 
 
-class SnapshotOverview(BaseModel):
+class SnapshotOverview(CoreModel):
     """Snapshot settings and state of every drive."""
 
     model_config = ConfigDict(extra="ignore")
@@ -109,7 +110,7 @@ class SnapshotOverview(BaseModel):
     personal_drives: list[DriveSnapshotStatus] = Field(default_factory=list, description="Personal drives")
 
 
-class Snapshot(BaseModel):
+class Snapshot(CoreModel):
     """One snapshot of a shared drive."""
 
     model_config = ConfigDict(extra="ignore")

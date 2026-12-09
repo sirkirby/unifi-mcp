@@ -28,8 +28,9 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.redaction import REDACTED, is_sensitive_key
 
 # ---------------------------------------------------------------------------
@@ -84,7 +85,7 @@ _TELEMETRY_TAGS = frozenset({"hub_power", "wiring_state"})
 # ---------------------------------------------------------------------------
 
 
-class DeviceConfigEntry(BaseModel):
+class DeviceConfigEntry(CoreModel):
     """A single per-device config key/value entry (read-only projection)."""
 
     device_id: Optional[str] = Field(default=None, description="Owning device UUID")

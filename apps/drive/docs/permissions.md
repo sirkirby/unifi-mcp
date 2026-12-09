@@ -58,6 +58,11 @@ These gates apply to this MCP server only. [`unifi-api-server`](../../api/README
 - **The NAS account.** The server acts with the login you give it. A read needs an account that can open UniFi Drive; file service and NFS changes need an administrator of Drive, and the NAS refuses them with a 403 otherwise. A dedicated local account keeps the server's access separate from yours.
 - **NFS itself.** An NFS client entry decides which hosts may mount a shared drive and whether read-write or read-only. Drive maps every NFS client user to one Drive user; there is no squash option to set. Only shared drives can be exported over NFS: a personal drive is refused before anything is sent.
 
+## Risk classes
+
+Every write tool declares a risk class, shown as `risk` in `drive_tool_index`. Every Drive
+write tool is routine (`none`): none erases data or needs a destructive gate.
+
 ## Meta-tools and read-only clients
 
 In `lazy` mode the server lists only its meta-tools, like the Network, Protect and Access servers. `drive_tool_index` and `drive_batch_status` are marked read-only; `drive_execute`, `drive_batch`, `drive_batch_cancel` and `drive_load_tools` are not, because they can run a write. A client that approves only read-only tools without asking therefore asks before every Drive call made through `drive_execute`. To have the reads listed directly, use `eager` mode, optionally with `UNIFI_ENABLED_CATEGORIES=system,storage,shared_drives`.

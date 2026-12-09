@@ -12,8 +12,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, as_list, flag, text
 
 _USER_ID_SCOPE = "These IDs are scoped to UniFi Drive users; do not pass them as shared drive or group ids."
@@ -22,7 +23,7 @@ _GROUP_ID_SCOPE = "These IDs are scoped to UniFi Drive user groups; do not pass 
 _NEVER = "1970-"
 
 
-class DriveUser(BaseModel):
+class DriveUser(CoreModel):
     """A UniFi OS user as UniFi Drive sees it."""
 
     model_config = ConfigDict(extra="ignore")
@@ -54,7 +55,7 @@ class DriveUser(BaseModel):
     last_login: str | None = Field(default=None, description="Last login time; absent when the user never logged in")
 
 
-class DriveGroup(BaseModel):
+class DriveGroup(CoreModel):
     """A UniFi OS user group that shared drive access can be granted to."""
 
     model_config = ConfigDict(extra="ignore")

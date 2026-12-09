@@ -81,3 +81,19 @@ def setup_lazy_loading(server, tool_decorator: Callable) -> LazyToolLoader:
         LazyToolLoader instance
     """
     return _shared_setup_lazy_loading(server, tool_decorator, TOOL_MODULE_MAP)
+
+
+# Reviewed risk class of every create, update or delete tool: erases_data,
+# reachability or none. The manifest must agree (tests/test_manifest_risk_classification.py).
+# Change an entry only as a reviewed edit; a write tool with no entry fails CI.
+RISK_CLASSES: dict[str, str] = {
+    "access_create_credential": "none",
+    "access_create_visitor": "none",
+    "access_delete_visitor": "none",
+    "access_lock_door": "none",
+    "access_reboot_device": "none",
+    "access_revoke_credential": "none",
+    "access_unlock_door": "none",
+    "access_update_device_config": "none",
+    "access_update_policy": "none",
+}

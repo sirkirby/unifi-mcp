@@ -223,6 +223,52 @@ class TestDeviceManagerWifi:
         assert api_req.path == "/rest/device/device123"
         assert api_req.data["disabled"] is True
 
+    @pytest.mark.asyncio
+    async def test_set_device_disabled_refuses_an_uplink_parent(self, device_manager, mock_connection):
+        """Disabling a switch another device uplinks through is refused before any write."""
+        from unifi_core.exceptions import UniFiValidationError
+
+        switch = MagicMock()
+        switch.mac = "aa:bb:cc:dd:ee:ff"
+        switch.raw = {"_id": "sw1", "mac": "aa:bb:cc:dd:ee:ff", "type": "usw", "name": "Switch"}
+        ap = MagicMock()
+        ap.mac = "11:22:33:44:55:66"
+        ap.raw = {
+            "_id": "ap1",
+            "mac": "11:22:33:44:55:66",
+            "type": "uap",
+            "uplink": {"uplink_mac": "aa:bb:cc:dd:ee:ff"},
+        }
+
+        mock_connection.controller = MagicMock()
+        mock_connection.controller.devices.update = AsyncMock()
+        mock_connection.controller.devices.values = MagicMock(return_value=[switch, ap])
+
+        with pytest.raises(UniFiValidationError, match="uplink through it"):
+            await device_manager.set_device_disabled("aa:bb:cc:dd:ee:ff", True)
+        mock_connection.request.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_set_device_disabled_refuses_the_gateway_but_enables_it(self, device_manager, mock_connection):
+        """The gateway is never disabled, and re-enabling is never refused."""
+        from unifi_core.exceptions import UniFiValidationError
+
+        gateway = MagicMock()
+        gateway.mac = "aa:bb:cc:dd:ee:ff"
+        gateway.raw = {"_id": "gw1", "mac": "aa:bb:cc:dd:ee:ff", "type": "udm"}
+
+        mock_connection.controller = MagicMock()
+        mock_connection.controller.devices.update = AsyncMock()
+        mock_connection.controller.devices.values = MagicMock(return_value=[gateway])
+        mock_connection.request.return_value = {}
+
+        with pytest.raises(UniFiValidationError, match="gateway"):
+            await device_manager.set_device_disabled("aa:bb:cc:dd:ee:ff", True)
+        mock_connection.request.assert_not_called()
+
+        assert await device_manager.set_device_disabled("aa:bb:cc:dd:ee:ff", False) is True
+        assert mock_connection.request.call_args[0][0].data["disabled"] is False
+
     # ---- Site LED ----
 
     @pytest.mark.asyncio

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.innerspace.models._coerce import as_dict, finite, length, text
 from unifi_core.innerspace.units import UNIT_DESCRIPTION, Unit, plan_units_to_metres
 from unifi_core.mac import canonical_mac
@@ -14,7 +15,7 @@ ApMount = Literal["ceiling", "wall", "rack", "floor"]
 DeviceStatus = Literal["online", "offline"]
 
 
-class AccessPoint(BaseModel):
+class AccessPoint(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -33,7 +34,7 @@ class AccessPoint(BaseModel):
     unit: Unit = Field(description=UNIT_DESCRIPTION)
 
 
-class Switch(BaseModel):
+class Switch(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -50,7 +51,7 @@ class Switch(BaseModel):
     unit: Unit = Field(description=UNIT_DESCRIPTION)
 
 
-class InventoryDevice(BaseModel):
+class InventoryDevice(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None

@@ -16,8 +16,9 @@ from __future__ import annotations
 from ipaddress import IPv4Address
 from typing import ClassVar, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import looks_like_mac
 
 # ---------------------------------------------------------------------------
@@ -25,7 +26,7 @@ from unifi_core.mac import looks_like_mac
 # ---------------------------------------------------------------------------
 
 
-class BlockClientInput(BaseModel):
+class BlockClientInput(CoreModel):
     """Input for ``unifi_block_client``."""
 
     __action_input__: ClassVar[bool] = True
@@ -33,7 +34,7 @@ class BlockClientInput(BaseModel):
     mac_address: str = Field(description="MAC address of the client to block (AA:BB:CC:DD:EE:FF)")
 
 
-class UnblockClientInput(BaseModel):
+class UnblockClientInput(CoreModel):
     """Input for ``unifi_unblock_client``."""
 
     __action_input__: ClassVar[bool] = True
@@ -41,7 +42,7 @@ class UnblockClientInput(BaseModel):
     mac_address: str = Field(description="MAC address of the client to unblock (AA:BB:CC:DD:EE:FF)")
 
 
-class RenameClientInput(BaseModel):
+class RenameClientInput(CoreModel):
     """Input for ``unifi_rename_client``."""
 
     __action_input__: ClassVar[bool] = True
@@ -50,7 +51,7 @@ class RenameClientInput(BaseModel):
     name: str = Field(description="New display name for the client")
 
 
-class ForceReconnectClientInput(BaseModel):
+class ForceReconnectClientInput(CoreModel):
     """Input for ``unifi_force_reconnect_client``."""
 
     __action_input__: ClassVar[bool] = True
@@ -58,7 +59,7 @@ class ForceReconnectClientInput(BaseModel):
     mac_address: str = Field(description="MAC address of the client to force-reconnect (AA:BB:CC:DD:EE:FF)")
 
 
-class AuthorizeGuestInput(BaseModel):
+class AuthorizeGuestInput(CoreModel):
     """Input for ``unifi_authorize_guest``."""
 
     __action_input__: ClassVar[bool] = True
@@ -70,7 +71,7 @@ class AuthorizeGuestInput(BaseModel):
     bytes_quota: Optional[int] = Field(default=None, ge=1, description="Total data quota in bytes")
 
 
-class UnauthorizeGuestInput(BaseModel):
+class UnauthorizeGuestInput(CoreModel):
     """Input for ``unifi_unauthorize_guest``."""
 
     __action_input__: ClassVar[bool] = True
@@ -78,7 +79,7 @@ class UnauthorizeGuestInput(BaseModel):
     mac_address: str = Field(description="MAC address of the guest client (AA:BB:CC:DD:EE:FF)")
 
 
-class ForgetClientInput(BaseModel):
+class ForgetClientInput(CoreModel):
     """Input for ``unifi_forget_client``."""
 
     __action_input__: ClassVar[bool] = True
@@ -86,7 +87,7 @@ class ForgetClientInput(BaseModel):
     mac_address: str = Field(description="MAC address of the client to forget (AA:BB:CC:DD:EE:FF)")
 
 
-class SetClientIpSettingsInput(BaseModel):
+class SetClientIpSettingsInput(CoreModel):
     """Input for ``unifi_set_client_ip_settings``."""
 
     __action_input__: ClassVar[bool] = True
@@ -103,7 +104,7 @@ class SetClientIpSettingsInput(BaseModel):
     )
 
 
-class SetClientFixedApInput(BaseModel):
+class SetClientFixedApInput(CoreModel):
     """Input for ``unifi_set_client_fixed_ap``."""
 
     __action_input__: ClassVar[bool] = True
@@ -141,7 +142,7 @@ class SetClientFixedApInput(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class LocateDeviceInput(BaseModel):
+class LocateDeviceInput(CoreModel):
     """Input for ``unifi_locate_device``."""
 
     __action_input__: ClassVar[bool] = True
@@ -150,7 +151,7 @@ class LocateDeviceInput(BaseModel):
     enabled: bool = Field(description="True to start LED blinking, False to stop")
 
 
-class RebootDeviceInput(BaseModel):
+class RebootDeviceInput(CoreModel):
     """Input for ``unifi_reboot_device``."""
 
     __action_input__: ClassVar[bool] = True
@@ -158,7 +159,7 @@ class RebootDeviceInput(BaseModel):
     mac_address: str = Field(description="MAC address of the device to reboot (AA:BB:CC:DD:EE:FF)")
 
 
-class AdoptDeviceInput(BaseModel):
+class AdoptDeviceInput(CoreModel):
     """Input for ``unifi_adopt_device``."""
 
     __action_input__: ClassVar[bool] = True
@@ -166,7 +167,7 @@ class AdoptDeviceInput(BaseModel):
     mac_address: str = Field(description="MAC address of the pending device to adopt (AA:BB:CC:DD:EE:FF)")
 
 
-class UpgradeDeviceInput(BaseModel):
+class UpgradeDeviceInput(CoreModel):
     """Input for ``unifi_upgrade_device``."""
 
     __action_input__: ClassVar[bool] = True
@@ -174,7 +175,7 @@ class UpgradeDeviceInput(BaseModel):
     mac_address: str = Field(description="MAC address of the device to upgrade (AA:BB:CC:DD:EE:FF)")
 
 
-class RenameDeviceInput(BaseModel):
+class RenameDeviceInput(CoreModel):
     """Input for ``unifi_rename_device``."""
 
     __action_input__: ClassVar[bool] = True
@@ -183,7 +184,7 @@ class RenameDeviceInput(BaseModel):
     name: str = Field(description="New display name for the device")
 
 
-class SetDeviceLedInput(BaseModel):
+class SetDeviceLedInput(CoreModel):
     """Input for ``unifi_set_device_led``."""
 
     __action_input__: ClassVar[bool] = True
@@ -192,7 +193,7 @@ class SetDeviceLedInput(BaseModel):
     led_state: str = Field(description="LED override state: 'on', 'off', or 'default'")
 
 
-class SetDeviceIpSettingsInput(BaseModel):
+class SetDeviceIpSettingsInput(CoreModel):
     """Input for ``unifi_set_device_ip_settings``."""
 
     __action_input__: ClassVar[bool] = True
@@ -213,7 +214,7 @@ class SetDeviceIpSettingsInput(BaseModel):
         return value
 
 
-class SetDeviceManagementNetworkInput(BaseModel):
+class SetDeviceManagementNetworkInput(CoreModel):
     """Input for ``unifi_set_device_management_network``."""
 
     __action_input__: ClassVar[bool] = True
@@ -241,7 +242,7 @@ class SetDeviceManagementNetworkInput(BaseModel):
         return value
 
 
-class SetDeviceOutdoorModeInput(BaseModel):
+class SetDeviceOutdoorModeInput(CoreModel):
     """Input for ``unifi_set_device_outdoor_mode``."""
 
     __action_input__: ClassVar[bool] = True
@@ -259,7 +260,7 @@ class SetDeviceOutdoorModeInput(BaseModel):
         return value
 
 
-class ForceProvisionDeviceInput(BaseModel):
+class ForceProvisionDeviceInput(CoreModel):
     """Input for ``unifi_force_provision_device``."""
 
     __action_input__: ClassVar[bool] = True
@@ -272,7 +273,7 @@ class ForceProvisionDeviceInput(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SetSwitchPortProfileInput(BaseModel):
+class SetSwitchPortProfileInput(CoreModel):
     """Input for ``unifi_set_switch_port_profile``."""
 
     __action_input__: ClassVar[bool] = True
@@ -283,7 +284,7 @@ class SetSwitchPortProfileInput(BaseModel):
     )
 
 
-class SetOutletStateInput(BaseModel):
+class SetOutletStateInput(CoreModel):
     """Input for ``unifi_set_outlet_state``."""
 
     __action_input__: ClassVar[bool] = True
@@ -294,7 +295,7 @@ class SetOutletStateInput(BaseModel):
     cycle_enabled: Optional[bool] = Field(default=None, description="Optional per-outlet power-cycle-on-loss toggle")
 
 
-class ConfigurePortAggregationInput(BaseModel):
+class ConfigurePortAggregationInput(CoreModel):
     """Input for ``unifi_configure_port_aggregation``."""
 
     __action_input__: ClassVar[bool] = True
@@ -308,7 +309,7 @@ class ConfigurePortAggregationInput(BaseModel):
     )
 
 
-class ConfigurePortMirrorInput(BaseModel):
+class ConfigurePortMirrorInput(CoreModel):
     """Input for ``unifi_configure_port_mirror``."""
 
     __action_input__: ClassVar[bool] = True
@@ -327,7 +328,7 @@ class ConfigurePortMirrorInput(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class SetJumboFramesInput(BaseModel):
+class SetJumboFramesInput(CoreModel):
     """Input for ``unifi_set_jumbo_frames``."""
 
     __action_input__: ClassVar[bool] = True
@@ -336,7 +337,7 @@ class SetJumboFramesInput(BaseModel):
     enabled: bool = Field(description="True to enable jumbo frames, False to disable")
 
 
-class SetSiteLedsInput(BaseModel):
+class SetSiteLedsInput(CoreModel):
     """Input for ``unifi_set_site_leds``."""
 
     __action_input__: ClassVar[bool] = True
@@ -349,7 +350,7 @@ class SetSiteLedsInput(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class CreateVoucherInput(BaseModel):
+class CreateVoucherInput(CoreModel):
     """Input for ``unifi_create_voucher`` with shared defaults and bounds."""
 
     __action_input__: ClassVar[bool] = True
@@ -363,7 +364,7 @@ class CreateVoucherInput(BaseModel):
     bytes_limit_mb: Optional[int] = None
 
 
-class RevokeVoucherInput(BaseModel):
+class RevokeVoucherInput(CoreModel):
     """Input for ``unifi_revoke_voucher``."""
 
     __action_input__: ClassVar[bool] = True
@@ -376,14 +377,14 @@ class RevokeVoucherInput(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class _QosTarget(BaseModel):
+class _QosTarget(CoreModel):
     """Nested target selector for QosRuleSimpleInput."""
 
     type: str = Field(description="Selector kind: 'ip' or 'subnet'")
     value: str = Field(description="IP address or CIDR subnet")
 
 
-class QosRuleSimpleInput(BaseModel):
+class QosRuleSimpleInput(CoreModel):
     """Input for the simplified QoS rule create path (``unifi_create_simple_qos_rule``)."""
 
     __action_input__: ClassVar[bool] = True
@@ -410,7 +411,7 @@ def _validate_port_forward_destination(value: Optional[str], *, allow_empty: boo
     return value
 
 
-class PortForwardCreateInput(BaseModel):
+class PortForwardCreateInput(CoreModel):
     """Input for the full port-forward create path (``unifi_create_port_forward``)."""
 
     # extra="forbid" fails loudly on unknown keys (the silent-drop class this
@@ -437,7 +438,7 @@ class PortForwardCreateInput(BaseModel):
         return _validate_port_forward_destination(value, allow_empty=False)
 
 
-class PortForwardUpdateInput(BaseModel):
+class PortForwardUpdateInput(CoreModel):
     """Input for the port-forward update path (``unifi_update_port_forward``).
 
     All fields are optional — only supplied fields are applied.
@@ -467,7 +468,7 @@ class PortForwardUpdateInput(BaseModel):
         return _validate_port_forward_destination(value, allow_empty=True)
 
 
-class PortForwardSimpleInput(BaseModel):
+class PortForwardSimpleInput(CoreModel):
     """Input for the simplified port-forward create path (``unifi_create_simple_port_forward``)."""
 
     # extra="forbid" fails loudly on unknown keys (the silent-drop class this

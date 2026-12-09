@@ -11,7 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import create_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.models.route import (
     active_route_from_controller,
     route_from_controller,
@@ -110,6 +110,7 @@ Specify destination network in CIDR format (e.g., "10.0.0.0/24") and
 next-hop IP address (e.g., "192.168.1.1").""",
     permission_category="routes",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_route(
@@ -138,6 +139,14 @@ async def create_route(
     name = route_data["name"]
 
     if not confirm:
+        if route_data["enabled"]:
+            try:
+                await routing_manager.check_route_destination(route_data["network"])
+            except UniFiValidationError as e:
+                return {"success": False, "error": str(e)}
+            except Exception as e:
+                logger.error("Error checking route destination: %s", type(e).__name__)
+                return {"success": False, "error": f"Failed to check route destination: {e}"}
         return create_preview(
             resource_type="static_route",
             resource_data={
@@ -163,6 +172,8 @@ async def create_route(
                 "route": route,
             }
         return {"success": False, "error": "Failed to create route."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error creating route: %s", e, exc_info=True)
         return {"success": False, "error": f"Failed to create route: {e}"}
@@ -175,6 +186,7 @@ async def create_route(
 Can modify name, destination network, next-hop, distance, or enabled status.""",
     permission_category="routes",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_route(
@@ -207,6 +219,18 @@ async def update_route(
         return {"success": False, "error": str(e)}
 
     if not confirm:
+        if updates.get("enabled") is not False and ("network" in updates or updates.get("enabled")):
+            try:
+                current = await routing_manager.get_route_details(route_id)
+                if updates.get("enabled") or current.get("enabled", True) is not False:
+                    await routing_manager.check_route_destination(
+                        updates.get("network") or current.get("static-route_network")
+                    )
+            except (UniFiNotFoundError, UniFiValidationError) as e:
+                return {"success": False, "error": str(e)}
+            except Exception as e:
+                logger.error("Error checking route %s: %s", route_id, type(e).__name__)
+                return {"success": False, "error": f"Failed to check route {route_id}: {e}"}
         return update_preview(
             resource_type="static_route",
             resource_id=route_id,
@@ -232,7 +256,7 @@ async def update_route(
                 "updates": updates,
             }
         return {"success": False, "error": f"Failed to update route {route_id}."}
-    except UniFiNotFoundError as e:
+    except (UniFiNotFoundError, UniFiValidationError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating route %s: %s", route_id, e, exc_info=True)

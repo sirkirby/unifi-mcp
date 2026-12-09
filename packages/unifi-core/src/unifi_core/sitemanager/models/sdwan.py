@@ -9,12 +9,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.sitemanager.models._coerce import as_dict, as_list, text, timestamp
 
 
-class SdwanConfigSummary(BaseModel):
+class SdwanConfigSummary(CoreModel):
     """One SD-WAN configuration in a listing."""
 
     model_config = ConfigDict(extra="ignore")
@@ -33,7 +34,7 @@ class SdwanConfig(SdwanConfigSummary):
     spokes: list[dict[str, Any]] = Field(default_factory=list, description="Spoke members")
 
 
-class SdwanConfigStatus(BaseModel):
+class SdwanConfigStatus(CoreModel):
     """Deployment status of an SD-WAN configuration."""
 
     model_config = ConfigDict(extra="ignore")

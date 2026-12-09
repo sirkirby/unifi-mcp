@@ -17,13 +17,13 @@ DURATION_HOURS: dict[str, int] = {"hourly": 1, "daily": 24, "weekly": 168, "mont
 
 def duration_hours(duration: Any) -> int:
     """Map the duration enum to hours, rejecting anything else."""
-    try:
-        return DURATION_HOURS[str(duration)]
-    except KeyError:
+    hours = DURATION_HOURS.get(str(duration))
+    if hours is None:
         raise ValueError(
-            f"Invalid duration '{duration}'. Must be one of: {', '.join(DURATION_HOURS)} "
+            f"duration is not a supported duration. Must be one of: {', '.join(DURATION_HOURS)} "
             "(use start/end for any other window)"
-        ) from None
+        )
+    return hours
 
 
 def parse_window_bound(value: Any) -> Optional[int]:
@@ -38,7 +38,7 @@ def parse_window_bound(value: Any) -> Optional[int]:
     if value is None:
         return None
     if isinstance(value, bool):
-        raise ValueError(f"Invalid time '{value}': use ISO 8601 with a UTC offset or epoch seconds/milliseconds")
+        raise ValueError("A time bound is not a time: use ISO 8601 with a UTC offset or epoch seconds/milliseconds")
     if isinstance(value, (int, float)):
         number = int(value)
         return number if number >= 10**12 else number * 1000
@@ -54,11 +54,10 @@ def parse_window_bound(value: Any) -> Optional[int]:
     try:
         parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
-        raise ValueError(
-            f"Invalid time '{value}': use ISO 8601 with a UTC offset or epoch seconds/milliseconds"
-        ) from None
+        parsed = None
+    if parsed is None:
+        # Raised outside the handler: the parser's error quotes the value.
+        raise ValueError("A time bound is not a time: use ISO 8601 with a UTC offset or epoch seconds/milliseconds")
     if parsed.tzinfo is None or parsed.utcoffset() is None:
-        raise ValueError(
-            f"Time '{value}' needs an explicit UTC offset (Z or +HH:MM); without one the time is ambiguous"
-        )
+        raise ValueError("A time bound needs an explicit UTC offset (Z or +HH:MM); without one the time is ambiguous")
     return int(parsed.timestamp() * 1000)

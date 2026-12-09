@@ -233,6 +233,7 @@
       "name": "unifi_adopt_device",
       "permission_action": "create",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -347,6 +348,7 @@
       "name": "unifi_archive_alarm",
       "permission_action": "update",
       "permission_category": "events",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -461,6 +463,7 @@
       "name": "unifi_archive_all_alarms",
       "permission_action": "update",
       "permission_category": "events",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -568,6 +571,7 @@
       "name": "unifi_authorize_guest",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -928,6 +932,7 @@
       "name": "unifi_block_client",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1032,7 +1037,7 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -1042,6 +1047,7 @@
       "name": "unifi_configure_port_aggregation",
       "permission_action": "update",
       "permission_category": "switch",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -1056,6 +1062,10 @@
             "port_overrides": {
               "description": "Override entries for the ports to change. The master port must have op_mode='aggregate', aggregate_members=[port_idx, port_idx+1, ...], and lag_idx=<int>",
               "type": "array"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
+              "type": "string"
             },
             "remove_port_idxs": {
               "description": "Ports whose override to remove, reverting them to defaults (1-based port_idx values)",
@@ -1155,7 +1165,7 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -1165,6 +1175,7 @@
       "name": "unifi_configure_port_mirror",
       "permission_action": "update",
       "permission_category": "switch",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -1179,6 +1190,10 @@
             "port_overrides": {
               "description": "Override entries for the ports to change. The source port must have op_mode='mirror' and mirror_port_idx='<destination_port_idx>'",
               "type": "array"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
+              "type": "string"
             },
             "remove_port_idxs": {
               "description": "Ports whose override to remove, reverting them to defaults (1-based port_idx values)",
@@ -1288,6 +1303,7 @@
       "name": "unifi_create_acl_rule",
       "permission_action": "create",
       "permission_category": "acl_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1437,6 +1453,7 @@
       "name": "unifi_create_ap_group",
       "permission_action": "create",
       "permission_category": "wlans",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1551,6 +1568,7 @@
       "name": "unifi_create_backup",
       "permission_action": "create",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1658,6 +1676,7 @@
       "name": "unifi_create_client_group",
       "permission_action": "create",
       "permission_category": "client_group",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1777,6 +1796,7 @@
       "name": "unifi_create_content_filter",
       "permission_action": "create",
       "permission_category": "content_filter",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1891,6 +1911,7 @@
       "name": "unifi_create_dns_record",
       "permission_action": "create",
       "permission_category": "dns",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2005,6 +2026,7 @@
       "name": "unifi_create_dynamic_dns",
       "permission_action": "create",
       "permission_category": "dynamic_dns",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2119,6 +2141,7 @@
       "name": "unifi_create_firewall_group",
       "permission_action": "create",
       "permission_category": "firewall",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2233,6 +2256,7 @@
       "name": "unifi_create_firewall_policy",
       "permission_action": "create",
       "permission_category": "firewall_policies",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2347,6 +2371,7 @@
       "name": "unifi_create_firewall_zone",
       "permission_action": "create",
       "permission_category": "firewall",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2461,6 +2486,7 @@
       "name": "unifi_create_ips_suppression",
       "permission_action": "create",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2604,6 +2630,7 @@
       "name": "unifi_create_nat_rule",
       "permission_action": "create",
       "permission_category": "nat",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3086,6 +3113,7 @@
       "name": "unifi_create_network",
       "permission_action": "create",
       "permission_category": "networks",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3200,6 +3228,7 @@
       "name": "unifi_create_oon_policy",
       "permission_action": "create",
       "permission_category": "oon_policy",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3340,6 +3369,7 @@
       "name": "unifi_create_port_forward",
       "permission_action": "create",
       "permission_category": "port_forwards",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3454,6 +3484,7 @@
       "name": "unifi_create_port_profile",
       "permission_action": "create",
       "permission_category": "switch",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3645,6 +3676,7 @@
       "name": "unifi_create_qos_rule",
       "permission_action": "create",
       "permission_category": "qos_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3759,6 +3791,7 @@
       "name": "unifi_create_route",
       "permission_action": "create",
       "permission_category": "routes",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3891,6 +3924,7 @@
       "name": "unifi_create_simple_port_forward",
       "permission_action": "create",
       "permission_category": "port_forwards",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4005,6 +4039,7 @@
       "name": "unifi_create_simple_qos_rule",
       "permission_action": "create",
       "permission_category": "qos_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4119,6 +4154,7 @@
       "name": "unifi_create_traffic_route",
       "permission_action": "create",
       "permission_category": "traffic_routes",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4271,6 +4307,7 @@
       "name": "unifi_create_usergroup",
       "permission_action": "create",
       "permission_category": "usergroups",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4393,6 +4430,7 @@
       "name": "unifi_create_voucher",
       "permission_action": "create",
       "permission_category": "vouchers",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4528,6 +4566,7 @@
       "name": "unifi_create_wlan",
       "permission_action": "create",
       "permission_category": "wlans",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4642,6 +4681,7 @@
       "name": "unifi_delete_acl_rule",
       "permission_action": "delete",
       "permission_category": "acl_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4756,6 +4796,7 @@
       "name": "unifi_delete_ap_group",
       "permission_action": "delete",
       "permission_category": "wlans",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -4867,9 +4908,14 @@
       },
       "auth_method": "local_only",
       "description": "Delete a backup file from the controller. Use unifi_list_backups to find filenames. Requires confirmation.",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ],
       "name": "unifi_delete_backup",
       "permission_action": "delete",
       "permission_category": "system",
+      "risk": "erases_data",
       "schema": {
         "input": {
           "properties": {
@@ -4879,6 +4925,10 @@
             },
             "filename": {
               "description": "Backup filename to delete (from unifi_list_backups)",
+              "type": "string"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
               "type": "string"
             }
           },
@@ -4984,6 +5034,7 @@
       "name": "unifi_delete_client_group",
       "permission_action": "delete",
       "permission_category": "client_group",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5098,6 +5149,7 @@
       "name": "unifi_delete_content_filter",
       "permission_action": "delete",
       "permission_category": "content_filter",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5212,6 +5264,7 @@
       "name": "unifi_delete_dns_record",
       "permission_action": "delete",
       "permission_category": "dns",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5326,6 +5379,7 @@
       "name": "unifi_delete_dynamic_dns",
       "permission_action": "delete",
       "permission_category": "dynamic_dns",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5440,6 +5494,7 @@
       "name": "unifi_delete_firewall_group",
       "permission_action": "delete",
       "permission_category": "firewall",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5554,6 +5609,7 @@
       "name": "unifi_delete_firewall_policy",
       "permission_action": "delete",
       "permission_category": "firewall_policies",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5668,6 +5724,7 @@
       "name": "unifi_delete_firewall_zone",
       "permission_action": "delete",
       "permission_category": "firewall",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5782,6 +5839,7 @@
       "name": "unifi_delete_ips_suppression",
       "permission_action": "delete",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5915,6 +5973,7 @@
       "name": "unifi_delete_nat_rule",
       "permission_action": "delete",
       "permission_category": "nat",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6028,6 +6087,7 @@
       "name": "unifi_delete_network",
       "permission_action": "delete",
       "permission_category": "networks",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -6037,6 +6097,10 @@
             },
             "network_id": {
               "description": "Unique identifier (_id) of the network to delete (from unifi_list_networks)",
+              "type": "string"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
               "type": "string"
             }
           },
@@ -6142,6 +6206,7 @@
       "name": "unifi_delete_oon_policy",
       "permission_action": "delete",
       "permission_category": "oon_policy",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6256,6 +6321,7 @@
       "name": "unifi_delete_port_forward",
       "permission_action": "delete",
       "permission_category": "port_forwards",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6370,12 +6436,17 @@
       "name": "unifi_delete_port_profile",
       "permission_action": "delete",
       "permission_category": "switch",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
             "confirm": {
               "description": "When true, deletes the profile. When false (default), returns a preview",
               "type": "boolean"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
+              "type": "string"
             },
             "profile_id": {
               "description": "The ID of the profile to delete",
@@ -6484,6 +6555,7 @@
       "name": "unifi_delete_vpn_client",
       "permission_action": "delete",
       "permission_category": "vpn_clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6598,6 +6670,7 @@
       "name": "unifi_delete_wlan",
       "permission_action": "delete",
       "permission_category": "wlans",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6749,6 +6822,7 @@
       "name": "unifi_force_provision_device",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6863,6 +6937,7 @@
       "name": "unifi_force_reconnect_client",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6974,9 +7049,14 @@
       },
       "auth_method": "local_only",
       "description": "Remove/forget a client from the controller's known client history by MAC address. This permanently deletes the client record including its name, notes, fixed IP settings, and historical stats. The client will reappear as a new unknown device if it reconnects. Only known clients (with a user-table record) can be forgotten; a client that appears only in historical statistics returns an error and nothing is removed.",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ],
       "name": "unifi_forget_client",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "erases_data",
       "schema": {
         "input": {
           "properties": {
@@ -6986,6 +7066,10 @@
             },
             "mac_address": {
               "description": "MAC address of the client to forget, in format AA:BB:CC:DD:EE:FF (from unifi_list_clients)",
+              "type": "string"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
               "type": "string"
             }
           },
@@ -17981,6 +18065,7 @@
       "name": "unifi_locate_device",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -18207,6 +18292,7 @@
       "name": "unifi_power_cycle_port",
       "permission_action": "update",
       "permission_category": "switch",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -18326,6 +18412,7 @@
       "name": "unifi_reboot_device",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -18552,6 +18639,7 @@
       "name": "unifi_rename_client",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -18671,6 +18759,7 @@
       "name": "unifi_rename_device",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -18790,6 +18879,7 @@
       "name": "unifi_reorder_firewall_policies",
       "permission_action": "update",
       "permission_category": "firewall_policies",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -18914,6 +19004,7 @@
       "name": "unifi_revoke_voucher",
       "permission_action": "delete",
       "permission_category": "vouchers",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -19028,6 +19119,7 @@
       "name": "unifi_set_acl_rule_order",
       "permission_action": "update",
       "permission_category": "acl_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -19147,6 +19239,7 @@
       "name": "unifi_set_client_fixed_ap",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -19270,6 +19363,7 @@
       "name": "unifi_set_client_ip_settings",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -19394,7 +19488,7 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -19404,6 +19498,7 @@
       "name": "unifi_set_device_ip_settings",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -19441,6 +19536,10 @@
             },
             "netmask": {
               "description": "Netmask, dotted (255.255.255.0) or prefix length (24). Required when switching from DHCP",
+              "type": "string"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
               "type": "string"
             }
           },
@@ -19547,6 +19646,7 @@
       "name": "unifi_set_device_led",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -19666,6 +19766,7 @@
       "name": "unifi_set_device_outdoor_mode",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -19790,6 +19891,7 @@
       "name": "unifi_set_firewall_policy_order",
       "permission_action": "update",
       "permission_category": "firewall_policies",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -19919,6 +20021,7 @@
       "name": "unifi_set_jumbo_frames",
       "permission_action": "update",
       "permission_category": "switch",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -20038,6 +20141,7 @@
       "name": "unifi_set_outlet_state",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -20056,6 +20160,10 @@
             "outlet_index": {
               "description": "1-based outlet index on the strip (e.g. 1..6 for UP6, 1..7 if a USB outlet group is present)",
               "type": "integer"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
+              "type": "string"
             },
             "relay_state": {
               "description": "Desired relay state for this outlet: true to power on, false to power off",
@@ -20166,6 +20274,7 @@
       "name": "unifi_set_site_leds",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -20270,7 +20379,7 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -20280,6 +20389,7 @@
       "name": "unifi_set_switch_port_profile",
       "permission_action": "update",
       "permission_category": "switch",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -20294,6 +20404,10 @@
             "port_overrides": {
               "description": "Override entries for the ports to change. Each needs port_idx (int, 1-based) and usually portconf_id (str, profile ID). Optional: name, poe_mode, op_mode ('switch'/'mirror'/'aggregate')",
               "type": "array"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
+              "type": "string"
             },
             "remove_port_idxs": {
               "description": "Ports whose override to remove, reverting them to defaults (1-based port_idx values)",
@@ -20502,6 +20616,7 @@
       "name": "unifi_toggle_device",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -20621,6 +20736,7 @@
       "name": "unifi_toggle_firewall_policy",
       "permission_action": "update",
       "permission_category": "firewall_policies",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -20735,6 +20851,7 @@
       "name": "unifi_toggle_nat_rule",
       "permission_action": "update",
       "permission_category": "nat",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -20852,6 +20969,7 @@
       "name": "unifi_toggle_oon_policy",
       "permission_action": "update",
       "permission_category": "oon_policy",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -20966,6 +21084,7 @@
       "name": "unifi_toggle_port_forward",
       "permission_action": "update",
       "permission_category": "port_forwards",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21080,6 +21199,7 @@
       "name": "unifi_toggle_qos_rule_enabled",
       "permission_action": "update",
       "permission_category": "qos_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21194,6 +21314,7 @@
       "name": "unifi_toggle_traffic_route",
       "permission_action": "update",
       "permission_category": "traffic_routes",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21308,6 +21429,7 @@
       "name": "unifi_toggle_wlan",
       "permission_action": "update",
       "permission_category": "wlans",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21482,6 +21604,7 @@
       "name": "unifi_trigger_rf_scan",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21596,6 +21719,7 @@
       "name": "unifi_trigger_speedtest",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21710,6 +21834,7 @@
       "name": "unifi_unauthorize_guest",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21824,6 +21949,7 @@
       "name": "unifi_unblock_client",
       "permission_action": "update",
       "permission_category": "clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -21938,6 +22064,7 @@
       "name": "unifi_update_acl_rule",
       "permission_action": "update",
       "permission_category": "acl_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -22065,6 +22192,7 @@
       "name": "unifi_update_ap_group",
       "permission_action": "update",
       "permission_category": "wlans",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -22181,9 +22309,14 @@
       },
       "auth_method": "local_only",
       "description": "Update auto-backup settings. Pass only the fields you want to change \u2014 current values are automatically preserved. Fields: autobackup_enabled (bool), autobackup_cron_expr (str, cron format), autobackup_days (int, retention days), autobackup_max_files (int, max backup files to keep), autobackup_timezone (str), autobackup_cloud_enabled (bool). Requires confirmation.",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ],
       "name": "unifi_update_autobackup_settings",
       "permission_action": "update",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -22298,6 +22431,7 @@
       "name": "unifi_update_client_group",
       "permission_action": "update",
       "permission_category": "client_group",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -22417,6 +22551,7 @@
       "name": "unifi_update_content_filter",
       "permission_action": "update",
       "permission_category": "content_filter",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -22526,7 +22661,7 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -22536,6 +22671,7 @@
       "name": "unifi_update_device_radio",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -22574,6 +22710,10 @@
             "min_rssi_enabled": {
               "description": "Enable minimum RSSI threshold to disconnect weak clients",
               "type": "boolean"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
+              "type": "string"
             },
             "radio": {
               "description": "Radio band code to configure: 'na' (5GHz), 'ng' (2.4GHz), '6e'/'wifi6e' (6GHz), or internal name like 'wifi0', 'wifi1'",
@@ -22703,6 +22843,7 @@
       "name": "unifi_update_dns_record",
       "permission_action": "update",
       "permission_category": "dns",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -22822,6 +22963,7 @@
       "name": "unifi_update_dynamic_dns",
       "permission_action": "update",
       "permission_category": "dynamic_dns",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -22941,6 +23083,7 @@
       "name": "unifi_update_firewall_group",
       "permission_action": "update",
       "permission_category": "firewall",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -23060,6 +23203,7 @@
       "name": "unifi_update_firewall_policy",
       "permission_action": "update",
       "permission_category": "firewall_policies",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -23179,6 +23323,7 @@
       "name": "unifi_update_firewall_zone",
       "permission_action": "update",
       "permission_category": "firewall",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -23298,6 +23443,7 @@
       "name": "unifi_update_gateway_settings",
       "permission_action": "update",
       "permission_category": "gateway_settings",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -23412,6 +23558,7 @@
       "name": "unifi_update_mdns_settings",
       "permission_action": "update",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -23526,6 +23673,7 @@
       "name": "unifi_update_nat_rule",
       "permission_action": "update",
       "permission_category": "nat",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -24003,7 +24151,7 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -24013,6 +24161,7 @@
       "name": "unifi_update_network",
       "permission_action": "update",
       "permission_category": "networks",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
@@ -24022,6 +24171,10 @@
             },
             "network_id": {
               "description": "Unique identifier (_id) of the network to update (from unifi_list_networks)",
+              "type": "string"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
               "type": "string"
             },
             "update_data": {
@@ -24132,6 +24285,7 @@
       "name": "unifi_update_oon_policy",
       "permission_action": "update",
       "permission_category": "oon_policy",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -24251,6 +24405,7 @@
       "name": "unifi_update_port_forward",
       "permission_action": "update",
       "permission_category": "port_forwards",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -24360,7 +24515,7 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
@@ -24370,12 +24525,17 @@
       "name": "unifi_update_port_profile",
       "permission_action": "update",
       "permission_category": "switch",
+      "risk": "reachability",
       "schema": {
         "input": {
           "properties": {
             "confirm": {
               "description": "When true, updates the profile. When false (default), returns a preview",
               "type": "boolean"
+            },
+            "preview_token": {
+              "description": "Token from this tool's preview response. Required with confirm=true; the arguments must match the preview.",
+              "type": "string"
             },
             "profile_data": {
               "description": "Dictionary of fields to update. Pass only the fields you want to change \u2014 current values are automatically preserved. Allowed keys: name, forward ('all'/'native'/'customize'), tagged_vlan_mgmt ('auto'/'block_all'/'custom'), native_networkconf_id, tagged_networkconf_ids (list), excluded_networkconf_ids (list), voice_networkconf_id, isolation (bool), poe_mode ('auto'/'off'/'pasv24'/'passthrough'), stp_port_mode (bool), stp_edge_state ('enabled'/'disabled'), stp_bpdu_guard_enabled (bool), stp_uplink (bool), dot1x_ctrl ('force_authorized'/'auto'/'force_unauthorized'/'mac_based'/'multi_host'), stormctrl_bcast_enabled (bool), stormctrl_bcast_rate (int packets/sec, 0-14,880,000), stormctrl_mcast_enabled (bool), stormctrl_mcast_rate (int packets/sec, 0-14,880,000), stormctrl_ucast_enabled (bool), stormctrl_ucast_rate (int packets/sec, 0-14,880,000). The controller rewrites forward to agree with tagged_vlan_mgmt, so change them together. Port State (Active/Disabled) is a separate controller setting that this tool does not expose",
@@ -24489,6 +24649,7 @@
       "name": "unifi_update_qos_rule",
       "permission_action": "update",
       "permission_category": "qos_rules",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -24608,6 +24769,7 @@
       "name": "unifi_update_route",
       "permission_action": "update",
       "permission_category": "routes",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -24742,6 +24904,7 @@
       "name": "unifi_update_snmp_settings",
       "permission_action": "update",
       "permission_category": "snmp",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -24869,6 +25032,7 @@
       "name": "unifi_update_switch_stp",
       "permission_action": "update",
       "permission_category": "switch",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -24991,6 +25155,7 @@
       "name": "unifi_update_teleport_settings",
       "permission_action": "update",
       "permission_category": "vpn_servers",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -25105,6 +25270,7 @@
       "name": "unifi_update_threat_management_settings",
       "permission_action": "update",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -25250,6 +25416,7 @@
       "name": "unifi_update_traffic_route",
       "permission_action": "update",
       "permission_category": "traffic_routes",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -25400,6 +25567,7 @@
       "name": "unifi_update_usergroup",
       "permission_action": "update",
       "permission_category": "usergroups",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -25526,6 +25694,7 @@
       "name": "unifi_update_vpn_client_state",
       "permission_action": "update",
       "permission_category": "vpn_clients",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -25645,6 +25814,7 @@
       "name": "unifi_update_vpn_server_alternate_address",
       "permission_action": "update",
       "permission_category": "vpn_servers",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -25784,6 +25954,7 @@
       "name": "unifi_update_vpn_server_state",
       "permission_action": "update",
       "permission_category": "vpn_servers",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -25903,6 +26074,7 @@
       "name": "unifi_update_wlan",
       "permission_action": "update",
       "permission_category": "wlans",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -26022,6 +26194,7 @@
       "name": "unifi_upgrade_device",
       "permission_action": "update",
       "permission_category": "devices",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {

@@ -102,6 +102,7 @@ async def get_oon_policy_details(
     "Requires confirmation.",
     permission_category="oon_policy",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_oon_policy(
@@ -190,6 +191,7 @@ async def create_oon_policy(
     "current values are automatically preserved. Requires confirmation.",
     permission_category="oon_policy",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_oon_policy(
@@ -246,6 +248,7 @@ async def update_oon_policy(
     "flips the enabled flag, and sends the update. Requires confirmation.",
     permission_category="oon_policy",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_oon_policy(
@@ -315,6 +318,7 @@ async def toggle_oon_policy(
     "that were auto-generated from it.",
     permission_category="oon_policy",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_oon_policy(

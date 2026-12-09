@@ -28,7 +28,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_create_visitor",
@@ -95,7 +96,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_delete_visitor",
@@ -118,7 +120,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_get_activity_summary",
@@ -560,7 +563,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_reboot_device",
@@ -583,7 +587,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_recent_events",
@@ -634,7 +639,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_unlock_door",
@@ -661,7 +667,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_update_device_config",
@@ -693,7 +700,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "access_update_policy",
@@ -721,7 +729,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "drive_add_nfs_connection",
@@ -753,7 +762,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "drive_create_shared_drive",
@@ -789,7 +799,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "drive_get_disk_stats",
@@ -1162,7 +1173,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "drive_set_file_service",
@@ -1195,7 +1207,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "drive_update_nfs_connection",
@@ -1226,7 +1239,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_create_attenuation_object_type",
@@ -1259,7 +1273,8 @@
           "color"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_create_attenuation_objects",
@@ -1368,7 +1383,8 @@
           "unit"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_create_wall_type",
@@ -1406,7 +1422,8 @@
           "color"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_create_walls",
@@ -1510,7 +1527,8 @@
           "unit"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_get_plan_asset",
@@ -1779,7 +1797,8 @@
           "object_ids"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_remove_walls",
@@ -1812,7 +1831,8 @@
           "wall_ids"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_rename_floor_plan",
@@ -1840,7 +1860,8 @@
           "title"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_reorder_floor_plans",
@@ -1866,7 +1887,8 @@
           "plan_ids"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_set_floor_attenuation",
@@ -1901,7 +1923,8 @@
           "attenuation_db"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_set_plan_scale",
@@ -1967,7 +1990,8 @@
           "unit"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_set_project_unit",
@@ -1994,7 +2018,8 @@
           "unit"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_update_attenuation_object_type",
@@ -2053,7 +2078,8 @@
           "attenuation_object_type_id"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_update_attenuation_objects",
@@ -2180,7 +2206,8 @@
           "unit"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_update_wall_type",
@@ -2251,7 +2278,8 @@
           "wall_type_id"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "innerspace_update_walls",
@@ -2395,7 +2423,8 @@
           "unit"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_acknowledge_event",
@@ -2418,7 +2447,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_alarm_arm",
@@ -2438,7 +2468,8 @@
         },
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_alarm_create_rule",
@@ -2461,7 +2492,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_alarm_delete_rule",
@@ -2484,7 +2516,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_alarm_disarm",
@@ -2504,7 +2537,8 @@
         },
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_alarm_fire_webhook",
@@ -2527,7 +2561,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_alarm_get_catalog",
@@ -2647,7 +2682,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_create_liveview",
@@ -2675,7 +2711,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_delete_known_face",
@@ -2698,7 +2735,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_delete_known_license_plate",
@@ -2721,7 +2759,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_delete_liveview",
@@ -2744,7 +2783,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_delete_recording",
@@ -2777,7 +2817,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_detection_search_labels",
@@ -3465,7 +3506,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_ptz_move",
@@ -3502,7 +3544,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_ptz_preset",
@@ -3530,7 +3573,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_ptz_zoom",
@@ -3565,7 +3609,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_reboot_camera",
@@ -3588,7 +3633,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_recent_events",
@@ -3667,7 +3713,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_search_detections",
@@ -3744,7 +3791,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_toggle_rtsp",
@@ -3776,7 +3824,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_trigger_chime",
@@ -3807,7 +3856,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_update_ai_policy",
@@ -3843,7 +3893,12 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none",
+      "destructive_gate": [
+        "UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE",
+        "UNIFI_POLICY_PROTECT_DESTRUCTIVE"
+      ]
     },
     {
       "name": "protect_update_camera_settings",
@@ -3871,7 +3926,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_update_chime",
@@ -3899,7 +3955,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_update_known_face",
@@ -3960,7 +4017,8 @@
           "fields"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_update_known_license_plate",
@@ -4021,7 +4079,8 @@
           "fields"
         ],
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_update_light",
@@ -4049,7 +4108,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_update_sensor_settings",
@@ -4077,7 +4137,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "protect_update_viewer",
@@ -4105,7 +4166,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "sitemanager_get_host",
@@ -4385,7 +4447,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_archive_alarm",
@@ -4408,7 +4471,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_archive_all_alarms",
@@ -4423,7 +4487,8 @@
         "properties": {},
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_authorize_guest",
@@ -4462,7 +4527,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_block_client",
@@ -4485,7 +4551,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_configure_port_aggregation",
@@ -4517,7 +4584,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_configure_port_mirror",
@@ -4549,7 +4617,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_create_acl_rule",
@@ -4607,7 +4676,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_ap_group",
@@ -4630,7 +4700,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_backup",
@@ -4645,7 +4716,8 @@
         "properties": {},
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_client_group",
@@ -4673,7 +4745,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_content_filter",
@@ -4696,7 +4769,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_dns_record",
@@ -4719,7 +4793,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_dynamic_dns",
@@ -4742,7 +4817,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_firewall_group",
@@ -4765,7 +4841,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_firewall_policy",
@@ -4788,7 +4865,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_firewall_zone",
@@ -4811,7 +4889,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_ips_suppression",
@@ -4863,7 +4942,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_nat_rule",
@@ -5253,7 +5333,8 @@
         "title": "NatCreateToolInput",
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_network",
@@ -5276,7 +5357,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_oon_policy",
@@ -5325,7 +5407,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_port_forward",
@@ -5348,7 +5431,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_port_profile",
@@ -5448,7 +5532,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_qos_rule",
@@ -5471,7 +5556,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_route",
@@ -5512,7 +5598,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_simple_port_forward",
@@ -5535,7 +5622,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_simple_qos_rule",
@@ -5558,7 +5646,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_usergroup",
@@ -5589,7 +5678,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_voucher",
@@ -5633,7 +5723,8 @@
         },
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_create_wlan",
@@ -5656,7 +5747,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_acl_rule",
@@ -5679,7 +5771,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_ap_group",
@@ -5702,7 +5795,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_backup",
@@ -5725,7 +5819,12 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "erases_data",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ]
     },
     {
       "name": "unifi_delete_client_group",
@@ -5748,7 +5847,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_content_filter",
@@ -5771,7 +5871,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_dns_record",
@@ -5794,7 +5895,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_dynamic_dns",
@@ -5817,7 +5919,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_firewall_group",
@@ -5840,7 +5943,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_firewall_policy",
@@ -5863,7 +5967,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_firewall_zone",
@@ -5886,7 +5991,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_ips_suppression",
@@ -5928,7 +6034,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_nat_rule",
@@ -5951,7 +6058,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_network",
@@ -5974,7 +6082,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_delete_oon_policy",
@@ -5997,7 +6106,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_port_forward",
@@ -6020,7 +6130,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_port_profile",
@@ -6043,7 +6154,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_delete_vpn_client",
@@ -6066,7 +6178,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_delete_wlan",
@@ -6089,7 +6202,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_force_provision_device",
@@ -6112,7 +6226,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_force_reconnect_client",
@@ -6135,7 +6250,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_forget_client",
@@ -6158,7 +6274,12 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "erases_data",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ]
     },
     {
       "name": "unifi_get_acl_rule_details",
@@ -8503,7 +8624,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_lookup_by_ip",
@@ -8554,7 +8676,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_reboot_device",
@@ -8577,7 +8700,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_recent_events",
@@ -8633,7 +8757,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_rename_device",
@@ -8661,7 +8786,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_reorder_firewall_policies",
@@ -8694,7 +8820,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_revoke_voucher",
@@ -8717,7 +8844,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_acl_rule_order",
@@ -8745,7 +8873,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_client_fixed_ap",
@@ -8777,7 +8906,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_client_ip_settings",
@@ -8820,7 +8950,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_device_ip_settings",
@@ -8872,7 +9003,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_set_device_led",
@@ -8900,7 +9032,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_device_outdoor_mode",
@@ -8933,7 +9066,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_firewall_policy_order",
@@ -8971,7 +9105,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_jumbo_frames",
@@ -8999,7 +9134,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_outlet_state",
@@ -9036,7 +9172,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_set_site_leds",
@@ -9059,7 +9196,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_set_switch_port_profile",
@@ -9091,7 +9229,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_toggle_device",
@@ -9119,7 +9258,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_toggle_firewall_policy",
@@ -9142,7 +9282,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_toggle_nat_rule",
@@ -9169,7 +9310,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_toggle_oon_policy",
@@ -9192,7 +9334,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_toggle_port_forward",
@@ -9215,7 +9358,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_toggle_qos_rule_enabled",
@@ -9238,7 +9382,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_toggle_traffic_route",
@@ -9261,7 +9406,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_toggle_wlan",
@@ -9284,7 +9430,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_trigger_rf_scan",
@@ -9307,7 +9454,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_trigger_speedtest",
@@ -9330,7 +9478,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_unauthorize_guest",
@@ -9353,7 +9502,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_unblock_client",
@@ -9376,7 +9526,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_acl_rule",
@@ -9412,7 +9563,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_ap_group",
@@ -9440,7 +9592,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_autobackup_settings",
@@ -9463,7 +9616,12 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none",
+      "destructive_gate": [
+        "UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE"
+      ]
     },
     {
       "name": "unifi_update_client_group",
@@ -9491,7 +9649,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_content_filter",
@@ -9519,7 +9678,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_device_radio",
@@ -9595,7 +9755,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_update_dns_record",
@@ -9623,7 +9784,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_dynamic_dns",
@@ -9651,7 +9813,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_firewall_group",
@@ -9679,7 +9842,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_firewall_policy",
@@ -9707,7 +9871,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_firewall_zone",
@@ -9735,7 +9900,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_gateway_settings",
@@ -9758,7 +9924,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_mdns_settings",
@@ -9781,7 +9948,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_nat_rule",
@@ -10176,7 +10344,8 @@
         "title": "NatUpdateToolInput",
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_network",
@@ -10204,7 +10373,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_update_oon_policy",
@@ -10232,7 +10402,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_port_forward",
@@ -10260,7 +10431,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_port_profile",
@@ -10288,7 +10460,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "reachability"
     },
     {
       "name": "unifi_update_qos_rule",
@@ -10316,7 +10489,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_route",
@@ -10359,7 +10533,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_snmp_settings",
@@ -10395,7 +10570,8 @@
         },
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_switch_stp",
@@ -10426,7 +10602,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_teleport_settings",
@@ -10449,7 +10626,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_threat_management_settings",
@@ -10501,7 +10679,8 @@
         ],
         "title": "ThreatManagementToolInput",
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_traffic_route",
@@ -10560,7 +10739,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_usergroup",
@@ -10595,7 +10775,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_vpn_client_state",
@@ -10623,7 +10804,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_vpn_server_alternate_address",
@@ -10669,7 +10851,8 @@
         ],
         "title": "VpnAlternateAddressToolInput",
         "type": "object"
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_vpn_server_state",
@@ -10697,7 +10880,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_update_wlan",
@@ -10725,7 +10909,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     },
     {
       "name": "unifi_upgrade_device",
@@ -10748,7 +10933,8 @@
         ],
         "type": "object",
         "additionalProperties": false
-      }
+      },
+      "risk": "none"
     }
   ],
   "excluded": [

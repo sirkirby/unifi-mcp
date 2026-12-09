@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.sitemanager.models._coerce import as_dict, as_list, flag, text, timestamp
 
 
-class ManagedDevice(BaseModel):
+class ManagedDevice(CoreModel):
     """One UniFi device. The API's ``uidb`` image metadata is left out."""
 
     model_config = ConfigDict(extra="ignore")
@@ -32,7 +33,7 @@ class ManagedDevice(BaseModel):
     note: str | None = Field(default=None, description="Operator note on the device")
 
 
-class HostDevices(BaseModel):
+class HostDevices(CoreModel):
     """The devices one host manages."""
 
     model_config = ConfigDict(extra="ignore")

@@ -40,6 +40,7 @@
       "name": "drive_add_nfs_connection",
       "permission_action": "create",
       "permission_category": "nfs_connection",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -393,6 +394,7 @@
       "name": "drive_create_shared_drive",
       "permission_action": "create",
       "permission_category": "shared_drive",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2504,6 +2506,7 @@
       "name": "drive_remove_nfs_connection",
       "permission_action": "delete",
       "permission_category": "nfs_connection",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2618,6 +2621,7 @@
       "name": "drive_set_file_service",
       "permission_action": "update",
       "permission_category": "file_service",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2802,6 +2806,7 @@
       "name": "drive_update_nfs_connection",
       "permission_action": "update",
       "permission_category": "nfs_connection",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
