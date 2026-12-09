@@ -34,7 +34,7 @@ from unifi_core.redaction import redact_sensitive_fields
 from unifi_core.tls import server_ssl_setting
 from unifi_drive_mcp.bootstrap import load_config, logger
 from unifi_drive_mcp.tool_index import TOOL_REGISTRY
-from unifi_mcp_shared.bootstrap import resolve_env
+from unifi_mcp_shared.bootstrap import parse_verify_ssl, resolve_env
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, configure_mcp_server_metadata
 from unifi_mcp_shared.response_policy import resolve_mcp_content_mode, should_redact_response_sensitive_fields
 from unifi_mcp_shared.server import UniFiMCPServer, resolve_allowed_hosts
@@ -113,7 +113,9 @@ def _ssl_fingerprint(cfg: Any) -> str | None:
 @lru_cache
 def get_connection_manager() -> DriveConnectionManager:
     cfg = get_config().unifi
-    verify_ssl = str(cfg.get("verify_ssl", False)).lower() in ("true", "1", "yes")
+    verify_ssl = parse_verify_ssl(
+        str(cfg.get("verify_ssl") or False), key_name="unifi.verify_ssl in the config file", logger=logger
+    )
     fingerprint = _ssl_fingerprint(cfg)
     host = str(cfg.get("host", "") or "")
     if host:

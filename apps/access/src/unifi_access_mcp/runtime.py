@@ -51,7 +51,7 @@ from unifi_core.access.managers.system_manager import SystemManager
 from unifi_core.access.managers.visitor_manager import VisitorManager
 from unifi_core.auth import UniFiAuth
 from unifi_core.tls import parse_fingerprint, server_ssl_setting
-from unifi_mcp_shared.bootstrap import credential_cut_hint, resolve_env
+from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
 
 # ---------------------------------------------------------------------------
 # Core singletons
@@ -157,7 +157,9 @@ def _access_tls_settings(cfg: Any) -> tuple[bool, str | None, str | None]:
     Pinning either port stops the startup warning: the other path is then refused
     rather than left unchecked.
     """
-    verify_ssl = str(cfg.verify_ssl).lower() in ("true", "1", "yes")
+    verify_ssl = parse_verify_ssl(
+        str(cfg.verify_ssl or False), key_name="unifi.verify_ssl in the config file", logger=logger
+    )
     fingerprint = _ssl_fingerprint(cfg)
     api_fingerprint = _ssl_fingerprint(cfg, "api_ssl_fingerprint")
     try:
