@@ -15,6 +15,7 @@ If the server starts, run `unifi_get_support_bundle(probe="summary")` and review
 2. Confirm `UNIFI_HOST` and `UNIFI_PORT` are correct
 3. If using Docker, ensure the container can reach the controller (use `--network host` or the correct Docker network)
 4. Check firewall rules between the MCP server and the controller
+5. Read the reason in the failure log line or the support bundle's `transport_reason`: a fixed name such as `host_unreachable`, `connection_refused`, `name_not_resolved` or `tls_failed`. If `curl` reaches the controller but the server reports `host_unreachable`, something on this machine is blocking the server's process, not the network. On macOS, give the app that launches the server (your terminal, IDE or desktop client) Local Network access under System Settings > Privacy & Security > Local Network. Endpoint-security software can also block Python while leaving `curl` alone.
 
 ### Authentication failures
 

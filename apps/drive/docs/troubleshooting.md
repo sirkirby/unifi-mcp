@@ -147,6 +147,8 @@ The service enables HTTP and passes `UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN` and `UNIFI
 
 The container needs HTTPS to the NAS on your network and does not read the shared `.env` file. Set `UNIFI_DRIVE_HOST`, the username and the password in your shell (or in `docker/.env`), and use an address the container can route to; `localhost` inside the container is the container.
 
+The failure log line names the operating system's reason, such as `host_unreachable` or `connection_refused`, and the support bundle carries it as `transport_reason`. If `curl` reaches the NAS from the same machine but the server reports `host_unreachable`, something on this machine is blocking the server's process: on macOS, give the app that launches the server Local Network access under System Settings > Privacy & Security > Local Network, and check endpoint-security software, which can block Python while leaving `curl` alone.
+
 ### Cannot connect to port 3004
 
 The service is published on `127.0.0.1:3004` only, so it is reachable from the Docker host, not from other machines. If a request is refused with a Host header error, add the host name you use to `UNIFI_MCP_ALLOWED_HOSTS`.

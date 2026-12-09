@@ -53,6 +53,7 @@ from unifi_core.support_bundle import (
     connection_attempt_succeeded,
     connectivity_http_outcome,
     connectivity_probe_result,
+    failure_label,
     safe_controller_version,
 )
 from unifi_core.support_transport import no_retry_support_request
@@ -1762,7 +1763,7 @@ class ConnectionManager:
                         await self._discard_connection()
                         return False
                     self._record_connection_error(e)
-                    logger.warning("Connection attempt %s failed: %s", attempt + 1, type(e).__name__)
+                    logger.warning("Connection attempt %s failed: %s", attempt + 1, failure_label(e))
                     await self._discard_connection()
                     if attempt < self._max_retries - 1:
                         await asyncio.sleep(self._retry_delay)
@@ -1770,7 +1771,7 @@ class ConnectionManager:
                         logger.error(
                             "Failed to initialize Unifi controller after %s attempts: %s",
                             self._max_retries,
-                            type(e).__name__,
+                            failure_label(e),
                         )
                         self._initialized = False
                         return False
@@ -1781,7 +1782,7 @@ class ConnectionManager:
                         self._record_connection_error(e)
                         logger.error(
                             "Unexpected error during controller initialization: %s",
-                            type(e).__name__,
+                            failure_label(e),
                         )
                     await self._discard_connection()
                     return False

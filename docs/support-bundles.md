@@ -67,7 +67,7 @@ The closed, versioned JSON schema can include:
 - operating-system family and architecture enums;
 - configured transport, content, and tool-registration modes;
 - generated manifest tool count and fixed feature flags;
-- normalized connection state, TLS-verification state, last-attempt category, and remediation code;
+- normalized connection state, TLS-verification state, last-attempt category, remediation code, and, when the operating system gave one, the transport reason (a fixed name such as `host_unreachable`, read from the error's type and `errno`, never its text);
 - controller application and UniFi OS versions when already available in trusted memory (Network reads them once on connecting and on each system-info read);
 - fixed product capability flags, such as whether an authenticated session or API key path is configured;
 - for connectivity, a fixed outcome and coarse duration bucket;

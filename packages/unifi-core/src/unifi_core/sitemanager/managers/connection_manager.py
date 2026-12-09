@@ -36,6 +36,7 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.support_bundle import failure_label
 
 logger = logging.getLogger(__name__)
 
@@ -245,8 +246,8 @@ class SiteManagerConnectionManager:
         except asyncio.TimeoutError:
             failure = "timed out"
         except aiohttp.ClientError as exc:
-            # Name the class only: the exception text and its request_info can carry the key.
-            failure = f"failed ({type(exc).__name__})"
+            # Class and transport reason only: the exception text and its request_info can carry the key.
+            failure = f"failed ({failure_label(exc)})"
         logger.warning("Site Manager request %s %s %s", method, _log_route(path), failure)
         raise UniFiConnectionError(f"Site Manager API request {failure}.") from None
 

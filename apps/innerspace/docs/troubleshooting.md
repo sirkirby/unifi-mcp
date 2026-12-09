@@ -51,6 +51,8 @@ The console rate-limited the login. The server backs off automatically; wait and
 
 The host and port are not reachable from the machine running the server, or they do not point at the console. Check `UNIFI_INNERSPACE_HOST` and `UNIFI_INNERSPACE_PORT` (default `443`) and any firewall between you and the console. The server ignores proxy environment variables and never follows redirects, so it cannot reach a console through a proxy that must be configured that way.
 
+The failure log line names the operating system's reason, such as `host_unreachable` or `connection_refused`, and the support bundle carries it as `transport_reason`. If `curl` reaches the console from the same machine but the server reports `host_unreachable`, something on this machine is blocking the server's process: on macOS, give the app that launches the server Local Network access under System Settings > Privacy & Security > Local Network, and check endpoint-security software, which can block Python while leaving `curl` alone.
+
 ## InnerSpace itself
 
 ### "InnerSpace is not installed on this console" versus "not running"

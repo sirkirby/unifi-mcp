@@ -54,6 +54,7 @@ from unifi_core.exceptions import (
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import strip_url_origins
 from unifi_core.request_paths import is_safe_request_path
+from unifi_core.support_bundle import failure_label
 from unifi_core.tls import CertificateVerificationError, certificate_safe_middleware, ssl_setting
 
 logger = logging.getLogger(__name__)
@@ -416,8 +417,8 @@ class DriveConnectionManager:
         except asyncio.TimeoutError:
             failure = "timed out"
         except (aiohttp.ClientError, OSError) as exc:
-            # Class only: the exception text names the console's address.
-            failure = f"failed ({type(exc).__name__})"
+            # Class and transport reason only: the exception text names the console's address.
+            failure = f"failed ({failure_label(exc)})"
         logger.warning("[drive-cm] %s %s %s", method, path, failure)
         raise UniFiConnectionError(
             f"UniFi Drive request {method} {path} {failure}. Check that the configured host is reachable."

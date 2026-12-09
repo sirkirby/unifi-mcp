@@ -35,6 +35,7 @@ from unifi_core.support_bundle import (
     connection_attempt_succeeded,
     connectivity_http_outcome,
     connectivity_probe_result,
+    failure_label,
 )
 from unifi_core.support_transport import no_retry_support_request
 from unifi_core.tls import (
@@ -270,7 +271,7 @@ class ProtectConnectionManager:
                     "[protect-cm] Failed to connect to UniFi Protect at %s:%s: %s",
                     self.host,
                     self.port,
-                    type(exc).__name__,
+                    failure_label(exc),
                 )
                 return False
             if rejected:
@@ -327,7 +328,7 @@ class ProtectConnectionManager:
                     logger.warning(
                         "[protect-cm] Reconnect to UniFi Protect failed: %s. "
                         "The next attempt is allowed in %.0f seconds.",
-                        type(exc).__name__,
+                        failure_label(exc),
                         self._reconnect_min_interval,
                     )
                 return False
