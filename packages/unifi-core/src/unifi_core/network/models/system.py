@@ -38,14 +38,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # SnmpSettings
 # ---------------------------------------------------------------------------
 
 
-class SnmpSettings(BaseModel):
+class SnmpSettings(CoreModel):
     """Canonical SNMP settings model."""
 
     # --- mutable ---
@@ -88,7 +90,7 @@ class SnmpSettings(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class AutoBackupSettings(BaseModel):
+class AutoBackupSettings(CoreModel):
     """Canonical auto-backup schedule and retention settings model.
 
     Field names match the controller's autobackup section keys
@@ -128,7 +130,7 @@ class AutoBackupSettings(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class MgmtSettings(BaseModel):
+class MgmtSettings(CoreModel):
     """Read-only posture view of the ``mgmt`` site setting: the device-SSH management plane.
 
     There is no writer for this record. Field names match the controller's
@@ -348,6 +350,79 @@ def autobackup_to_controller_update(fields: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in fields.items() if k in AUTOBACKUPSETTINGS_MUTABLE_FIELDS and v is not None}
 
 
+_RETENTION_KEYS = ("autobackup_days", "autobackup_max_files")
+_SECONDS_PER_DAY = 86400
+
+
+def _as_int(value: Any) -> Optional[int]:
+    if isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _backup_epoch_seconds(raw: Dict[str, Any]) -> Optional[float]:
+    """A backup's creation time in epoch seconds; the controller reports milliseconds."""
+    stamp = raw.get("time", raw.get("created_at", raw.get("timestamp")))
+    if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or stamp <= 0:
+        return None
+    return stamp / 1000 if stamp > 1e11 else float(stamp)
+
+
+def autobackup_prune_refusal(
+    current: Dict[str, Any],
+    updates: Dict[str, Any],
+    backups: List[Dict[str, Any]],
+    now: float,
+) -> Optional[str]:
+    """Why a retention change would delete existing auto backups, or ``None``.
+
+    The controller prunes auto backups (files named ``autobackup_*``) beyond
+    its retention: ``autobackup_days`` when above zero, and
+    ``autobackup_max_files``. Lowering either below what is held now deletes
+    the oldest ones, the same loss as deleting a backup, so callers refuse it
+    unless the destructive gate is open. Both limits are applied, which may
+    refuse a change the controller would keep, never the other way round.
+
+    Only a change that touches a retention field is checked. A backup whose age
+    is unknown counts as pruned by a day limit, so missing data refuses.
+
+    Args:
+        current: The current settings (:meth:`get_autobackup_settings`).
+        updates: The fields being written.
+        backups: The controller's backup list.
+        now: Current time, epoch seconds.
+    """
+    if not any(key in updates for key in _RETENTION_KEYS):
+        return None
+    autos = [b for b in backups if isinstance(b, dict) and str(b.get("filename") or "").startswith("autobackup")]
+    if not autos:
+        return None
+
+    merged = {**current, **updates}
+    days = _as_int(merged.get("autobackup_days")) or 0
+    max_files = _as_int(merged.get("autobackup_max_files"))
+    stamps = [_backup_epoch_seconds(b) for b in autos]
+    pruned = set()
+
+    if max_files is not None and len(autos) > max(max_files, 0):
+        newest_first = sorted(range(len(autos)), key=lambda i: stamps[i] or 0.0, reverse=True)
+        pruned.update(newest_first[max(max_files, 0) :])
+    if days > 0:
+        cutoff = now - days * _SECONDS_PER_DAY
+        pruned.update(i for i, stamp in enumerate(stamps) if stamp is None or stamp < cutoff)
+
+    if not pruned:
+        return None
+    return (
+        f"This retention change would make the controller delete {len(pruned)} of its {len(autos)} existing auto "
+        "backups. Deleting backups needs the destructive gate: set UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true "
+        "(or UNIFI_POLICY_NETWORK_DESTRUCTIVE=true), or keep a retention that holds the current backups."
+    )
+
+
 # ===========================================================================
 # Scope-B read-only models
 # ===========================================================================
@@ -358,7 +433,7 @@ def autobackup_to_controller_update(fields: Dict[str, Any]) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-class SystemInfo(BaseModel):
+class SystemInfo(CoreModel):
     """Controller system information (read-only)."""
 
     name: Optional[str] = Field(
@@ -434,7 +509,7 @@ def system_info_from_controller(raw: Any) -> SystemInfo:
 # ---------------------------------------------------------------------------
 
 
-class WanMonitor(BaseModel):
+class WanMonitor(CoreModel):
     """One WAN connectivity monitor from a wan subsystem's ``uptime_stats`` (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Monitor identifier", json_schema_extra={"mutable": False})
@@ -459,7 +534,7 @@ class WanMonitor(BaseModel):
     )
 
 
-class WanUptimeStats(BaseModel):
+class WanUptimeStats(CoreModel):
     """Connectivity-monitor summary for one WAN interface (read-only)."""
 
     availability: Optional[float] = Field(
@@ -484,7 +559,7 @@ class WanUptimeStats(BaseModel):
     )
 
 
-class NetworkHealth(BaseModel):
+class NetworkHealth(CoreModel):
     """A network-health subsystem entry (read-only)."""
 
     subsystem: Optional[str] = Field(
@@ -753,7 +828,7 @@ def _wan_uptime_stats(raw: Any) -> Optional[Dict[str, WanUptimeStats]]:
 # ---------------------------------------------------------------------------
 
 
-class Alarm(BaseModel):
+class Alarm(CoreModel):
     """A controller alarm entry (read-only)."""
 
     id: Optional[str] = Field(
@@ -805,7 +880,7 @@ def alarm_from_controller(raw: Any) -> Alarm:
 # ---------------------------------------------------------------------------
 
 
-class Backup(BaseModel):
+class Backup(CoreModel):
     """A controller backup file metadata record (read-only)."""
 
     id: Optional[str] = Field(
@@ -851,7 +926,7 @@ def backup_from_controller(raw: Any) -> Backup:
 # ---------------------------------------------------------------------------
 
 
-class SiteSettings(BaseModel):
+class SiteSettings(CoreModel):
     """Controller site settings (read-only)."""
 
     site_id: Optional[str] = Field(
@@ -961,7 +1036,7 @@ def site_settings_from_controller(raw: Any) -> SiteSettings:
 # ---------------------------------------------------------------------------
 
 
-class EventTypes(BaseModel):
+class EventTypes(CoreModel):
     """Wrapper for exact event-key descriptors (read-only).
 
     The catalog of observed event keys is unstructured (varies by firmware),
@@ -996,7 +1071,7 @@ def event_types_from_controller(raw: Any) -> EventTypes:
 # ---------------------------------------------------------------------------
 
 
-class TopClient(BaseModel):
+class TopClient(CoreModel):
     """A top-traffic client entry (read-only)."""
 
     mac: Optional[str] = Field(
@@ -1069,7 +1144,7 @@ def top_client_from_controller(raw: Any) -> TopClient:
 # ---------------------------------------------------------------------------
 
 
-class SpeedtestResult(BaseModel):
+class SpeedtestResult(CoreModel):
     """A speedtest result entry (read-only)."""
 
     timestamp: Optional[int] = Field(

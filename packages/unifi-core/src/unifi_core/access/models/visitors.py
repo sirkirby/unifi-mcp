@@ -11,7 +11,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 _STATUS_NAMES = {
     1: "upcoming",
@@ -23,7 +25,7 @@ _STATUS_NAMES = {
 }
 
 
-class Visitor(BaseModel):
+class Visitor(CoreModel):
     """Canonical Access Developer API visitor model."""
 
     # --- read-only ---

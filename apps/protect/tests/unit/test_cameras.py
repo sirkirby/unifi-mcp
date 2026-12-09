@@ -500,7 +500,7 @@ class TestCameraManagerApplyCameraSettings:
         from unifi_core.protect.managers.camera_manager import CameraManager
 
         mgr = CameraManager(mock_cm)
-        with pytest.raises(ValueError, match="Invalid hdr_mode"):
+        with pytest.raises(ValueError, match="hdr_mode is not an HDR mode"):
             await mgr.apply_camera_settings("cam-001", {"hdr_mode": "ultra"})
 
 
@@ -618,7 +618,7 @@ class TestCameraManagerToggleRtsp:
         from unifi_core.protect.managers.camera_manager import CameraManager
 
         mgr = CameraManager(mock_cm)
-        with pytest.raises(ValueError, match="no 'ultra' channel"):
+        with pytest.raises(ValueError, match="quality is not one of this camera's channels"):
             await mgr.toggle_rtsp("cam-001", True, "ultra")
 
 

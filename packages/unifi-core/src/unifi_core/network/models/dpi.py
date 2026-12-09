@@ -22,7 +22,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -43,7 +45,7 @@ def _get(obj: Any, key: str, default: Any = None) -> Any:
 # ---------------------------------------------------------------------------
 
 
-class DpiApplication(BaseModel):
+class DpiApplication(CoreModel):
     """A DPI application classification entry."""
 
     id: Optional[int] = Field(
@@ -90,7 +92,7 @@ def dpi_application_from_controller(obj: Any) -> DpiApplication:
 # ---------------------------------------------------------------------------
 
 
-class DpiCategory(BaseModel):
+class DpiCategory(CoreModel):
     """A DPI application category."""
 
     id: Optional[int] = Field(

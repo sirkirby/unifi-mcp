@@ -104,6 +104,7 @@ LineLength = Annotated[float, Field(description="The real length of the scale li
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_rename_floor_plan(plan_id: PlanId, title: Title, confirm: Confirm = False) -> Dict[str, Any]:
@@ -129,6 +130,7 @@ async def innerspace_rename_floor_plan(plan_id: PlanId, title: Title, confirm: C
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_set_floor_attenuation(
@@ -157,6 +159,7 @@ async def innerspace_set_floor_attenuation(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_reorder_floor_plans(plan_ids: PlanOrder, confirm: Confirm = False) -> Dict[str, Any]:
@@ -193,6 +196,7 @@ async def innerspace_reorder_floor_plans(plan_ids: PlanOrder, confirm: Confirm =
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="delete",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_set_plan_scale(

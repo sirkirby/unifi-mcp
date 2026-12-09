@@ -27,6 +27,8 @@ from unifi_core.network.managers.traffic_route_manager import (
 from unifi_core.network.models.firewall import (
     RETIRABLE_SELECTORS,
     _normalize_endpoint_macs,
+    firewall_lockout_candidate,
+    firewall_lockout_refusal,
     normalize_policy_endpoint_enums,
     prepare_policy_update,
     validate_policy_port_targeting,
@@ -466,6 +468,21 @@ class FirewallManager:
             logger.error("Error toggling firewall policy %s: %s", policy_id, e)
             raise
 
+    async def check_firewall_policy_lockout(self, policy: Dict[str, Any]) -> None:
+        """Refuse a policy that would cut off device management (:func:`firewall_lockout_refusal`).
+
+        ``policy`` is the whole policy as it would be stored. Policies that are
+        not BLOCK or REJECT into a zone are passed without reading the zones.
+
+        Raises:
+            ValueError: The policy would cut off device management.
+        """
+        if not firewall_lockout_candidate(policy):
+            return
+        reason = firewall_lockout_refusal(policy, await self.get_firewall_zones())
+        if reason:
+            raise ValueError(reason)
+
     async def update_firewall_policy(
         self,
         policy_id: str,
@@ -519,6 +536,8 @@ class FirewallManager:
                 retired = {k for k, v in update_side.items() if v is None and k in RETIRABLE_SELECTORS}
                 if retired:
                     merged_data[side] = {k: v for k, v in endpoint.items() if k not in retired}
+
+            await self.check_firewall_policy_lockout(merged_data)
 
             logger.info("Updating firewall policy %s via single-policy endpoint", policy_id)
 
@@ -1196,6 +1215,7 @@ class FirewallManager:
         policy_data = {
             k: (_normalize_endpoint_macs(v) if k in ("source", "destination") else v) for k, v in policy_data.items()
         }
+        await self.check_firewall_policy_lockout(policy_data)
 
         try:
             policy_name = policy_data.get("name", "Unnamed Policy")

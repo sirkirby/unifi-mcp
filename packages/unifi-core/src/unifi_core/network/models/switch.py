@@ -23,7 +23,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
+
+from unifi_core.core_model import CoreModel
 
 MAX_STORM_CONTROL_RATE_PPS = 14_880_000
 
@@ -32,7 +34,7 @@ MAX_STORM_CONTROL_RATE_PPS = 14_880_000
 # ---------------------------------------------------------------------------
 
 
-class PortProfile(BaseModel):
+class PortProfile(CoreModel):
     """Canonical port profile model (read + mutable create/update fields)."""
 
     # --- read-only ---

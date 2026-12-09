@@ -220,6 +220,14 @@ class TestPortProfileWriteVerification:
         assert result["details"]["_id"] == "pp4"
 
 
+@pytest.fixture
+def _no_reachability_read():
+    """The preview reads the site to judge reachability; Core's reachability tests cover that."""
+    with patch("unifi_network_mcp.tools.switch.switch_manager.assess_port_profile_change", AsyncMock(return_value={})):
+        yield
+
+
+@pytest.mark.usefixtures("_no_reachability_read")
 class TestUpdatePortProfilePreview:
     @pytest.mark.asyncio
     async def test_preview_warns_about_ignored_fields(self) -> None:
@@ -251,6 +259,7 @@ class TestUpdatePortProfilePreview:
         assert "not supported" in result["error"]
 
 
+@pytest.mark.usefixtures("_no_reachability_read")
 class TestStormControlWritePath:
     """Storm control (broadcast/multicast/unknown-unicast) is a writable field."""
 

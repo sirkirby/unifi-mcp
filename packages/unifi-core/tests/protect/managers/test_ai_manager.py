@@ -7,7 +7,7 @@ an adopted virtual AI Key and two AI Ports; identifiers are synthetic.
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from unifi_core.protect.managers.ai_manager import AiManager, AiPolicyVerificationError
+from unifi_core.protect.managers.ai_manager import AiManager, AiPolicyNotToggleable, AiPolicyVerificationError
 from unifi_core.protect.models.ai import AiPolicy, ai_device_from_raw, ai_settings_from_raw
 from unifi_core.write_verification import READBACK_SETTLE_DELAYS_SECONDS
 
@@ -372,9 +372,9 @@ async def test_policy_already_in_requested_state_is_not_written():
 @pytest.mark.parametrize("bad", ["personReverification", "../nvr", "", "aiSummary/extra"])
 async def test_policy_rejects_unsupported_types_before_any_request(bad):
     mgr, client = _policy_manager({"aiSummary": False})
-    with pytest.raises(ValueError, match="Unsupported AI policy"):
+    with pytest.raises(ValueError, match="policy_type is not a supported AI policy"):
         await mgr.update_ai_policy(bad, True)
-    with pytest.raises(ValueError, match="Unsupported AI policy"):
+    with pytest.raises(ValueError, match="policy_type is not a supported AI policy"):
         await mgr.apply_ai_policy_update(bad, True)
     assert client.calls == []
 
@@ -526,3 +526,105 @@ def test_ai_device_rejects_non_boolean_flags(field):
 def test_ai_settings_rejects_non_boolean_reporting_flag():
     with pytest.raises(ValueError, match="non-boolean isAiReportingEnabled"):
         ai_settings_from_raw({"aiFeatureSettings": {}, "isAiReportingEnabled": 1})
+
+
+# --- Turning off a policy that may discard stored data needs the destructive gate ---
+
+_AI_GATE_VARS = (
+    "UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE",
+    "UNIFI_POLICY_PROTECT_DESTRUCTIVE",
+    "UNIFI_PROTECT_READ_ONLY",
+    "UNIFI_READ_ONLY",
+)
+
+
+@pytest.fixture
+def closed_ai_gate(monkeypatch):
+    for var in _AI_GATE_VARS:
+        monkeypatch.delenv(var, raising=False)
+    return monkeypatch
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", ["faceRecognitionLegacy", "lprLegacy", "objectIndexing"])
+async def test_turning_off_a_library_policy_is_refused_in_preview_and_apply_without_the_gate(closed_ai_gate, policy):
+    from unifi_core.protect.managers.ai_manager import AiPolicyGateRefused
+
+    mgr, client = _policy_manager({policy: True})
+    with pytest.raises(AiPolicyGateRefused, match="UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true"):
+        await mgr.update_ai_policy(policy, False)
+    with pytest.raises(AiPolicyGateRefused, match="UNIFI_POLICY_PROTECT_DESTRUCTIVE=true"):
+        await mgr.apply_ai_policy_update(policy, False)
+    assert all(c[0] == "get" for c in client.calls), "a refused change must send nothing"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("var", ["UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "UNIFI_POLICY_PROTECT_DESTRUCTIVE"])
+async def test_an_open_gate_allows_turning_off_a_library_policy(closed_ai_gate, var):
+    closed_ai_gate.setenv(var, "true")
+    mgr, client = _policy_manager({"faceRecognitionLegacy": True})
+    preview = await mgr.update_ai_policy("faceRecognitionLegacy", False)
+    assert preview["proposed_changes"] == {"enabled": False}
+    result = await mgr.apply_ai_policy_update("faceRecognitionLegacy", False)
+    assert result["changed"] is True and result["current"] == {"enabled": False}
+    assert ("patch", "ai-policies/faceRecognitionLegacy", {"enabled": False}) in client.calls
+
+
+@pytest.mark.asyncio
+async def test_read_only_mode_keeps_the_gate_closed(closed_ai_gate):
+    from unifi_core.protect.managers.ai_manager import AiPolicyGateRefused
+
+    closed_ai_gate.setenv("UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "true")
+    closed_ai_gate.setenv("UNIFI_PROTECT_READ_ONLY", "true")
+    mgr, _ = _policy_manager({"lprLegacy": True})
+    with pytest.raises(AiPolicyGateRefused):
+        await mgr.update_ai_policy("lprLegacy", False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("policy", ["aiSummary", "speechToText", "deepUnderstanding"])
+async def test_turning_off_other_policies_stays_routine(closed_ai_gate, policy):
+    mgr, _ = _policy_manager({policy: True})
+    assert (await mgr.update_ai_policy(policy, False))["proposed_changes"] == {"enabled": False}
+    assert (await mgr.apply_ai_policy_update(policy, False))["changed"] is True
+
+
+@pytest.mark.asyncio
+async def test_turning_on_or_a_no_op_off_is_never_refused(closed_ai_gate):
+    mgr, _ = _policy_manager({"faceRecognitionLegacy": False, "objectIndexing": False})
+    assert (await mgr.apply_ai_policy_update("faceRecognitionLegacy", True))["changed"] is True
+    assert (await mgr.update_ai_policy("objectIndexing", False))["current_state"] == {"enabled": False}
+    assert (await mgr.apply_ai_policy_update("objectIndexing", False))["changed"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("rows", "policy_type", "match"),
+    [
+        ([{"type": "aiSummary", "enabled": False, "cameras": ["cam-1"]}], "aiSummary", "camera-scoped"),
+        ([{"type": "aiSummary", "enabled": False}, {"type": "aiSummary", "enabled": True}], "aiSummary", "guess"),
+        ([{"type": "aiSummary", "enabled": False}], "aiSummary", "no camera scope"),
+        ([], "aiSummary", "does not report"),
+        ([], "personReverification", "policy_type is not a supported AI policy"),
+    ],
+    ids=["camera-scoped", "ambiguous", "no-scope", "missing", "unsupported"],
+)
+async def test_untoggleable_policy_raises_a_type_callers_can_tell_from_a_failed_write(rows, policy_type, match):
+    """Preview and write refuse with ``AiPolicyNotToggleable``, still a ValueError for existing callers."""
+    cm = MagicMock()
+    cm.client.api_request = AsyncMock(return_value=rows)
+    cm.client.api_request_raw = AsyncMock()
+    mgr = AiManager(cm)
+    for call in (mgr.update_ai_policy, mgr.apply_ai_policy_update):
+        with pytest.raises(AiPolicyNotToggleable, match=match) as refused:
+            await call(policy_type, True)
+        assert isinstance(refused.value, ValueError)
+    cm.client.api_request_raw.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unsettled_write_is_not_reported_as_untoggleable():
+    mgr, _ = _policy_manager({"aiSummary": False}, accept_patch=False)
+    with pytest.raises(ValueError, match="still reports") as failed:
+        await mgr.apply_ai_policy_update("aiSummary", True)
+    assert not isinstance(failed.value, AiPolicyNotToggleable)

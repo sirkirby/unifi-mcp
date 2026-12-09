@@ -185,14 +185,14 @@ async def protect_export_clip(
 @server.tool(
     name="protect_delete_recording",
     description=(
-        "Attempts to delete recordings for a camera in a time range. "
-        "Note: Individual recording deletion is NOT supported by the uiprotect API. "
-        "Recording retention is managed automatically by the NVR. This tool returns "
-        "information about the limitation and alternative approaches."
+        "Explains how to remove recordings for a camera in a time range. It deletes nothing: Protect has "
+        "no API to delete individual recordings, and the NVR manages retention by its storage settings. "
+        "Every call returns that explanation as an error, with or without confirm."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="recording",
     permission_action="delete",
+    risk="none",
 )
 async def protect_delete_recording(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras) to delete recordings for.")],

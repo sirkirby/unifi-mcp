@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Awaitable, Callable, Dict, List
 
+from unifi_core.policy_gate import PolicyGateChecker
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 from unifi_core.protect.models.ai import (
     AiDevice,
@@ -31,6 +32,38 @@ TOGGLE_AI_POLICIES = (
     "faceRecognitionLegacy",
     "deepUnderstanding",
 )
+
+
+# Policies whose OFF switch may discard what they have built (the face or plate
+# library, the object index). Protect does not document whether it keeps them,
+# so turning one off needs the Protect destructive gate for the ``ai`` category.
+# Turning a policy on, or off when it already is, is never refused.
+GATED_OFF_AI_POLICIES = frozenset({"faceRecognitionLegacy", "lprLegacy", "objectIndexing"})
+AI_GATE_CATEGORY = "ai"
+
+
+class AiPolicyGateRefused(ValueError):
+    """Turning this policy off may discard stored data and the destructive gate is closed."""
+
+
+class AiPolicyNotToggleable(ValueError):
+    """The switch is refused before anything is sent: the policy type is not one a switch may act on,
+    or the console does not report exactly one NVR-wide row of it with a boolean switch."""
+
+
+def ai_policy_off_refusal(policy_type: str, currently_enabled: bool, enabled: bool) -> str | None:
+    """Why switching *policy_type* is refused, or ``None`` when it is allowed."""
+    if enabled or not currently_enabled or policy_type not in GATED_OFF_AI_POLICIES:
+        return None
+    checker = PolicyGateChecker("protect")
+    if checker.check_destructive(AI_GATE_CATEGORY):
+        return None
+    category_var, server_var = checker.destructive_env_var_names(AI_GATE_CATEGORY)
+    return (
+        f"Turning off {policy_type!r} may discard the library or index it has built, and Protect does not "
+        f"document whether it is kept. This needs the Protect destructive gate: set {category_var}=true "
+        f"(or {server_var}=true). Read-only mode refuses it regardless."
+    )
 
 
 class AiPolicyVerificationError(ValueError):
@@ -101,16 +134,22 @@ class AiManager:
     def _require_toggleable(matches: List[AiPolicy], policy_type: str) -> AiPolicy:
         """Exactly one row, with a boolean switch and an explicit empty (NVR-wide) camera scope."""
         if not matches:
-            raise ValueError(f"This Protect console does not report the {policy_type!r} AI policy.")
+            raise AiPolicyNotToggleable(f"This Protect console does not report the {policy_type!r} AI policy.")
         if len(matches) > 1:
-            raise ValueError(f"Protect reports {len(matches)} {policy_type!r} AI policies; refusing to guess which.")
+            raise AiPolicyNotToggleable(
+                f"Protect reports {len(matches)} {policy_type!r} AI policies; refusing to guess which."
+            )
         policy = matches[0]
         if not isinstance(policy.enabled, bool):
-            raise ValueError(f"Protect reports no boolean enabled for {policy_type!r}; refusing to change it.")
+            raise AiPolicyNotToggleable(
+                f"Protect reports no boolean enabled for {policy_type!r}; refusing to change it."
+            )
         if policy.camera_ids is None:
-            raise ValueError(f"Protect reports no camera scope for {policy_type!r}; cannot confirm it is NVR-wide.")
+            raise AiPolicyNotToggleable(
+                f"Protect reports no camera scope for {policy_type!r}; cannot confirm it is NVR-wide."
+            )
         if policy.camera_ids:
-            raise ValueError(
+            raise AiPolicyNotToggleable(
                 f"{policy_type!r} is camera-scoped on this console; this tool only switches NVR-wide policies."
             )
         return policy
@@ -118,7 +157,9 @@ class AiManager:
     async def _current_policy(self, policy_type: str) -> AiPolicy:
         """Return the one NVR-wide policy of this type, refusing anything a toggle cannot safely act on."""
         if policy_type not in TOGGLE_AI_POLICIES:
-            raise ValueError(f"Unsupported AI policy {policy_type!r}; supported: {', '.join(TOGGLE_AI_POLICIES)}.")
+            raise AiPolicyNotToggleable(
+                f"policy_type is not a supported AI policy; supported: {', '.join(TOGGLE_AI_POLICIES)}."
+            )
         matches = [p for p in await self.list_ai_policies() if p.type == policy_type]
         return self._require_toggleable(matches, policy_type)
 
@@ -127,6 +168,9 @@ class AiManager:
         if not isinstance(enabled, bool):
             raise ValueError("enabled must be true or false.")
         current = await self._current_policy(policy_type)
+        refusal = ai_policy_off_refusal(policy_type, current.enabled, enabled)
+        if refusal:
+            raise AiPolicyGateRefused(refusal)
         return {
             "policy_type": policy_type,
             "current_state": {"enabled": current.enabled},
@@ -166,6 +210,9 @@ class AiManager:
                 "previous": {"enabled": before.enabled},
                 "current": {"enabled": before.enabled},
             }
+        refusal = ai_policy_off_refusal(policy_type, before.enabled, enabled)
+        if refusal:
+            raise AiPolicyGateRefused(refusal)
         # Raw request: the reply body is unused and may be empty, which the JSON helper would reject.
         await self._cm.client.api_request_raw(f"ai-policies/{policy_type}", method="patch", json={"enabled": enabled})
         settled = await settle_readback(

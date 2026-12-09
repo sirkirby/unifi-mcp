@@ -247,3 +247,28 @@ def test_stdio_call_against_a_closed_port_reports_the_controller_unreachable(tmp
     assert payload["success"] is False
     assert "Check that the controller is reachable" in payload["error"]
     assert "password" not in payload["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_session_saved_against_another_controller_on_the_same_port_is_not_trusted(tmp_path):
+    """A login cookie left by an earlier controller on this port must not stand in for a login here."""
+    port = closed_port()
+    healthy = FakeController("protect")
+    await healthy.start(port, tmp_path)
+    first = _manager(port)
+    try:
+        assert await first.initialize() is True
+    finally:
+        await first.close()
+        await healthy.close()
+
+    rejecting = FakeController("protect", login_status=401)
+    await rejecting.start(port, tmp_path)
+    second = _manager(port)
+    try:
+        assert await second.initialize() is False
+    finally:
+        await second.close()
+        await rejecting.close()
+
+    assert rejecting.logins == 1

@@ -12,7 +12,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 _RO = {"mutable": False}
 
@@ -28,7 +30,7 @@ AI_FEATURE_KEYS = {
 }
 
 
-class AiDevice(BaseModel):
+class AiDevice(CoreModel):
     """One AI Key (``ai_key``) or AI Port (``ai_port``) adopted by Protect."""
 
     id: Optional[str] = Field(default=None, description="Device ID", json_schema_extra=_RO)
@@ -61,12 +63,12 @@ class AiDevice(BaseModel):
     )
 
 
-class AiDeviceList(BaseModel):
+class AiDeviceList(CoreModel):
     devices: List[AiDevice] = Field(default_factory=list, json_schema_extra=_RO)
     count: int = Field(default=0, json_schema_extra=_RO)
 
 
-class AiFeatureSetting(BaseModel):
+class AiFeatureSetting(CoreModel):
     """One NVR-level AI feature switch and its camera scope."""
 
     feature: str = Field(description="Agent-facing feature name", json_schema_extra=_RO)
@@ -77,7 +79,7 @@ class AiFeatureSetting(BaseModel):
     )
 
 
-class AiSettings(BaseModel):
+class AiSettings(CoreModel):
     features: List[AiFeatureSetting] = Field(default_factory=list, json_schema_extra=_RO)
     smart_detection: Optional[Dict[str, Any]] = Field(
         default=None,
@@ -87,7 +89,7 @@ class AiSettings(BaseModel):
     ai_reporting_enabled: Optional[bool] = Field(default=None, description="NVR AI reporting", json_schema_extra=_RO)
 
 
-class AiPolicy(BaseModel):
+class AiPolicy(CoreModel):
     """One NVR AI policy from the private ``ai-policies`` endpoint."""
 
     type: str = Field(description="Policy type, e.g. aiSummary", json_schema_extra=_RO)
@@ -99,7 +101,7 @@ class AiPolicy(BaseModel):
     )
 
 
-class AiPolicyList(BaseModel):
+class AiPolicyList(CoreModel):
     policies: List[AiPolicy] = Field(default_factory=list, json_schema_extra=_RO)
     count: int = Field(default=0, json_schema_extra=_RO)
 

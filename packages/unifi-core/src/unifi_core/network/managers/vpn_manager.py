@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Tuple
 from aiounifi.errors import Forbidden, NoPermission, TwoFaTokenRequired, Unauthorized
 from aiounifi.models.api import ApiRequest
 
-from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import (
     ConnectionManager,
@@ -41,6 +41,7 @@ from unifi_core.network.models.vpn import (
     validate_alternate_address_update,
     vpn_server_session_from_controller,
 )
+from unifi_core.network.operator_path import connection_source_address, vpn_server_path_refusal
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
@@ -331,9 +332,25 @@ class VpnManager:
             logger.error("Error deleting VPN client %s: %s", client_id, e, exc_info=True)
             raise
 
+    async def check_vpn_server_disable(self, server: Dict[str, Any]) -> None:
+        """Refuse disabling the VPN server this server connects through (:func:`vpn_server_path_refusal`).
+
+        Raises:
+            UniFiValidationError: This server reaches the controller through ``server``.
+        """
+        reason = vpn_server_path_refusal(server, await connection_source_address(self._connection))
+        if reason:
+            raise UniFiValidationError(reason)
+
     async def update_vpn_server_state(self, server_id: str, enabled: bool) -> WriteVerificationResult:
-        """Update a VPN server's enabled state and return exact write verification."""
+        """Update a VPN server's enabled state and return exact write verification.
+
+        Disabling the VPN server this server connects through is refused
+        (:meth:`check_vpn_server_disable`); enabling never is.
+        """
         server = await self.get_vpn_server_details(server_id)  # raises on miss
+        if not enabled:
+            await self.check_vpn_server_disable(server)
 
         result = await self._update_vpn_config(server_id, {"enabled": enabled}, existing=server)
         if result.success:
@@ -479,6 +496,8 @@ class VpnManager:
             raise UniFiNotFoundError("vpn_config", config_id)
 
         new_state = not config.get("enabled", True)
+        if not new_state and classify_vpn_type(config.get("purpose"), config.get("vpn_type"))[1]:
+            await self.check_vpn_server_disable(config)
         return await self._update_vpn_config(config_id, {"enabled": new_state}, existing=config)
 
     # ------------------------------------------------------------------

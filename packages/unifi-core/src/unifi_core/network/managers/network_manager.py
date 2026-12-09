@@ -22,6 +22,7 @@ from unifi_core.network.models.networks import (
 )
 from unifi_core.network.models.vpn import is_vpn_network
 from unifi_core.network.models.wlans import apply_update_dependencies as apply_wlan_update_dependencies
+from unifi_core.network.reachability import assess_network, read_topology
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
@@ -308,6 +309,24 @@ class NetworkManager:
             logger.error("Error creating network: %s", e, exc_info=True)
             raise
 
+    async def assess_network_change(
+        self,
+        network_id: str,
+        update_data: Optional[Dict[str, Any]] = None,
+        *,
+        existing: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """The ``reachability`` block for changing, or deleting (no ``update_data``), a network.
+
+        Raises:
+            UniFiNotFoundError: If the network does not exist.
+            UniFiValidationError: The network carries device management, this
+                server or the controller, and the change deletes it or touches
+                its addressing, VLAN, purpose or enabled state.
+        """
+        network = existing if existing is not None else await self.get_network_details(network_id)
+        return assess_network(await read_topology(self._connection), network, update_data)
+
     async def update_network(self, network_id: str, update_data: Dict[str, Any]) -> WriteVerificationResult:
         """Update a network configuration by merging updates with existing data.
 
@@ -338,6 +357,7 @@ class NetworkManager:
                 await self.validate_firewall_zone_assignment(existing_network, update_data)
             except ValueError as error:
                 return failed_write(str(error), operation="update", metadata={"network_id": network_id})
+            await self.assess_network_change(network_id, update_data, existing=existing_network)  # raises on refusal
 
             # 3. Merge updates into existing data (deep merge preserves nested sub-objects)
             merged_data = deep_merge(existing_network, update_data)
@@ -389,6 +409,7 @@ class NetworkManager:
                     f"Refusing to delete network {network_id}: purpose '{purpose}' is not a LAN/VLAN network. "
                     "Deleting WAN or VPN networkconf entries can sever gateway connectivity." + hint
                 )
+            await self.assess_network_change(network_id, existing=existing)  # raises on refusal
             api_request = ApiRequest(method="delete", path=f"/rest/networkconf/{object_id(network_id, 'network')}")
             await self._connection.request(api_request)
             logger.info("Delete command sent for network %s", network_id)

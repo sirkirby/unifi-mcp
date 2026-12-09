@@ -185,13 +185,30 @@ async def test_update_vpn_server_state_also_requires_confirmation() -> None:
     current = {"_id": "server-1", "name": "Remote Access", "enabled": True}
     with patch("unifi_network_mcp.tools.vpn.vpn_manager") as mock_mgr:
         mock_mgr.get_vpn_server_details = AsyncMock(return_value=current)
+        mock_mgr.check_vpn_server_disable = AsyncMock()
         mock_mgr.update_vpn_server_state = AsyncMock()
         from unifi_network_mcp.tools.vpn import update_vpn_server_state
 
         result = await update_vpn_server_state("server-1", False)
 
     assert result["requires_confirmation"] is True
+    mock_mgr.check_vpn_server_disable.assert_awaited_once_with(current)
     mock_mgr.update_vpn_server_state.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_disabling_the_vpn_server_this_server_uses_is_refused_in_preview() -> None:
+    from unifi_core.exceptions import UniFiValidationError
+
+    current = {"_id": "server-1", "name": "Remote Access", "enabled": True}
+    with patch("unifi_network_mcp.tools.vpn.vpn_manager") as mock_mgr:
+        mock_mgr.get_vpn_server_details = AsyncMock(return_value=current)
+        mock_mgr.check_vpn_server_disable = AsyncMock(side_effect=UniFiValidationError("Refusing to disable"))
+        from unifi_network_mcp.tools.vpn import update_vpn_server_state
+
+        result = await update_vpn_server_state("server-1", False)
+
+    assert result == {"success": False, "error": "Refusing to disable"}
 
 
 @pytest.mark.asyncio

@@ -54,7 +54,7 @@ def _resolve_granularity(granularity: str) -> str:
     """
     if granularity not in VALID_GRANULARITIES:
         raise ValueError(
-            f"Invalid granularity '{granularity}'. Must be one of: {', '.join(sorted(VALID_GRANULARITIES))}"
+            f"granularity is not a supported granularity. Must be one of: {', '.join(sorted(VALID_GRANULARITIES))}"
         )
     return granularity
 

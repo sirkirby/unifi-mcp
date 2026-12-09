@@ -19,8 +19,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import ConfigDict, Field, ValidationError, field_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import normalize_mac
 
 # ---------------------------------------------------------------------------
@@ -28,7 +29,7 @@ from unifi_core.mac import normalize_mac
 # ---------------------------------------------------------------------------
 
 
-class WlanScheduleWindow(BaseModel):
+class WlanScheduleWindow(CoreModel):
     """One recurring controller WLAN schedule window."""
 
     model_config = ConfigDict(extra="forbid")
@@ -57,7 +58,7 @@ class WlanScheduleWindow(BaseModel):
     )
 
 
-class Wlan(BaseModel):
+class Wlan(CoreModel):
     """Canonical WLAN/SSID configuration model (read + mutable create/update fields)."""
 
     # --- read-only ---

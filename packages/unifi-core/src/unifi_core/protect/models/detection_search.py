@@ -16,10 +16,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class DetectionSearchLabelValue(BaseModel):
+class DetectionSearchLabelValue(CoreModel):
     """A single selectable filter value from the detection-search vocabulary."""
 
     label: Optional[str] = Field(
@@ -32,7 +34,7 @@ class DetectionSearchLabelValue(BaseModel):
     )
 
 
-class DetectionSearchLabels(BaseModel):
+class DetectionSearchLabels(CoreModel):
     """Canonical detection-search filter vocabulary, grouped by category."""
 
     colors: list[DetectionSearchLabelValue] = Field(

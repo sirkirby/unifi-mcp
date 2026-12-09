@@ -163,6 +163,7 @@ async def protect_alarm_get_status() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_arm(
     profile_id: Annotated[
@@ -223,6 +224,7 @@ async def protect_alarm_arm(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_disarm(
     profile_id: Annotated[
@@ -318,6 +320,7 @@ async def protect_alarm_get_catalog(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_fire_webhook(
     trigger_id: Annotated[
@@ -424,6 +427,7 @@ async def protect_alarm_get_rule(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_update_rule(
     rule_id: Annotated[str, Field(description="Alarm rule id to update")],
@@ -491,6 +495,7 @@ async def protect_alarm_update_rule(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="create",
+    risk="none",
 )
 async def protect_alarm_create_rule(
     body: Annotated[
@@ -542,6 +547,7 @@ async def protect_alarm_create_rule(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="delete",
+    risk="none",
 )
 async def protect_alarm_delete_rule(
     rule_id: Annotated[str, Field(description="Alarm rule id to delete: v2 UUID or legacy 24-character ObjectID")],
