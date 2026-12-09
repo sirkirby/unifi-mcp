@@ -33,7 +33,7 @@ from unifi_core.tls import ssl_setting
 from unifi_core.write_verification import WriteVerificationResult, format_tool_payload
 from unifi_innerspace_mcp.bootstrap import load_config, logger
 from unifi_innerspace_mcp.tool_index import TOOL_REGISTRY
-from unifi_mcp_shared.bootstrap import credential_cut_hint, resolve_env
+from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, configure_mcp_server_metadata
 from unifi_mcp_shared.response_policy import resolve_mcp_content_mode, should_redact_response_sensitive_fields
 from unifi_mcp_shared.server import UniFiMCPServer, resolve_allowed_hosts
@@ -106,7 +106,9 @@ def _tls_settings(cfg: Any) -> tuple[bool, str | None]:
     checks the console is the connection manager's, logged once at its first
     request, so it is not repeated here.
     """
-    verify_ssl = str(cfg.verify_ssl).lower() in ("true", "1", "yes")
+    verify_ssl = parse_verify_ssl(
+        str(cfg.verify_ssl or False), key_name="unifi.verify_ssl in the config file", logger=logger
+    )
     fingerprint = _ssl_fingerprint(cfg)
     try:
         ssl_setting(verify_ssl, fingerprint)

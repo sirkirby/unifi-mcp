@@ -28,7 +28,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from unifi_core.auth import UniFiAuth
 from unifi_core.operation_gate import GateKey, GateSettings, OperationGate, gate_registry
 from unifi_core.tls import server_ssl_setting
-from unifi_mcp_shared.bootstrap import credential_cut_hint, resolve_env
+from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, configure_mcp_server_metadata
 from unifi_mcp_shared.response_policy import resolve_mcp_content_mode, should_redact_response_sensitive_fields
 from unifi_mcp_shared.server import UniFiMCPServer, resolve_allowed_hosts
@@ -158,7 +158,9 @@ def _ssl_fingerprint(cfg: Any, key: str = "ssl_fingerprint") -> str | None:
 def get_connection_manager() -> ProtectConnectionManager:
     cfg = _unifi_settings()
     api_key = getattr(cfg, "api_key", None)
-    verify_ssl = str(cfg.verify_ssl).lower() in ("true", "1", "yes")
+    verify_ssl = parse_verify_ssl(
+        str(cfg.verify_ssl or False), key_name="unifi.verify_ssl in the config file", logger=logger
+    )
     fingerprint = _ssl_fingerprint(cfg)
     server_ssl_setting(logger, verify_ssl, fingerprint, product="Protect", env_prefix="PROTECT")
     return ProtectConnectionManager(
