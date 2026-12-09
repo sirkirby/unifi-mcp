@@ -6,7 +6,8 @@ import inspect
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import Field, ValidationError
+from unifi_core.core_model import CoreModel, describe_validation_failure
 from unifi_core.drive.managers.connection_manager import DriveWriteNotSent, DriveWriteOutcomeUnknown
 from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout
 from unifi_core.redaction import collect_secret_values, redact_sensitive_fields, scrub_secret_values
@@ -131,9 +132,11 @@ def _audit_detail(error: BaseException, args: dict) -> str:
     transport errors, and ``_validate_action_args`` keeps the submitted value
     out of its own message, so nothing on either path is expected to carry a
     credential here. This stays as the last barrier for a translator or
-    serializer message built somewhere else.
+    serializer message built somewhere else. A pydantic failure is described
+    by field and problem, never by its ``str``, which quotes the input.
     """
-    return scrub_secret_values(str(error), collect_secret_values(args))
+    text = describe_validation_failure(error) if isinstance(error, ValidationError) else str(error)
+    return scrub_secret_values(text, collect_secret_values(args))
 
 
 async def _write_audit_row(sm, **fields) -> None:
@@ -143,7 +146,7 @@ async def _write_audit_row(sm, **fields) -> None:
         await session.commit()
 
 
-class ActionIn(BaseModel):
+class ActionIn(CoreModel):
     site: str = Field(description="Controller site to use for this action.")
     controller: str = Field(description="Registered controller identifier.")
     args: dict = Field(default_factory=dict, description="Arguments from the catalog entry's input schema.")

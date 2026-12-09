@@ -400,15 +400,17 @@ def _translate_acl_create(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[s
     ``apps/network/src/unifi_network_mcp/tools/acl.py:create_acl_rule``.
     """
     from pydantic import ValidationError
+    from unifi_core.core_model import describe_validation_failure
     from unifi_core.network.models.acl import build_acl_rule, to_controller_create
 
     try:
         rule = build_acl_rule(args)
     except ValidationError as e:
         # Surface the same clean message the MCP tool returns, not a raw pydantic dump.
-        msg = e.errors()[0].get("msg", str(e)) if e.errors() else str(e)
-        raise ValueError(f"Invalid ACL rule: {msg}") from e
-    return (to_controller_create(rule),), {}
+        rejected = describe_validation_failure(e)
+    else:
+        return (to_controller_create(rule),), {}
+    raise ValueError(f"Invalid ACL rule: {rejected}")
 
 
 def _translate_acl_update(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
@@ -1131,16 +1133,12 @@ def _translate_threat_management_update(args: dict[str, Any]) -> tuple[tuple[Any
 def _ips_suppression_request(model: Any, args: dict[str, Any], fields: tuple[str, ...]) -> Any:
     """Build the core request; a refusal names the field and problem, never the rejected value."""
     from pydantic import ValidationError
+    from unifi_core.core_model import describe_validation_failure
 
     try:
         return model(**{key: args[key] for key in fields if key in args})
     except ValidationError as exc:
-        problems = []
-        for error in exc.errors():
-            where = ".".join(str(part) for part in error["loc"])
-            message = error["msg"].removeprefix("Value error, ")
-            problems.append(f"{where}: {message}" if where else message)
-        raise ValueError(f"Invalid IPS suppression arguments: {'; '.join(problems)}") from None
+        raise ValueError(f"Invalid IPS suppression arguments: {describe_validation_failure(exc)}") from None
 
 
 def _translate_ips_suppression_create(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:

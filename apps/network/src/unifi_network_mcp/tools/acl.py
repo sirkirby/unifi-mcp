@@ -18,6 +18,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
+from unifi_core.core_model import describe_validation_failure
 from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiValidationError
 from unifi_core.merge import deep_merge
 from unifi_core.network.models.acl import (
@@ -195,8 +196,7 @@ async def create_acl_rule(
             }
         )
     except ValidationError as e:
-        msg = e.errors()[0].get("msg", str(e)) if e.errors() else str(e)
-        return {"success": False, "error": f"Invalid ACL rule: {msg}"}
+        return {"success": False, "error": f"Invalid ACL rule: {describe_validation_failure(e)}"}
     controller_payload = to_controller_create(rule)
 
     if not confirm:
