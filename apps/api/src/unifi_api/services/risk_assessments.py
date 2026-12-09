@@ -7,7 +7,8 @@ library, an auto-backup retention that prunes backups) runs core's refusal
 check. Each entry calls the same Core method the MCP tool's preview calls,
 with the keyword arguments the action's write method receives, and returns
 the fields it adds to the preview. A check that refuses raises; the API
-returns core's reason unchanged.
+returns core's reason without the values the caller submitted
+(:func:`value_free_reason`).
 
 The API runs the check for the preview and again inside the write turn before
 a confirmed call, so a refusal reaches the caller as core's reason rather
@@ -16,16 +17,57 @@ than as a failed write. Core's write methods check once more themselves.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import re
+from collections.abc import Awaitable, Callable, Iterator, Mapping
 from typing import Any
 
 from unifi_core.exceptions import UniFiValidationError
-from unifi_core.protect.managers.ai_manager import AiPolicyGateRefused
+from unifi_core.protect.managers.ai_manager import AiManager, AiPolicyGateRefused, ai_policy_off_refusal
 
 Assessor = Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]]
 
+
+class CoreCheckRefused(Exception):
+    """A core rule, applied here, refused the request; the message is core's reason."""
+
+
 # What core raises when it refuses a request it can see is unsafe.
-CORE_REFUSALS: tuple[type[Exception], ...] = (UniFiValidationError, AiPolicyGateRefused)
+CORE_REFUSALS: tuple[type[Exception], ...] = (UniFiValidationError, AiPolicyGateRefused, CoreCheckRefused)
+
+
+def _submitted_strings(value: Any, path: str, enum: frozenset[str]) -> Iterator[tuple[str, str]]:
+    if isinstance(value, str):
+        if value not in enum:
+            for form in {value, value.strip()}:
+                if form:
+                    yield path, form
+    elif isinstance(value, Mapping):
+        for key, item in value.items():
+            yield from _submitted_strings(item, f"{path}.{key}", frozenset())
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            yield from _submitted_strings(item, f"{path}[{index}]", frozenset())
+
+
+def value_free_reason(reason: str, input_schema: Mapping[str, Any], args: Mapping[str, Any]) -> str:
+    """Core's refusal with every submitted string replaced by the name of its field.
+
+    Some refusals quote what was sent (``ip 'x' is not an IPv4 address``). The
+    reason reaches the HTTP body and the durable audit row, and a credential
+    pasted into the wrong field must reach neither. A schema enum value is
+    fixed vocabulary, not caller text, so it stays; numbers and booleans are
+    typed by the schema and carry no text.
+    """
+    properties = input_schema.get("properties") or {}
+    found: list[tuple[str, str]] = []
+    for name, value in args.items():
+        schema = properties.get(name) if isinstance(properties, Mapping) else None
+        enum = frozenset(item for item in (schema or {}).get("enum", ()) if isinstance(item, str))
+        found.extend(_submitted_strings(value, name, enum))
+    # Longest first, so a value inside another is not replaced in pieces.
+    for path, text in sorted(found, key=lambda item: len(item[1]), reverse=True):
+        reason = re.sub(rf"(?<![A-Za-z0-9_]){re.escape(text)}(?![A-Za-z0-9_])", f"<{path}>", reason)
+    return reason
 
 
 async def _device_ip_settings(manager: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -74,8 +116,20 @@ async def _autobackup_retention(manager: Any, kwargs: dict[str, Any]) -> dict[st
 
 
 async def _ai_policy(manager: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
-    plan = await manager.update_ai_policy(kwargs["policy_type"], kwargs["enabled"])
-    return {"current_state": plan.get("current_state")}
+    policy_type, enabled = kwargs["policy_type"], kwargs["enabled"]
+    policies = await manager.list_ai_policies()
+    try:
+        # Core's rule for which policy a switch may act on (one NVR-wide row with
+        # a boolean switch). Its refusals are plain ValueError on core 0.4.116,
+        # as are the write's verification failures, so only this call maps to a
+        # refusal.
+        current = AiManager._require_toggleable([p for p in policies if p.type == policy_type], policy_type)
+    except ValueError as e:
+        raise CoreCheckRefused(str(e)) from None
+    refusal = ai_policy_off_refusal(policy_type, current.enabled, enabled)
+    if refusal:
+        raise AiPolicyGateRefused(refusal)
+    return {"current_state": {"enabled": current.enabled}}
 
 
 RISK_ASSESSORS: dict[str, Assessor] = {

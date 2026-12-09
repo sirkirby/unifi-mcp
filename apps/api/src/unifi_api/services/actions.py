@@ -28,7 +28,7 @@ from unifi_api.services.managers import ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry, ToolEntry
 from unifi_api.services.operation_gate import gate_for
 from unifi_api.services.preview_tokens import PreviewTokenStore, request_digest
-from unifi_api.services.risk_assessments import CORE_REFUSALS, RISK_ASSESSORS
+from unifi_api.services.risk_assessments import CORE_REFUSALS, RISK_ASSESSORS, value_free_reason
 
 _MUTATING_PERMISSION_ACTIONS = frozenset({"create", "update", "delete"})
 _READ_PERMISSION_ACTIONS = frozenset({"", "read"})
@@ -300,12 +300,17 @@ async def _manager_for(
         )
 
 
-async def _assess(assessor: Any, manager: Any, keyword: dict[str, Any]) -> dict[str, Any]:
-    """Run core's check for this request; a refusal becomes :class:`CoreRefusal` carrying core's reason."""
+async def _assess(
+    assessor: Any, manager: Any, keyword: dict[str, Any], entry: ToolEntry, args: dict[str, Any]
+) -> dict[str, Any]:
+    """Run core's check for this request; a refusal becomes :class:`CoreRefusal` carrying core's reason.
+
+    The reason names the fields it quotes instead of the submitted values.
+    """
     try:
         return await assessor(manager, dict(keyword))
     except CORE_REFUSALS as e:
-        raise CoreRefusal(str(e)) from None
+        raise CoreRefusal(value_free_reason(str(e), entry.input_schema, args)) from None
 
 
 async def dispatch_action(
@@ -430,7 +435,7 @@ async def dispatch_action(
             gate = gate_for(controller_id, entry.product)
             async with gate.read(wait_budget=gate.settings.direct_call_wait_seconds, label=tool_name):
                 manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
-                preview.payload.update(await _assess(assessor, manager, keyword))
+                preview.payload.update(await _assess(assessor, manager, keyword, entry, args))
         if forced_preview:
             preview.confirmation["risk"] = entry.risk
             if entry.risk == RISK_ERASES_DATA:
@@ -468,14 +473,14 @@ async def dispatch_action(
                 )
 
             if assessor is not None:
-                await _assess(assessor, manager, keyword)
+                await _assess(assessor, manager, keyword, entry, args)
             try:
                 result = await _resolve_result(method(*positional, **keyword))
             except CORE_REFUSALS as e:
                 if assessor is None:
                     raise
                 # Core's own recheck refused: the controller changed after the check above.
-                raise CoreRefusal(str(e)) from None
+                raise CoreRefusal(value_free_reason(str(e), entry.input_schema, args)) from None
             result_adapter = DISPATCH_RESULT_ADAPTERS.get(tool_name)
             if result_adapter is not None:
                 result = result_adapter(result, dict(args), manager)

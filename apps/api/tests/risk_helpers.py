@@ -6,6 +6,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 from unifi_api.services.preview_tokens import PreviewTokenStore, request_digest
+from unifi_core.protect.models.ai import AiPolicy
 
 # The manager methods RISK_ASSESSORS call, with a passing result.
 CORE_CHECK_RESULTS: dict[str, Any] = {
@@ -16,7 +17,8 @@ CORE_CHECK_RESULTS: dict[str, Any] = {
     "plan_port_overrides": {"reachability": {"checks": []}},
     "assess_port_profile_change": {"checks": []},
     "check_autobackup_retention": None,
-    "update_ai_policy": {"current_state": {"enabled": True}},
+    # An NVR-wide policy that is off: switching it on or off is never refused.
+    "list_ai_policies": [AiPolicy(type="faceRecognitionLegacy", enabled=False, camera_ids=[])],
 }
 
 

@@ -26,11 +26,11 @@ from unifi_api.server import create_app
 from unifi_api.services.dispatch_overrides import DISPATCH_ARG_TRANSLATORS
 from unifi_api.services.manifest import ManifestRegistry
 from unifi_api.services.preview_tokens import PreviewTokenRejected, PreviewTokenStore
-from unifi_api.services.risk_assessments import RISK_ASSESSORS
+from unifi_api.services.risk_assessments import RISK_ASSESSORS, value_free_reason
 from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.reachability import ReachabilityRefusal
 from unifi_core.policy_gate import FORCED_PREVIEW_RISKS, RISK_ERASES_DATA, RISK_NONE, RISK_REACHABILITY
-from unifi_core.protect.managers.ai_manager import AiPolicyGateRefused
+from unifi_core.protect.models.ai import AiPolicy
 
 from tests.risk_helpers import CORE_CHECK_RESULTS, stub_core_checks
 from tests.test_action_catalog_invocation_contract import PRODUCT_PACKAGES, REPO_ROOT, _manager_types
@@ -406,11 +406,6 @@ async def test_reachability_preview_returns_cores_block_unchanged(tmp_path) -> N
 REFUSALS = [
     ("unifi_set_switch_port_profile", "plan_port_overrides", ReachabilityRefusal("Port 2 is the uplink of AP-1.")),
     (
-        "protect_update_ai_policy",
-        "update_ai_policy",
-        AiPolicyGateRefused("Turning off 'faceRecognitionLegacy' needs the Protect destructive gate."),
-    ),
-    (
         "unifi_update_autobackup_settings",
         "check_autobackup_retention",
         UniFiValidationError("This retention would delete 3 backups."),
@@ -438,6 +433,106 @@ async def test_core_refusal_reaches_the_caller_unchanged(tmp_path, monkeypatch, 
     _write(manager, name).assert_not_awaited()
     assert (await _audit_kinds(app))[0] == "core_refusal"
     await app.state.engine.dispose()
+
+
+AI_POLICY_REFUSALS = [
+    # Core's own rules decide: a camera-scoped row, more than one row, no row,
+    # and turning a library off while the Protect destructive gate is closed.
+    ([AiPolicy(type="faceRecognitionLegacy", enabled=True, camera_ids=["cam-1"])], "camera-scoped"),
+    (
+        [
+            AiPolicy(type="faceRecognitionLegacy", enabled=True, camera_ids=[]),
+            AiPolicy(type="faceRecognitionLegacy", enabled=False, camera_ids=[]),
+        ],
+        "refusing to guess",
+    ),
+    ([], "does not report"),
+    ([AiPolicy(type="faceRecognitionLegacy", enabled=True, camera_ids=[])], "UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE"),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("policies", "reason"), AI_POLICY_REFUSALS, ids=["camera", "ambiguous", "missing", "gate"])
+async def test_ai_policy_refusals_are_409_with_cores_reason(tmp_path, policies, reason) -> None:
+    name = "protect_update_ai_policy"
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    manager.list_ai_policies = AsyncMock(return_value=policies)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        preview = await _post(client, key, cid, name, SAMPLE_ARGS[name])
+        confirmed = await _post(client, key, cid, name, SAMPLE_ARGS[name], confirm=True)
+    for response in (preview, confirmed):
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["kind"] == "core_refusal"
+        assert reason in response.json()["detail"]["message"]
+    manager.apply_ai_policy_update.assert_not_awaited()
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_ai_policy_write_failure_is_not_a_refusal(tmp_path, monkeypatch) -> None:
+    """A verification failure after the write is sent stays an execution failure, not a 409."""
+    name = "protect_update_ai_policy"
+    monkeypatch.setenv("UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "true")
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    manager.list_ai_policies = AsyncMock(
+        return_value=[AiPolicy(type="faceRecognitionLegacy", enabled=True, camera_ids=[])]
+    )
+    manager.apply_ai_policy_update = AsyncMock(side_effect=ValueError("still reports enabled=True"))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        preview = await _post(client, key, cid, name, SAMPLE_ARGS[name])
+        confirmed = await _post(client, key, cid, name, SAMPLE_ARGS[name], confirm=True)
+    assert preview.status_code == 200
+    assert preview.json()["current_state"] == {"enabled": True}
+    assert confirmed.status_code == 200
+    assert confirmed.json()["success"] is False
+    manager.apply_ai_policy_update.assert_awaited_once()
+    await app.state.engine.dispose()
+
+
+SECRET = "hunter2-Sup3rSecret-pasted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["preview", "confirm-check", "confirm-write"])
+async def test_refusals_never_carry_submitted_values(tmp_path, monkeypatch, path) -> None:
+    """A credential pasted into an address field reaches neither the response nor the audit row."""
+    name = "unifi_set_device_ip_settings"
+    args = {"mac_address": MAC, "mode": "static", "ip": f" {SECRET} ", "netmask": "24", "gateway": "192.0.2.1"}
+    # Core's own wording for each refusal, quoting what was sent.
+    quoted = UniFiValidationError(f"ip '{SECRET}' is not an IPv4 address.")
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    if path == "preview":
+        manager.preview_device_ip_settings = AsyncMock(side_effect=quoted)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = None
+        if path != "preview":
+            token = (await _post(client, key, cid, name, args)).json()["preview_token"]
+            check = "preview_device_ip_settings" if path == "confirm-check" else "set_device_ip_settings"
+            setattr(manager, check, AsyncMock(side_effect=quoted))
+        response = await _post(client, key, cid, name, args, confirm=path != "preview", token=token)
+    assert response.status_code == 409
+    assert response.json()["detail"]["message"] == "ip '<ip>' is not an IPv4 address."
+    assert SECRET not in response.text
+    async with app.state.sessionmaker() as session:
+        rows = (await session.execute(select(AuditLog))).scalars().all()
+    assert rows and all(SECRET not in (row.detail or "") for row in rows)
+    assert rows[-1].detail == "ip '<ip>' is not an IPv4 address."
+    await app.state.engine.dispose()
+
+
+def test_value_free_reason_replaces_submitted_text_by_field_and_keeps_vocabulary() -> None:
+    schema = REGISTRY.resolve("unifi_set_device_ip_settings").input_schema
+    args = {"mac_address": MAC, "mode": "static", "ip": "192.0.2.1", "gateway": "192.0.2.10"}
+    reason = "ip 192.0.2.1 and gateway 192.0.2.10 on 192.0.2.0/24 conflict in static mode for aa:bb:cc:00:00:01."
+    assert value_free_reason(reason, schema, args) == (
+        "ip <ip> and gateway <gateway> on 192.0.2.0/24 conflict in static mode for <mac_address>."
+    )
+    nested = value_free_reason(
+        "name 'Lab VLAN' is taken",
+        REGISTRY.resolve("unifi_update_network").input_schema,
+        {"network_id": "n", "update_data": {"name": "Lab VLAN"}},
+    )
+    assert nested == "name '<update_data.name>' is taken"
 
 
 @pytest.mark.asyncio
