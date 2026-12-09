@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-09 — unifi-network 1.19.2, unifi-protect 1.10.2, unifi-access 1.6.2, unifi-sitemanager 1.1.6, unifi-innerspace 1.0.3, unifi-drive 1.2.2
+
+- Pins `unifi-network-mcp` [0.55.1](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.55.1), `unifi-protect-mcp` [0.17.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.1), `unifi-access-mcp` [0.11.1](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.11.1), `unifi-sitemanager-mcp` [0.2.2](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.2), `unifi-innerspace-mcp` [0.2.3](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.3) and `unifi-drive-mcp` [0.3.2](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.3.2).
+
+
 ## 2026-12-09 — unifi-network 1.19.1, unifi-protect 1.10.1, unifi-access 1.6.1
 
 - Network: the skill explains the new safety rules. Deleting a backup and forgetting a client need the destructive switch (`UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE` or `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE`). Changes that can cut a device off always need their own preview first, even in bypass mode, and can't run in a batch. The skill also lists the changes the server refuses outright, such as disabling the gateway or blocking your own access.
