@@ -27,7 +27,7 @@ from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.connection_failure import ControllerAuthFailed, ControllerConnectionFailed, connection_failure
 from unifi_core.exceptions import UniFiAuthError
 from unifi_core.mac import mask_exception_macs, mask_macs
-from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
+from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import (
     collect_secret_values,
     sanitize_exception,
@@ -189,6 +189,52 @@ def _reported_status(exc: BaseException) -> Optional[int]:
         return None
     match = _RESPONSE_STATUS_RE.match(str(exc))
     return int(match.group(1)) if match else None
+
+
+# Core errors that already carry fixed text, and whose class or attributes a
+# caller acts on: a write cut off by its budget (``request_sent``, read back
+# before retrying), a certificate failure (its remediation), a settings
+# rejection (its code), the not-connected and authentication summaries (their
+# category and status), a spent read budget and a busy controller. Re-raise
+# these unchanged rather than through :func:`sanitized_controller_error`.
+SANITIZED_CORE_ERRORS: tuple[type[BaseException], ...] = (
+    WriteRequestTimeout,
+    CertificateVerificationError,
+    SettingsControllerRejection,
+    ControllerConnectionFailed,
+    UniFiAuthError,
+    RequestBudgetSpent,
+    ControllerBusyError,
+)
+
+
+def controller_failure_message(error: BaseException, what: str) -> str:
+    """Fixed text for a failed controller request: exception class, HTTP status when known, 403 hint.
+
+    Never quotes the exception: aiounifi's text carries the request URL, and with
+    it the controller's address.
+    """
+    status = _reported_status(error)
+    detail = type(error).__name__ if status is None else f"{type(error).__name__}, HTTP {status}"
+    message = f"Controller {what} request failed ({detail})."
+    return f"{message} {_FORBIDDEN_HINT}" if status == 403 else message
+
+
+def sanitized_controller_error(error: BaseException, what: str) -> Exception:
+    """A new exception with only :func:`controller_failure_message` text, for raising ``from None``.
+
+    For an error from the controller, not one of :data:`SANITIZED_CORE_ERRORS`,
+    which callers re-raise as they are. Keeps the aiounifi class when it can, so callers that map a class (a 503's
+    ``ServiceUnavailable``, a 403's ``Forbidden``) still can; anything else
+    becomes a ``RequestError``.
+    """
+    message = controller_failure_message(error, what)
+    if isinstance(error, AiounifiException):
+        try:
+            return type(error)(message)
+        except Exception:
+            pass
+    return RequestError(message)
 
 
 def _add_forbidden_hint(error: BaseException) -> None:
@@ -1876,10 +1922,7 @@ class ConnectionManager:
     @staticmethod
     def _settings_failure_message(error: BaseException) -> str:
         """Fixed settings-failure text: exception class, HTTP status when known, 403 hint."""
-        status = _reported_status(error)
-        detail = type(error).__name__ if status is None else f"{type(error).__name__}, HTTP {status}"
-        message = f"Controller settings request failed ({detail})."
-        return f"{message} {_FORBIDDEN_HINT}" if status == 403 else message
+        return controller_failure_message(error, "settings")
 
     async def _request_with_reauthentication(self, api_request: ApiRequest | ApiRequestV2) -> Any:
         """Make a request to the controller API, re-authenticating once on LoginRequired."""
