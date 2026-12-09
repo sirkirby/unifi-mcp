@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import UniFiMalformedResponseError
 from unifi_core.innerspace.models._coerce import as_dict, text
 
 _APP_NAME = "innerspace"
 
 
-class InnerSpaceAppStatus(BaseModel):
+class InnerSpaceAppStatus(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     installed: bool = Field(description="Whether the InnerSpace application is installed")

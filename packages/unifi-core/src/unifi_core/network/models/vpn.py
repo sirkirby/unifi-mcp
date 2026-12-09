@@ -23,6 +23,8 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from unifi_core.core_model import CoreModel
+
 ALTERNATE_ADDRESS_KEYS = {
     "alternate_address_enabled": "vpn_client_configuration_remote_ip_override_enabled",
     "alternate_address": "vpn_client_configuration_remote_ip_override",
@@ -33,7 +35,7 @@ class VpnAlternateAddressError(ValueError):
     """Locally authored, fixed public error; never wrap controller exception text."""
 
 
-class VpnAlternateAddressUpdate(BaseModel):
+class VpnAlternateAddressUpdate(CoreModel):
     """Strict partial update; omitted fields are preserved, explicit null is invalid."""
 
     model_config = ConfigDict(
@@ -80,7 +82,7 @@ class VpnAlternateAddressUpdate(BaseModel):
         return value
 
 
-class VpnAlternateAddressToolInput(BaseModel):
+class VpnAlternateAddressToolInput(CoreModel):
     """Complete tool schema used by both MCP registration and the API catalog."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -126,7 +128,7 @@ def alternate_address_to_controller_update(fields: Dict[str, Any]) -> Dict[str, 
     return {ALTERNATE_ADDRESS_KEYS[key]: value for key, value in validate_alternate_address_update(fields).items()}
 
 
-class VpnAlternateAddressView(BaseModel):
+class VpnAlternateAddressView(CoreModel):
     """Public projection for previews/results; never contains a raw VPN configuration."""
 
     alternate_address_enabled: bool | None = None
@@ -164,7 +166,7 @@ def is_vpn_network(network: Dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 
 
-class VpnClient(BaseModel):
+class VpnClient(CoreModel):
     """Canonical VPN client profile model (outbound tunnel, mutable)."""
 
     # --- read-only ---
@@ -198,7 +200,7 @@ class VpnClient(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class VpnServer(BaseModel):
+class VpnServer(CoreModel):
     """Canonical VPN server shape (inbound tunnel)."""
 
     # --- read-only ---

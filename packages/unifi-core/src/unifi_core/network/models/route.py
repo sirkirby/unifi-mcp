@@ -22,7 +22,9 @@ from __future__ import annotations
 import ipaddress
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -55,7 +57,7 @@ def _get(obj: Any, *keys: str, default: Any = None) -> Any:
 # ---------------------------------------------------------------------------
 
 
-class Route(BaseModel):
+class Route(CoreModel):
     """Canonical static route model (read-only output shape).
 
     Static routes use V1 hyphen-prefixed controller fields:
@@ -171,7 +173,7 @@ def validate_static_route_fields(fields: dict[str, Any], *, require_complete: bo
 # ---------------------------------------------------------------------------
 
 
-class ActiveRoute(BaseModel):
+class ActiveRoute(CoreModel):
     """Canonical active-route model (read-only output shape).
 
     ``/stat/routing`` rows. ``target_subnet`` is the natural primary key

@@ -9,10 +9,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class AccessLocation(BaseModel):
+class AccessLocation(CoreModel):
     """The location object UniFi Access associates with a device.
 
     UNVR's Access API returns ``location`` as a structured object (door / floor /
@@ -37,7 +39,7 @@ class AccessLocation(BaseModel):
     )
 
 
-class AccessDevice(BaseModel):
+class AccessDevice(CoreModel):
     """Canonical Access device model (read-only)."""
 
     id: Optional[str] = Field(

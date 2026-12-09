@@ -13,7 +13,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
@@ -22,7 +24,7 @@ def _get(obj: Any, key: str, default: Any = None) -> Any:
     return getattr(obj, key, default)
 
 
-class AlarmTrigger(BaseModel):
+class AlarmTrigger(CoreModel):
     """A configured trigger within an alarm rule (category + trigger + params)."""
 
     category_id: Optional[str] = Field(
@@ -42,7 +44,7 @@ class AlarmTrigger(BaseModel):
     )
 
 
-class AlarmAction(BaseModel):
+class AlarmAction(CoreModel):
     """A configured action within an alarm rule (category + action + params)."""
 
     category_id: Optional[str] = Field(
@@ -62,7 +64,7 @@ class AlarmAction(BaseModel):
     )
 
 
-class AlarmRule(BaseModel):
+class AlarmRule(CoreModel):
     """A normalized UniFi OS Alarm Manager rule."""
 
     id: Optional[str] = Field(default=None, description="Rule id", json_schema_extra={"mutable": False})
@@ -168,7 +170,7 @@ class AlarmCatalogAction(AlarmAction):
     )
 
 
-class AlarmCatalog(BaseModel):
+class AlarmCatalog(CoreModel):
     """Triggers, actions and scope schema a console accepts in alarm rules."""
 
     triggers: list[AlarmCatalogTrigger] = Field(

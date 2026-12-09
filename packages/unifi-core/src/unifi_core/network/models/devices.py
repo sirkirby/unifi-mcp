@@ -25,8 +25,9 @@ import ipaddress
 import logging
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import mac_equal
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-class Device(BaseModel):
+class Device(CoreModel):
     """Canonical network device model.
 
     Most device mutations are action-shaped (reboot, locate, adopt — handled
@@ -93,7 +94,7 @@ class Device(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class DeviceRadio(BaseModel):
+class DeviceRadio(CoreModel):
     """Canonical per-radio entry model for device radio updates.
 
     Mutable fields mirror the DEVICE_RADIO_UPDATE_SCHEMA.  The model is used

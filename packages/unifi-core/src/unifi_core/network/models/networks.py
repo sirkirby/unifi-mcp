@@ -21,7 +21,9 @@ import re
 from ipaddress import IPv6Interface, ip_address, ip_interface
 from typing import Any, Dict, List, Mapping, Optional
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
+
+from unifi_core.core_model import CoreModel
 
 UNSAFE_GUEST_PURPOSE_ERROR = (
     "Changing an existing network to purpose='guest' is not supported. The controller derives guest purpose "
@@ -73,7 +75,7 @@ MDNS_ENABLED_DESCRIPTION = (
 # ---------------------------------------------------------------------------
 
 
-class Network(BaseModel):
+class Network(CoreModel):
     """Canonical Network (LAN/VLAN) model (read + mutable create/update fields)."""
 
     # --- read-only ---

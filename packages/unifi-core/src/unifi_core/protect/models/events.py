@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class Event(BaseModel):
+class Event(CoreModel):
     """Canonical Protect event row (list + detail share this shape, read-only)."""
 
     id: Optional[str] = Field(default=None, description="Event UUID", json_schema_extra={"mutable": False})
@@ -79,7 +81,7 @@ class Event(BaseModel):
     )
 
 
-class SmartDetection(BaseModel):
+class SmartDetection(CoreModel):
     """Canonical Protect smart-detection event row (read-only).
 
     Same projection as ``Event`` but split into its own type so the
@@ -147,7 +149,7 @@ class SmartDetection(BaseModel):
     )
 
 
-class EventThumbnail(BaseModel):
+class EventThumbnail(CoreModel):
     """Thumbnail metadata for a Protect event (read-only)."""
 
     event_id: Optional[str] = Field(

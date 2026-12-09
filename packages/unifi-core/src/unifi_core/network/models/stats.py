@@ -21,7 +21,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -41,7 +43,7 @@ def _normalize_ts(point: dict) -> int:
 # ---------------------------------------------------------------------------
 
 
-class StatPoint(BaseModel):
+class StatPoint(CoreModel):
     """A single timeseries data point: {ts: <ms>, ...metrics}.
 
     The ``ts`` field is normalised to milliseconds. All other metric keys
@@ -80,7 +82,7 @@ def stat_point_from_controller(point: Any) -> StatPoint:
 # ---------------------------------------------------------------------------
 
 
-class DpiStats(BaseModel):
+class DpiStats(CoreModel):
     """DPI restriction configuration: rules + the groups that bundle them.
 
     Each sub-row is a passthrough dict (unstructured — the shape varies by

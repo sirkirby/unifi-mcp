@@ -19,7 +19,9 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -42,7 +44,7 @@ def _get(obj: Any, *keys: str, default: Any = None) -> Any:
 # ---------------------------------------------------------------------------
 
 
-class ClientSession(BaseModel):
+class ClientSession(CoreModel):
     """Historical client association session entry."""
 
     mac: Optional[str] = Field(
@@ -106,7 +108,7 @@ def client_session_from_controller(record: Any) -> ClientSession:
 # ---------------------------------------------------------------------------
 
 
-class ClientWifiDetails(BaseModel):
+class ClientWifiDetails(CoreModel):
     """Current WiFi parameters for a single wireless client."""
 
     mac: Optional[str] = Field(

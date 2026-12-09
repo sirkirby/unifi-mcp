@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 _HDR_MODE_ALIASES = {
     # off
@@ -44,7 +46,7 @@ def normalize_hdr_mode(value: Any) -> str:
     )
 
 
-class Camera(BaseModel):
+class Camera(CoreModel):
     """Canonical Protect camera model.
 
     Field metadata ``json_schema_extra={"mutable": False}`` marks fields

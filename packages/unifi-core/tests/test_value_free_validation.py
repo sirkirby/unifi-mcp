@@ -22,7 +22,7 @@ from unifi_core.network.models.devices import antenna_change, ip_settings_change
 from unifi_core.network.models.networks import validate_create, validate_update
 from unifi_core.network.models.route import validate_static_route_fields
 from unifi_core.network.time_window import duration_hours, parse_window_bound
-from unifi_core.protect.managers.ai_manager import AiManager
+from unifi_core.protect.managers.ai_manager import AiManager, AiPolicyNotToggleable
 from unifi_core.protect.managers.camera_manager import CameraManager
 from unifi_core.protect.managers.event_manager import EventManager as ProtectEventManager
 from unifi_core.protect.models.cameras import normalize_hdr_mode
@@ -80,7 +80,7 @@ ASYNC_CASES = {
         UniFiValidationError,
         lambda: DeviceManager(MagicMock()).set_device_outdoor_mode("aa:bb:cc:dd:ee:ff", SECRET),
     ),
-    "protect ai policy": (ValueError, lambda: AiManager(MagicMock())._current_policy(SECRET)),
+    "protect ai policy": (AiPolicyNotToggleable, lambda: AiManager(MagicMock())._current_policy(SECRET)),
     "access topic": (ValueError, lambda: access_event_manager().list_events(topic=SECRET)),
 }
 

@@ -20,8 +20,9 @@ from __future__ import annotations
 import ipaddress
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import canonical_mac
 
 # ---------------------------------------------------------------------------
@@ -29,7 +30,7 @@ from unifi_core.mac import canonical_mac
 # ---------------------------------------------------------------------------
 
 
-class TrafficRoute(BaseModel):
+class TrafficRoute(CoreModel):
     """Canonical traffic-route policy model (read + mutable create/update fields)."""
 
     # --- read-only ---
