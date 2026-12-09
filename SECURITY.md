@@ -117,6 +117,7 @@ The Drive server (`apps/drive/`) is local-first and talks only to the NAS you na
 
 - All state lives on the UniFi controller (or, for Site Manager, the UI account) — the MCP server stores nothing locally
 - No database, no cache, no session files
+- Console login sessions stay in memory. Protect releases before this change let the Protect SDK save its session cookie in `ufp/unifi_protect.json` under the user's config directory (for example `~/.config/ufp/` on Linux or `~/Library/Application Support/ufp/` on macOS); the servers no longer read or write it, so delete that file if no other Protect tool on the machine uses it
 - Configuration is read from environment variables and config YAML at startup
 
 ## Known Controller Vulnerabilities
