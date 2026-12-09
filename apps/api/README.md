@@ -154,6 +154,22 @@ Keep mutation approval as two requests. First send the JSON request body with
 resend the same body with `"confirm": true`. Do not preview and execute a mutation
 inside one code-execution request.
 
+Actions with a catalog `risk` of `erases_data` or `reachability` (see
+`GET /v1/catalog/tools`) confirm only with a token from their own preview. The
+preview returns `preview_token`; send it in the confirming body with the same
+`controller`, `site` and `args`, using the same API key. A token is single use,
+including when the confirm is refused, expires after
+`preview_token_expires_in_seconds` (five minutes) and does not survive a
+restart. A confirm without a valid token answers `428`. A `reachability`
+preview reads the controller and carries core's `reachability` block: what the
+change could cut off and the checks it passed. Actions with a
+`destructive_gate` and risk `none` run core's input check in the preview. When
+core refuses a request, the preview and the confirm answer `409` with core's
+reason. An `erases_data` action answers `403`, preview included, until its
+destructive gate is open; `destructive_gate` lists the variables, the same ones
+the MCP server reads (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then
+`UNIFI_POLICY_<SERVER>_DESTRUCTIVE`). There is no batch action endpoint.
+
 For V2 NAT actions, the generic API preview shows the validated partial
 request, without a fresh merged controller document. Confirmation performs
 the fresh merge and persistence check in Core. NAT GraphQL remains read-only.

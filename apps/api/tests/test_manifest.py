@@ -327,3 +327,70 @@ def test_drive_catalog_refuses_anything_but_session_operations(monkeypatch, auth
 
     with pytest.raises(CatalogLoadError, match="session Drive operation"):
         ManifestRegistry.load()
+
+
+_NETWORK_SYSTEM_GATE = ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE", "UNIFI_POLICY_NETWORK_DESTRUCTIVE"]
+
+
+def _write_action(**changes) -> dict:
+    return _action(
+        name="unifi_delete_backup",
+        category="system",
+        permission_action="delete",
+        read_only_hint=False,
+        manager_attr="system_manager",
+        manager_method="delete_backup",
+        **changes,
+    )
+
+
+def test_write_risk_and_destructive_gate_resolve_through_core(monkeypatch) -> None:
+    action = _write_action(risk="erases_data", destructive_gate=_NETWORK_SYSTEM_GATE)
+    monkeypatch.setattr(manifest, "_read_catalog_resource", lambda: _catalog(action))
+
+    entry = ManifestRegistry.load().resolve("unifi_delete_backup")
+
+    assert entry.risk == "erases_data"
+    assert entry.forced_preview is True
+    assert entry.destructive_gate == tuple(_NETWORK_SYSTEM_GATE)
+    assert entry.destructive_gate_checker().destructive_env_var_names("system") == _NETWORK_SYSTEM_GATE
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"risk": None}, "risk must be one of"),
+        ({"risk": "spicy"}, "risk must be one of"),
+        ({"risk": "erases_data"}, "names no destructive_gate"),
+        ({"risk": "none", "destructive_gate": []}, "non-empty string array"),
+        # Names core would not derive for this product and category are refused, not trusted.
+        ({"risk": "erases_data", "destructive_gate": ["UNIFI_POLICY_NETWORK_DESTRUCTIVE"]}, "core's gate variables"),
+        (
+            {"risk": "erases_data", "destructive_gate": ["UNIFI_POLICY_PROTECT_SYSTEM_DESTRUCTIVE"]},
+            "core's gate variables",
+        ),
+        (
+            {
+                "risk": "erases_data",
+                "destructive_gate": ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE", "UNIFI_POLICY_DESTRUCTIVE"],
+            },
+            "core's gate variables",
+        ),
+    ],
+)
+def test_unclassified_write_or_foreign_gate_refuses_the_catalog(monkeypatch, changes, expected) -> None:
+    action = _write_action()
+    action.update(changes)
+    if action.get("risk") is None:
+        action.pop("risk")
+    monkeypatch.setattr(manifest, "_read_catalog_resource", lambda: _catalog(action))
+
+    with pytest.raises(CatalogLoadError, match=expected):
+        ManifestRegistry.load()
+
+
+def test_read_cannot_declare_a_risk_class(monkeypatch) -> None:
+    monkeypatch.setattr(manifest, "_read_catalog_resource", lambda: _catalog(_action(risk="none")))
+
+    with pytest.raises(CatalogLoadError, match="cannot declare a risk class"):
+        ManifestRegistry.load()

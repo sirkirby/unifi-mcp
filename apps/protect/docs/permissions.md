@@ -60,6 +60,7 @@ Read-only tools (list, get, snapshots, streams, analytics) are always available 
 
 Every create, update or delete tool declares a risk class, shown as `risk` in
 `protect_tool_index`. Every Protect write tool is routine (`none`): none erases data.
+The API server's action endpoint runs the same AI policy check ([details](../../../docs/permissions.md#risk-classes-on-the-api-server)).
 `protect_delete_recording` deletes nothing; the Protect API has no recording delete, so
 it reports that and changes no footage.
 

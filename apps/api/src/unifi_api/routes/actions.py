@@ -244,7 +244,10 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
         )
         redact_sensitive = request.app.state.config.policy.response.redact_sensitive_fields
         if isinstance(result, actions_svc.MutationPreview):
-            shaped = redact_sensitive_fields(result.payload, redact_sensitive=redact_sensitive)
+            shaped = {
+                **redact_sensitive_fields(result.payload, redact_sensitive=redact_sensitive),
+                **result.confirmation,
+            }
         elif isinstance(result, ShapedReadResult):
             shaped = _shape_shared_read_result(
                 result,

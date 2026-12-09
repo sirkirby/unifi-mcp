@@ -75,6 +75,7 @@ gate on `vpn_clients` and `vpn_servers`.
 
 Every create, update or delete tool declares a risk class. `unifi_tool_index` shows it
 as `risk`, and for a data-erasing tool the variables that enable it as `destructive_gate`.
+The API server's action endpoint enforces the same classes and gates ([details](../../../docs/permissions.md#risk-classes-on-the-api-server)).
 
 ### Tools that erase data (`erases_data`)
 

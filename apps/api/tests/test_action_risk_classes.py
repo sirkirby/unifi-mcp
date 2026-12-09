@@ -1,0 +1,472 @@
+"""Risk classes on the action endpoint, through the real route and the packaged catalog.
+
+An ``erases_data`` action is refused until its server's destructive gate is
+open. ``erases_data`` and ``reachability`` actions confirm only with a token
+from their own preview. Actions with a core check run it in the preview and
+before the write, and core's refusal reaches the caller unchanged.
+"""
+
+from __future__ import annotations
+
+import inspect
+import json
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, create_autospec
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
+from unifi_api.auth.api_key import generate_key, hash_key
+from unifi_api.config import ApiConfig, DbConfig, HttpConfig, LoggingConfig
+from unifi_api.db.crypto import ColumnCipher, derive_key
+from unifi_api.db.models import ApiKey, AuditLog, Base, Controller
+from unifi_api.server import create_app
+from unifi_api.services.dispatch_overrides import DISPATCH_ARG_TRANSLATORS
+from unifi_api.services.manifest import ManifestRegistry
+from unifi_api.services.preview_tokens import PreviewTokenRejected, PreviewTokenStore
+from unifi_api.services.risk_assessments import RISK_ASSESSORS
+from unifi_core.exceptions import UniFiValidationError
+from unifi_core.network.reachability import ReachabilityRefusal
+from unifi_core.policy_gate import FORCED_PREVIEW_RISKS, RISK_ERASES_DATA, RISK_NONE, RISK_REACHABILITY
+from unifi_core.protect.managers.ai_manager import AiPolicyGateRefused
+
+from tests.risk_helpers import CORE_CHECK_RESULTS, stub_core_checks
+from tests.test_action_catalog_invocation_contract import PRODUCT_PACKAGES, REPO_ROOT, _manager_types
+
+REGISTRY = ManifestRegistry.load()
+MAC = "aa:bb:cc:00:00:01"
+
+# A request each risk-bearing action accepts: every erases_data and
+# reachability action, and every action whose inputs core checks.
+SAMPLE_ARGS: dict[str, dict] = {
+    "unifi_delete_backup": {"filename": "autobackup_fixture.unf"},
+    "unifi_forget_client": {"mac_address": "aa:bb:cc:00:00:02"},
+    "unifi_set_device_ip_settings": {"mac_address": MAC, "mode": "dhcp"},
+    "unifi_update_network": {"network_id": "net-1", "update_data": {"name": "Lab"}},
+    "unifi_delete_network": {"network_id": "net-1"},
+    "unifi_update_device_radio": {"mac_address": MAC, "radio": "ng", "tx_power_mode": "low"},
+    "unifi_set_outlet_state": {"mac_address": MAC, "outlet_index": 1, "relay_state": False},
+    "unifi_set_switch_port_profile": {"mac_address": MAC, "port_overrides": [{"port_idx": 2, "portconf_id": "p-1"}]},
+    "unifi_configure_port_mirror": {
+        "mac_address": MAC,
+        "port_overrides": [{"port_idx": 3, "op_mode": "mirror", "mirror_port_idx": 4}],
+    },
+    "unifi_configure_port_aggregation": {
+        "mac_address": MAC,
+        "port_overrides": [{"port_idx": 5, "op_mode": "aggregate", "aggregate_members": [5, 6], "lag_idx": 1}],
+    },
+    "unifi_update_port_profile": {"profile_id": "p-1", "profile_data": {"name": "Cameras"}},
+    "unifi_delete_port_profile": {"profile_id": "p-1"},
+    "unifi_update_autobackup_settings": {"update_data": {"autobackup_days": 7}},
+    "protect_update_ai_policy": {"policy_type": "faceRecognitionLegacy", "enabled": False},
+}
+
+FORCED = sorted(name for name in REGISTRY.all_tools() if REGISTRY.resolve(name).forced_preview)
+ERASES = sorted(name for name in FORCED if REGISTRY.resolve(name).risk == RISK_ERASES_DATA)
+REACHABILITY = sorted(name for name in FORCED if REGISTRY.resolve(name).risk == RISK_REACHABILITY)
+CHECKED_INPUTS = sorted(
+    name
+    for name in REGISTRY.all_tools()
+    if REGISTRY.resolve(name).risk == RISK_NONE and REGISTRY.resolve(name).destructive_gate
+)
+
+
+def _server_gate(name: str) -> str:
+    return REGISTRY.resolve(name).destructive_gate[-1]
+
+
+def _category_gate(name: str) -> str:
+    return REGISTRY.resolve(name).destructive_gate[0]
+
+
+@pytest.fixture(autouse=True)
+def _clean_policy_env(monkeypatch):
+    import os
+
+    for var in list(os.environ):
+        if var.startswith(("UNIFI_POLICY_", "UNIFI_PERMISSIONS_")) or var.endswith("READ_ONLY"):
+            monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+
+
+async def _bootstrap(tmp_path: Path, *, keys: int = 1):
+    config = ApiConfig(
+        http=HttpConfig(host="127.0.0.1", port=8080, cors_origins=()),
+        logging=LoggingConfig(level="WARNING"),
+        db=DbConfig(path=str(tmp_path / "state.db")),
+    )
+    app = create_app(config)
+    async with app.state.engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    cid = str(uuid.uuid4())
+    materials = [generate_key() for _ in range(keys)]
+    async with app.state.sessionmaker() as session:
+        for material in materials:
+            session.add(
+                ApiKey(
+                    id=str(uuid.uuid4()),
+                    prefix=material.prefix,
+                    hash=hash_key(material.plaintext),
+                    scopes="read,write",
+                    name="t",
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+        session.add(
+            Controller(
+                id=cid,
+                name="N",
+                base_url="https://x",
+                product_kinds="network,protect",
+                credentials_blob=ColumnCipher(derive_key("k")).encrypt(b'{"username":"u","password":"p"}'),
+                verify_tls=False,
+                is_default=True,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        await session.commit()
+    manager = stub_core_checks(MagicMock())
+    for name in SAMPLE_ARGS:
+        setattr(manager, REGISTRY.resolve(name).manager_method, AsyncMock(return_value=True))
+    manager.apply_ai_policy_update = AsyncMock(return_value={"policy_type": "faceRecognitionLegacy", "enabled": False})
+    factory = MagicMock()
+    factory.get_domain_manager = AsyncMock(return_value=manager)
+    app.state.manager_factory = factory
+    return app, [m.plaintext for m in materials], cid, manager
+
+
+async def _post(client, key, cid, name, args, *, confirm=False, token=None, site="default"):
+    body = {"site": site, "controller": cid, "args": args, "confirm": confirm}
+    if token is not None:
+        body["preview_token"] = token
+    return await client.post(f"/v1/actions/{name}", headers={"Authorization": f"Bearer {key}"}, json=body)
+
+
+async def _audit_kinds(app) -> list[str | None]:
+    async with app.state.sessionmaker() as session:
+        rows = (await session.execute(select(AuditLog).order_by(AuditLog.id))).scalars().all()
+    return [row.error_kind for row in rows]
+
+
+def _open_gate(monkeypatch, name: str) -> None:
+    if REGISTRY.resolve(name).risk == RISK_ERASES_DATA:
+        monkeypatch.setenv(_server_gate(name), "true")
+
+
+def _write(manager, name: str) -> AsyncMock:
+    return getattr(manager, REGISTRY.resolve(name).manager_method)
+
+
+# --- guards ------------------------------------------------------------------
+
+
+def test_every_risk_bearing_tool_in_every_app_manifest_is_enforced_by_the_api() -> None:
+    """Each app manifest's risk class and gate reach the catalog, and the API acts on every one."""
+    catalog = json.loads((REPO_ROOT / "apps/api/src/unifi_api/action_catalog.json").read_text())
+    excluded = {item["name"] for item in catalog["excluded"]}
+    risk_bearing: set[str] = set()
+    for product, package in PRODUCT_PACKAGES.items():
+        manifest = json.loads((REPO_ROOT / f"apps/{product}/src/{package}/tools_manifest.json").read_text())
+        for tool in manifest["tools"]:
+            risk, gate = tool.get("risk"), tool.get("destructive_gate")
+            if risk not in (RISK_ERASES_DATA, RISK_REACHABILITY) and not gate:
+                continue
+            if tool["name"] in excluded:
+                continue
+            risk_bearing.add(tool["name"])
+            entry = REGISTRY.resolve(tool["name"])
+            assert entry.risk == risk, tool["name"]
+            assert list(entry.destructive_gate) == (gate or []), tool["name"]
+    assert risk_bearing == set(FORCED) | set(CHECKED_INPUTS)
+    assert set(SAMPLE_ARGS) == risk_bearing, "add a sample request for each new risk-bearing action"
+    # A reachability preview carries core's block, and checked inputs run core's check.
+    assert set(REACHABILITY) | set(CHECKED_INPUTS) <= set(RISK_ASSESSORS)
+    assert set(RISK_ASSESSORS) <= risk_bearing
+    assert set(FORCED_PREVIEW_RISKS) == {RISK_ERASES_DATA, RISK_REACHABILITY}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", sorted(RISK_ASSESSORS))
+async def test_core_checks_call_real_manager_methods_with_the_write_arguments(name) -> None:
+    """Each check calls methods that exist on the bound Core manager, with arguments its signature accepts."""
+    entry = REGISTRY.resolve(name)
+    manager_type = _manager_types()[(entry.product, entry.manager_attr)]
+    manager = create_autospec(manager_type, instance=True)
+    called = []
+    for method, result in CORE_CHECK_RESULTS.items():
+        if hasattr(manager_type, method):
+            assert inspect.iscoroutinefunction(getattr(manager_type, method)), method
+            getattr(manager, method).return_value = result
+            called.append(method)
+    translator = DISPATCH_ARG_TRANSLATORS.get(name)
+    positional, keyword = translator(dict(SAMPLE_ARGS[name])) if translator else ((), dict(SAMPLE_ARGS[name]))
+    assert positional == ()
+
+    await RISK_ASSESSORS[name](manager, keyword)
+
+    assert any(getattr(manager, method).await_count for method in called), name
+
+
+def test_no_batch_or_bulk_route_dispatches_actions() -> None:
+    """The action endpoint is the only route that runs catalog writes, one request at a time."""
+    app = create_app(
+        ApiConfig(
+            http=HttpConfig(host="127.0.0.1", port=8080, cors_origins=()),
+            logging=LoggingConfig(level="WARNING"),
+            db=DbConfig(path=":memory:"),
+        )
+    )
+    paths = [getattr(route, "path", "") for route in app.routes]
+    assert not [path for path in paths if "batch" in path.lower() or "bulk" in path.lower()]
+    sources = sorted((REPO_ROOT / "apps/api/src/unifi_api").rglob("*.py"))
+    callers = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in sources
+        if "dispatch_action(" in path.read_text() and path.name != "actions.py"
+    ]
+    assert callers == []
+
+
+@pytest.mark.asyncio
+async def test_catalog_lists_risk_and_destructive_gate(tmp_path) -> None:
+    app, (key,), _cid, _manager = await _bootstrap(tmp_path)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        items = (await client.get("/v1/catalog/tools", headers={"Authorization": f"Bearer {key}"})).json()["items"]
+    by_name = {item["name"]: item for item in items}
+    for name in FORCED:
+        assert by_name[name]["risk"] == REGISTRY.resolve(name).risk
+    for name in ERASES + CHECKED_INPUTS:
+        assert by_name[name]["destructive_gate"] == list(REGISTRY.resolve(name).destructive_gate)
+    assert by_name["unifi_reboot_device"]["risk"] == RISK_NONE
+    assert "risk" not in by_name["unifi_list_clients"]
+    await app.state.engine.dispose()
+
+
+# --- destructive gate ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ERASES)
+@pytest.mark.parametrize("confirm", [False, True])
+async def test_erases_data_is_refused_while_its_gate_is_closed(tmp_path, monkeypatch, name, confirm) -> None:
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    # Neither the action gates nor the global level open it.
+    product = REGISTRY.resolve(name).product.upper()
+    monkeypatch.setenv(f"UNIFI_POLICY_{product}_{REGISTRY.resolve(name).permission_action.upper()}", "true")
+    monkeypatch.setenv("UNIFI_POLICY_DESTRUCTIVE", "true")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await _post(client, key, cid, name, SAMPLE_ARGS[name], confirm=confirm)
+    assert response.status_code == 403
+    assert _server_gate(name) in response.json()["detail"]
+    app.state.manager_factory.get_domain_manager.assert_not_awaited()
+    _write(manager, name).assert_not_awaited()
+    assert await _audit_kinds(app) == ["destructive_gate"]
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ERASES)
+async def test_erases_data_gate_follows_core_precedence(tmp_path, monkeypatch, name) -> None:
+    app, (key,), cid, _manager = await _bootstrap(tmp_path)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        monkeypatch.setenv(_server_gate(name), "true")
+        assert (await _post(client, key, cid, name, SAMPLE_ARGS[name])).status_code == 200
+        monkeypatch.setenv(_category_gate(name), "false")
+        assert (await _post(client, key, cid, name, SAMPLE_ARGS[name])).status_code == 403
+        monkeypatch.delenv(_server_gate(name))
+        monkeypatch.setenv(_category_gate(name), "true")
+        assert (await _post(client, key, cid, name, SAMPLE_ARGS[name])).status_code == 200
+        monkeypatch.setenv(f"UNIFI_{REGISTRY.resolve(name).product.upper()}_READ_ONLY", "true")
+        response = await _post(client, key, cid, name, SAMPLE_ARGS[name])
+    assert response.status_code == 403
+    assert "read-only" in response.json()["detail"]
+    await app.state.engine.dispose()
+
+
+# --- forced preview ------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", FORCED)
+async def test_forced_preview_issues_a_token_that_confirms_once(tmp_path, monkeypatch, name) -> None:
+    _open_gate(monkeypatch, name)
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    args = SAMPLE_ARGS[name]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        refused = await _post(client, key, cid, name, args, confirm=True)
+        assert refused.status_code == 428
+        assert refused.json()["detail"]["kind"] == "preview_required"
+        _write(manager, name).assert_not_awaited()
+
+        preview = await _post(client, key, cid, name, args)
+        assert preview.status_code == 200
+        payload = preview.json()
+        assert payload["requires_confirmation"] is True
+        assert payload["risk"] == REGISTRY.resolve(name).risk
+        if name in REACHABILITY:
+            assert "reachability" in payload
+        else:
+            assert payload["erases"] is True
+        token = payload["preview_token"]
+        assert payload["preview_token_expires_in_seconds"] == app.state.preview_tokens.ttl_seconds
+        _write(manager, name).assert_not_awaited()
+
+        confirmed = await _post(client, key, cid, name, args, confirm=True, token=token)
+        assert confirmed.status_code == 200, confirmed.text
+        _write(manager, name).assert_awaited_once()
+
+        reused = await _post(client, key, cid, name, args, confirm=True, token=token)
+        assert reused.status_code == 428
+        assert "already used" in reused.json()["detail"]["message"]
+    _write(manager, name).assert_awaited_once()
+    assert await _audit_kinds(app) == ["preview_token", None, None, "preview_token"]
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["unifi_set_device_ip_settings", "unifi_forget_client"])
+async def test_token_is_bound_to_the_previewed_request(tmp_path, monkeypatch, name) -> None:
+    _open_gate(monkeypatch, name)
+    app, (key, other_key), cid, manager = await _bootstrap(tmp_path, keys=2)
+    args = SAMPLE_ARGS[name]
+    changed = {**args, "mac_address": "aa:bb:cc:00:00:99"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for attempt in (
+            dict(key=key, args=changed),  # different arguments
+            dict(key=key, args=args, site="other"),  # different site
+            dict(key=other_key, args=args),  # different API key
+        ):
+            token = (await _post(client, key, cid, name, args)).json()["preview_token"]
+            response = await _post(
+                client,
+                attempt["key"],
+                cid,
+                name,
+                attempt["args"],
+                confirm=True,
+                token=token,
+                site=attempt.get("site", "default"),
+            )
+            assert response.status_code == 428
+            assert "different request" in response.json()["detail"]["message"]
+            # A refused token is spent: the matching request cannot use it afterwards.
+            again = await _post(client, key, cid, name, args, confirm=True, token=token)
+            assert again.status_code == 428
+    _write(manager, name).assert_not_awaited()
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_token_expires(tmp_path) -> None:
+    name = "unifi_delete_network"
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    now = [1000.0]
+    app.state.preview_tokens = PreviewTokenStore(clock=lambda: now[0])
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = (await _post(client, key, cid, name, SAMPLE_ARGS[name])).json()["preview_token"]
+        now[0] += app.state.preview_tokens.ttl_seconds
+        response = await _post(client, key, cid, name, SAMPLE_ARGS[name], confirm=True, token=token)
+    assert response.status_code == 428
+    assert "expired" in response.json()["detail"]["message"]
+    _write(manager, name).assert_not_awaited()
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_routine_actions_confirm_without_a_token(tmp_path) -> None:
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    manager.reboot_device = AsyncMock(return_value=True)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await _post(client, key, cid, "unifi_reboot_device", {"mac_address": MAC}, confirm=True)
+    assert response.status_code == 200
+    manager.reboot_device.assert_awaited_once()
+    assert len(app.state.preview_tokens) == 0
+    await app.state.engine.dispose()
+
+
+# --- core checks and refusals ------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_reachability_preview_returns_cores_block_unchanged(tmp_path) -> None:
+    name = "unifi_update_port_profile"
+    block = {"verdict": "warn", "affected_ports": [{"switch": MAC, "port_idx": 2}], "recovery": "factory reset"}
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    manager.assess_port_profile_change = AsyncMock(return_value=block)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await _post(client, key, cid, name, SAMPLE_ARGS[name])
+    assert response.json()["reachability"] == block
+    manager.assess_port_profile_change.assert_awaited_once_with("p-1", {"name": "Cameras"})
+    await app.state.engine.dispose()
+
+
+REFUSALS = [
+    ("unifi_set_switch_port_profile", "plan_port_overrides", ReachabilityRefusal("Port 2 is the uplink of AP-1.")),
+    (
+        "protect_update_ai_policy",
+        "update_ai_policy",
+        AiPolicyGateRefused("Turning off 'faceRecognitionLegacy' needs the Protect destructive gate."),
+    ),
+    (
+        "unifi_update_autobackup_settings",
+        "check_autobackup_retention",
+        UniFiValidationError("This retention would delete 3 backups."),
+    ),
+]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("name", "check", "refusal"), REFUSALS, ids=[name for name, _c, _r in REFUSALS])
+async def test_core_refusal_reaches_the_caller_unchanged(tmp_path, monkeypatch, name, check, refusal) -> None:
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    setattr(manager, check, AsyncMock(side_effect=refusal))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        preview = await _post(client, key, cid, name, SAMPLE_ARGS[name])
+        confirmed = await _post(client, key, cid, name, SAMPLE_ARGS[name], confirm=True)
+    assert preview.status_code == 409
+    assert preview.json()["detail"] == {"kind": "core_refusal", "message": str(refusal)}
+    assert len(app.state.preview_tokens) == 0
+    if REGISTRY.resolve(name).forced_preview:
+        assert confirmed.status_code == 428
+    else:
+        # The check runs again inside the write turn, before the write.
+        assert confirmed.status_code == 409
+        assert confirmed.json()["detail"]["message"] == str(refusal)
+    _write(manager, name).assert_not_awaited()
+    assert (await _audit_kinds(app))[0] == "core_refusal"
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_core_recheck_inside_the_write_is_a_refusal(tmp_path) -> None:
+    """The controller changed between the API's check and core's own: still core's reason, not a failure."""
+    name = "unifi_delete_port_profile"
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    manager.delete_port_profile = AsyncMock(side_effect=ReachabilityRefusal("Port 7 now uses this profile."))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = (await _post(client, key, cid, name, SAMPLE_ARGS[name])).json()["preview_token"]
+        response = await _post(client, key, cid, name, SAMPLE_ARGS[name], confirm=True, token=token)
+    assert response.status_code == 409
+    assert response.json()["detail"]["message"] == "Port 7 now uses this profile."
+    await app.state.engine.dispose()
+
+
+def test_token_store_bounds_outstanding_tokens_and_prunes_expired() -> None:
+    now = [0.0]
+    store = PreviewTokenStore(ttl_seconds=10, max_tokens=2, clock=lambda: now[0])
+    first, second = store.issue("a"), store.issue("b")
+    third = store.issue("c")  # full: the oldest is dropped
+    assert len(store) == 2
+    with pytest.raises(PreviewTokenRejected, match="unknown or was already used"):
+        store.redeem(first, "a")
+    store.redeem(third, "c")
+    now[0] = 10
+    store.issue("d")  # prunes the expired one
+    assert len(store) == 1
+    with pytest.raises(PreviewTokenRejected, match="unknown"):
+        store.redeem(second, "b")
+    with pytest.raises(PreviewTokenRejected, match="requires a preview first"):
+        store.redeem(None, "d")

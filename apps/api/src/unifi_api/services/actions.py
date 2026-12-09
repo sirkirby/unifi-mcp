@@ -6,7 +6,7 @@ import inspect
 import re
 from collections.abc import Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from jsonschema import Draft202012Validator
@@ -71,9 +71,15 @@ POLICY_GATED_PRODUCTS = frozenset({"innerspace"})
 
 @dataclass(frozen=True)
 class MutationPreview:
-    """Validated, non-executed mutation intent for the API response layer."""
+    """Validated, non-executed mutation intent for the API response layer.
+
+    ``confirmation`` holds what the API itself adds for confirming (the risk
+    class and the preview token). It is not controller data, so the response
+    layer adds it after redacting ``payload``.
+    """
 
     payload: dict[str, Any]
+    confirmation: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -426,11 +432,11 @@ async def dispatch_action(
                 manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
                 preview.payload.update(await _assess(assessor, manager, keyword))
         if forced_preview:
-            preview.payload["risk"] = entry.risk
+            preview.confirmation["risk"] = entry.risk
             if entry.risk == RISK_ERASES_DATA:
-                preview.payload["erases"] = True
-            preview.payload["preview_token"] = preview_tokens.issue(digest)
-            preview.payload["preview_token_expires_in_seconds"] = preview_tokens.ttl_seconds
+                preview.confirmation["erases"] = True
+            preview.confirmation["preview_token"] = preview_tokens.issue(digest)
+            preview.confirmation["preview_token_expires_in_seconds"] = preview_tokens.ttl_seconds
         return preview
 
     if forced_preview:

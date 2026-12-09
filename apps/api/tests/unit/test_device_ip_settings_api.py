@@ -62,13 +62,13 @@ async def test_ip_settings_preview_carries_core_reachability_and_confirm_needs_i
     assert isinstance(preview, MutationPreview)
     assert preview.payload["reachability"] == reachability
     assert preview.payload["current_address"] == "192.0.2.10"
-    assert preview.payload["risk"] == "reachability"
+    assert preview.confirmation["risk"] == "reachability"
     manager.preview_device_ip_settings.assert_awaited_once_with(device_mac=MAC, mode="dhcp")
     manager.set_device_ip_settings.assert_not_awaited()
 
     with pytest.raises(PreviewTokenRejected):
         await dispatch_action(**common, confirm=True)
-    token = preview.payload["preview_token"]
+    token = preview.confirmation["preview_token"]
     assert await dispatch_action(**common, confirm=True, preview_token=token) is True
     manager.set_device_ip_settings.assert_awaited_once_with(device_mac=MAC, mode="dhcp")
 
