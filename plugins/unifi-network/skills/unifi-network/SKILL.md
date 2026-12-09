@@ -72,11 +72,13 @@ If a mutation fails with a permission error, tell the user the env var to set: `
 Always preview first and show the user before confirming.
 
 **Risk classes** — `unifi_tool_index` shows each write tool's `risk`:
-- **Erases data** (`unifi_delete_backup`, `unifi_forget_client`): off by default. Each needs its usual gate *and* the destructive gate, `UNIFI_POLICY_NETWORK_<CATEGORY>_DESTRUCTIVE=true` (`SYSTEM` for backups, `CLIENTS` for forgetting a client) or `UNIFI_POLICY_NETWORK_DESTRUCTIVE=true`. A `DELETE` variable never opens it. The tool's `destructive_gate` field names the variables.
+- **Erases data** (`unifi_delete_backup`, `unifi_forget_client`): off by default. Each needs its usual gate *and* the destructive gate, `UNIFI_POLICY_NETWORK_<CATEGORY>_DESTRUCTIVE=true` (`SYSTEM` for backups, `CLIENTS` for forgetting a client) or `UNIFI_POLICY_NETWORK_DESTRUCTIVE=true`. A `DELETE` variable never opens it. The tool's `destructive_gate` field names the variables. Even with the gate open, every confirmed call needs the `preview_token` from that tool's own preview with the same arguments, bypass mode included, and `unifi_batch` refuses them.
 - **Can cut a device off** (device IP settings, network update/delete, radios, PDU outlets, switch port profiles, port aggregation and mirroring, port profile update/delete): every confirmed call needs the `preview_token` from that tool's own preview, even in bypass mode, and `unifi_batch` refuses them. Show the user the preview's `reachability` block (affected devices, ports, clients and whether it touches the path this server uses) before confirming.
 - `unifi_update_autobackup_settings` refuses a retention change that would prune existing backups unless the `SYSTEM` destructive gate is open.
 
-Some changes are refused outright in both preview and confirm: disabling a gateway or another device's uplink parent, firewall or ACL rules that would block the controller or this server, blocking the operator's own client, disabling the VPN the operator connects through, and routes that shadow a local network. Explain the refusal to the user; don't look for another way to make the same change.
+Some changes are refused outright in both preview and confirm: disabling a gateway or a device others uplink through, broad firewall or ACL rules that would block management traffic to the gateway or managed devices, blocking the client this MCP server's host reaches the controller from, disabling the VPN server that host connects through, and routes that shadow a local network. Explain the refusal to the user; don't look for another way to make the same change.
+
+These checks protect the machine running this server, not the user's own device. When the server runs elsewhere (a home server, a container, a relay), blocking the user's workstation or disabling the VPN they are on is **not** refused. Before blocking a client or disabling a VPN server, ask whether it is the device or connection the user is working from.
 
 ## Response Format
 
