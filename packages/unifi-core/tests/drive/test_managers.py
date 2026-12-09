@@ -27,6 +27,7 @@ from unifi_core.exceptions import (
     UniFiMalformedResponseError,
     UniFiNotFoundError,
     UniFiOperationError,
+    UniFiPermissionError,
     UniFiValidationError,
 )
 from unifi_core.operation_gate import GateSettings, OperationGate
@@ -802,6 +803,88 @@ async def test_an_nfs_change_is_a_patch_of_the_list_alone(files, console):
     }
 
 
+@pytest.mark.parametrize("status", [404, 405])
+async def test_a_drive_without_patch_gets_the_same_list_with_put(files, console, status):
+    # Drive 4.4 has no PATCH on nfs/advanced-settings, and its body there is the list alone.
+    console.reply("GET", NFS_ADVANCED, _existing())  # plan
+    _script_add_lookups(console)
+    console.reply("GET", NFS_ADVANCED, _existing())  # re-read before the write
+    console.reply("PATCH", NFS_ADVANCED, {"err": {"msg": "not here"}}, status=status)
+    console.reply("PUT", NFS_ADVANCED, {"err": None, "type": "single", "data": {}})
+    console.reply("GET", NFS_ADVANCED, _with_other_async(True))  # read back
+
+    change, saved = await files.update_nfs_connection(fx.OTHER_CLIENT, async_writes=True)
+
+    assert saved.client == fx.OTHER_CLIENT and saved.async_writes is True
+    (patch,) = console.calls("PATCH", NFS_ADVANCED)
+    (put,) = console.calls("PUT", NFS_ADVANCED)
+    assert patch.body == put.body == {"connections": change.connections}
+    assert [r.method for r in console.writes] == ["POST", "PATCH", "PUT"]
+
+
+async def test_no_put_fallback_when_drive_keeps_other_nfs_settings(files, console):
+    # Drive 4.6 and later keep domainName, maxProtocolVersion and security beside the
+    # list; a PUT of the list alone would reset them, so nothing more is sent.
+    with_settings = _existing()
+    with_settings["data"].update({"domainName": "", "maxProtocolVersion": 4, "security": ["sys"]})
+    console.reply("GET", NFS_ADVANCED, with_settings)  # plan
+    _script_add_lookups(console)
+    console.reply("GET", NFS_ADVANCED, with_settings)  # re-read before the write
+    console.reply("PATCH", NFS_ADVANCED, {"err": {"msg": "not here"}}, status=404)
+
+    with pytest.raises(UniFiOperationError, match="would reset them. Nothing was written"):
+        await files.update_nfs_connection(fx.OTHER_CLIENT, async_writes=True)
+
+    assert len(console.calls("PATCH", NFS_ADVANCED)) == 1
+    assert console.calls("PUT") == []
+
+
+async def test_a_put_fallback_that_reads_back_differently_is_reported(files, console):
+    console.reply("GET", NFS_ADVANCED, _existing())
+    _script_add_lookups(console)
+    console.reply("GET", NFS_ADVANCED, _existing())
+    console.reply("PATCH", NFS_ADVANCED, {"err": {"msg": "not here"}}, status=404)
+    console.reply("PUT", NFS_ADVANCED, {"err": None, "type": "single", "data": {}})
+    console.reply("GET", NFS_ADVANCED, _with_other_async(False))
+
+    with pytest.raises(UniFiOperationError, match="does not match"):
+        await files.update_nfs_connection(fx.OTHER_CLIENT, async_writes=True)
+
+
+async def test_a_drive_with_neither_patch_nor_put_is_reported_after_one_put(files, console):
+    console.reply("GET", NFS_ADVANCED, _existing())
+    console.reply("GET", NFS_ADVANCED, _existing())
+    console.reply("PATCH", NFS_ADVANCED, {"err": {"msg": "not here"}}, status=404)
+    console.reply("PUT", NFS_ADVANCED, {"err": {"msg": "not here"}}, status=404)
+
+    with pytest.raises(UniFiOperationError, match=r"no endpoint PUT .* \(404\)"):
+        await files.remove_nfs_connection(fx.CLIENT)
+
+    assert len(console.calls("PATCH", NFS_ADVANCED)) == 1
+    assert len(console.calls("PUT", NFS_ADVANCED)) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "match"),
+    [
+        (400, UniFiValidationError, r"rejected PATCH .* \(400\)"),
+        (403, UniFiPermissionError, r"refused PATCH .* \(403\)"),
+        (500, UniFiOperationError, r"\(500\) for PATCH"),
+    ],
+)
+async def test_a_patch_drive_refuses_is_not_sent_again_with_put(files, console, status, error, match):
+    console.reply("GET", NFS_ADVANCED, _existing())  # plan
+    _script_add_lookups(console)
+    console.reply("GET", NFS_ADVANCED, _existing())  # re-read before the write
+    console.reply("PATCH", NFS_ADVANCED, {"err": {"msg": "refused"}}, status=status)
+
+    with pytest.raises(error, match=match):
+        await files.update_nfs_connection(fx.OTHER_CLIENT, async_writes=True)
+
+    assert len(console.calls("PATCH", NFS_ADVANCED)) == 1
+    assert console.calls("PUT") == []
+
+
 async def test_a_personal_drive_cannot_be_granted_over_nfs(files, console):
     personal = fx.drives()
     personal["drives"][0]["type"] = "personal"
@@ -920,6 +1003,8 @@ async def test_an_unanswered_nfs_put_has_an_unknown_outcome(impatient_files, con
         await impatient_files.add_nfs_connection(_add_client())
 
     assert len(console.calls("PATCH", NFS_ADVANCED)) == 1
+    # The PATCH may have been applied, so it is not sent again with PUT.
+    assert console.calls("PUT") == []
 
 
 async def test_plan_from_a_list_that_changed_is_not_written(files, console):

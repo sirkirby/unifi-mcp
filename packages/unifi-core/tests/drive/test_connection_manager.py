@@ -126,7 +126,8 @@ async def test_unconfigured_manager_makes_no_request(console):
     ("status", "payload", "error", "match"),
     [
         (403, {}, UniFiPermissionError, "403"),
-        (404, {"err": {"msg": "not here", "code": "ErrNotFound"}}, UniFiOperationError, "no endpoint"),
+        (404, {"err": {"msg": "not here", "code": "ErrNotFound"}}, cm.DriveMethodNotSupported, "no endpoint"),
+        (405, {}, cm.DriveMethodNotSupported, r"\(405\)"),
         (400, {"err": {"msg": f"bad client {HOST}"}}, UniFiValidationError, "bad client"),
         (500, {}, UniFiOperationError, r"\(500\)"),
         (302, None, UniFiConnectionError, "redirect"),

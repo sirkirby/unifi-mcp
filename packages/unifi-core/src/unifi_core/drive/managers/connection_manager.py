@@ -84,6 +84,14 @@ class DriveWriteNotSent(UniFiOperationError):
     """A change was stopped before its request was sent, so nothing on the NAS changed."""
 
 
+class DriveMethodNotSupported(UniFiOperationError):
+    """Drive has no endpoint for this method and path (HTTP 404 with no named resource, or 405).
+
+    The request changed nothing. Drive versions differ in which method an
+    endpoint takes, so a caller may try another one.
+    """
+
+
 class DriveWriteOutcomeUnknown(UniFiConnectionError):
     """A change was sent and no answer came back (timeout or dropped connection); only a read can tell."""
 
@@ -447,10 +455,12 @@ class DriveConnectionManager:
         if status == 404 and resource is not None:
             raise UniFiNotFoundError(resource[0], resource[1])
         if status == 404:
-            raise UniFiOperationError(
+            raise DriveMethodNotSupported(
                 f"UniFi Drive has no endpoint {method} {path} (404). Check that the host runs UniFi Drive "
                 "and that its firmware is current."
             )
+        if status == 405:
+            raise DriveMethodNotSupported(f"UniFi Drive API error ({status}) for {method} {path}{detail}")
         if status in (400, 409, 422):
             raise UniFiValidationError(f"UniFi Drive rejected {method} {path} ({status}){detail}")
         if status == 429:
