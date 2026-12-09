@@ -1,6 +1,6 @@
 # Tool Catalog
 
-The UniFi Network MCP server exposes 221 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Network MCP server exposes 223 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
 Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `unifi_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_network_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; executing a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
@@ -382,3 +382,10 @@ writes report persistence separately from acceptance. `collateral_changed_fields
 means the controller also changed a field that was meant to be preserved; inspect
 actual settings before another update. A failed verification does not roll back a
 write. This verifies configuration persistence, not detection of malicious traffic.
+
+## Matter & Thread (2 tools)
+
+Read-only inventory for Network 11+ endpoints behind Settings > Matter (session authentication required):
+
+- `unifi_list_thread_networks` — List detected Thread networks with their border routers, IEEE 802.15.4 channel, extended PAN ID, and Matter fabrics
+- `unifi_list_matter_nodes` — List Matter nodes commissioned through the console (pairing/setup codes are never returned); `thread_client_id` links to client records returned by `unifi_list_clients(filter_type="thread")`

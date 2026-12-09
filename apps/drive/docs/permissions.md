@@ -1,6 +1,6 @@
 # Permission System — Drive Server
 
-The Drive server has 22 domain tools: eighteen reads and four writes. The writes change who can reach the data on the NAS, never the data itself. There is no tool that erases a disk, creates or deletes a storage pool, or creates or deletes a shared drive.
+The Drive server has 23 domain tools: eighteen reads and five writes. Four writes change who can reach the data on the NAS, never the data itself, and `drive_create_shared_drive` adds an empty shared drive. There is no tool that erases a disk, creates or deletes a storage pool, or deletes a shared drive.
 
 | Tool | Policy category | Action |
 |---|---|---|
@@ -13,6 +13,7 @@ The Drive server has 22 domain tools: eighteen reads and four writes. The writes
 | `drive_add_nfs_connection` | `nfs_connections` | create |
 | `drive_update_nfs_connection` | `nfs_connections` | update |
 | `drive_remove_nfs_connection` | `nfs_connections` | delete |
+| `drive_create_shared_drive` | `shared_drives` | create |
 | `drive_list_logs` | `logs` | read |
 | `drive_get_network_throughput`, `drive_get_fan_profile`, `drive_get_disk_stats` | `performance` | read |
 | `drive_get_snapshot_overview`, `drive_list_snapshots` | `snapshots` | read |
@@ -57,6 +58,11 @@ These gates apply to this MCP server only. [`unifi-api-server`](../../api/README
 - **The NAS account.** The server acts with the login you give it. A read needs an account that can open UniFi Drive; file service and NFS changes need an administrator of Drive, and the NAS refuses them with a 403 otherwise. A dedicated local account keeps the server's access separate from yours.
 - **NFS itself.** An NFS client entry decides which hosts may mount a shared drive and whether read-write or read-only. Drive maps every NFS client user to one Drive user; there is no squash option to set. Only shared drives can be exported over NFS: a personal drive is refused before anything is sent.
 
+## Risk classes
+
+Every write tool declares a risk class, shown as `risk` in `drive_tool_index`. Every Drive
+write tool is routine (`none`): none erases data or needs a destructive gate.
+
 ## Meta-tools and read-only clients
 
 In `lazy` mode the server lists only its meta-tools, like the Network, Protect and Access servers. `drive_tool_index` and `drive_batch_status` are marked read-only; `drive_execute`, `drive_batch`, `drive_batch_cancel` and `drive_load_tools` are not, because they can run a write. A client that approves only read-only tools without asking therefore asks before every Drive call made through `drive_execute`. To have the reads listed directly, use `eager` mode, optionally with `UNIFI_ENABLED_CATEGORIES=system,storage,shared_drives`.
@@ -69,7 +75,7 @@ In `lazy` mode the server lists only its meta-tools, like the Network, Protect a
 UNIFI_DRIVE_READ_ONLY=true
 ```
 
-The four writes are refused; every read works.
+The five writes are refused; every read works.
 
 ### NFS changes need a human, file services are off-limits
 

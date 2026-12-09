@@ -505,7 +505,7 @@ class CameraManager:
             if channel.name and channel.name.lower() == wanted:
                 return channel
         available = ", ".join(c.name for c in (camera.channels or []) if c.name)
-        raise ValueError(f"Camera has no '{quality}' channel. Available channels: {available}")
+        raise ValueError(f"quality is not one of this camera's channels. Available channels: {available}")
 
     def _rtsp_stream_urls(self, alias: str) -> Dict[str, str]:
         """Build the RTSPS/RTSP URLs for a channel alias from the NVR host."""

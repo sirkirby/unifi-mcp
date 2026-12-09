@@ -91,6 +91,7 @@ def _build_network_managers() -> dict[str, Callable[..., Any]]:
     from unifi_core.network.managers.firewall_manager import FirewallManager
     from unifi_core.network.managers.gateway_settings_manager import GatewaySettingsManager
     from unifi_core.network.managers.hotspot_manager import HotspotManager
+    from unifi_core.network.managers.matter_manager import MatterManager
     from unifi_core.network.managers.nat_manager import NatManager
     from unifi_core.network.managers.network_manager import NetworkManager
     from unifi_core.network.managers.oon_manager import OonManager
@@ -128,6 +129,7 @@ def _build_network_managers() -> dict[str, Callable[..., Any]]:
         ),
         "gateway_settings_manager": lambda cm: GatewaySettingsManager(cm),
         "hotspot_manager": lambda cm: HotspotManager(cm),
+        "matter_manager": lambda cm: MatterManager(cm),
         "network_manager": lambda cm: NetworkManager(cm),
         "nat_manager": lambda cm: NatManager(cm),
         "oon_manager": lambda cm: OonManager(cm),
@@ -150,6 +152,7 @@ def _build_network_managers() -> dict[str, Callable[..., Any]]:
 
 
 def _build_protect_managers() -> dict[str, Callable[..., Any]]:
+    from unifi_core.protect.managers.ai_manager import AiManager
     from unifi_core.protect.managers.alarm_facade import AlarmRulesFacade
     from unifi_core.protect.managers.alarm_manager import AlarmManager
     from unifi_core.protect.managers.camera_manager import CameraManager
@@ -173,6 +176,7 @@ def _build_protect_managers() -> dict[str, Callable[..., Any]]:
         "recognition_manager": lambda cm: RecognitionManager(cm),
         "recording_manager": lambda cm: RecordingManager(cm),
         "sensor_manager": lambda cm: SensorManager(cm),
+        "ai_manager": lambda cm: AiManager(cm),
         "system_manager": lambda cm: SystemManager(cm),
     }
 

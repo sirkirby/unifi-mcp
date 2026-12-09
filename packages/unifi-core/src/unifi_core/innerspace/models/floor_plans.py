@@ -13,8 +13,9 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.innerspace.models._coerce import as_dict, finite, number, text, whole_or_number
 from unifi_core.innerspace.units import FEET_PER_METRE, UNIT_DESCRIPTION, Unit, plan_units_to_metres
 
@@ -70,7 +71,7 @@ def image_transform(image_map: Any) -> tuple[float | None, tuple[float, float] |
     return scale, None if ox is None or oy is None else (ox, oy)
 
 
-class FloorPlan(BaseModel):
+class FloorPlan(CoreModel):
     """One floor plan, with lengths in the project unit.
 
     To place a returned position (x, y) on the plan image of ``width_px`` W and

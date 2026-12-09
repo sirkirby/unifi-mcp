@@ -1,5 +1,5 @@
 {
-  "count": 68,
+  "count": 72,
   "generated_by": "scripts/generate_tool_manifest.py",
   "module_map": {
     "protect_acknowledge_event": "unifi_protect_mcp.tools.events",
@@ -21,6 +21,7 @@
     "protect_delete_recording": "unifi_protect_mcp.tools.recordings",
     "protect_detection_search_labels": "unifi_protect_mcp.tools.events",
     "protect_export_clip": "unifi_protect_mcp.tools.recordings",
+    "protect_get_ai_settings": "unifi_protect_mcp.tools.ai",
     "protect_get_camera": "unifi_protect_mcp.tools.cameras",
     "protect_get_camera_analytics": "unifi_protect_mcp.tools.cameras",
     "protect_get_camera_streams": "unifi_protect_mcp.tools.cameras",
@@ -32,6 +33,8 @@
     "protect_get_recording_status": "unifi_protect_mcp.tools.recordings",
     "protect_get_snapshot": "unifi_protect_mcp.tools.cameras",
     "protect_get_system_info": "unifi_protect_mcp.tools.system",
+    "protect_list_ai_devices": "unifi_protect_mcp.tools.ai",
+    "protect_list_ai_policies": "unifi_protect_mcp.tools.ai",
     "protect_list_camera_detection_areas": "unifi_protect_mcp.tools.cameras",
     "protect_list_cameras": "unifi_protect_mcp.tools.cameras",
     "protect_list_chimes": "unifi_protect_mcp.tools.devices",
@@ -56,6 +59,7 @@
     "protect_toggle_recording": "unifi_protect_mcp.tools.cameras",
     "protect_toggle_rtsp": "unifi_protect_mcp.tools.cameras",
     "protect_trigger_chime": "unifi_protect_mcp.tools.devices",
+    "protect_update_ai_policy": "unifi_protect_mcp.tools.ai",
     "protect_update_camera_settings": "unifi_protect_mcp.tools.cameras",
     "protect_update_chime": "unifi_protect_mcp.tools.devices",
     "protect_update_known_face": "unifi_protect_mcp.tools.recognition",
@@ -78,6 +82,7 @@
       "name": "protect_acknowledge_event",
       "permission_action": "update",
       "permission_category": "event",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -192,6 +197,7 @@
       "name": "protect_alarm_arm",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -303,6 +309,7 @@
       "name": "protect_alarm_create_rule",
       "permission_action": "create",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -417,6 +424,7 @@
       "name": "protect_alarm_delete_rule",
       "permission_action": "delete",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -531,6 +539,7 @@
       "name": "protect_alarm_disarm",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -642,6 +651,7 @@
       "name": "protect_alarm_fire_webhook",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1268,6 +1278,7 @@
       "name": "protect_alarm_update_rule",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1617,6 +1628,7 @@
       "name": "protect_create_liveview",
       "permission_action": "create",
       "permission_category": "liveview",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1736,6 +1748,7 @@
       "name": "protect_delete_known_face",
       "permission_action": "delete",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1850,6 +1863,7 @@
       "name": "protect_delete_known_license_plate",
       "permission_action": "delete",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1964,6 +1978,7 @@
       "name": "protect_delete_liveview",
       "permission_action": "delete",
       "permission_category": "liveview",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2068,16 +2083,17 @@
     },
     {
       "annotations": {
-        "destructiveHint": true,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Attempts to delete recordings for a camera in a time range. Note: Individual recording deletion is NOT supported by the uiprotect API. Recording retention is managed automatically by the NVR. This tool returns information about the limitation and alternative approaches.",
+      "description": "Explains how to remove recordings for a camera in a time range. It deletes nothing: Protect has no API to delete individual recordings, and the NVR manages retention by its storage settings. Every call returns that explanation as an error, with or without confirm.",
       "name": "protect_delete_recording",
       "permission_action": "delete",
       "permission_category": "recording",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2450,6 +2466,105 @@
         }
       },
       "title": "Export Clip"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
+      "description": "Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags.",
+      "name": "protect_get_ai_settings",
+      "schema": {
+        "input": {
+          "properties": {},
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "Get Ai Settings"
     },
     {
       "annotations": {
@@ -3725,6 +3840,204 @@
         }
       },
       "title": "Get System Info"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
+      "description": "List the AI Keys and AI Ports adopted by Protect: connection state, firmware, and for AI Ports the paired cameras and capacity.",
+      "name": "protect_list_ai_devices",
+      "schema": {
+        "input": {
+          "properties": {},
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "List Ai Devices"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
+      "description": "List the AI policies the NVR reports, with each policy's switch and camera scope.",
+      "name": "protect_list_ai_policies",
+      "schema": {
+        "input": {
+          "properties": {},
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "List Ai Policies"
     },
     {
       "annotations": {
@@ -5127,6 +5440,7 @@
       "name": "protect_merge_known_faces",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5246,6 +5560,7 @@
       "name": "protect_ptz_move",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5374,6 +5689,7 @@
       "name": "protect_ptz_preset",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5493,6 +5809,7 @@
       "name": "protect_ptz_zoom",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5619,6 +5936,7 @@
       "name": "protect_reboot_camera",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5853,6 +6171,7 @@
       "name": "protect_rename_camera_detection_area",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6219,6 +6538,7 @@
       "name": "protect_toggle_recording",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6338,6 +6658,7 @@
       "name": "protect_toggle_rtsp",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6521,6 +6842,7 @@
       "name": "protect_trigger_chime",
       "permission_action": "update",
       "permission_category": "chime",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6639,10 +6961,143 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
+      "description": "Switch one NVR-wide AI policy on or off (preview, then confirm=True). Turning off face, plate or object-index policies needs the Protect AI destructive gate. Camera-scoped policies are refused; an 'outcome unknown' error means check protect_list_ai_policies before retrying.",
+      "destructive_gate": [
+        "UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE",
+        "UNIFI_POLICY_PROTECT_DESTRUCTIVE"
+      ],
+      "name": "protect_update_ai_policy",
+      "permission_action": "update",
+      "permission_category": "ai",
+      "risk": "none",
+      "schema": {
+        "input": {
+          "properties": {
+            "confirm": {
+              "description": "When true, executes the change. When false (default), returns a preview.",
+              "type": "boolean"
+            },
+            "enabled": {
+              "description": "True to turn the policy on, false to turn it off",
+              "type": "boolean"
+            },
+            "policy_type": {
+              "description": "AI policy type, as listed by protect_list_ai_policies",
+              "enum": [
+                "objectIndexing",
+                "aiSummary",
+                "speechToText",
+                "lprLegacy",
+                "faceRecognitionLegacy",
+                "deepUnderstanding"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy_type",
+            "enabled"
+          ],
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "Update Ai Policy"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "auth_method": "local_only",
       "description": "Updates camera settings such as IR LED mode, HDR mode, mic/speaker volume, status light, and motion detection. Requires confirm=True to apply. HDR and microphone volume require UNIFI_PROTECT_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console). Supported keys: ir_led_mode, hdr_mode, mic_enabled, mic_volume, status_light_on, speaker_volume, name, motion_detection.",
       "name": "protect_update_camera_settings",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6762,6 +7217,7 @@
       "name": "protect_update_chime",
       "permission_action": "update",
       "permission_category": "chime",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6881,6 +7337,7 @@
       "name": "protect_update_known_face",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -7034,6 +7491,7 @@
       "name": "protect_update_known_license_plate",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -7187,6 +7645,7 @@
       "name": "protect_update_light",
       "permission_action": "update",
       "permission_category": "light",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7306,6 +7765,7 @@
       "name": "protect_update_sensor_settings",
       "permission_action": "update",
       "permission_category": "sensor",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7425,6 +7885,7 @@
       "name": "protect_update_viewer",
       "permission_action": "update",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {

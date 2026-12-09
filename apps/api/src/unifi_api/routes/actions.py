@@ -6,7 +6,8 @@ import inspect
 from functools import lru_cache
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field
+from pydantic import Field, ValidationError
+from unifi_core.core_model import CoreModel, describe_validation_failure
 from unifi_core.drive.managers.connection_manager import DriveWriteNotSent, DriveWriteOutcomeUnknown
 from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout
 from unifi_core.redaction import collect_secret_values, redact_sensitive_fields, scrub_secret_values
@@ -20,6 +21,7 @@ from unifi_api.services.action_results import ShapedReadResult
 from unifi_api.services.audit import write_audit
 from unifi_api.services.controllers import ControllerNotFound, get_controller
 from unifi_api.services.manifest import ToolNotFound
+from unifi_api.services.preview_tokens import PreviewTokenRejected
 
 router = APIRouter()
 
@@ -130,9 +132,11 @@ def _audit_detail(error: BaseException, args: dict) -> str:
     transport errors, and ``_validate_action_args`` keeps the submitted value
     out of its own message, so nothing on either path is expected to carry a
     credential here. This stays as the last barrier for a translator or
-    serializer message built somewhere else.
+    serializer message built somewhere else. A pydantic failure is described
+    by field and problem, never by its ``str``, which quotes the input.
     """
-    return scrub_secret_values(str(error), collect_secret_values(args))
+    text = describe_validation_failure(error) if isinstance(error, ValidationError) else str(error)
+    return scrub_secret_values(text, collect_secret_values(args))
 
 
 async def _write_audit_row(sm, **fields) -> None:
@@ -142,7 +146,7 @@ async def _write_audit_row(sm, **fields) -> None:
         await session.commit()
 
 
-class ActionIn(BaseModel):
+class ActionIn(CoreModel):
     site: str = Field(description="Controller site to use for this action.")
     controller: str = Field(description="Registered controller identifier.")
     args: dict = Field(default_factory=dict, description="Arguments from the catalog entry's input schema.")
@@ -151,6 +155,14 @@ class ActionIn(BaseModel):
         description=(
             "For mutations, false validates and returns a non-mutating preview; true executes the action. "
             "Read actions execute regardless of this value."
+        ),
+    )
+    preview_token: str | None = Field(
+        default=None,
+        description=(
+            "Token from this action's preview. Required with confirm=true for actions whose catalog risk is "
+            "erases_data or reachability; the controller, site and args must match the preview. Single use, "
+            "expires after preview_token_expires_in_seconds. Ignored for other actions."
         ),
     )
 
@@ -163,7 +175,15 @@ class ActionIn(BaseModel):
         "Read actions execute immediately. Mutations with `confirm=false` validate the request and return a "
         "non-mutating partial request preview with `requires_confirmation=true`; no mutation manager is invoked. "
         "It does not show freshly merged controller state. Send the same request with `confirm=true` to execute it; "
-        "Manager-level validation runs during execution. Capability and argument checks apply to both paths."
+        "Manager-level validation runs during execution. Capability and argument checks apply to both paths.\n\n"
+        "Actions with a catalog `risk` of `erases_data` or `reachability` must be previewed first: the preview "
+        "returns a single-use `preview_token`, bound to the action, controller, site, args and API key, that the "
+        "`confirm=true` request must send (428 without a valid one). A `reachability` preview reads the "
+        "controller and carries core's `reachability` block; actions whose inputs core checks (a "
+        "`destructive_gate` on a `none` action) run that check in the preview. Core's refusal returns 409 with its "
+        "reason. An `erases_data` action is refused with 403, preview included, until its destructive gate is "
+        "open: the first variable set among its catalog `destructive_gate` names "
+        "(`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`) must be true."
     ),
 )
 async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
@@ -221,10 +241,16 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             site=body.site,
             args=body.args,
             confirm=body.confirm,
+            preview_tokens=request.app.state.preview_tokens,
+            preview_token=body.preview_token,
+            key_id=key_prefix,
         )
         redact_sensitive = request.app.state.config.policy.response.redact_sensitive_fields
         if isinstance(result, actions_svc.MutationPreview):
-            shaped = redact_sensitive_fields(result.payload, redact_sensitive=redact_sensitive)
+            shaped = {
+                **redact_sensitive_fields(result.payload, redact_sensitive=redact_sensitive),
+                **result.confirmation,
+            }
         elif isinstance(result, ShapedReadResult):
             shaped = _shape_shared_read_result(
                 result,
@@ -288,6 +314,37 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             error_kind="policy_gate",
         )
         raise HTTPException(status_code=403, detail=str(e))
+    except actions_svc.DestructiveGateDenied as e:
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="denied",
+            error_kind="destructive_gate",
+        )
+        raise HTTPException(status_code=403, detail=str(e))
+    except PreviewTokenRejected as e:
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="denied",
+            error_kind="preview_token",
+        )
+        raise HTTPException(status_code=428, detail={"kind": "preview_required", "message": str(e)})
+    except actions_svc.CoreRefusal as e:
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="denied",
+            error_kind="core_refusal",
+            detail=_audit_detail(e, body.args),
+        )
+        raise HTTPException(status_code=409, detail={"kind": "core_refusal", "message": str(e)})
     except ControllerBusyError as e:
         await _write_audit_row(
             sm,

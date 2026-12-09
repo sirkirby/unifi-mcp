@@ -5,17 +5,20 @@ from typing import Any, Dict, List, Optional
 from aiounifi.models.api import ApiRequest
 from aiounifi.models.device import Device
 
-from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import looks_like_mac, mac_equal, normalize_mac
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.models.devices import (
     OUTDOOR_MODES,
     antenna_change,
+    device_disable_refusal,
     ip_settings_change,
     ip_settings_view,
     normalize_radio_channel,
     normalize_radio_ht,
 )
+from unifi_core.network.reachability import assess_device_ip, assess_outlet, assess_radio, read_topology
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -52,7 +55,8 @@ class DeviceManager:
             return cached_data
 
         try:
-            await self._connection.refresh_handler("devices")
+            if await self._connection.refresh_handler("devices") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /stat/device")
             devices: List[Device] = list(self._connection.controller.devices.values())
             self._connection._update_cache(cache_key, devices)
             return devices
@@ -315,6 +319,42 @@ class DeviceManager:
         except ValueError as e:
             raise UniFiValidationError(str(e)) from None
 
+    @staticmethod
+    def _radio_entry(device_raw: Dict[str, Any], radio_id: str) -> Optional[Dict[str, Any]]:
+        return next(
+            (e for e in device_raw.get("radio_table", []) if e.get("radio") == radio_id or e.get("name") == radio_id),
+            None,
+        )
+
+    async def assess_radio_update(self, device_mac: str, radio_id: str, updates: Dict[str, Any]) -> Dict[str, Any]:
+        """The ``reachability`` block for a radio change (:func:`assess_radio`).
+
+        The minimum-RSSI threshold judged is the one the radio ends up with:
+        the update's values over the radio's current ones.
+
+        Raises:
+            UniFiNotFoundError: If the device does not exist.
+            UniFiValidationError: The threshold would disconnect a mesh device uplinking through this radio.
+        """
+        device = await self.get_device_details(device_mac)  # raises on miss
+        entry = self._radio_entry(device.raw, radio_id) or {}
+        effective = dict(updates)
+        if "min_rssi_enabled" in updates or "min_rssi" in updates:
+            effective["min_rssi_enabled"] = updates.get("min_rssi_enabled", entry.get("min_rssi_enabled"))
+            effective["min_rssi"] = updates.get("min_rssi", entry.get("min_rssi"))
+        band = entry.get("radio") or (radio_id if radio_id in ("na", "ng", "6e") else None)
+        return assess_radio(await read_topology(self._connection), device.raw, band, effective)
+
+    async def assess_outlet_state(self, device_mac: str, outlet_index: int, relay_state: bool) -> Dict[str, Any]:
+        """The ``reachability`` block for an outlet change (:func:`assess_outlet`); never refuses.
+
+        Raises:
+            UniFiNotFoundError: If the device does not exist.
+        """
+        device = await self.get_device_details(device_mac)  # raises on miss
+        topology = await read_topology(self._connection, clients=False, networks=False)
+        return assess_outlet(topology, device.raw, outlet_index, relay_state)
+
     async def update_device_radio(self, device_mac: str, radio_id: str, updates: Dict[str, Any]) -> bool:
         """Update radio settings for a specific band on a device with radios.
 
@@ -359,6 +399,8 @@ class DeviceManager:
             if not matched:
                 logger.error("Radio '%s' not found on device [redacted].", radio_id)
                 return False
+            if updates:
+                await self.assess_radio_update(device_mac, radio_id, updates)  # raises on refusal
             if not updates and antenna is None:
                 logger.info("Radio '%s' on device [redacted] already uses the requested antenna.", radio_id)
                 return True
@@ -433,7 +475,7 @@ class DeviceManager:
             within_hours: Only return rogue APs seen within this many hours.
 
         Returns:
-            List of rogue AP dicts, or empty list on failure.
+            List of rogue AP dicts.
         """
         cache_key = f"{CACHE_PREFIX_ROGUE_APS}_{within_hours}_{self._connection.site}"
         cached_data: Optional[List[Dict[str, Any]]] = self._connection.get_cached(cache_key)
@@ -447,7 +489,7 @@ class DeviceManager:
                 data={"within": within_hours},
             )
             response = await self._connection.request(api_request)
-            result = response if isinstance(response, list) else []
+            result = _legacy_rows(response, "/stat/rogueap")
             self._connection._update_cache(cache_key, result, timeout=300)
             return result
         except Exception as e:
@@ -484,7 +526,7 @@ class DeviceManager:
             ap_mac: MAC address of the AP.
 
         Returns:
-            List of scan result dicts, or empty list on failure.
+            List of scan result dicts.
         """
         ap_mac = normalize_mac(ap_mac) or ap_mac
         cache_key = f"{CACHE_PREFIX_RF_SCAN}_{ap_mac}_{self._connection.site}"
@@ -498,7 +540,7 @@ class DeviceManager:
                 path=f"/stat/spectrum-scan/{object_id(ap_mac, 'AP MAC')}",
             )
             response = await self._connection.request(api_request)
-            result = response if isinstance(response, list) else []
+            result = _legacy_rows(response, "/stat/spectrum-scan/{mac}")
             self._connection._update_cache(cache_key, result, timeout=60)
             return result
         except Exception as e:
@@ -509,7 +551,7 @@ class DeviceManager:
         """List available wireless channels for the current site.
 
         Returns:
-            List of channel info dicts, or empty list on failure.
+            List of channel info dicts.
         """
         cache_key = f"{CACHE_PREFIX_CHANNELS}_{self._connection.site}"
         cached_data: Optional[List[Dict[str, Any]]] = self._connection.get_cached(cache_key)
@@ -522,7 +564,7 @@ class DeviceManager:
                 path="/stat/current-channel",
             )
             response = await self._connection.request(api_request)
-            result = response if isinstance(response, list) else []
+            result = _legacy_rows(response, "/stat/current-channel")
             self._connection._update_cache(cache_key, result, timeout=3600)
             return result
         except Exception as e:
@@ -603,10 +645,10 @@ class DeviceManager:
                 does not report ``outdoor_mode_override``.
         """
         if mode not in OUTDOOR_MODES:
-            raise UniFiValidationError(f"Invalid outdoor mode '{mode}'. Must be one of: {', '.join(OUTDOOR_MODES)}")
+            raise UniFiValidationError(f"mode is not an outdoor mode. Must be one of: {', '.join(OUTDOOR_MODES)}")
         device = await self._outdoor_mode_device(device_mac)
         if device.raw.get("outdoor_mode_override") == mode:
-            logger.info("Outdoor mode override on device [redacted] is already '%s'", mode)
+            logger.info("Outdoor mode override on device [redacted] is already set to the requested mode")
             return True
         if "_id" not in device.raw:
             logger.error("Cannot set outdoor mode for [redacted]: missing _id in raw payload.")
@@ -618,7 +660,7 @@ class DeviceManager:
                 data={"outdoor_mode_override": mode},
             )
             await self._connection.request(api_request)
-            logger.info("Outdoor mode override set to '%s' for device [redacted]", mode)
+            logger.info("Outdoor mode override updated for device [redacted]")
             self._connection._invalidate_cache(CACHE_PREFIX_DEVICES)
             return True
         except Exception as e:
@@ -672,18 +714,23 @@ class DeviceManager:
         keywords of :func:`ip_settings_change`. Returns its result plus the
         device's ``mac``, ``name``, ``model`` and current address ``ip``.
 
+        Also returns ``reachability``, :func:`assess_device_ip`'s block.
+
         Raises:
             UniFiNotFoundError: If the device does not exist.
             UniFiValidationError: :func:`ip_settings_change` refuses the change,
-                or the requested static ip is another adopted device's address.
+                the requested static ip is another adopted device's address, or
+                it is outside the device's management network.
         """
         device, change = await self._ip_settings_change(device_mac, mode, fields)
+        reachability = assess_device_ip(await read_topology(self._connection), device.raw, change)
         return {
             "mac": device.raw.get("mac", device_mac),
             "name": device.raw.get("name") or device.raw.get("model"),
             "model": device.raw.get("model"),
             "ip": device.raw.get("ip"),
             **change,
+            "reachability": reachability,
         }
 
     async def set_device_ip_settings(self, device_mac: str, mode: str, **fields: Any) -> bool:
@@ -706,6 +753,7 @@ class DeviceManager:
         if change["unchanged"]:
             logger.info("IP settings on device [redacted] are already as requested")
             return True
+        assess_device_ip(await read_topology(self._connection), device.raw, change)  # raises on refusal
         if "_id" not in device.raw:
             logger.error("Cannot set IP settings for [redacted]: missing _id in raw payload.")
             return False
@@ -723,8 +771,25 @@ class DeviceManager:
             logger.error("Error setting IP settings on device [redacted]: %s", type(e).__name__)
             raise
 
+    async def check_device_disable(self, device_mac: str) -> None:
+        """Refuse disabling a device that others depend on.
+
+        Raises:
+            UniFiNotFoundError: The device does not exist.
+            UniFiValidationError: The device is the gateway, or another device
+                uplinks through it; see :func:`device_disable_refusal`.
+        """
+        device = await self.get_device_details(normalize_mac(device_mac) or device_mac)
+        site_devices = [d.raw if hasattr(d, "raw") else d for d in await self.get_devices()]
+        reason = device_disable_refusal(device.raw, [d for d in site_devices if isinstance(d, dict)])
+        if reason:
+            raise UniFiValidationError(reason)
+
     async def set_device_disabled(self, device_mac: str, disabled: bool) -> bool:
         """Enable or disable a device without unadopting it.
+
+        Disabling is refused for the gateway and for a device other devices
+        uplink through (:meth:`check_device_disable`). Enabling is never refused.
 
         Args:
             device_mac: MAC address of the device.
@@ -732,6 +797,9 @@ class DeviceManager:
 
         Returns:
             True on success, False on failure.
+
+        Raises:
+            UniFiValidationError: Disabling is refused.
         """
         device_mac = normalize_mac(device_mac) or device_mac
         try:
@@ -739,6 +807,8 @@ class DeviceManager:
             if not device or "_id" not in device.raw:
                 logger.error("Cannot set disabled state for [redacted]: Not found or missing ID.")
                 return False
+            if disabled:
+                await self.check_device_disable(device_mac)
             device_id = device.raw["_id"]
 
             api_request = ApiRequest(

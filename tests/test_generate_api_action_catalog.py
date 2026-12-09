@@ -202,6 +202,7 @@ def test_content_filter_update_override_wins_over_preview_read(tmp_path: Path) -
             "name": "unifi_update_content_filter",
             "permission_category": "content_filter",
             "permission_action": "update",
+            "risk": "none",
             "annotations": {"readOnlyHint": False},
             "schema": {
                 "input": {
@@ -303,6 +304,64 @@ def test_invalid_safety_metadata_fails_closed(
 
     with pytest.raises(generator.CatalogGenerationError, match=expected):
         generator.render_catalog(tmp_path, binding_overrides={}, exclusions={})
+
+
+def _as_write(tool: dict, **risk_fields) -> None:
+    tool["permission_action"] = "delete"
+    tool["annotations"]["readOnlyHint"] = False
+    tool.update(risk_fields)
+
+
+def test_writes_carry_risk_class_and_destructive_gate(tmp_path: Path) -> None:
+    generator = _load_generator()
+    _write_synthetic_repo(tmp_path)
+    gate = ["UNIFI_POLICY_NETWORK_WIDGETS_DESTRUCTIVE", "UNIFI_POLICY_NETWORK_DESTRUCTIVE"]
+    _replace_manifest(
+        tmp_path, lambda payload: _as_write(payload["tools"][0], risk="erases_data", destructive_gate=gate)
+    )
+
+    actions = {
+        action["name"]: action
+        for action in json.loads(generator.render_catalog(tmp_path, binding_overrides={}, exclusions={}))["actions"]
+    }
+
+    assert actions["unifi_list_zebras"]["risk"] == "erases_data"
+    assert actions["unifi_list_zebras"]["destructive_gate"] == gate
+    assert "risk" not in actions["unifi_list_widgets"]
+    assert "destructive_gate" not in actions["unifi_list_widgets"]
+
+
+@pytest.mark.parametrize(
+    ("risk_fields", "read", "expected"),
+    [
+        ({}, False, "write tool risk must be one of"),
+        ({"risk": "spicy"}, False, "write tool risk must be one of"),
+        ({"risk": "erases_data"}, False, "must name its destructive_gate"),
+        ({"risk": "none", "destructive_gate": "UNIFI_POLICY_NETWORK_DESTRUCTIVE"}, False, "string array"),
+        ({"risk": "reachability"}, True, "read tool cannot declare a risk class"),
+    ],
+)
+def test_unclassified_or_malformed_risk_fails_closed(tmp_path: Path, risk_fields, read, expected) -> None:
+    generator = _load_generator()
+    _write_synthetic_repo(tmp_path)
+
+    def transform(payload: dict) -> None:
+        tool = payload["tools"][0]
+        if read:
+            tool.update(risk_fields)
+        else:
+            _as_write(tool, **risk_fields)
+
+    _replace_manifest(tmp_path, transform)
+
+    with pytest.raises(generator.CatalogGenerationError, match=expected):
+        generator.render_catalog(tmp_path, binding_overrides={}, exclusions={})
+
+
+def test_generator_risk_classes_match_core() -> None:
+    from unifi_core.policy_gate import RISK_CLASSES
+
+    assert _load_generator().RISK_CLASSES == RISK_CLASSES
 
 
 def test_duplicate_action_names_across_products_fail(tmp_path: Path) -> None:
@@ -415,7 +474,7 @@ def test_repository_catalog_is_complete_with_documented_exclusions() -> None:
 
     payload = json.loads(generator.render_catalog(REPO_ROOT))
 
-    assert len(payload["actions"]) == 355
+    assert len(payload["actions"]) == 362
     assert [item["name"] for item in payload["excluded"]] == [
         "access_subscribe_events",
         "protect_get_incident_evidence",

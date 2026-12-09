@@ -9,6 +9,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.network.reachability import Topology
+
+
+@pytest.fixture(autouse=True)
+def _empty_topology(monkeypatch):
+    """These tests cover switch writes; Core's reachability tests cover the topology read and its refusals."""
+    monkeypatch.setattr(
+        "unifi_core.network.managers.switch_manager.read_topology", AsyncMock(return_value=Topology(devices=[]))
+    )
 
 
 class TestSwitchManager:

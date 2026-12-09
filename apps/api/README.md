@@ -154,6 +154,22 @@ Keep mutation approval as two requests. First send the JSON request body with
 resend the same body with `"confirm": true`. Do not preview and execute a mutation
 inside one code-execution request.
 
+Actions with a catalog `risk` of `erases_data` or `reachability` (see
+`GET /v1/catalog/tools`) confirm only with a token from their own preview. The
+preview returns `preview_token`; send it in the confirming body with the same
+`controller`, `site` and `args`, using the same API key. A token is single use,
+including when the confirm is refused, expires after
+`preview_token_expires_in_seconds` (five minutes) and does not survive a
+restart. A confirm without a valid token answers `428`. A `reachability`
+preview reads the controller and carries core's `reachability` block: what the
+change could cut off and the checks it passed. Actions with a
+`destructive_gate` and risk `none` run core's input check in the preview. When
+core refuses a request, the preview and the confirm answer `409` with core's
+reason. An `erases_data` action answers `403`, preview included, until its
+destructive gate is open; `destructive_gate` lists the variables, the same ones
+the MCP server reads (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then
+`UNIFI_POLICY_<SERVER>_DESTRUCTIVE`). There is no batch action endpoint.
+
 For V2 NAT actions, the generic API preview shows the validated partial
 request, without a fresh merged controller document. Confirmation performs
 the fresh merge and persistence check in Core. NAT GraphQL remains read-only.
@@ -478,7 +494,7 @@ MAC addresses, serial numbers and plan geometry are not redacted.
 
 ## UniFi Drive console product
 
-The API server serves the eighteen reads and the four preview-first writes of the
+The API server serves the eighteen reads and the five preview-first writes of the
 [Drive MCP server](../drive/) for a controller that declares the `drive`
 product. A UNAS is its own UniFi OS console, so its controller record points
 at the NAS, not the gateway. It reads and writes the NAS's UniFi Drive
@@ -577,12 +593,12 @@ curl -s http://localhost:8080/v1/graphql \
   -d '{"query":"{ drive { nfsConnections(controller: \"<id>\") { client sharedDrives { name permission exportPath } } } }"}'
 ```
 
-### Changing file services and NFS clients
+### Changing file services, NFS clients and shared drives
 
-The four writes are catalog actions and need the `write` scope:
+The five writes are catalog actions and need the `write` scope:
 `drive_set_file_service` (SMB, NFS or Time Machine on or off),
-`drive_add_nfs_connection`, `drive_update_nfs_connection` and
-`drive_remove_nfs_connection`. Their arguments are the MCP tools' arguments.
+`drive_add_nfs_connection`, `drive_update_nfs_connection`,
+`drive_remove_nfs_connection` and `drive_create_shared_drive`. Their arguments are the MCP tools' arguments.
 
 What a toggle does beyond the service you name, which the request-only preview
 does not show:
@@ -602,7 +618,8 @@ does not show:
 - `confirm: true` plans the change from fresh NAS state and applies it in one
   manager call, then reads it back. The result is the MCP tool's data:
   `{"service", "enabled", "changed"}` for a toggle, `{"connection": ...}` for an
-  added or updated client, `{"removed": "<client>"}` for a removal. A toggle that
+  added or updated client, `{"removed": "<client>"}` for a removal and
+  `{"verified", "drive"}` for a new shared drive. A toggle that
   changes nothing sends nothing and answers `changed: false`.
 - A write stopped before its change was sent answers `success: false` with
   `mutation_applied: false`: nothing changed. A change that was sent and never

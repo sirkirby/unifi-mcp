@@ -9,6 +9,16 @@ from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.managers.device_manager import DeviceManager
 from unifi_core.network.models._actions import SetDeviceIpSettingsInput
 from unifi_core.network.models.devices import ip_settings_change, ip_settings_view
+from unifi_core.network.reachability import Topology
+
+
+@pytest.fixture(autouse=True)
+def _empty_topology(monkeypatch):
+    """These tests cover IP settings; the reachability tests cover the topology read and its refusals."""
+    monkeypatch.setattr(
+        "unifi_core.network.managers.device_manager.read_topology", AsyncMock(return_value=Topology(devices=[]))
+    )
+
 
 MAC = "aa:bb:cc:00:00:01"
 OTHER_MAC = "aa:bb:cc:00:00:02"
@@ -114,18 +124,18 @@ def test_the_same_settings_are_unchanged(config, mode, fields):
         (_raw(type="udm"), "static", {}, "gateway's addresses"),
         (_raw(type="ugw"), "dhcp", {}, "gateway's addresses"),
         (_raw(config=None), "dhcp", {}, "reports no IP settings"),
-        (_raw(), "manual", {}, "Invalid mode"),
+        (_raw(), "manual", {}, "mode is not an IP settings mode"),
         (_raw(), "dhcp", {"ip": "192.0.2.30"}, "DHCP takes no address fields"),
-        (_raw(), "static", {"ip": "192.0.2.300"}, "ip '192.0.2.300' is not an IPv4"),
+        (_raw(), "static", {"ip": "192.0.2.300"}, "ip is not an IPv4"),
         (_raw(), "static", {"ip": "2001:db8::1"}, "not an IPv4"),
-        (_raw(), "static", {"gateway": "router"}, "gateway 'router' is not an IPv4"),
+        (_raw(), "static", {"gateway": "router"}, "gateway is not an IPv4"),
         (_raw(), "static", {"netmask": "255.0.255.0"}, "is not an IPv4 netmask"),
         (_raw(), "static", {"netmask": "31"}, "leaves no room"),
         (_raw(), "static", {"ip": "192.0.2.0"}, "network or broadcast"),
         (_raw(), "static", {"ip": "192.0.2.255"}, "network or broadcast"),
         (_raw(), "static", {"gateway": "198.51.100.1"}, "outside 192.0.2.0/24"),
         (_raw(), "static", {"ip": "192.0.2.1"}, "the same address"),
-        (_raw(), "static", {"dns1": "dns.example"}, "dns1 'dns.example'"),
+        (_raw(), "static", {"dns1": "dns.example"}, "dns1 is not an IPv4"),
     ],
 )
 def test_change_refuses(raw, mode, fields, message):

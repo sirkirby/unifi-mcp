@@ -23,6 +23,8 @@ from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.mac import canonical_mac, normalize_mac
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
+from unifi_core.network.reachability import assess_port_overrides, assess_port_profile, read_topology
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
@@ -73,13 +75,7 @@ class SwitchManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/portconf")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/portconf")
             self._connection._update_cache(cache_key, data)
             return data
         except Exception as e:
@@ -97,9 +93,7 @@ class SwitchManager:
 
         api_request = ApiRequest(method="get", path=f"/rest/portconf/{object_id(profile_id, 'port profile')}")
         response = await self._connection.request(api_request)
-        data = (
-            response if isinstance(response, list) else response.get("data", []) if isinstance(response, dict) else []
-        )
+        data = _legacy_rows(response, "/rest/portconf/{id}")
         if not data:
             raise UniFiNotFoundError("port_profile", profile_id)
         return data[0]
@@ -182,6 +176,7 @@ class SwitchManager:
         existing = await self.get_port_profile_by_id(profile_id)  # raises on miss
         if not update_data:
             return noop_write(operation="update", resource=existing, metadata={"profile_id": profile_id})
+        await self.assess_port_profile_change(profile_id, update_data)  # raises on refusal
 
         merged_data = deep_merge(existing, update_data)
         api_request = ApiRequest(
@@ -225,6 +220,7 @@ class SwitchManager:
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
 
+        await self.assess_port_profile_change(profile_id)  # raises on refusal
         try:
             api_request = ApiRequest(method="delete", path=f"/rest/portconf/{object_id(profile_id, 'port profile')}")
             await self._connection.request(api_request)
@@ -386,7 +382,7 @@ class SwitchManager:
             "kept_ports": kept,
         }
 
-    async def _port_override_target(self, device_mac: str) -> tuple[str, List[Dict[str, Any]]]:
+    async def _port_override_target(self, device_mac: str) -> tuple[str, List[Dict[str, Any]], Dict[str, Any]]:
         device_mac = normalize_mac(device_mac) or device_mac
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
@@ -395,7 +391,7 @@ class SwitchManager:
         if not device_id:
             raise ValueError(f"Device '{device_mac}' not found")
         current = device.get("port_overrides") or []
-        return device_id, current if isinstance(current, list) else []
+        return device_id, current if isinstance(current, list) else [], device
 
     async def plan_port_overrides(
         self,
@@ -406,10 +402,34 @@ class SwitchManager:
         """Show what :meth:`set_port_overrides` would write, without writing.
 
         Returns the current and merged arrays plus the ports changed, added,
-        removed and kept, for a preview.
+        removed and kept, for a preview, and ``reachability``
+        (:func:`assess_port_overrides`).
+
+        Raises:
+            UniFiValidationError: The change touches an uplink port or the port
+                this server or the controller is plugged into.
         """
-        _, current = await self._port_override_target(device_mac)
-        return self._merge_port_overrides(current, port_overrides, remove_port_idxs)
+        _, current, switch = await self._port_override_target(device_mac)
+        plan = self._merge_port_overrides(current, port_overrides, remove_port_idxs)
+        plan["reachability"] = await self._assess_overrides(switch, plan)
+        return plan
+
+    async def _assess_overrides(self, switch: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
+        """:func:`assess_port_overrides` for ``switch``, the record :meth:`_port_override_target` read."""
+        topology = await read_topology(self._connection)
+        return assess_port_overrides(topology, topology.device(switch.get("mac")) or switch, plan)
+
+    async def assess_port_profile_change(
+        self, profile_id: str, update_data: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """The ``reachability`` block for changing, or deleting (no ``update_data``), a port profile.
+
+        Raises:
+            UniFiValidationError: A port using the profile is an uplink, or
+                carries this server or the controller, and the change is more
+                than a rename.
+        """
+        return assess_port_profile(await read_topology(self._connection), profile_id, update_data)
 
     async def set_port_overrides(
         self,
@@ -438,8 +458,9 @@ class SwitchManager:
             Exception: On API error.
         """
         async with self._device_write_lock(device_mac):
-            device_id, current = await self._port_override_target(device_mac)
+            device_id, current, switch = await self._port_override_target(device_mac)
             plan = self._merge_port_overrides(current, port_overrides, remove_port_idxs)
+            await self._assess_overrides(switch, plan)  # raises on refusal
             api_request = ApiRequest(
                 method="put",
                 path=f"/rest/device/{object_id(device_id, 'device')}",

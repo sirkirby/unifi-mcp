@@ -196,6 +196,7 @@ async def get_device_details(
     description="Reboot a specific device by MAC address",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def reboot_device(
@@ -245,6 +246,7 @@ async def reboot_device(
     description="Rename a device in the Unifi Network controller by MAC address",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def rename_device(
@@ -293,6 +295,7 @@ async def rename_device(
     description="Adopt a pending device into the Unifi Network by MAC address",
     permission_category="devices",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def adopt_device(
@@ -346,6 +349,7 @@ async def adopt_device(
     description="Initiate a firmware upgrade for a device by MAC address (uses cached firmware by default)",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def upgrade_device(
@@ -451,7 +455,8 @@ async def get_device_radio(
     ),
     permission_category="devices",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_device_radio(
     mac_address: Annotated[
@@ -606,6 +611,8 @@ async def update_device_radio(
                 updates=proposed,
             )
             preview["warnings"] = warnings
+            radio_updates = {k: v for k, v in validated_data.items() if k != "antenna_id"}
+            preview["reachability"] = await device_manager.assess_radio_update(mac_address, radio, radio_updates)
             if antenna_choice is not None and antenna_choice["unchanged"] and set(validated_data) == {"antenna_id"}:
                 preview["message"] = (
                     f"{device_name} already uses antenna '{antenna_choice['requested']['name']}' on every radio; "
@@ -638,6 +645,7 @@ async def update_device_radio(
     "Works on any UniFi device (switches, APs, gateways). Requires confirmation.",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def locate_device(
@@ -681,6 +689,7 @@ async def locate_device(
     "Useful after manual changes or to resolve config drift. Requires confirmation.",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def force_provision_device(
@@ -722,6 +731,7 @@ async def force_provision_device(
     "use unifi_get_speedtest_status to poll for results.",
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def trigger_speedtest(
@@ -843,6 +853,7 @@ async def list_rogue_aps(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def trigger_rf_scan(
@@ -954,6 +965,7 @@ async def list_available_channels() -> Dict[str, Any]:
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_device_led(
@@ -1008,6 +1020,7 @@ async def set_device_led(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_device_outdoor_mode(
@@ -1067,7 +1080,8 @@ async def set_device_outdoor_mode(
     ),
     permission_category="devices",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_device_ip_settings(
     mac_address: Annotated[str, Field(description="MAC address of the device (from unifi_list_devices)")],
@@ -1134,6 +1148,7 @@ async def set_device_ip_settings(
             if cleared:
                 preview["cleared"] = cleared
             preview["current_address"] = change.get("ip")
+            preview["reachability"] = change.get("reachability")
             if unchanged:
                 preview["message"] = "IP settings are already as requested; confirming changes nothing."
             return preview
@@ -1157,6 +1172,7 @@ async def set_device_ip_settings(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def toggle_device(
@@ -1170,6 +1186,14 @@ async def toggle_device(
     """Enable or disable a device without unadopting it."""
     if not confirm:
         action = "disable" if disabled else "enable"
+        if disabled:
+            try:
+                await device_manager.check_device_disable(mac_address)
+            except (UniFiNotFoundError, UniFiValidationError) as e:
+                return {"success": False, "error": str(e)}
+            except Exception as e:
+                logger.error("Error checking device disable [redacted]: %s", type(e).__name__)
+                return {"success": False, "error": f"Failed to check device {mac_address}: {e}"}
         return create_preview(
             resource_type="device_toggle",
             resource_data={"mac_address": mac_address, "disabled": disabled},
@@ -1183,6 +1207,8 @@ async def toggle_device(
             state = "disabled" if disabled else "enabled"
             return {"success": True, "message": f"Device '{mac_address}' has been {state}."}
         return {"success": False, "error": f"Failed to set disabled state on '{mac_address}'."}
+    except (UniFiNotFoundError, UniFiValidationError) as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error toggling device [redacted]: %s", type(e).__name__)
         return {"success": False, "error": f"Failed to toggle device {mac_address}: {e}"}
@@ -1197,6 +1223,7 @@ async def toggle_device(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_site_leds(
@@ -1289,6 +1316,7 @@ async def get_pdu_outlets(
     ),
     permission_category="devices",
     permission_action="update",
+    risk="reachability",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_outlet_state(
@@ -1394,6 +1422,7 @@ async def set_outlet_state(
                 "All other outlets on this strip will be left untouched (their existing overrides are preserved)."
             )
             preview["warnings"] = warnings
+            preview["reachability"] = await device_manager.assess_outlet_state(mac_address, outlet_index, relay_state)
             return preview
 
         result = await device_manager.set_outlet_state(

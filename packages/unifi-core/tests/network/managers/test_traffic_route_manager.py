@@ -28,6 +28,7 @@ def _manager(*, purpose: str = "wan") -> tuple[TrafficRouteManager, MagicMock, M
     connection.request = AsyncMock(return_value={"data": {"_id": "route-new"}})
     network_manager = MagicMock()
     network_manager.get_network_details = AsyncMock(return_value={"_id": "wan-target", "purpose": purpose})
+    network_manager.get_networks = AsyncMock(return_value=[{"purpose": "corporate", "ip_subnet": "192.168.1.1/24"}])
     manager = TrafficRouteManager(connection, network_manager=network_manager)
     return manager, connection, network_manager
 

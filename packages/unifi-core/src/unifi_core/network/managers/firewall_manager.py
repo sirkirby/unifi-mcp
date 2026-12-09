@@ -16,6 +16,7 @@ from unifi_core.auth import UniFiAuth, api_key_variables, session_credentials_re
 from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError, UniFiOperationError, http_status
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.managers.network_manager import NetworkManager
 from unifi_core.network.managers.traffic_route_manager import (
     CACHE_PREFIX_LEGACY_TRAFFIC_ROUTES,
@@ -26,6 +27,8 @@ from unifi_core.network.managers.traffic_route_manager import (
 from unifi_core.network.models.firewall import (
     RETIRABLE_SELECTORS,
     _normalize_endpoint_macs,
+    firewall_lockout_candidate,
+    firewall_lockout_refusal,
     normalize_policy_endpoint_enums,
     prepare_policy_update,
     validate_policy_port_targeting,
@@ -424,13 +427,7 @@ class FirewallManager:
 
             response = await self._connection.request(api_request)
 
-            policies_data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            policies_data = _legacy_rows(response, "/firewall-policies")
 
             policies: List[FirewallPolicy] = [FirewallPolicy(p) for p in policies_data]
 
@@ -470,6 +467,21 @@ class FirewallManager:
         except Exception as e:
             logger.error("Error toggling firewall policy %s: %s", policy_id, e)
             raise
+
+    async def check_firewall_policy_lockout(self, policy: Dict[str, Any]) -> None:
+        """Refuse a policy that would cut off device management (:func:`firewall_lockout_refusal`).
+
+        ``policy`` is the whole policy as it would be stored. Policies that are
+        not BLOCK or REJECT into a zone are passed without reading the zones.
+
+        Raises:
+            ValueError: The policy would cut off device management.
+        """
+        if not firewall_lockout_candidate(policy):
+            return
+        reason = firewall_lockout_refusal(policy, await self.get_firewall_zones())
+        if reason:
+            raise ValueError(reason)
 
     async def update_firewall_policy(
         self,
@@ -524,6 +536,8 @@ class FirewallManager:
                 retired = {k for k, v in update_side.items() if v is None and k in RETIRABLE_SELECTORS}
                 if retired:
                     merged_data[side] = {k: v for k, v in endpoint.items() if k not in retired}
+
+            await self.check_firewall_policy_lockout(merged_data)
 
             logger.info("Updating firewall policy %s via single-policy endpoint", policy_id)
 
@@ -969,13 +983,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/portforward")
             response = await self._connection.request(api_request)
-            rules_data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            rules_data = _legacy_rows(response, "/rest/portforward")
             rules: List[PortForward] = [PortForward(r) for r in rules_data]
 
             result = rules
@@ -1207,6 +1215,7 @@ class FirewallManager:
         policy_data = {
             k: (_normalize_endpoint_macs(v) if k in ("source", "destination") else v) for k, v in policy_data.items()
         }
+        await self.check_firewall_policy_lockout(policy_data)
 
         try:
             policy_name = policy_data.get("name", "Unnamed Policy")
@@ -1596,13 +1605,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/firewallrule")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/firewallrule")
             data = [rule for rule in data if isinstance(rule, dict)]
 
             self._connection._update_cache(cache_key, data)
@@ -1630,13 +1633,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path="/rest/firewallgroup")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/firewallgroup")
             self._connection._update_cache(cache_key, data)
             return data
         except Exception as e:
@@ -1658,13 +1655,7 @@ class FirewallManager:
         try:
             api_request = ApiRequest(method="get", path=f"/rest/firewallgroup/{object_id(group_id, 'firewall group')}")
             response = await self._connection.request(api_request)
-            data = (
-                response
-                if isinstance(response, list)
-                else response.get("data", [])
-                if isinstance(response, dict)
-                else []
-            )
+            data = _legacy_rows(response, "/rest/firewallgroup/{id}")
             return data[0] if data else None
         except Exception as e:
             logger.error("Error getting firewall group %s: %s", group_id, e)

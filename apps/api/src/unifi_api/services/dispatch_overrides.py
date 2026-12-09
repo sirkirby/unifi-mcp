@@ -71,6 +71,15 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     # ACL ordering previews against the live chain, so the AST walker binds the
     # read call; dispatch must point at the write.
     "unifi_set_acl_rule_order": ("acl_manager", "set_acl_rule_order"),
+    # Previews run the manager's lockout and operator-path refusals first, so the
+    # walker binds those checks; dispatch points at the writes, which run them too.
+    "unifi_create_acl_rule": ("acl_manager", "create_acl_rule"),
+    "unifi_update_acl_rule": ("acl_manager", "update_acl_rule"),
+    "unifi_create_firewall_policy": ("firewall_manager", "create_firewall_policy"),
+    "unifi_create_route": ("routing_manager", "create_route"),
+    "unifi_update_route": ("routing_manager", "update_route"),
+    "unifi_update_port_profile": ("switch_manager", "update_port_profile"),
+    "unifi_delete_port_profile": ("switch_manager", "delete_port_profile"),
     # =========================================================================
     # Network — lookup-then-act tools whose preview needs current state
     # =========================================================================
@@ -109,6 +118,8 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     "unifi_delete_ips_suppression": ("system_manager", "delete_ips_suppression"),
     # Auto-backup update pre-fetches get_autobackup_settings for the preview.
     "unifi_update_autobackup_settings": ("system_manager", "update_autobackup_settings"),
+    # Toggle device checks the disable refusal for its preview first.
+    "unifi_toggle_device": ("device_manager", "set_device_disabled"),
     # Firewall: tool layer pre-fetches list to find policy by id.
     "unifi_toggle_firewall_policy": ("firewall_manager", "toggle_firewall_policy"),
     "unifi_get_firewall_policy_details": ("firewall_manager", "get_firewall_policy_by_id"),
@@ -184,6 +195,7 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     "protect_update_chime": ("chime_manager", "apply_chime_settings"),
     "protect_update_light": ("light_manager", "apply_light_settings"),
     "protect_update_viewer": ("system_manager", "apply_viewer_update"),
+    "protect_update_ai_policy": ("ai_manager", "apply_ai_policy_update"),
     "protect_acknowledge_event": ("event_manager", "apply_acknowledge_event"),
     "protect_update_known_face": ("recognition_manager", "apply_update_known_face"),
     "protect_merge_known_faces": ("recognition_manager", "apply_merge_known_faces"),
@@ -388,15 +400,17 @@ def _translate_acl_create(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[s
     ``apps/network/src/unifi_network_mcp/tools/acl.py:create_acl_rule``.
     """
     from pydantic import ValidationError
+    from unifi_core.core_model import describe_validation_failure
     from unifi_core.network.models.acl import build_acl_rule, to_controller_create
 
     try:
         rule = build_acl_rule(args)
     except ValidationError as e:
         # Surface the same clean message the MCP tool returns, not a raw pydantic dump.
-        msg = e.errors()[0].get("msg", str(e)) if e.errors() else str(e)
-        raise ValueError(f"Invalid ACL rule: {msg}") from e
-    return (to_controller_create(rule),), {}
+        rejected = describe_validation_failure(e)
+    else:
+        return (to_controller_create(rule),), {}
+    raise ValueError(f"Invalid ACL rule: {rejected}")
 
 
 def _translate_acl_update(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
@@ -1119,16 +1133,12 @@ def _translate_threat_management_update(args: dict[str, Any]) -> tuple[tuple[Any
 def _ips_suppression_request(model: Any, args: dict[str, Any], fields: tuple[str, ...]) -> Any:
     """Build the core request; a refusal names the field and problem, never the rejected value."""
     from pydantic import ValidationError
+    from unifi_core.core_model import describe_validation_failure
 
     try:
         return model(**{key: args[key] for key in fields if key in args})
     except ValidationError as exc:
-        problems = []
-        for error in exc.errors():
-            where = ".".join(str(part) for part in error["loc"])
-            message = error["msg"].removeprefix("Value error, ")
-            problems.append(f"{where}: {message}" if where else message)
-        raise ValueError(f"Invalid IPS suppression arguments: {'; '.join(problems)}") from None
+        raise ValueError(f"Invalid IPS suppression arguments: {describe_validation_failure(exc)}") from None
 
 
 def _translate_ips_suppression_create(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
@@ -1953,6 +1963,14 @@ def _translate_drive_update_nfs(args: dict[str, Any]) -> tuple[tuple[Any, ...], 
     return (), {"client": args.get("client"), "shared_drives": grants, "async_writes": args.get("async_writes")}
 
 
+def _translate_drive_create_shared_drive(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Validate the name, pool, quota and SMB Trash switch as the Drive MCP tool does."""
+    from unifi_core.drive.models.drives import SharedDriveCreateInput
+
+    fields = {key: args[key] for key in ("name", "storage_pool_id", "quota_gb", "smb_trash") if key in args}
+    return (), {"request": SharedDriveCreateInput(**fields)}
+
+
 def _translate_drive_list_logs(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Validate the filters into the manager's log query, as the Drive MCP tool does."""
     from unifi_core.drive.models.logs import DriveLogQuery
@@ -1973,6 +1991,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "drive_update_nfs_connection": _spec(
         _translate_drive_update_nfs, "client", "shared_drives", "async_writes", preserve_public_preview=True
     ),
+    "drive_create_shared_drive": _spec(_translate_drive_create_shared_drive, "request", preserve_public_preview=True),
     "sitemanager_list_hosts": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_sites": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_devices": _spec(

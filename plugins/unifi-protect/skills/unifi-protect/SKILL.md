@@ -36,7 +36,7 @@ similar names, proximity, or absence of a matching event alone proves neither
 identity nor cause. A credential event identifies the recorded account, not who
 physically used it. Missing mappings or clock uncertainty limit correlations.
 
-You have access to a UniFi Protect MCP server that lets you query and manage a UniFi Protect NVR. It provides 68 tools covering cameras, smart detections, Find Anything detection search, recordings, snapshots, lights, sensors, chimes, Known Faces, license plates, and the Alarm Manager (arm/disarm).
+You have access to a UniFi Protect MCP server that lets you query and manage a UniFi Protect NVR. It provides 72 tools covering cameras, smart detections, Find Anything detection search, recordings, snapshots, lights, sensors, chimes, Known Faces, license plates, and the Alarm Manager (arm/disarm).
 
 ## Tool Discovery
 
@@ -73,6 +73,10 @@ The category segment is the server's config key (`CAMERAS`, `LIGHTS`, `CHIMES`, 
 2. Call with `confirm=true` → executes the mutation
 
 Always preview first and show the user before confirming.
+
+**AI policies** — `protect_update_ai_policy` refuses to turn **off** face recognition, plate recognition or object indexing, because the library or index they built may be discarded. That needs the destructive gate: `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` (or `UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`). Turning a policy on, and the other policies, stay routine.
+
+`protect_delete_recording` deletes nothing: the Protect API has no recording delete, so it explains the NVR retention policy instead.
 
 ## Response Format
 
@@ -122,4 +126,4 @@ Cameras are network clients — if a camera appears offline, the Network server 
 
 ## Tool Reference
 
-For the complete list of all 68 tools organized by category with descriptions, tips, and common scenarios, read `references/protect-tools.md`.
+For the complete list of all 72 tools organized by category with descriptions, tips, and common scenarios, read `references/protect-tools.md`.

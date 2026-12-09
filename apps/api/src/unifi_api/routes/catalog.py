@@ -53,6 +53,10 @@ async def get_tools(request: Request) -> dict:
         )
         if entry.connection_kind == "sitemanager_account":
             items[-1]["connection_kind"] = entry.connection_kind
+        if entry.permission_action in ("create", "update", "delete"):
+            items[-1]["risk"] = entry.risk
+        if entry.destructive_gate:
+            items[-1]["destructive_gate"] = list(entry.destructive_gate)
     return {"items": items}
 
 

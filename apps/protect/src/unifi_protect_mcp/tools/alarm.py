@@ -34,7 +34,8 @@ from unifi_core.protect.models.alarms import (
     profile_list_from_controller,
     status_from_controller,
 )
-from unifi_protect_mcp.runtime import alarm_facade, server
+from unifi_core.redaction import redact_sensitive_fields
+from unifi_protect_mcp.runtime import alarm_facade, server, should_redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,16 @@ _BLANK_PROFILE_ID_ERROR = (
 def _is_blank(profile_id: Optional[str]) -> bool:
     """True for an explicit empty or whitespace-only profile_id (``None`` means omitted)."""
     return profile_id is not None and not profile_id.strip()
+
+
+def _sanitize_alarm_response(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Apply Protect's response redaction policy.
+
+    Core's redactor hides webhook URLs and header values inside a rule's
+    ``actions`` as well as secret-named keys, and the write-back guard refuses
+    those markers if an agent sends the actions back.
+    """
+    return redact_sensitive_fields(payload, redact_sensitive=should_redact_sensitive_fields())
 
 
 @server.tool(
@@ -152,6 +163,7 @@ async def protect_alarm_get_status() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_arm(
     profile_id: Annotated[
@@ -212,6 +224,7 @@ async def protect_alarm_arm(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_disarm(
     profile_id: Annotated[
@@ -307,6 +320,7 @@ async def protect_alarm_get_catalog(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_fire_webhook(
     trigger_id: Annotated[
@@ -363,7 +377,9 @@ async def protect_alarm_list_rules() -> Dict[str, Any]:
     logger.info("protect_alarm_list_rules tool called")
     try:
         rules, complete = await alarm_facade.list_rules()
-        return _with_alarm_coverage_meta({"success": True, "data": {"rules": rules, "count": len(rules)}}, complete)
+        return _sanitize_alarm_response(
+            _with_alarm_coverage_meta({"success": True, "data": {"rules": rules, "count": len(rules)}}, complete)
+        )
     except Exception as e:
         logger.error("Error listing alarm rules: %s", e, exc_info=True)
         return {"success": False, "error": f"Failed to list alarm rules: {e}"}
@@ -391,7 +407,7 @@ async def protect_alarm_get_rule(
         except ValidationError as e:
             return {"success": False, "error": f"Invalid input: {e.errors()[0]['msg']}"}
         rule, complete = await alarm_facade.get_rule(rule_id)
-        return _with_alarm_coverage_meta({"success": True, "data": rule}, complete)
+        return _sanitize_alarm_response(_with_alarm_coverage_meta({"success": True, "data": rule}, complete))
     except (UniFiNotFoundError, ValueError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
@@ -411,6 +427,7 @@ async def protect_alarm_get_rule(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
+    risk="none",
 )
 async def protect_alarm_update_rule(
     rule_id: Annotated[str, Field(description="Alarm rule id to update")],
@@ -442,16 +459,18 @@ async def protect_alarm_update_rule(
 
         if not confirm:
             current, complete = await alarm_facade.get_rule(rule_id)
-            return update_preview(
-                resource_type="alarm_rule",
-                resource_id=rule_id,
-                resource_name=current.get("title") or rule_id,
-                current_state={key: current.get(key) for key in field_data},
-                updates=field_data,
+            return _sanitize_alarm_response(
+                update_preview(
+                    resource_type="alarm_rule",
+                    resource_id=rule_id,
+                    resource_name=current.get("title") or rule_id,
+                    current_state={key: current.get(key) for key in field_data},
+                    updates=field_data,
+                )
             )
 
         result, complete = await alarm_facade.update_rule(rule_id, field_data)
-        return _with_alarm_coverage_meta({"success": True, "data": result}, complete)
+        return _sanitize_alarm_response(_with_alarm_coverage_meta({"success": True, "data": result}, complete))
     except (UniFiNotFoundError, ValueError, TypeError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
@@ -476,6 +495,7 @@ async def protect_alarm_update_rule(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="create",
+    risk="none",
 )
 async def protect_alarm_create_rule(
     body: Annotated[
@@ -496,17 +516,19 @@ async def protect_alarm_create_rule(
             return {"success": False, "error": f"Invalid input: {e.errors()[0]['msg']}"}
         require_non_empty_actions(body.get("actions"))
         if not confirm:
-            return preview_response(
-                action="create",
-                resource_type="alarm_rule",
-                resource_id=body.get("id") or "<server-assigned>",
-                current_state={},
-                proposed_changes=body,
-                resource_name=body.get("title") or "new alarm rule",
+            return _sanitize_alarm_response(
+                preview_response(
+                    action="create",
+                    resource_type="alarm_rule",
+                    resource_id=body.get("id") or "<server-assigned>",
+                    current_state={},
+                    proposed_changes=body,
+                    resource_name=body.get("title") or "new alarm rule",
+                )
             )
 
         result, complete = await alarm_facade.create_rule(body)
-        return _with_alarm_coverage_meta({"success": True, "data": result}, complete)
+        return _sanitize_alarm_response(_with_alarm_coverage_meta({"success": True, "data": result}, complete))
     except (UniFiNotFoundError, ValueError, TypeError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
@@ -525,6 +547,7 @@ async def protect_alarm_create_rule(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="delete",
+    risk="none",
 )
 async def protect_alarm_delete_rule(
     rule_id: Annotated[str, Field(description="Alarm rule id to delete: v2 UUID or legacy 24-character ObjectID")],

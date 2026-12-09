@@ -116,6 +116,7 @@ async def get_content_filter_details(
     "Requires confirmation.",
     permission_category="content_filter",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_content_filter(
@@ -165,6 +166,7 @@ async def create_content_filter(
     "Requires confirmation.",
     permission_category="content_filter",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_content_filter(
@@ -248,6 +250,7 @@ async def update_content_filter(
     "WARNING: Deleting a profile removes DNS-based blocking for all targeted clients/networks.",
     permission_category="content_filter",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_content_filter(

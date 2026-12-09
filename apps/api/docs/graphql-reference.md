@@ -219,6 +219,27 @@ type ActivitySummary {
   buckets: JSON
 }
 
+"""Wrapper for protect_list_ai_devices — {devices, count}."""
+type AiDeviceList {
+  devices: JSON
+  count: Int
+}
+
+"""Wrapper for protect_list_ai_policies — {policies, count}."""
+type AiPolicyList {
+  policies: JSON
+  count: Int
+}
+
+"""
+Result of protect_get_ai_settings — AI feature switches and camera scope.
+"""
+type AiSettings {
+  features: JSON
+  smartDetection: JSON
+  aiReportingEnabled: Boolean
+}
+
 """A controller alarm (V1 /list/alarm entry)."""
 type Alarm {
   id: ID
@@ -2584,6 +2605,64 @@ type LldpRow {
   capabilities: [String!]!
 }
 
+"""A Matter fabric (controller ecosystem) present on a Thread network."""
+type MatterFabric {
+  """Fabric label."""
+  label: String
+
+  """Matter vendor ID of the fabric controller."""
+  vendorId: Int
+
+  """Vendor name when known by the controller."""
+  vendorName: String
+}
+
+"""
+A Matter node commissioned through the UniFi Network console (Network 11+). Pairing/setup codes are never exposed. thread_client_id links to the matching client record returned by unifi_list_clients(filter_type='thread').
+"""
+type MatterNode {
+  """Matter node ID."""
+  nodeId: Int
+
+  """Display name."""
+  name: String
+
+  """Device name reported by the node."""
+  deviceName: String
+
+  """Commissioning status (e.g. COMMISSIONED)."""
+  status: String
+
+  """Ecosystem the node was commissioned into."""
+  controller: String
+
+  """Thread channel."""
+  channel: Int
+
+  """
+  Controller ID linking to client records retrieved via unifi_list_clients(filter_type='thread').
+  """
+  threadClientId: String
+
+  """Whether the node supports Identify."""
+  hasIdentify: Boolean
+
+  """Commissioning error code when commissioning failed."""
+  errorCode: String
+
+  """Commissioning requested timestamp (ISO 8601 UTC)."""
+  createdAt: String
+
+  """Commissioning finished timestamp (ISO 8601 UTC)."""
+  finishedAt: String
+}
+
+"""Paginated page of Network 11+ commissioned Matter nodes."""
+type MatterNodePage {
+  items: [MatterNode!]!
+  nextCursor: String
+}
+
 """Site-wide mDNS services; network scope is read-only."""
 type MdnsSettings {
   id: ID
@@ -2968,6 +3047,16 @@ type NetworkQuery {
   Get a V2 NAT rule by its NAT-family ID; do not use port-forward or Integration API IDs.
   """
   natRule(controller: ID!, id: ID!, site: String! = "default"): NatRule
+
+  """
+  List Thread networks detected by the Network 11+ console (session auth required). Commissioned Matter nodes link to Thread client records via thread_client_id (unifi_list_clients(filter_type='thread')).
+  """
+  threadNetworks(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): ThreadNetworkPage!
+
+  """
+  List Matter nodes commissioned through the Network 11+ console (session auth required; setup/pairing codes are never returned). thread_client_id links to the matching client record retrieved via unifi_list_clients(filter_type='thread').
+  """
+  matterNodes(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): MatterNodePage!
 
   """List port forwards on the given controller/site (paginated)."""
   portForwards(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): PortForwardPage!
@@ -3402,6 +3491,19 @@ type ProtectQuery {
 
   """List Protect viewers ({viewers, count})."""
   viewers(controller: ID!): ViewerList
+
+  """List Protect AI Keys and AI Ports ({devices, count})."""
+  aiDevices(controller: ID!): AiDeviceList
+
+  """
+  Get the NVR's AI feature settings (face recognition, plates, search, ...).
+  """
+  aiSettings(controller: ID!): AiSettings
+
+  """
+  List the NVR AI policies ({policies, count}) with each switch and camera scope.
+  """
+  aiPolicies(controller: ID!): AiPolicyList
 }
 
 """UniFi Protect NVR-level system info (pass-through)."""
@@ -4206,6 +4308,80 @@ type TeleportSettings {
   siteId: String
 }
 
+"""A Thread border router observed on a Thread network."""
+type ThreadBorderRouter {
+  """Border router name."""
+  name: String
+
+  """Model name."""
+  model: String
+
+  """Vendor name."""
+  vendor: String
+
+  """Border router MAC address."""
+  mac: String
+
+  """Border router IP address."""
+  ip: String
+
+  """Thread version advertised by the router."""
+  threadVersion: String
+
+  """Thread network name."""
+  networkName: String
+
+  """Thread extended address."""
+  extendedAddress: String
+
+  """MAC of the UniFi device that reported the router."""
+  reporterMac: String
+
+  """Whether the router advertisement is current."""
+  fresh: Boolean
+
+  """First seen timestamp (ISO 8601 UTC)."""
+  firstSeen: String
+
+  """Last seen timestamp (ISO 8601 UTC)."""
+  lastSeen: String
+}
+
+"""
+A Thread network detected by the UniFi Network console (Network 11+), including border routers and Matter fabrics. Commissioned Matter nodes link to Thread client records via thread_client_id (unifi_list_clients(filter_type='thread')).
+"""
+type ThreadNetwork {
+  """Thread network name."""
+  name: String
+
+  """Extended PAN ID."""
+  extendedPanId: String
+
+  """IEEE 802.15.4 channel."""
+  channel: Int
+
+  """Thread devices counted on this network."""
+  deviceCount: Int
+
+  """Ecosystem managing the network (e.g. HOME_ASSISTANT)."""
+  controller: String
+
+  """Border routers on this network."""
+  borderRouters: [ThreadBorderRouter!]!
+
+  """Matter fabrics present on this network."""
+  fabrics: [MatterFabric!]!
+
+  """Last seen timestamp (ISO 8601 UTC)."""
+  lastSeen: String
+}
+
+"""Paginated page of Network 11+ Thread networks."""
+type ThreadNetworkPage {
+  items: [ThreadNetwork!]!
+  nextCursor: String
+}
+
 """
 Site-wide threat management (IDS/IPS) and traffic identification settings.
 """
@@ -4777,6 +4953,7 @@ Read-only access to UniFi Network resources.
 - `ipsSuppressions: IpsSuppressions!`  — List IPS signature suppressions and detection exclusions.
 - `legacyFirewallRules: [LegacyFirewallRule!]!`  — List legacy (pre-zone-based) firewall rules. Sites still running the legacy engine return no zone-based policies or zones, so an empty firewallPolicies result does not mean no firewall rules are configured — check here as well.
 - `lldpNeighbors: LldpNeighbors`  — Get LLDP neighbors reported by a switch.
+- `matterNodes: MatterNodePage!`  — List Matter nodes commissioned through the Network 11+ console (session auth required; setup/pairing codes are never returned). thread_client_id links to the matching client record retrieved via unifi_list_clients(filter_type='thread').
 - `mdnsSettings: MdnsSettings`  — Get site-wide mDNS service settings and read-only network scope.
 - `mgmtSettings: MgmtSettings`  — Get device management (mgmt) settings: device SSH, debug tools, automatic upgrades.
 - `natRule: NatRule`  — Get a V2 NAT rule by its NAT-family ID; do not use port-forward or Integration API IDs.
@@ -4808,6 +4985,7 @@ Read-only access to UniFi Network resources.
 - `switchPorts: SwitchPorts`  — Get the port-override wrapper for a switch (name/model + per-port overrides).
 - `systemInfo: SystemInfo`  — Get controller system info (build, uptime, hardware).
 - `teleportSettings: TeleportSettings`  — Get Teleport VPN settings: enabled state and client address range (subnet_cidr).
+- `threadNetworks: ThreadNetworkPage!`  — List Thread networks detected by the Network 11+ console (session auth required). Commissioned Matter nodes link to Thread client records via thread_client_id (unifi_list_clients(filter_type='thread')).
 - `threatManagementSettings: ThreatManagementSettings`  — Get site-wide threat management (IDS/IPS) and traffic identification settings.
 - `threatPosture: ThreatPosture`  — Get CyberSecure threat posture for HOUR, DAY, WEEK, or MONTH using a Network session.
 - `topClients: [TopClient!]!`  — List top-traffic clients within a window.
@@ -4835,6 +5013,9 @@ Read-only access to UniFi Protect resources.
 
 **Fields:**
 
+- `aiDevices: AiDeviceList`  — List Protect AI Keys and AI Ports ({devices, count}).
+- `aiPolicies: AiPolicyList`  — List the NVR AI policies ({policies, count}) with each switch and camera scope.
+- `aiSettings: AiSettings`  — Get the NVR's AI feature settings (face recognition, plates, search, ...).
 - `alarmCatalog: AlarmCatalog`  — Triggers and actions the Alarm Manager accepts in rules ({triggers, actions, scope}); their ids are the trigger_id/action_id values a rule takes. search filters by id, title or category; includeSchemas adds each entry's options_schema and the scope schema.
 - `alarmProfiles: AlarmProfileList`  — List configured alarm profiles ({profiles, count, complete, coverageNotice}), including each profile's state and state_set_at timestamp. Use arm_compatible to determine whether a profile id can be passed to the arm and disarm actions.
 - `alarmRule: AlarmRule`  — Fetch a single alarm rule (automation) by id.

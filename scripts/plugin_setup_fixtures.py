@@ -428,9 +428,17 @@ class Fixtures:
             environment["FIXTURE_CLAUDE_VERSION"] = "99.0.0"
             environment["FIXTURE_CLAUDE_CLEARS"] = "1"
         else:
+            first = module.first_setup_defaults("DRIVE")
             self.check(
-                module.read_settings(settings) == dict(connection, **{base: nas_value}),
-                "NAS settings hold only Drive-scoped values",
+                first.keys()
+                == {"UNIFI_POLICY_DRIVE_" + a for a in ("CREATE", "UPDATE", "DELETE")}
+                | {"UNIFI_DRIVE_TOOL_PERMISSION_MODE"}
+                and set(first.values()) == {"false", "confirm"},
+                "NAS first setup turns writes off",
+            )
+            self.check(
+                module.read_settings(settings) == {**connection, base: nas_value, **first},
+                "NAS settings hold Drive-scoped login and safe write defaults",
             )
             if os.name != "nt":
                 self.check(settings.stat().st_mode & 0o077 == 0, "NAS settings private")
@@ -463,6 +471,34 @@ class Fixtures:
             before = state()
             self.check(run("set-env", {rejected: "FAKE-rejected"}).returncode != 0, "NAS refuses shared console input")
             self.check(state() == before, "NAS rejected input changes nothing")
+        for bad_ssl in ("ture", "on", "off"):
+            before = state()
+            result = run("set-env", {"UNIFI_DRIVE_VERIFY_SSL": bad_ssl})
+            self.check(result.returncode != 0, f"NAS refuses UNIFI_DRIVE_VERIFY_SSL={bad_ssl}")
+            self.check(
+                b"UNIFI_DRIVE_VERIFY_SSL takes true or false; settings unchanged." in result.stdout + result.stderr,
+                "NAS verify_ssl refusal names the key",
+            )
+            self.check(state() == before, "NAS refused verify_ssl changes nothing")
+        if target != "claude":
+            self.check(
+                run("set-env", {"UNIFI_DRIVE_VERIFY_SSL": " true "}).returncode == 0, "NAS trims verify_ssl true"
+            )
+            self.check(configured().get("UNIFI_DRIVE_VERIFY_SSL") == "true", "NAS normalizes verify_ssl to true")
+            self.check(
+                run("set-env", {"UNIFI_DRIVE_VERIFY_SSL": " FALSE "}).returncode == 0, "NAS trims verify_ssl false"
+            )
+            self.check(configured().get("UNIFI_DRIVE_VERIFY_SSL") == "false", "NAS normalizes verify_ssl to false")
+            self.check(run("set-env", {"UNIFI_DRIVE_VERIFY_SSL": None}).returncode == 0, "NAS deletes verify_ssl")
+            self.check(run("set-env", {"UNIFI_POLICY_DRIVE_UPDATE": "true"}).returncode == 0, "NAS enables update gate")
+            self.check(run("set-env", {"UNIFI_DRIVE_PORT": "8443"}).returncode == 0, "NAS rerun keeps modified gate")
+            self.check(
+                configured().get("UNIFI_POLICY_DRIVE_UPDATE") == "true"
+                and configured().get("UNIFI_POLICY_DRIVE_CREATE") == "false"
+                and configured().get("UNIFI_POLICY_DRIVE_DELETE") == "false"
+                and configured().get("UNIFI_DRIVE_TOOL_PERMISSION_MODE") == "confirm",
+                "NAS rerun preserves user-modified gate and remaining safe defaults",
+            )
         if target == "claude":
             before = state()
             failure_env = dict(environment, FIXTURE_FAIL="register")
@@ -951,6 +987,32 @@ class Fixtures:
                 "innerspace refuses a non-boolean switch",
             )
             self.check(state() == before, "innerspace refused switch changes nothing")
+            for bad_ssl in ("ture", "on", "off"):
+                before = state()
+                result = run("set-env", {"UNIFI_INNERSPACE_VERIFY_SSL": bad_ssl})
+                self.check(result.returncode != 0, f"innerspace refuses UNIFI_INNERSPACE_VERIFY_SSL={bad_ssl}")
+                self.check(
+                    b"UNIFI_INNERSPACE_VERIFY_SSL takes true or false; settings unchanged."
+                    in result.stdout + result.stderr,
+                    "innerspace verify_ssl refusal names the key",
+                )
+                self.check(state() == before, "innerspace refused verify_ssl changes nothing")
+            self.check(
+                run("set-env", {"UNIFI_INNERSPACE_VERIFY_SSL": " true "}).returncode == 0,
+                "innerspace trims verify_ssl true",
+            )
+            self.check(
+                module.read_settings(settings).get("UNIFI_INNERSPACE_VERIFY_SSL") == "true",
+                "innerspace normalizes verify_ssl to true",
+            )
+            self.check(
+                run("set-env", {"UNIFI_INNERSPACE_VERIFY_SSL": " FALSE "}).returncode == 0,
+                "innerspace trims verify_ssl false",
+            )
+            self.check(
+                module.read_settings(settings).get("UNIFI_INNERSPACE_VERIFY_SSL") == "false",
+                "innerspace normalizes verify_ssl to false",
+            )
         if target == "claude":
             before = state()
             failure_env = dict(environment, FIXTURE_FAIL="register")
@@ -1213,9 +1275,15 @@ class Fixtures:
             invoke(patch, 1)
             self.check(state() == before, "invalid key/provider/type/option preserved prior options")
         unsupported = invoke({f"UNIFI_POLICY_{upper}_CAMERAS_UPDATE": "true"}, 1)
+        no_option = invoke({f"UNIFI_{upper}_READ_CONCURRENCY": "4"}, 1)
         deprecated = invoke({"UNIFI_AUTO_CONFIRM": "true"}, 1)
         if not self.powershell:
             self.check(b"per-category policy overrides" in unsupported.stderr, "per-category override names the limit")
+            self.check(
+                f"UNIFI_{upper}_READ_CONCURRENCY".encode() in no_option.stderr
+                and b"per-category" not in no_option.stderr,
+                "a setting with no option is not called a per-category override",
+            )
             self.check(
                 f"UNIFI_{upper}_TOOL_PERMISSION_MODE".encode() in deprecated.stderr,
                 "deprecated auto-confirm points at the permission mode",
@@ -2652,9 +2720,23 @@ class Fixtures:
             {base + "_FILE": str(workspace / "missing-credential")},
             {base: sample_value, base + "_FILE": str(workspace / "credential")},
             {base: [sample_value]},
+            {f"UNIFI_{product.upper()}_VERIFY_SSL": "ture"},
+            {f"UNIFI_{product.upper()}_VERIFY_SSL": "on"},
+            {f"UNIFI_{product.upper()}_VERIFY_SSL": "off"},
         ):
             invoke(patch, 1)
             self.check(path.read_bytes() == before, "invalid key/provider/type preserved prior configuration")
+        verify_key = f"UNIFI_{product.upper()}_VERIFY_SSL"
+        invoke({verify_key: " true "})
+        self.check(get_env(load())[verify_key] == "true", "verify_ssl strips whitespace and normalizes true")
+        invoke({verify_key: " FALSE "})
+        self.check(get_env(load())[verify_key] == "false", "verify_ssl strips whitespace and normalizes false")
+        invoke({verify_key: "1"})
+        self.check(get_env(load())[verify_key] == "true", "verify_ssl accepts the server's 1 and saves true")
+        invoke({verify_key: "no"})
+        self.check(get_env(load())[verify_key] == "false", "verify_ssl accepts the server's no and saves false")
+        invoke({verify_key: None})
+        seed()
         # Missing uvx, then missing client: PATH contains no real executable.
         isolated = workspace / "isolated"
         isolated.mkdir()
@@ -2750,9 +2832,9 @@ class Fixtures:
             self.check(
                 b"new OpenClaw session" in first.stdout
                 and b"openclaw gateway restart" in first.stdout
-                and b"already open keeps the unconfigured server" in first.stdout
+                and b"keeps the server it started with, unconfigured or on its earlier settings" in first.stdout
                 and b"next agent turn" not in first.stdout,
-                "ordinary OpenClaw setup says an open session keeps the unconfigured server",
+                "ordinary OpenClaw setup says an open session keeps the server it started with",
             )
         if target == "codex":
             self.check(not (workspace / "codex/config.toml").exists(), "Codex setup writes no config.toml entry")

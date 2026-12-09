@@ -23,9 +23,9 @@ Its dispatch meta-tools carry conservative annotations, because a dispatcher's h
 
 The InnerSpace server has 24 domain tools. Its nine read tools only read and are annotated `readOnlyHint: true`. Its 15 write tools change the layout (walls, wall types, attenuation objects and their types, floor plan settings, the project unit). Their policy gates are `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` with categories `WALLS`, `WALL_TYPES`, `ATTENUATION`, `FLOOR_PLANS` and `PROJECT`; removals and the plan scale replacement are `DELETE` actions. Its meta-tools are dispatchers and are not counted as read-only tools: `innerspace_tool_index` and `innerspace_batch_status` are read-only, while `innerspace_execute`, `innerspace_batch`, `innerspace_batch_cancel` and `innerspace_load_tools` are not. The console account whose login the server uses limits both reads and writes. See [InnerSpace permissions](../apps/innerspace/docs/permissions.md).
 
-### Drive: four writes, gated like the console servers
+### Drive: five writes, gated like the console servers
 
-The Drive server's eighteen reads need no confirmation. Its four writes follow the rest of this page: they preview with `confirm=false`, apply with `confirm=true`, honor `UNIFI_DRIVE_TOOL_PERMISSION_MODE` (falling back to `UNIFI_TOOL_PERMISSION_MODE`), and can be switched off with policy gates in the `file_services` and `nfs_connections` categories, for example `UNIFI_POLICY_DRIVE_NFS_CONNECTIONS_DELETE=false`. None of them changes stored data: they turn SMB, NFS or Time Machine on or off and change which hosts may mount shared drives over NFS. See [Drive permissions](../apps/drive/docs/permissions.md).
+The Drive server's eighteen reads need no confirmation. Its five writes follow the rest of this page: they preview with `confirm=false`, apply with `confirm=true`, honor `UNIFI_DRIVE_TOOL_PERMISSION_MODE` (falling back to `UNIFI_TOOL_PERMISSION_MODE`), and can be switched off with policy gates in the `file_services`, `nfs_connections` and `shared_drives` categories, for example `UNIFI_POLICY_DRIVE_NFS_CONNECTIONS_DELETE=false`. None of them changes stored data: they turn SMB, NFS or Time Machine on or off, change which hosts may mount shared drives over NFS, and create an empty shared drive. See [Drive permissions](../apps/drive/docs/permissions.md).
 
 The rest of this page applies to the Network, Protect, Access, InnerSpace and Drive servers and, where stated, the API server.
 
@@ -93,7 +93,7 @@ A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS`. Any p
 | `UNIFI_<SERVER>_REQUIRE_PREVIEW_TOKEN` | Per-server, wins over global | `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true` |
 | `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | All servers | `300` (default), clamped to 10 to 3600 |
 
-The mode applies to tool calls on the Network, Protect, Access and InnerSpace MCP servers, including calls made through `unifi_execute` and `unifi_batch`. The API server's action endpoint has its own confirm flow and does not check tokens. The setting is read at startup. An unrecognized value counts as `true`. `bypass` mode executes mutations without a preview, so it requires no token; the server logs a warning at startup when both are set.
+The mode applies to tool calls on the Network, Protect, Access and InnerSpace MCP servers, including calls made through `unifi_execute` and `unifi_batch`. The API server's action endpoint does not read these variables: it requires its own preview token for `erases_data` and `reachability` actions only (see [Risk classes on the API server](#risk-classes-on-the-api-server)). The setting is read at startup. An unrecognized value counts as `true`. `bypass` mode executes mutations without a preview, so it requires no token; the server logs a warning at startup when both are set.
 
 What a token proves is narrow: the server produced a preview for exactly this request. It does not prove a human read it, because an agent can call the preview and then execute with its token. It guarantees that a preview always exists for a client to show, and that the executed request is the one that was previewed. Human approval still belongs to the MCP client.
 
@@ -147,6 +147,15 @@ The Claude Code plugins expose only the server-level gates
 are not available there. Allow the action server-wide with confirmation mode
 on, or keep it off. Codex, OpenClaw and directly launched servers accept every
 level.
+
+### Risk classes on the API server
+
+The API server enforces each action's risk class from its MCP server's manifest, for every product. `GET /v1/catalog/tools` lists `risk` for every write and `destructive_gate` where one applies.
+
+- An `erases_data` action is refused with HTTP 403, preview included, until its destructive gate is open. The variables are the MCP server's (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`) with the same rules: no global level, the action gates never open it, and read-only mode wins. The denial writes a `denied` audit row with `destructive_gate`.
+- An `erases_data` or `reachability` action confirms only with the `preview_token` from its own preview, bound to the action, controller, site, arguments and API key. A token is single use and expires after five minutes. A missing or refused token answers HTTP 428.
+- A `reachability` preview reads the controller and carries core's `reachability` block. An action with a `destructive_gate` and risk `none` runs core's input check in its preview. Core's refusal answers HTTP 409 with core's reason, at the preview and at the confirm.
+- The API server has no batch endpoint.
 
 ---
 

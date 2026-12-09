@@ -139,6 +139,12 @@ from unifi_api.graphql.types.network.gateway_settings import (
 from unifi_api.graphql.types.network.ips_suppression import (
     IpsSuppressions as NetworkIpsSuppressionsType,
 )
+from unifi_api.graphql.types.network.matter import (
+    MatterNode as NetworkMatterNodeType,
+)
+from unifi_api.graphql.types.network.matter import (
+    ThreadNetwork as NetworkThreadNetworkType,
+)
 from unifi_api.graphql.types.network.mdns import MdnsSettings as NetworkMdnsSettingsType
 from unifi_api.graphql.types.network.nat import (
     NatRule as NetworkNatRuleType,
@@ -246,6 +252,9 @@ from unifi_api.graphql.types.network.vpn import (
 from unifi_api.graphql.types.network.wlan import (
     Wlan as NetworkWlanType,
 )
+from unifi_api.graphql.types.protect.ai import AiDeviceList as ProtectAiDeviceListType
+from unifi_api.graphql.types.protect.ai import AiPolicyList as ProtectAiPolicyListType
+from unifi_api.graphql.types.protect.ai import AiSettings as ProtectAiSettingsType
 from unifi_api.graphql.types.protect.alarms import (
     AlarmCatalog as ProtectAlarmCatalogType,
 )
@@ -643,6 +652,12 @@ def build_type_registry() -> TypeRegistry:
         "detail",
     )
 
+    # network/matter (Network 11+ read-only)
+    reg.register_type("network", "thread-networks", NetworkThreadNetworkType)
+    reg.register_type("network", "matter/nodes", NetworkMatterNodeType)
+    reg.register_tool_type("unifi_list_thread_networks", NetworkThreadNetworkType, "list")
+    reg.register_tool_type("unifi_list_matter_nodes", NetworkMatterNodeType, "list")
+
     # protect/cameras
     reg.register_type("protect", "cameras", ProtectCameraType)
     reg.register_type("protect", "cameras/{id}", ProtectCameraType)
@@ -763,6 +778,9 @@ def build_type_registry() -> TypeRegistry:
         ProtectViewerListType,
         "detail",
     )
+    reg.register_tool_type("protect_list_ai_devices", ProtectAiDeviceListType, "detail")
+    reg.register_tool_type("protect_get_ai_settings", ProtectAiSettingsType, "detail")
+    reg.register_tool_type("protect_list_ai_policies", ProtectAiPolicyListType, "detail")
 
     # access/doors
     reg.register_type("access", "doors", AccessDoorType)

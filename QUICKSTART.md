@@ -106,9 +106,9 @@ uvx unifi-drive-mcp@latest
 In Claude Code, `/plugin install unifi-drive@unifi-plugins` installs it with
 guided setup. The container image is `ghcr.io/sirkirby/unifi-drive-mcp:latest`.
 
-It has 22 domain tools: eighteen reads, and four writes that preview before they
-change anything: SMB, NFS and Time Machine on or off, and NFS client access to
-shared drives. Turning SMB off also turns Time Machine off, because Time Machine
+It has 23 domain tools: eighteen reads, and five writes that preview before they
+change anything: SMB, NFS and Time Machine on or off, NFS client access to
+shared drives, and new shared drives. Turning SMB off also turns Time Machine off, because Time Machine
 runs over SMB. Stdio is the default; HTTP is opt-in and listens on port 3004.
 See the [Drive README](apps/drive/README.md).
 

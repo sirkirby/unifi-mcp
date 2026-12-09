@@ -1,7 +1,8 @@
 """Closed inventory/detail arguments for account-scoped API reads."""
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import UniFiValidationError
 
 
@@ -17,7 +18,7 @@ def checked(check, *args, message: str):
         raise ValueError(message) from None
 
 
-class SiteManagerEmptyInput(BaseModel):
+class SiteManagerEmptyInput(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 

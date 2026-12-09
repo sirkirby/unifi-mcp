@@ -54,7 +54,7 @@ def _resolve_granularity(granularity: str) -> str:
     """
     if granularity not in VALID_GRANULARITIES:
         raise ValueError(
-            f"Invalid granularity '{granularity}'. Must be one of: {', '.join(sorted(VALID_GRANULARITIES))}"
+            f"granularity is not a supported granularity. Must be one of: {', '.join(sorted(VALID_GRANULARITIES))}"
         )
     return granularity
 
@@ -388,6 +388,18 @@ class StatsManager:
         rows = await self._series_site_rows(
             schema, start_ms, end_ms, device_mac=device_mac, client_mac=client_mac, projection=projection
         )
+        if stats_series.needs_recent_detail(start_ms, end_ms, granularity):
+            # Over a week the engine answers in UTC-aligned 8-hour blocks; its hourly
+            # points for the last week put each hour on the right local day.
+            recent = await self._series_site_rows(
+                schema,
+                end_ms - stats_series.WEEK_MS,
+                end_ms,
+                device_mac=device_mac,
+                client_mac=client_mac,
+                projection=projection,
+            )
+            rows = stats_series.refine_rows(rows, recent)
         tz = await self._site_timezone() if rows and granularity in ("daily", "monthly") else timezone.utc
         return stats_series.legacy_rows(
             rows, fields, start_ms=start_ms, end_ms=end_ms, granularity=granularity, nested=nested, tz=tz
@@ -942,8 +954,10 @@ class StatsManager:
             raise ConnectionError("Not connected to controller")
 
         try:
-            await self._connection.refresh_handler("dpi_apps")
-            await self._connection.refresh_handler("dpi_groups")
+            if await self._connection.refresh_handler("dpi_apps") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /rest/dpiapp")
+            if await self._connection.refresh_handler("dpi_groups") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /rest/dpigroup")
 
             dpi_apps: List[DPIRestrictionApp] = list(self._connection.controller.dpi_apps.values())
             dpi_groups: List[DPIRestrictionGroup] = list(self._connection.controller.dpi_groups.values())

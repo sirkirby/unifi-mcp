@@ -24,8 +24,9 @@ import re
 from datetime import date
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import looks_like_mac, normalize_mac, normalize_mac_list
 
 # ---------------------------------------------------------------------------
@@ -33,7 +34,7 @@ from unifi_core.mac import looks_like_mac, normalize_mac, normalize_mac_list
 # ---------------------------------------------------------------------------
 
 
-class ContentFilter(BaseModel):
+class ContentFilter(CoreModel):
     """Canonical content filter profile model (read + mutable update fields)."""
 
     # --- read-only ---
