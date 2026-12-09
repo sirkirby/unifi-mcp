@@ -22,6 +22,7 @@ from starlette.middleware.cors import CORSMiddleware
 from strawberry.fastapi import GraphQLRouter
 from strawberry.http import GraphQLHTTPResponse
 from strawberry.types import ExecutionResult
+from unifi_core.core_model import value_free_errors
 from unifi_core.operation_gate import BUSY_RETRY_AFTER_SECONDS, ControllerBusyError, GateSettings
 
 from unifi_api._version import __version__ as _api_version
@@ -326,7 +327,8 @@ async def _request_validation_error(request: Request, exc: RequestValidationErro
     """FastAPI's 422 body without the rejected input it would otherwise echo.
 
     Keeps each error's type, location and message, the parts that say what
-    to fix, and drops ``input``, ``ctx`` and ``url``.
+    to fix, and drops ``input``, ``ctx`` and ``url``; a message that would
+    quote the input is restated from the schema side.
     """
     if request.url.path.startswith(("/v1/sitemanager/", "/admin/sitemanager")):
         return JSONResponse(
@@ -342,7 +344,7 @@ async def _request_validation_error(request: Request, exc: RequestValidationErro
                 }
             },
         )
-    detail = [{key: error[key] for key in ("type", "loc", "msg") if key in error} for error in exc.errors()]
+    detail = value_free_errors(exc.errors())
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(detail)})
 
 

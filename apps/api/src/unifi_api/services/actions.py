@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from unifi_core.confirmation import create_preview, delete_preview, preview_response
+from unifi_core.core_model import describe_validation_failure
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.policy import PolicyGateChecker, resolve_read_only
 from unifi_core.policy_gate import RISK_ERASES_DATA
@@ -273,11 +274,7 @@ def _value_free_validation_error(tool_name: str, error: ValidationError) -> Valu
     own text into ``msg`` as ``Value error, ...`` — which is why the audit
     sink's scrub stays behind this as a barrier.
     """
-    details = error.errors(include_url=False, include_input=False, include_context=False)
-    fields = "; ".join(
-        f"{'.'.join(str(part) for part in detail['loc']) or '<root>'}: {detail['msg']}" for detail in details
-    )
-    return ValueError(f"Invalid action arguments for '{tool_name}': {fields}")
+    return ValueError(f"Invalid action arguments for '{tool_name}': {describe_validation_failure(error)}")
 
 
 async def _manager_for(

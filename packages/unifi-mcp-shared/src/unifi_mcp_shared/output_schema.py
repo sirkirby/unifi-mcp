@@ -5,10 +5,11 @@ from __future__ import annotations
 import inspect
 from typing import Any, Callable
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+from unifi_core.core_model import CoreModel
 
 
-class UniFiToolResponse(BaseModel):
+class UniFiToolResponse(CoreModel):
     """Structured view of the existing UniFi MCP tool response contract."""
 
     model_config = ConfigDict(extra="allow")

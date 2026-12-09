@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, model_validator
+from pydantic import model_validator
+from unifi_core.core_model import CoreModel
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -26,7 +27,7 @@ from unifi_api.services.controllers import (
 router = APIRouter()
 
 
-class ControllerIn(BaseModel):
+class ControllerIn(CoreModel):
     name: str
     base_url: str
     username: str = ""
@@ -42,7 +43,7 @@ class ControllerIn(BaseModel):
         return self
 
 
-class ControllerPatch(BaseModel):
+class ControllerPatch(CoreModel):
     name: str | None = None
     base_url: str | None = None
     product_kinds: list[Literal["network", "protect", "access", "innerspace", "drive"]] | None = None
@@ -53,7 +54,7 @@ class ControllerPatch(BaseModel):
     api_token: str | None = None
 
 
-class ControllerOut(BaseModel):
+class ControllerOut(CoreModel):
     id: str
     name: str
     base_url: str
