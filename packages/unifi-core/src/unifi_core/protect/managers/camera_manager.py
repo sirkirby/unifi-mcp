@@ -9,12 +9,14 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from uiprotect.data.types import IRLEDMode, PublicHdrMode, RecordingMode
+from uiprotect.exceptions import NotAuthorized
 
-from unifi_core.exceptions import UniFiNotFoundError
-from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
+from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiPermissionError
+from unifi_core.protect.managers.connection_manager import ProtectConnectionManager, protect_api_key_remediation
 from unifi_core.protect.models.cameras import normalize_hdr_mode, to_controller_update
 
 logger = logging.getLogger(__name__)
@@ -190,16 +192,104 @@ class CameraManager:
 
         return detail
 
-    async def get_snapshot(self, camera_id: str, width: Optional[int] = None, height: Optional[int] = None) -> bytes:
+    async def get_snapshot(
+        self,
+        camera_id: str,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        dt: Optional[datetime] = None,
+        high_quality: Optional[bool] = None,
+    ) -> bytes:
         """Fetch a JPEG snapshot from the camera.
+
+        By default (``dt`` and ``high_quality`` both None) this is the private
+        live endpoint, as before. The controller decides the resolution and
+        may ignore ``width`` and ``height``.
+
+        With ``dt`` set, uiprotect reads the frame nearest that time from the
+        recording instead of the live view (approximate, +/- a few seconds).
+        A naive ``dt`` is read as UTC: uiprotect would read it as the server's
+        local time. Recorded frames come back at full size and the NVR ignores
+        ``width`` and ``height``. They need the media-read permission:
+        uiprotect refuses up front with ``NotAuthorized`` when the bootstrap
+        says the account lacks it, and returns None when the NVR refuses or
+        has no recording at that time. ``high_quality`` does not apply.
+
+        With ``high_quality`` set (True or False) and no ``dt``, the live
+        snapshot comes from the public Integration API, which needs an API
+        key; True asks for the camera's full-HD frame. There is no fallback to
+        the private endpoint: a refused call raises ``UniFiPermissionError``,
+        and an empty result or any other failure raises
+        ``UniFiOperationError``. Messages name the likely cause and only the
+        exception class, never NVR text.
 
         Returns raw JPEG bytes. The tool layer handles base64 encoding.
         """
         camera = self._get_camera(camera_id)
+        if dt is not None:
+            return await self._get_recorded_snapshot(camera, camera_id, width, height, dt)
+
+        if high_quality is not None:
+            self._cm.require_public_api_key("fetch a public API snapshot")
+            return await self._get_public_api_snapshot(camera, camera_id, high_quality)
+
         snapshot = await camera.get_snapshot(width=width, height=height)
         if snapshot is None:
             raise RuntimeError(f"Failed to get snapshot from camera {camera_id}: camera returned None")
         return snapshot
+
+    async def _get_recorded_snapshot(
+        self, camera, camera_id: str, width: Optional[int], height: Optional[int], dt: datetime
+    ) -> bytes:
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        try:
+            snapshot = await camera.get_snapshot(width=width, height=height, dt=dt)
+        except NotAuthorized as exc:
+            raise UniFiPermissionError(
+                f"Reading a historical snapshot from camera {camera_id} requires the media-read "
+                "(READ_MEDIA) permission on that camera; the Protect account lacks it."
+            ) from exc
+        if snapshot is None:
+            raise RuntimeError(
+                f"Failed to get historical snapshot from camera {camera_id} at {dt.isoformat()}: "
+                "the NVR returned no image. There may be no recording at that time, or the "
+                "Protect account may lack the media-read (READ_MEDIA) permission."
+            )
+        return snapshot
+
+    async def _get_public_api_snapshot(self, camera, camera_id: str, high_quality: bool) -> bytes:
+        """Fetch a live snapshot via the public API, raising a specific error on failure.
+
+        uiprotect sends this request with ``raise_exception=False``, so a
+        rejected key (401/403) comes back as None, the same as a camera that
+        cannot serve the requested quality. Only the exception class is
+        reported: its text can carry NVR detail.
+        """
+        remediation = protect_api_key_remediation(getattr(self._cm, "tls_env_prefix", None))
+        try:
+            snapshot = await camera.get_public_api_snapshot(high_quality=high_quality)
+        except NotAuthorized as exc:
+            raise UniFiPermissionError(
+                f"The Protect public API refused the snapshot request for camera {camera_id} "
+                f"(NotAuthorized). {remediation}"
+            ) from exc
+        except Exception as exc:
+            raise UniFiOperationError(
+                f"Public API snapshot for camera {camera_id} failed ({type(exc).__name__})."
+            ) from exc
+        if snapshot:
+            return snapshot
+        if high_quality and not getattr(camera.feature_flags, "support_full_hd_snapshot", False):
+            raise UniFiOperationError(
+                f"Public API snapshot for camera {camera_id} returned no image. The camera does not "
+                "report full-HD snapshot support; use high_quality=false, or omit high_quality for "
+                "the default live snapshot."
+            )
+        raise UniFiOperationError(
+            f"Public API snapshot for camera {camera_id} returned no image. The most likely cause is "
+            f"a rejected or invalid API key (the public API answers those with no image). {remediation}"
+        )
 
     async def get_camera_streams(self, camera_id: str) -> Dict[str, Any]:
         """Extract RTSP/RTSPS stream information from camera channels.
