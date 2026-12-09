@@ -244,7 +244,7 @@ class VpnServer(CoreModel):
 # ---------------------------------------------------------------------------
 
 
-class VpnServerSession(BaseModel):
+class VpnServerSession(CoreModel):
     """Public view of an active remote-user VPN session."""
 
     user: Optional[str] = Field(
