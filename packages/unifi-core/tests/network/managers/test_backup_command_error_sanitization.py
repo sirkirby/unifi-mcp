@@ -10,8 +10,17 @@ import logging
 
 import pytest
 from aiounifi.errors import Forbidden, RequestError, ServiceUnavailable
-from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.connection_failure import ControllerAuthFailed
+from unifi_core.exceptions import UniFiAuthError
+from unifi_core.network.managers.connection_manager import (
+    SANITIZED_CORE_ERRORS,
+    ConnectionManager,
+    SettingsControllerRejection,
+)
 from unifi_core.network.managers.system_manager import SystemManager
+from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout
+from unifi_core.request_budget import RequestBudgetSpent
+from unifi_core.tls import CertificateVerificationError
 
 HOST = "controller-host-sentinel.example"
 URL = f"https://{HOST}:443/proxy/network/api/s/default/cmd/backup"
@@ -101,4 +110,56 @@ async def test_a_failed_backup_command_keeps_controller_detail_out(caplog, call,
         assert leaked not in message
         assert leaked not in caplog.text
     assert all(record.exc_info is None for record in caplog.records if record.name == "unifi-network-mcp")
+    await manager._connection.cleanup()
+
+
+@pytest.mark.parametrize("call", sorted(_CALLS))
+@pytest.mark.parametrize("request_sent", [True, False], ids=["sent", "not_sent"])
+async def test_a_backup_command_cut_off_by_its_write_budget_keeps_the_timeout(call, request_sent):
+    """The timeout's fixed text and ``request_sent`` decide what the caller reports.
+
+    Converted to a ``RequestError`` it would lose both: the API action route
+    would no longer report ``mutation_applied``, and a caller would lose the
+    read-back-before-retrying guidance.
+    """
+    timeout = WriteRequestTimeout("Write request ran past its hold budget.", request_sent=request_sent)
+    manager = _system_manager(timeout)
+
+    with pytest.raises(WriteRequestTimeout) as excinfo:
+        await _CALLS[call](manager)
+
+    assert excinfo.value is timeout
+    assert excinfo.value.request_sent is request_sent
+    await manager._connection.cleanup()
+
+
+def _sanitized_core_errors() -> dict[str, BaseException]:
+    errors = {
+        "write_request_timeout": WriteRequestTimeout("fixed", request_sent=False),
+        "certificate": CertificateVerificationError("fixed"),
+        "settings_rejection": SettingsControllerRejection("api.err.Invalid"),
+        "auth_failed": ControllerAuthFailed("fixed"),
+        "auth": UniFiAuthError("fixed"),
+        "budget_spent": RequestBudgetSpent("fixed"),
+        "busy": ControllerBusyError("fixed", reason="write_held", retry_after=5),
+    }
+    # Every class the connection manager names is exercised here.
+    assert all(any(isinstance(error, cls) for error in errors.values()) for cls in SANITIZED_CORE_ERRORS)
+    return errors
+
+
+@pytest.mark.parametrize("call", sorted(_CALLS))
+@pytest.mark.parametrize("case", sorted(_sanitized_core_errors()))
+async def test_an_already_sanitized_core_error_passes_through_unchanged(call, case):
+    error = _sanitized_core_errors()[case]
+    manager = _system_manager(RuntimeError("unused"))
+
+    async def request(_api_request):
+        raise error
+
+    manager._connection.request = request
+    with pytest.raises(type(error)) as excinfo:
+        await _CALLS[call](manager)
+
+    assert excinfo.value is error
     await manager._connection.cleanup()

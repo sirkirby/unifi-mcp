@@ -12,6 +12,7 @@ from aiounifi.models.site import Site  # Import Site model
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
 from unifi_core.network.managers.connection_manager import (
+    SANITIZED_CORE_ERRORS,
     ConnectionManager,
     SettingsControllerRejection,
     sanitized_controller_error,
@@ -210,6 +211,10 @@ class SystemManager:
                 return response
             logger.error("Unexpected backup response: %s", type(response).__name__)
             return None
+        except SANITIZED_CORE_ERRORS:
+            # Already fixed text; the class and its attributes (a cut-off write's
+            # ``request_sent``) are what the caller acts on.
+            raise
         except Exception as e:
             raise _backup_failure("creating a backup", e) from None
 
@@ -272,6 +277,10 @@ class SystemManager:
             if isinstance(response, dict):
                 return response.get("data", [])
             return []
+        except SANITIZED_CORE_ERRORS:
+            # Already fixed text; the class and its attributes (a cut-off write's
+            # ``request_sent``) are what the caller acts on.
+            raise
         except Exception as e:
             raise _backup_failure("listing backups", e) from None
 
@@ -293,6 +302,10 @@ class SystemManager:
             await self._connection.request(api_request)
             logger.info("Backup '%s' deleted successfully.", filename)
             return True
+        except SANITIZED_CORE_ERRORS:
+            # Already fixed text; the class and its attributes (a cut-off write's
+            # ``request_sent``) are what the caller acts on.
+            raise
         except Exception as e:
             raise _backup_failure(f"deleting backup '{filename}'", e) from None
 
