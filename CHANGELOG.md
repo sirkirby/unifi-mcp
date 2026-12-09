@@ -11,6 +11,12 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-09 — unifi-network 1.19.1, unifi-protect 1.10.1, unifi-access 1.6.1
+
+- Network: the skill explains the new safety rules. Deleting a backup and forgetting a client need the destructive switch (`UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE` or `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE`). Changes that can cut a device off always need their own preview first, even in bypass mode, and can't run in a batch. The skill also lists the changes the server refuses outright, such as disabling the gateway or blocking your own access.
+- Protect: the skill explains that turning off face recognition, plate recognition or object indexing needs `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE`, and that `protect_delete_recording` deletes nothing.
+- Access: the skill explains which device settings `access_update_device_config` refuses to change.
+
 ## 2026-12-09 — unifi-network 1.19.0, unifi-protect 1.10.0, unifi-access 1.6.0, unifi-innerspace 1.0.2, unifi-drive 1.2.1
 
 - Pins `unifi-network-mcp` [0.55.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.55.0), `unifi-protect-mcp` [0.17.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.0), `unifi-access-mcp` [0.11.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.11.0), `unifi-innerspace-mcp` [0.2.2](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.2) and `unifi-drive-mcp` [0.3.1](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.3.1).

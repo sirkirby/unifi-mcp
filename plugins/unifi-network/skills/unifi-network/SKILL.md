@@ -71,6 +71,13 @@ If a mutation fails with a permission error, tell the user the env var to set: `
 
 Always preview first and show the user before confirming.
 
+**Risk classes** — `unifi_tool_index` shows each write tool's `risk`:
+- **Erases data** (`unifi_delete_backup`, `unifi_forget_client`): off by default. Each needs its usual gate *and* the destructive gate, `UNIFI_POLICY_NETWORK_<CATEGORY>_DESTRUCTIVE=true` (`SYSTEM` for backups, `CLIENTS` for forgetting a client) or `UNIFI_POLICY_NETWORK_DESTRUCTIVE=true`. A `DELETE` variable never opens it. The tool's `destructive_gate` field names the variables.
+- **Can cut a device off** (device IP settings, network update/delete, radios, PDU outlets, switch port profiles, port aggregation and mirroring, port profile update/delete): every confirmed call needs the `preview_token` from that tool's own preview, even in bypass mode, and `unifi_batch` refuses them. Show the user the preview's `reachability` block (affected devices, ports, clients and whether it touches the path this server uses) before confirming.
+- `unifi_update_autobackup_settings` refuses a retention change that would prune existing backups unless the `SYSTEM` destructive gate is open.
+
+Some changes are refused outright in both preview and confirm: disabling a gateway or another device's uplink parent, firewall or ACL rules that would block the controller or this server, blocking the operator's own client, disabling the VPN the operator connects through, and routes that shadow a local network. Explain the refusal to the user; don't look for another way to make the same change.
+
 ## Response Format
 
 All tools return: `{"success": true, "data": ...}`, `{"success": false, "error": "..."}`, or `{"success": true, "requires_confirmation": true, "preview": ...}`. Always check `success` first. Network/WLAN and VPN-state writes are read back after execution and also report `mutation_applied`, `partial_success`, `persisted_fields`, `unchanged_fields`, `dropped_fields`, `coerced_fields`, and actual post-write details. Already-satisfied no-op fields appear in `unchanged_fields` and do not make a failed write partially successful. A failed confirmed write is not necessarily a rollback; inspect those fields before retrying or compensating. A call refused because the controller is busy returns `success: false` and, for a confirmed write, `mutation_applied: false`: nothing was sent, so retry it after a short wait.
