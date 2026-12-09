@@ -8,6 +8,8 @@ from importlib.resources import files
 from typing import Any
 
 from unifi_core.auth import AuthMethod
+from unifi_core.policy import PolicyGateChecker
+from unifi_core.policy_gate import FORCED_PREVIEW_RISKS, RISK_CLASSES, RISK_ERASES_DATA, RISK_NONE
 
 CATALOG_RESOURCE = "action_catalog.json"
 SUPPORTED_SCHEMA_VERSION = 1
@@ -37,10 +39,26 @@ class ToolEntry:
     auth_method: str = "local_only"
     connection_kind: str = "controller"
     input_schema: dict[str, Any] = field(default_factory=lambda: {"type": "object"})
+    # The MCP tool's risk class (``erases_data``, ``reachability`` or ``none``)
+    # and the variables that open its destructive gate, most specific first.
+    risk: str = RISK_NONE
+    destructive_gate: tuple[str, ...] = ()
+    destructive_gate_key: str | None = None
 
     @property
     def manager_attr(self) -> str:
         return self.manager
+
+    @property
+    def forced_preview(self) -> bool:
+        """Whether a confirmed call must redeem a token from this action's own preview."""
+        return self.risk in FORCED_PREVIEW_RISKS
+
+    def destructive_gate_checker(self) -> PolicyGateChecker:
+        """Core's gate checker, resolving this action's category to the gate's config key."""
+        if self.destructive_gate_key is None:
+            raise ValueError(f"action {self.name!r} has no destructive gate")
+        return PolicyGateChecker(self.product, {self.category: self.destructive_gate_key})
 
     @property
     def manager_method(self) -> str:
@@ -151,6 +169,7 @@ def _parse_catalog(raw: str) -> dict[str, ToolEntry]:
         if product == "drive" and auth_method != "local_only":
             raise CatalogLoadError(f"actions[{index}] must be a session Drive operation")
         manager_method = _require_string(action, "manager_method", index)
+        risk, destructive_gate, destructive_gate_key = _risk_fields(action, index, product, category, permission_action)
         input_schema = action.get("input_schema")
         if not isinstance(input_schema, dict):
             raise CatalogLoadError(f"actions[{index}].input_schema must be an object")
@@ -171,5 +190,39 @@ def _parse_catalog(raw: str) -> dict[str, ToolEntry]:
             manager=manager_attr,
             method=manager_method,
             input_schema=input_schema,
+            risk=risk,
+            destructive_gate=destructive_gate,
+            destructive_gate_key=destructive_gate_key,
         )
     return parsed
+
+
+_GATE_SUFFIX = "_DESTRUCTIVE"
+
+
+def _risk_fields(
+    action: dict[str, Any], index: int, product: str, category: str, permission_action: str
+) -> tuple[str, tuple[str, ...], str | None]:
+    """Validate an action's risk class and destructive gate; an unclassified write refuses the catalog."""
+    risk = action.get("risk")
+    gate = action.get("destructive_gate")
+    if permission_action not in MUTATION_ACTIONS:
+        if risk is not None or gate is not None:
+            raise CatalogLoadError(f"actions[{index}] is a read and cannot declare a risk class")
+        return RISK_NONE, (), None
+    if risk not in RISK_CLASSES:
+        raise CatalogLoadError(f"actions[{index}].risk must be one of {sorted(RISK_CLASSES)}")
+    if gate is None:
+        if risk == RISK_ERASES_DATA:
+            raise CatalogLoadError(f"actions[{index}] erases data but names no destructive_gate")
+        return risk, (), None
+    if not isinstance(gate, list) or not gate or not all(isinstance(name, str) for name in gate):
+        raise CatalogLoadError(f"actions[{index}].destructive_gate must be a non-empty string array")
+    # The gate is enforced through core's checker, so its variables must be the
+    # ones core derives for this product and category; anything else refuses.
+    prefix = f"UNIFI_POLICY_{product.upper()}_"
+    first = gate[0]
+    key = first[len(prefix) : -len(_GATE_SUFFIX)] if first.startswith(prefix) and first.endswith(_GATE_SUFFIX) else ""
+    if not key or PolicyGateChecker(product, {category: key}).destructive_env_var_names(category) != gate:
+        raise CatalogLoadError(f"actions[{index}].destructive_gate does not match core's gate variables")
+    return risk, tuple(gate), key

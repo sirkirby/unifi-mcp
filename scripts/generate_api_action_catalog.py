@@ -26,6 +26,9 @@ SCHEMA_VERSION = 1
 GENERATED_BY = "scripts/generate_api_action_catalog.py"
 DEFAULT_OUTPUT = Path("apps/api/src/unifi_api/action_catalog.json")
 MUTATION_ACTIONS = frozenset({"create", "update", "delete"})
+# Kept local for the same reason as META_TOOL_SUFFIXES; a contract test keeps
+# it equal to unifi_core.policy_gate.RISK_CLASSES.
+RISK_CLASSES = frozenset({"erases_data", "reachability", "none"})
 # Kept local so the drift checker remains runnable after the standalone API
 # test target removes MCP packages from the workspace environment. A contract
 # test keeps this tuple synchronized with unifi_mcp_shared.meta_tools.
@@ -256,6 +259,33 @@ def _api_input_schema(tool: dict[str, Any], *, product: str, name: str, path: Pa
     return schema
 
 
+def _risk_fields(tool: dict[str, Any], *, product: str, name: str, path: Path, mutation: bool) -> dict[str, Any]:
+    """The manifest's risk class and destructive gate, which the API enforces as the MCP server does.
+
+    Every write carries ``risk``; a write that erases data, or whose inputs
+    need the destructive gate, also carries ``destructive_gate``: the variables
+    that open it, most specific first. Reads carry neither.
+    """
+    risk = tool.get("risk")
+    gate = tool.get("destructive_gate")
+    if not mutation:
+        if risk not in (None, "none") or gate:
+            raise CatalogGenerationError(f"{product}:{name} in {path}: a read tool cannot declare a risk class")
+        return {}
+    if risk not in RISK_CLASSES:
+        raise CatalogGenerationError(
+            f"{product}:{name} in {path}: write tool risk must be one of {sorted(RISK_CLASSES)}, got {risk!r}"
+        )
+    fields: dict[str, Any] = {"risk": risk}
+    if gate is not None:
+        if not isinstance(gate, list) or not gate or not all(isinstance(item, str) and item for item in gate):
+            raise CatalogGenerationError(f"{product}:{name} in {path}: destructive_gate must be a string array")
+        fields["destructive_gate"] = list(gate)
+    elif risk == "erases_data":
+        raise CatalogGenerationError(f"{product}:{name} in {path}: an erases_data tool must name its destructive_gate")
+    return fields
+
+
 def render_catalog(
     repo_root: Path,
     *,
@@ -417,19 +447,19 @@ def render_catalog(
         if not isinstance(category, str) or not category:
             module = path.stem
             category = module
-        actions.append(
-            {
-                "name": name,
-                "product": product,
-                "category": category,
-                "permission_action": permission_action,
-                "read_only_hint": read_only_hint,
-                "auth_method": tool.get("auth_method", "local_only"),
-                "manager_attr": manager_attr,
-                "manager_method": manager_method,
-                "input_schema": _api_input_schema(tool, product=product, name=name, path=path),
-            }
-        )
+        action: dict[str, Any] = {
+            "name": name,
+            "product": product,
+            "category": category,
+            "permission_action": permission_action,
+            "read_only_hint": read_only_hint,
+            "auth_method": tool.get("auth_method", "local_only"),
+            "manager_attr": manager_attr,
+            "manager_method": manager_method,
+            "input_schema": _api_input_schema(tool, product=product, name=name, path=path),
+        }
+        action.update(_risk_fields(tool, product=product, name=name, path=path, mutation=not read_only_hint))
+        actions.append(action)
 
         if product == "sitemanager":
             actions[-1]["connection_kind"] = "sitemanager_account"
