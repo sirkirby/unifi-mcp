@@ -3084,7 +3084,7 @@
             "type": "string"
           },
           "height": {
-            "description": "Resize the snapshot to this height in pixels. Aspect ratio is preserved if only width or height is set.",
+            "description": "Requested height in pixels. The controller may ignore it and return its own resolution; not applied when the snapshot comes from the public API.",
             "type": "integer"
           },
           "include_image": {
@@ -3096,7 +3096,7 @@
             "type": "string"
           },
           "width": {
-            "description": "Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set.",
+            "description": "Requested width in pixels. The controller may ignore it and return its own resolution; not applied when the snapshot comes from the public API.",
             "type": "integer"
           }
         },

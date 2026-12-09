@@ -201,6 +201,12 @@ class CameraManager:
     ) -> bytes:
         """Fetch a JPEG snapshot from the camera.
 
+        The controller decides the resolution and may ignore ``width`` and
+        ``height``: the private live endpoint can return a small fixed size.
+        So when a public API key is configured, a live snapshot comes from the
+        Integration API at the camera's full quality; if that fails or returns
+        nothing, it falls back to the private endpoint.
+
         With ``dt`` set, uiprotect reads the frame nearest that time from the
         recording instead of the live view (approximate, +/- a few seconds).
         That needs the media-read permission: uiprotect refuses up front with
@@ -211,6 +217,10 @@ class CameraManager:
         """
         camera = self._get_camera(camera_id)
         if dt is None:
+            if self._cm.has_api_key:
+                snapshot = await self._get_public_api_snapshot(camera, camera_id)
+                if snapshot:
+                    return snapshot
             snapshot = await camera.get_snapshot(width=width, height=height)
             if snapshot is None:
                 raise RuntimeError(f"Failed to get snapshot from camera {camera_id}: camera returned None")
@@ -229,6 +239,25 @@ class CameraManager:
                 "the NVR returned no image. There may be no recording at that time, or the "
                 "Protect account may lack the media-read (READ_MEDIA) permission."
             )
+        return snapshot
+
+    async def _get_public_api_snapshot(self, camera, camera_id: str) -> Optional[bytes]:
+        """Fetch a full-quality live snapshot via the public API, or None on any failure."""
+        try:
+            snapshot = await camera.get_public_api_snapshot(high_quality=True)
+        except Exception as exc:
+            logger.warning(
+                "Public API snapshot failed for camera %s; falling back to the private endpoint: %s",
+                camera_id,
+                exc,
+            )
+            return None
+        if not snapshot:
+            logger.warning(
+                "Public API snapshot for camera %s returned no image; falling back to the private endpoint",
+                camera_id,
+            )
+            return None
         return snapshot
 
     async def get_camera_streams(self, camera_id: str) -> Dict[str, Any]:

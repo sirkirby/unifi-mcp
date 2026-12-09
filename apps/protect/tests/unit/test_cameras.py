@@ -169,6 +169,9 @@ def _make_camera(**overrides):
 
     # Async methods
     cam.get_snapshot = AsyncMock(return_value=overrides.get("snapshot_bytes", b"\xff\xd8\xff\xe0JPEG"))
+    cam.get_public_api_snapshot = AsyncMock(
+        return_value=overrides.get("public_snapshot_bytes", b"\xff\xd8\xff\xe0FULLHD")
+    )
     cam.get_rtsps_streams = AsyncMock(return_value=overrides.get("rtsps_streams", None))
     cam.get_ptz_presets = AsyncMock(return_value=overrides.get("ptz_presets", []))
     cam.set_ir_led_model = AsyncMock()
@@ -206,6 +209,7 @@ def mock_cm():
     """Create a mock ProtectConnectionManager with a mocked client.bootstrap."""
     cm = MagicMock()
     cm.host = "192.0.2.1"
+    cm.has_api_key = False
     cm.validate_public_id_portability = AsyncMock()
     cam = _make_camera()
     cm.client.bootstrap = _make_bootstrap(cameras={"cam-001": cam})
@@ -218,6 +222,7 @@ def mock_cm_multiple_cameras():
     """CM with multiple cameras."""
     cm = MagicMock()
     cm.host = "192.0.2.1"
+    cm.has_api_key = False
     cm.validate_public_id_portability = AsyncMock()
     cam1 = _make_camera(id="cam-001", name="Front Door")
     cam2 = _make_camera(id="cam-002", name="Back Yard", is_recording=False, recording_mode=_FakeRecordingMode.NEVER)
@@ -365,6 +370,71 @@ class TestCameraManagerGetSnapshot:
         cam = mock_cm.client.bootstrap.cameras["cam-001"]
         await mgr.get_snapshot("cam-001")
         cam.get_snapshot.assert_awaited_once_with(width=None, height=None)
+
+    @pytest.mark.asyncio
+    async def test_no_key_skips_public_api(self, mock_cm):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        mgr = CameraManager(mock_cm)
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        result = await mgr.get_snapshot("cam-001", width=640)
+        assert result == b"\xff\xd8\xff\xe0JPEG"
+        cam.get_public_api_snapshot.assert_not_awaited()
+        cam.get_snapshot.assert_awaited_once_with(width=640, height=None)
+
+    @pytest.mark.asyncio
+    async def test_key_uses_public_api_high_quality(self, mock_cm):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        mock_cm.has_api_key = True
+        mgr = CameraManager(mock_cm)
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        result = await mgr.get_snapshot("cam-001", width=640, height=480)
+        assert result == b"\xff\xd8\xff\xe0FULLHD"
+        cam.get_public_api_snapshot.assert_awaited_once_with(high_quality=True)
+        cam.get_snapshot.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_public_api_error_falls_back_to_private(self, mock_cm, caplog):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        mock_cm.has_api_key = True
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        cam.get_public_api_snapshot = AsyncMock(side_effect=RuntimeError("public API down"))
+        mgr = CameraManager(mock_cm)
+        with caplog.at_level("WARNING"):
+            result = await mgr.get_snapshot("cam-001", width=640, height=480)
+        assert result == b"\xff\xd8\xff\xe0JPEG"
+        cam.get_snapshot.assert_awaited_once_with(width=640, height=480)
+        assert "falling back" in caplog.text
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("empty", [None, b""])
+    async def test_public_api_empty_falls_back_to_private(self, mock_cm, empty, caplog):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        mock_cm.has_api_key = True
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        cam.get_public_api_snapshot = AsyncMock(return_value=empty)
+        mgr = CameraManager(mock_cm)
+        with caplog.at_level("WARNING"):
+            result = await mgr.get_snapshot("cam-001")
+        assert result == b"\xff\xd8\xff\xe0JPEG"
+        cam.get_snapshot.assert_awaited_once_with(width=None, height=None)
+        assert "falling back" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_dt_with_key_uses_recording_path(self, mock_cm):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        mock_cm.has_api_key = True
+        mgr = CameraManager(mock_cm)
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        dt = datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)
+        result = await mgr.get_snapshot("cam-001", dt=dt)
+        assert result == b"\xff\xd8\xff\xe0JPEG"
+        cam.get_public_api_snapshot.assert_not_awaited()
+        cam.get_snapshot.assert_awaited_once_with(width=None, height=None, dt=dt)
 
     @pytest.mark.asyncio
     async def test_dt_passed_to_uiprotect(self, mock_cm):

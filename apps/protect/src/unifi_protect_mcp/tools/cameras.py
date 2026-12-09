@@ -124,7 +124,10 @@ async def protect_list_camera_detection_areas(
     description=(
         "Fetches a JPEG snapshot from a camera. When include_image is True, "
         "returns the image as a base64-encoded string. When False (default), "
-        "returns a reference URL. Optionally specify width and height to resize. "
+        "returns a reference URL. The controller decides the resolution and may "
+        "ignore width and height. With a Protect API key configured, a live "
+        "snapshot comes from the public API at the camera's full quality; "
+        "without one, the live image can be small. "
         "Pass timestamp (ISO 8601) to fetch a historical frame from the camera's "
         "recording instead of the live view; it needs include_image=True, the time "
         "is approximate (+/- a few seconds), and the Protect account needs the "
@@ -143,13 +146,19 @@ async def protect_get_snapshot(
     width: Annotated[
         Optional[int],
         Field(
-            description="Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set."
+            description=(
+                "Requested width in pixels. The controller may ignore it and return its own "
+                "resolution; not applied when the snapshot comes from the public API."
+            )
         ),
     ] = None,
     height: Annotated[
         Optional[int],
         Field(
-            description="Resize the snapshot to this height in pixels. Aspect ratio is preserved if only width or height is set."
+            description=(
+                "Requested height in pixels. The controller may ignore it and return its own "
+                "resolution; not applied when the snapshot comes from the public API."
+            )
         ),
     ] = None,
     timestamp: Annotated[
