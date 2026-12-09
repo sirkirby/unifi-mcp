@@ -3084,15 +3084,23 @@
             "type": "string"
           },
           "height": {
-            "description": "Resize the snapshot to this height in pixels. Aspect ratio is preserved if only width or height is set.",
+            "description": "Requested height in pixels for a live snapshot. The controller decides the final resolution and may ignore it. Not applied to a recorded frame (timestamp) or a public API snapshot (high_quality).",
             "type": "integer"
+          },
+          "high_quality": {
+            "description": "Live snapshot from the Protect public API instead of the default endpoint; needs include_image=true and a Protect API key. true asks for the camera's full-HD frame (several times larger), false for its standard frame. Leave unset for the default live snapshot. Not used with timestamp. There is no fallback: if the public API refuses the request or returns no image, the tool returns an error naming the likely cause (a rejected API key, or a camera without full-HD support).",
+            "type": "boolean"
           },
           "include_image": {
             "description": "When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI.",
             "type": "boolean"
           },
+          "timestamp": {
+            "description": "Fetch the recorded frame nearest this time instead of the live view. ISO 8601, e.g. '2026-01-15T14:30:00Z' or '2026-01-15T14:30:00+01:00'; a time without an offset is read as UTC. Must not be in the future. Approximate (+/- a few seconds). Requires include_image=true and the media-read permission on the camera. Recorded frames come back full size (often 1-2 MB) and the controller ignores width and height for them. The result echoes the requested time as requested_timestamp.",
+            "type": "string"
+          },
           "width": {
-            "description": "Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set.",
+            "description": "Requested width in pixels for a live snapshot. The controller decides the final resolution and may ignore it. Not applied to a recorded frame (timestamp) or a public API snapshot (high_quality).",
             "type": "integer"
           }
         },
