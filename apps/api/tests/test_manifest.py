@@ -32,6 +32,9 @@ def _action(**changes) -> dict:
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     }
     action.update(changes)
+    if action["permission_action"] in {"create", "update", "delete"}:
+        # Every write carries its reviewed risk class; tests about other fields default it.
+        action.setdefault("risk", "none")
     return action
 
 

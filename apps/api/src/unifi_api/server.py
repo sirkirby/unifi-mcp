@@ -267,6 +267,7 @@ from unifi_api.services.log_reader import LogReader
 from unifi_api.services.managers import ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry
 from unifi_api.services.operation_gate import configure_gate_settings, hold_controller_read_slots
+from unifi_api.services.preview_tokens import PreviewTokenStore
 from unifi_api.services.settings import SettingsService
 from unifi_api.services.sitemanager_errors import SiteManagerAPIError
 from unifi_api.services.sitemanager_managers import SiteManagerFactory
@@ -642,6 +643,8 @@ def create_app(config: ApiConfig) -> FastAPI:
     app.state.log_file_path = None  # Task 11 may override this if log file is enabled
     app.state.log_reader = LogReader(Path("/dev/null"))  # Task 11 may override
     app.state.manifest_registry = ManifestRegistry.load()
+    # Tokens from risk-class action previews; process memory, lost on restart.
+    app.state.preview_tokens = PreviewTokenStore()
     manifest_tool_names = set(app.state.manifest_registry.all_tools())
 
     # Phase 6 close — every read tool/resource is projected via a Strawberry

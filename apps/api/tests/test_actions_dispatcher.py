@@ -10,6 +10,7 @@ import pytest
 from unifi_api.services.action_results import ShapedReadResult
 from unifi_api.services.actions import (
     CapabilityMismatch,
+    DestructiveGateDenied,
     DispatchEntry,
     DispatchEntryMissing,
     MutationPreview,
@@ -20,6 +21,8 @@ from unifi_api.services.actions import (
 from unifi_api.services.dispatch_overrides import DISPATCH_ARG_TRANSLATORS, DISPATCH_RESULT_ADAPTERS
 from unifi_api.services.manifest import ManifestRegistry, ToolEntry, ToolNotFound
 from unifi_core.redaction import REDACTED
+
+from tests.risk_helpers import confirm_kwargs, stub_core_checks
 
 PRODUCTION_REGISTRY = ManifestRegistry.load()
 
@@ -316,10 +319,10 @@ async def test_every_dispatchable_mutation_preview_never_resolves_manager(
             args={},
             confirm=False,
         )
-    except ValueError:
-        # Most production mutations require arguments. Validation may reject
-        # this deliberately minimal probe, but it must still fail before a
-        # controller manager is resolved.
+    except (ValueError, DestructiveGateDenied):
+        # Most production mutations require arguments, and a data-erasing one
+        # is refused while its destructive gate is closed. Either way it must
+        # fail before a controller manager is resolved.
         pass
     else:
         assert isinstance(result, MutationPreview)
@@ -2420,7 +2423,7 @@ async def test_dispatch_translates_network_arguments(
 ) -> None:
     entry = ToolEntry(name=tool_name, product="network", category=category, manager="", method="")
     registry = _registry_with(entry)
-    domain_manager = MagicMock()
+    domain_manager = stub_core_checks(MagicMock())
     manager_method = AsyncMock(return_value=manager_result)
     setattr(domain_manager, method, manager_method)
     conn_manager = MagicMock()
@@ -3102,7 +3105,7 @@ async def test_reviewed_catalog_mutations_reach_the_intended_core_signature(
 ) -> None:
     """Regression coverage for failures found by the independent catalog review."""
     entry = PRODUCTION_REGISTRY.resolve(tool_name)
-    manager = MagicMock()
+    manager = stub_core_checks(MagicMock())
     manager_result = ({"ok": True}, True) if tool_name.startswith("protect_alarm_") else {"ok": True}
     manager_method = AsyncMock(return_value=manager_result)
     setattr(manager, expected_method, manager_method)
@@ -3120,6 +3123,7 @@ async def test_reviewed_catalog_mutations_reach_the_intended_core_signature(
         site="default",
         args=args,
         confirm=True,
+        **(confirm_kwargs(tool_name, args) if entry.forced_preview else {}),
     )
 
     assert result == {"ok": True}

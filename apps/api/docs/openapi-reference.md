@@ -2869,6 +2869,8 @@ A READ key sees every resource the cloud account can see. These IDs are scoped t
 
 Read actions execute immediately. Mutations with `confirm=false` validate the request and return a non-mutating partial request preview with `requires_confirmation=true`; no mutation manager is invoked. It does not show freshly merged controller state. Send the same request with `confirm=true` to execute it; Manager-level validation runs during execution. Capability and argument checks apply to both paths.
 
+Actions with a catalog `risk` of `erases_data` or `reachability` must be previewed first: the preview returns a single-use `preview_token`, bound to the action, controller, site, args and API key, that the `confirm=true` request must send (428 without a valid one). A `reachability` preview reads the controller and carries core's `reachability` block; actions whose inputs core checks (a `destructive_gate` on a `none` action) run that check in the preview. Core's refusal returns 409 with its reason. An `erases_data` action is refused with 403, preview included, until its destructive gate is open: the first variable set among its catalog `destructive_gate` names (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`) must be true.
+
 
 **Parameters:**
 
