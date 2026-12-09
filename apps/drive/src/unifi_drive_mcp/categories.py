@@ -55,3 +55,15 @@ def policy_gates() -> frozenset[tuple[str, str]]:
 def setup_lazy_loading(server, tool_decorator: Callable) -> LazyToolLoader:
     """Setup lazy tool loading, passing this app's TOOL_MODULE_MAP."""
     return _shared_setup_lazy_loading(server, tool_decorator, TOOL_MODULE_MAP)
+
+
+# Reviewed risk class of every create, update or delete tool: erases_data,
+# reachability or none. The manifest must agree (tests/test_manifest_risk_classification.py).
+# Change an entry only as a reviewed edit; a write tool with no entry fails CI.
+RISK_CLASSES: dict[str, str] = {
+    "drive_add_nfs_connection": "none",
+    "drive_create_shared_drive": "none",
+    "drive_remove_nfs_connection": "none",
+    "drive_set_file_service": "none",
+    "drive_update_nfs_connection": "none",
+}

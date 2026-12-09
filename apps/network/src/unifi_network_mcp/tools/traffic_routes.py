@@ -59,6 +59,7 @@ require at least one domain. INTERNET routes must target one or more explicit
 CLIENTs with valid unicast MAC addresses, through a verified WAN or VPN client network.""",
     permission_category="traffic_routes",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_traffic_route(
@@ -106,6 +107,13 @@ async def create_traffic_route(
         if validation_error:
             return validation_error
     if not confirm:
+        try:
+            await traffic_route_manager.check_traffic_route_destinations(payload)
+        except TrafficRoutePreflightError as exc:
+            return {"success": False, "error": f"Failed to create traffic route: {exc}"}
+        except Exception as exc:
+            logger.error("Unable to check traffic route destinations (%s)", type(exc).__name__)
+            return {"success": False, "error": "Unable to check the route against the site's local networks."}
         return create_preview("traffic_route", payload, name)
     try:
         created = await traffic_route_manager.create_traffic_route(payload)
@@ -234,6 +242,7 @@ ALL_CLIENTS, NETWORK targets and other network types are rejected.
 At least one field must be provided.""",
     permission_category="traffic_routes",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_traffic_route(
@@ -347,6 +356,7 @@ async def update_traffic_route(
                 return validation_error
 
         if not confirm:
+            await traffic_route_manager.check_traffic_route_destinations(proposed, existing=current)
             return update_preview(
                 resource_type="traffic_route",
                 resource_id=route_id,
@@ -385,6 +395,7 @@ Enabling an INTERNET route requires explicit CLIENT targets with valid unicast M
 addresses and a verified WAN or VPN client network.""",
     permission_category="traffic_routes",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_traffic_route(
@@ -417,6 +428,8 @@ async def toggle_traffic_route(
 
         # Return preview when confirm=false
         if not confirm:
+            if not current_enabled:
+                await traffic_route_manager.check_traffic_route_destinations({**current, "enabled": True})
             return toggle_preview(
                 resource_type="traffic_route",
                 resource_id=route_id,
@@ -442,6 +455,8 @@ async def toggle_traffic_route(
             }
     except UniFiNotFoundError:
         return {"success": False, "error": "Traffic route was not found."}
+    except TrafficRoutePreflightError as exc:
+        return {"success": False, "error": f"Failed to toggle traffic route: {exc}"}
     except Exception as e:
         logger.error("Traffic route toggle failed (%s)", type(e).__name__)
         return {

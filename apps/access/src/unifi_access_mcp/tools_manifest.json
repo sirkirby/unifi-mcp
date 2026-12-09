@@ -278,6 +278,7 @@
       "name": "access_create_credential",
       "permission_action": "create",
       "permission_category": "credential",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -397,6 +398,7 @@
       "name": "access_create_visitor",
       "permission_action": "create",
       "permission_category": "visitor",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -555,6 +557,7 @@
       "name": "access_delete_visitor",
       "permission_action": "delete",
       "permission_category": "visitor",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2946,6 +2949,7 @@
       "name": "access_lock_door",
       "permission_action": "update",
       "permission_category": "door",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3060,6 +3064,7 @@
       "name": "access_reboot_device",
       "permission_action": "update",
       "permission_category": "device",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3288,6 +3293,7 @@
       "name": "access_revoke_credential",
       "permission_action": "delete",
       "permission_category": "credential",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3563,6 +3569,7 @@
       "name": "access_unlock_door",
       "permission_action": "update",
       "permission_category": "door",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3681,6 +3688,7 @@
       "name": "access_update_device_config",
       "permission_action": "update",
       "permission_category": "device",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3804,6 +3812,7 @@
       "name": "access_update_policy",
       "permission_action": "update",
       "permission_category": "policy",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {

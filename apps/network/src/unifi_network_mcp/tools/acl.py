@@ -18,7 +18,8 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiValidationError
+from unifi_core.merge import deep_merge
 from unifi_core.network.models.acl import (
     MUTABLE_FIELDS,
     build_acl_rule,
@@ -115,6 +116,7 @@ async def get_acl_rule_details(
     "Requires confirmation.",
     permission_category="acl_rules",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_acl_rule(
@@ -198,6 +200,13 @@ async def create_acl_rule(
     controller_payload = to_controller_create(rule)
 
     if not confirm:
+        try:
+            await acl_manager.check_acl_rule_lockout(controller_payload)
+        except UniFiValidationError as e:
+            return {"success": False, "error": str(e)}
+        except Exception as e:
+            logger.error("Error checking ACL rule: %s", type(e).__name__)
+            return {"success": False, "error": f"Failed to check ACL rule: {e}"}
         return create_preview(
             resource_type="acl_rule",
             resource_data=controller_payload,
@@ -231,6 +240,7 @@ async def create_acl_rule(
     "Requires confirmation.",
     permission_category="acl_rules",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_acl_rule(
@@ -294,6 +304,14 @@ async def update_acl_rule(
     controller_update = to_controller_update(update_fields)
 
     if not confirm:
+        try:
+            existing = await acl_manager.get_acl_rule_by_id(rule_id)
+            await acl_manager.check_acl_rule_lockout(deep_merge(existing, controller_update))
+        except (UniFiNotFoundError, UniFiValidationError) as e:
+            return {"success": False, "error": str(e)}
+        except Exception as e:
+            logger.error("Error checking ACL rule %s: %s", rule_id, type(e).__name__)
+            return {"success": False, "error": f"Failed to check ACL rule {rule_id}: {e}"}
         return update_preview(
             resource_type="acl_rule",
             resource_id=rule_id,
@@ -321,6 +339,7 @@ async def update_acl_rule(
     "may block device communication. Removing a BLOCK rule may open access.",
     permission_category="acl_rules",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_acl_rule(
@@ -380,6 +399,7 @@ async def delete_acl_rule(
     "Requires confirmation.",
     permission_category="acl_rules",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_acl_rule_order(

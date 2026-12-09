@@ -71,6 +71,105 @@ gate on `vpn_clients` and `vpn_servers`.
 | `vpn_servers` | — | `UNIFI_POLICY_NETWORK_VPN_SERVERS_UPDATE` | — |
 | `wlans` | `UNIFI_POLICY_NETWORK_WLANS_CREATE` | `UNIFI_POLICY_NETWORK_WLANS_UPDATE` | `UNIFI_POLICY_NETWORK_WLANS_DELETE` |
 
+## Risk Classes
+
+Every create, update or delete tool declares a risk class. `unifi_tool_index` shows it
+as `risk`, and for a data-erasing tool the variables that enable it as `destructive_gate`.
+
+### Tools that erase data (`erases_data`)
+
+| Tool | Category | Enable with |
+|------|----------|-------------|
+| `unifi_delete_backup` | `system` | `UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE` or `UNIFI_POLICY_NETWORK_DESTRUCTIVE` |
+| `unifi_forget_client` | `clients` | `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE` or `UNIFI_POLICY_NETWORK_DESTRUCTIVE` |
+
+These tools are **off by default**. They need their action gate
+(`UNIFI_POLICY_NETWORK_SYSTEM_DELETE` for a backup, `UNIFI_POLICY_NETWORK_CLIENTS_UPDATE`
+for forgetting a client, allowed when unset) *and* the destructive gate,
+which denies unless one of its variables is `true`. The category variable wins over
+the server one. There is no global `UNIFI_POLICY_DESTRUCTIVE`, `UNIFI_POLICY_NETWORK_DELETE=true`
+never enables it, and read-only mode still wins. When the gate is closed both the
+preview and the confirmed call are refused, and the error names the variable.
+
+The destructive gate also guards one input of a routine tool:
+`unifi_update_autobackup_settings` refuses a change to `autobackup_max_files` or
+`autobackup_days` that would make the controller prune auto backups it holds now (more
+of them than the new count, or older than the new retention) unless the `system`
+destructive gate is open. The tool registers `destructive_inputs=True`, so its
+index entry lists the gate's variables in `destructive_gate`
+(`unifi_tool_index`), and the tool itself stays ungated.
+
+**Upgrading:** `unifi_delete_backup` worked with the `system` delete gate alone before
+this release. To keep deleting backups, set `UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true`.
+`unifi_forget_client`, which deletes a client's name, notes, fixed IP settings and
+historical stats, worked with the `clients` update gate alone. To keep forgetting
+clients, set `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true`.
+
+### Tools that can cut a device off (`reachability`)
+
+`unifi_set_device_ip_settings`, `unifi_update_network`, `unifi_delete_network`,
+`unifi_update_device_radio`, `unifi_set_outlet_state`,
+`unifi_set_switch_port_profile`, `unifi_configure_port_aggregation`,
+`unifi_configure_port_mirror`, `unifi_update_port_profile` and
+`unifi_delete_port_profile`.
+
+They need no extra variable, but bypass mode never confirms them: every confirmed call
+needs the `preview_token` from that tool's own preview, and `unifi_batch` refuses them.
+Call the tool with `confirm=false`, read the preview, then repeat the same arguments
+with `confirm=true` and the token.
+
+Each preview carries a `reachability` block: the target, its management address now and
+after, the devices, ports and clients it affects, whether it touches `operator_path` (the
+path this server's host and the controller use), the device's uplink parent and
+dependents, the checks passed, a warning and the recovery path. Anything the controller
+does not report, such as what a PDU outlet powers, reads `"unknown"`.
+
+The preview and the confirmed call both refuse targets they can tell are unsafe:
+
+- `unifi_set_device_ip_settings`: a static address outside the device's management
+  network (its `mgmt_network_id`, else the default LAN).
+- `unifi_update_device_radio`: a minimum RSSI above the uplink signal of a mesh device
+  that uplinks through that radio.
+- `unifi_set_switch_port_profile`, `unifi_configure_port_aggregation`,
+  `unifi_configure_port_mirror`: changing (beyond its name), aggregating or mirroring onto
+  a port that is the switch's uplink, another device's uplink, or the port this server's
+  host or the controller is plugged into.
+- `unifi_update_port_profile` (beyond a rename) and `unifi_delete_port_profile`: a profile
+  one of those ports uses.
+- `unifi_update_network` (addressing, VLAN, purpose, or disabling) and
+  `unifi_delete_network`: a network that devices are managed on, or that carries this
+  server's host or the controller.
+- `unifi_set_outlet_state` is never refused; its block says what the outlet powers is
+  unknown.
+
+### Refused inputs of routine tools
+
+Some routine (`none`) tools refuse the specific inputs that could lock you out. The
+preview and the confirmed call both refuse, and say why. No variable lifts these.
+
+- `unifi_toggle_device`: disabling a gateway, or a device other devices uplink through.
+  Re-enabling is never refused.
+- Firewall policies (create, update, toggle on): an enabled BLOCK or REJECT policy from
+  the Internal or VPN zone to the Gateway zone that matches any source and destination,
+  any source port, TCP or all protocols, not IPv6-only, on any port or a port list or
+  range covering SSH 22, HTTPS 443 or inform 8080. A policy narrowed to specific clients,
+  networks, IPs or a port group is not judged.
+- MAC ACL rules (create, update): an enabled BLOCK rule whose source and destination
+  both match a UniFi device managed on the rule's network. An empty MAC list matches
+  every MAC, so a deny-all on the management network is refused and a deny-all on a
+  network with no managed devices is not.
+- `unifi_block_client`: blocking the client whose address is the one this server's host
+  routes to the controller from. Behind NAT the controller sees another address, and
+  nothing is refused.
+- `unifi_update_vpn_server_state`: disabling the VPN server whose client pool holds the
+  address this server's host routes to the controller from.
+- Static routes (create, update, enable): an enabled route whose destination lies inside
+  one of the site's LAN subnets. A wider destination loses to the connected route and
+  passes.
+- Traffic routes (create, update, toggle on): an enabled IP route whose addresses or
+  ranges overlap a LAN subnet. An enabled route whose destinations are unchanged is not
+  re-judged.
+
 ## Common Scenarios
 
 ### Zero config (default)

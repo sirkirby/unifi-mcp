@@ -129,6 +129,7 @@ async def get_gateway_settings() -> Dict[str, Any]:
     "gateway-wide security/NAT/reachability. Requires confirmation.",
     permission_category="gateway_settings",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_gateway_settings(

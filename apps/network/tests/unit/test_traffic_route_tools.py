@@ -45,6 +45,7 @@ def _mock_manager():
     mgr.create_traffic_route = AsyncMock(return_value={"_id": "route-new", "description": "YouTube via VPN"})
     mgr.toggle_traffic_route = AsyncMock(return_value=True)
     mgr.validate_internet_route_target = AsyncMock(return_value=None)
+    mgr.check_traffic_route_destinations = AsyncMock(return_value=None)
     return mgr
 
 

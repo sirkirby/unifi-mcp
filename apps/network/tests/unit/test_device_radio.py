@@ -494,6 +494,7 @@ class TestUpdateDeviceRadioTool:
         from unifi_network_mcp.tools.devices import update_device_radio
 
         with patch("unifi_network_mcp.tools.devices.device_manager") as mock_dm:
+            mock_dm.assess_radio_update = AsyncMock(return_value={})
             mock_dm.get_device_radio = AsyncMock(
                 return_value={
                     "mac": "28:70:4e:c1:b4:c8",

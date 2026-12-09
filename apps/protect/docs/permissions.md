@@ -56,6 +56,29 @@ the exact variable to set.
 
 Read-only tools (list, get, snapshots, streams, analytics) are always available with no policy configuration required.
 
+## Risk Classes
+
+Every create, update or delete tool declares a risk class, shown as `risk` in
+`protect_tool_index`. Every Protect write tool is routine (`none`): none erases data.
+`protect_delete_recording` deletes nothing; the Protect API has no recording delete, so
+it reports that and changes no footage.
+
+One routine tool has inputs that need the destructive gate. `protect_update_ai_policy`
+refuses to turn **off** face recognition (`faceRecognitionLegacy`), plate recognition
+(`lprLegacy`) or object indexing (`objectIndexing`): turning one off may discard the
+library or index it has built, and Protect does not document whether it is kept. Both the
+preview and the confirmed call are refused unless the `ai` destructive gate is open:
+
+```bash
+UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true   # this category only
+UNIFI_POLICY_PROTECT_DESTRUCTIVE=true      # or every Protect category
+```
+
+There is no global variable, the create, update and delete gates never open it, and
+read-only mode still wins. Turning any policy on, turning off AI summaries, speech to text
+or deep understanding, and a policy that is already off stay routine. The tool's
+`protect_tool_index` entry lists the gate's variables in `destructive_gate`.
+
 ## Common Scenarios
 
 ### Zero config (default)

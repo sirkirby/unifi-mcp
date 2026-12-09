@@ -390,6 +390,19 @@ class TestProtectExportClipTool:
 
 
 class TestProtectDeleteRecordingTool:
+    def test_manifest_does_not_claim_a_deletion(self):
+        """The tool deletes nothing, so it is not destructive and says so."""
+        import json
+        from pathlib import Path
+
+        import unifi_protect_mcp
+
+        manifest = Path(unifi_protect_mcp.__file__).parent / "tools_manifest.json"
+        entry = next(t for t in json.loads(manifest.read_text())["tools"] if t["name"] == "protect_delete_recording")
+        assert entry["annotations"]["destructiveHint"] is False
+        assert entry["risk"] == "none"
+        assert "deletes nothing" in entry["description"]
+
     @pytest.mark.asyncio
     async def test_not_supported(self, mock_recording_manager):
         from unifi_protect_mcp.tools.recordings import protect_delete_recording
