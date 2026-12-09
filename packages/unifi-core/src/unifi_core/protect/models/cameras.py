@@ -39,7 +39,7 @@ def normalize_hdr_mode(value: Any) -> str:
         if normalized is not None:
             return normalized
     raise ValueError(
-        f"Invalid hdr_mode {value!r}. Use one of: off, auto, always "
+        "hdr_mode is not an HDR mode. Use one of: off, auto, always "
         "(aliases: true=auto, false=off, on, normal, super/superHdr=always)."
     )
 

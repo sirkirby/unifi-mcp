@@ -3804,7 +3804,7 @@ async def test_semantic_translator_rejects_physical_mutation_before_manager() ->
         (
             "unifi_create_network",
             {"network_data": {"name": "Broken", "purpose": "unsupported", "ip_subnet": "10.0.0.1/24"}},
-            "Invalid 'purpose'",
+            "'purpose' is not an allowed purpose",
         ),
         (
             "unifi_update_wlan",
@@ -3840,7 +3840,7 @@ async def test_semantic_translator_rejects_physical_mutation_before_manager() ->
         (
             "unifi_update_device_radio",
             {"mac_address": "aa:bb:cc:dd:ee:ff", "radio": "invalid", "channel": 36},
-            "Invalid radio",
+            "radio is not a radio",
         ),
         (
             "unifi_set_device_led",
@@ -4091,7 +4091,7 @@ def test_omitted_public_defaults_are_injected_before_required_manager_calls() ->
 def test_top_clients_unknown_duration_is_rejected_like_the_wrapper() -> None:
     # A silently substituted window returns plausible data for the wrong period,
     # so both the MCP wrapper and this translator refuse unknown values.
-    with pytest.raises(ValueError, match="Invalid duration"):
+    with pytest.raises(ValueError, match="duration is not a supported duration"):
         DISPATCH_ARG_TRANSLATORS["unifi_get_top_clients"]({"duration": "typo"})
 
 

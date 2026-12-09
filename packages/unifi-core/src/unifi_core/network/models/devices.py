@@ -315,19 +315,19 @@ def validate_radio_update(radio: str, fields: Dict[str, Any]) -> Dict[str, Any]:
     """Validate cross-field radio rules and return the controller update payload."""
     if radio not in VALID_RADIOS and not radio.startswith("wifi"):
         raise ValueError(
-            f"Invalid radio '{radio}'. Must be a band code ({', '.join(sorted(VALID_RADIOS))}) "
+            f"radio is not a radio. Must be a band code ({', '.join(sorted(VALID_RADIOS))}) "
             "or an internal radio name (e.g. 'wifi0', 'wifi1')."
         )
     tx_power_mode = fields.get("tx_power_mode")
     if tx_power_mode is not None and tx_power_mode not in VALID_TX_POWER_MODES:
         raise ValueError(
-            f"Invalid tx_power_mode '{tx_power_mode}'. Must be one of: {', '.join(sorted(VALID_TX_POWER_MODES))}"
+            f"tx_power_mode is not a power mode. Must be one of: {', '.join(sorted(VALID_TX_POWER_MODES))}"
         )
     if fields.get("tx_power") is not None and tx_power_mode != "custom":
         raise ValueError("tx_power can only be set when tx_power_mode is 'custom'.")
     ht = fields.get("ht")
     if ht is not None and ht not in VALID_HT_VALUES:
-        raise ValueError(f"Invalid ht '{ht}'. Must be one of: {', '.join(sorted(VALID_HT_VALUES))}")
+        raise ValueError(f"ht is not a channel width. Must be one of: {', '.join(sorted(VALID_HT_VALUES))}")
     if fields.get("min_rssi") is not None and fields.get("min_rssi_enabled") is not True:
         raise ValueError("min_rssi can only be set when min_rssi_enabled is true.")
     if fields.get("sens_level") is not None and fields.get("sens_level_enabled") is not True:
@@ -409,7 +409,7 @@ def antenna_change(device_raw: Dict[str, Any], antenna_id: int) -> Dict[str, Any
     target = next((option for option in options if _same_id(option.get("id"), antenna_id)), None)
     if target is None:
         choices = ", ".join(f"{option.get('id')} ({option.get('name')})" for option in options)
-        raise ValueError(f"antenna_id {antenna_id} is not one of this device's antennas. Choose one of: {choices}.")
+        raise ValueError(f"antenna_id is not one of this device's antennas. Choose one of: {choices}.")
 
     default = next((option for option in options if option.get("default") is True), None)
 
@@ -464,7 +464,10 @@ def _ipv4(value: str, label: str) -> ipaddress.IPv4Address:
     try:
         return ipaddress.IPv4Address(value)
     except ValueError:
-        raise ValueError(f"{label} '{value}' is not an IPv4 address.") from None
+        pass
+    # Raised outside the handler: the parser's error quotes the value, and even a
+    # suppressed context stays reachable on the exception.
+    raise ValueError(f"{label} is not an IPv4 address.")
 
 
 def _static_config(current: Dict[str, Any], given: Dict[str, str]) -> Dict[str, Any]:
@@ -480,9 +483,11 @@ def _static_config(current: Dict[str, Any], given: Dict[str, str]) -> Dict[str, 
     try:
         network = ipaddress.IPv4Network(f"{address}/{str(merged['netmask']).lstrip('/')}", strict=False)
     except ValueError:
-        raise ValueError(f"netmask '{merged['netmask']}' is not an IPv4 netmask.") from None
+        network = None
+    if network is None:
+        raise ValueError("netmask is not an IPv4 netmask (dotted, such as 255.255.255.0, or a prefix length).")
     if network.prefixlen > 30:
-        raise ValueError(f"netmask '{merged['netmask']}' leaves no room for a gateway; use /30 or wider.")
+        raise ValueError(f"netmask /{network.prefixlen} leaves no room for a gateway; use /30 or wider.")
     if address in (network.network_address, network.broadcast_address):
         raise ValueError(f"ip {address} is the network or broadcast address of {network}.")
     if gateway not in network:
@@ -533,7 +538,7 @@ def ip_settings_change(
     if not isinstance(current, dict):
         raise ValueError("This device reports no IP settings (config_network), so they cannot be set.")
     if mode not in IP_SETTINGS_MODES:
-        raise ValueError(f"Invalid mode '{mode}'. Must be one of: {', '.join(IP_SETTINGS_MODES)}")
+        raise ValueError(f"mode is not an IP settings mode. Must be one of: {', '.join(IP_SETTINGS_MODES)}")
 
     fields = {"ip": ip, "netmask": netmask, "gateway": gateway, "dns1": dns1, "dns2": dns2}
     given = {key: str(value).strip() for key, value in fields.items() if value is not None}

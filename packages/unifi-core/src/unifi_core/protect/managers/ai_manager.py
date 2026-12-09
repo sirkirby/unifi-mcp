@@ -158,7 +158,7 @@ class AiManager:
         """Return the one NVR-wide policy of this type, refusing anything a toggle cannot safely act on."""
         if policy_type not in TOGGLE_AI_POLICIES:
             raise AiPolicyNotToggleable(
-                f"Unsupported AI policy {policy_type!r}; supported: {', '.join(TOGGLE_AI_POLICIES)}."
+                f"policy_type is not a supported AI policy; supported: {', '.join(TOGGLE_AI_POLICIES)}."
             )
         matches = [p for p in await self.list_ai_policies() if p.type == policy_type]
         return self._require_toggleable(matches, policy_type)

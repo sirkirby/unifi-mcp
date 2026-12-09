@@ -139,19 +139,24 @@ def validate_static_route_fields(fields: dict[str, Any], *, require_complete: bo
     if network is not None:
         try:
             parsed_network = ipaddress.ip_network(network, strict=False)
-        except ValueError as exc:
-            raise ValueError(f"Invalid network format: {network}. Use CIDR notation.") from exc
+        except ValueError:
+            parsed_network = None
+        if parsed_network is None:
+            # Raised outside the handler: the parser's error quotes the value.
+            raise ValueError("network is not a network in CIDR notation.")
         if parsed_network.version != 4 or "/" not in str(network):
-            raise ValueError(f"Invalid network format: {network}. Use IPv4 CIDR notation.")
+            raise ValueError("network is not an IPv4 network in CIDR notation.")
 
     nexthop = provided.get("nexthop")
     if nexthop is not None:
         try:
             parsed_nexthop = ipaddress.ip_address(nexthop)
-        except ValueError as exc:
-            raise ValueError(f"Invalid nexthop IP: {nexthop}.") from exc
+        except ValueError:
+            parsed_nexthop = None
+        if parsed_nexthop is None:
+            raise ValueError("nexthop is not an IP address.")
         if parsed_nexthop.version != 4:
-            raise ValueError(f"Invalid nexthop IP: {nexthop}. Use a valid IPv4 address.")
+            raise ValueError("nexthop is not an IPv4 address.")
 
     distance = provided.get("distance")
     if distance is not None and (

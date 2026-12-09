@@ -759,7 +759,7 @@ def _validate_payload(fields: Dict[str, Any], *, operation: str) -> Network:
     for field_name, allowed in _WRITE_ENUM_VALUES.items():
         value = getattr(model, field_name)
         if value is not None and value not in allowed:
-            raise ValueError(f"Invalid '{field_name}': {value}. Must be one of {sorted(allowed)}.")
+            raise ValueError(f"'{field_name}' is not an allowed value. Must be one of {sorted(allowed)}.")
     if model.wan_networkgroup is not None and not re.fullmatch(r"WAN\d*", model.wan_networkgroup):
         raise ValueError("Invalid 'wan_networkgroup': expected WAN, WAN2, or another numbered WAN group.")
 
@@ -767,7 +767,7 @@ def _validate_payload(fields: Dict[str, Any], *, operation: str) -> Network:
         raise ValueError(UNSAFE_GUEST_PURPOSE_ERROR)
     allowed_purposes = _ALLOWED_PURPOSES | {"guest"} if operation == "create" else _ALLOWED_PURPOSES
     if model.purpose is not None and model.purpose not in allowed_purposes:
-        raise ValueError(f"Invalid 'purpose': {model.purpose}. Must be one of {sorted(allowed_purposes)}.")
+        raise ValueError(f"'purpose' is not an allowed purpose. Must be one of {sorted(allowed_purposes)}.")
     if model.vlan is not None:
         try:
             vlan = int(model.vlan)

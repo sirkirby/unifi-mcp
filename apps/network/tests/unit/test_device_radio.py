@@ -438,7 +438,7 @@ class TestUpdateDeviceRadioTool:
         result = await update_device_radio(mac_address="aa:bb:cc:dd:ee:ff", radio="invalid")
 
         assert result["success"] is False
-        assert "Invalid radio" in result["error"]
+        assert "radio is not a radio" in result["error"]
 
     @pytest.mark.asyncio
     async def test_rejects_tx_power_without_custom_mode(self):
@@ -467,7 +467,7 @@ class TestUpdateDeviceRadioTool:
         result = await update_device_radio(mac_address="aa:bb:cc:dd:ee:ff", radio="na", tx_power_mode="turbo")
 
         assert result["success"] is False
-        assert "Invalid tx_power_mode" in result["error"]
+        assert "tx_power_mode is not a power mode" in result["error"]
 
     @pytest.mark.asyncio
     async def test_rejects_invalid_ht(self):
@@ -476,7 +476,7 @@ class TestUpdateDeviceRadioTool:
         result = await update_device_radio(mac_address="aa:bb:cc:dd:ee:ff", radio="na", ht="640")
 
         assert result["success"] is False
-        assert "Invalid ht" in result["error"]
+        assert "ht is not a channel width" in result["error"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("radio", ["na", "wifi0"])

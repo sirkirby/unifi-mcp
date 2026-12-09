@@ -106,8 +106,8 @@ class TestStaticRouteValidation:
         ("fields", "message"),
         [
             ({"name": " ", "network": "10.0.0.0/24", "nexthop": "192.168.1.1"}, "Name is required"),
-            ({"name": "x", "network": "not-cidr", "nexthop": "192.168.1.1"}, "Invalid network"),
-            ({"name": "x", "network": "10.0.0.0/24", "nexthop": "not-ip"}, "Invalid nexthop"),
+            ({"name": "x", "network": "not-cidr", "nexthop": "192.168.1.1"}, "network is not a network"),
+            ({"name": "x", "network": "10.0.0.0/24", "nexthop": "not-ip"}, "nexthop is not an IP"),
             ({"name": "x", "network": "10.0.0.0/24", "nexthop": "192.168.1.1", "distance": 0}, "Distance"),
         ],
     )
