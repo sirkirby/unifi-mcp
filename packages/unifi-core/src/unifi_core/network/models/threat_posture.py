@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Iterable
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
+from pydantic import ConfigDict, Field, StrictBool, StrictInt, StrictStr
+
+from unifi_core.core_model import CoreModel
 
 
-class GatewaySignature(BaseModel):
+class GatewaySignature(CoreModel):
     """Signature status reported by one gateway; timestamps are milliseconds."""
 
     model_config = ConfigDict(extra="forbid")
@@ -45,7 +47,7 @@ class GatewaySignature(BaseModel):
     )
 
 
-class ThreatPosture(BaseModel):
+class ThreatPosture(CoreModel):
     """CyberSecure summary and gateway signatures; timestamps use milliseconds."""
 
     model_config = ConfigDict(extra="forbid")

@@ -11,6 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import toggle_preview, update_preview
+from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.managers.client_manager import (
     FixedApAuthError,
     FixedApNotFoundError,
@@ -241,6 +242,7 @@ async def list_blocked_clients() -> Dict[str, Any]:
     description="Block a client/device from the network by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def block_client(
@@ -274,6 +276,7 @@ async def block_client(
 
         # Return preview when confirm=false
         if not confirm:
+            await client_manager.check_block_client(mac_address)
             return toggle_preview(
                 resource_type="client",
                 resource_id=mac_address,
@@ -293,6 +296,8 @@ async def block_client(
                 "message": f"Client {mac_address} blocked successfully.",
             }
         return {"success": False, "error": f"Failed to block client {mac_address}."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error blocking client [redacted]: %s", type(e).__name__)
         return {"success": False, "error": f"Failed to block client {mac_address}: {e}"}
@@ -303,6 +308,7 @@ async def block_client(
     description="Unblock a previously blocked client/device by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def unblock_client(
@@ -367,6 +373,7 @@ async def unblock_client(
     description="Rename a client/device in the Unifi Network controller by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def rename_client(
@@ -425,6 +432,7 @@ async def rename_client(
     description="Force a client to reconnect to the network (kick) by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def force_reconnect_client(
@@ -499,6 +507,7 @@ async def force_reconnect_client(
     description="Remove/forget a client from the controller's known client history by MAC address. This permanently deletes the client record including its name, notes, fixed IP settings, and historical stats. The client will reappear as a new unknown device if it reconnects. Only known clients (with a user-table record) can be forgotten; a client that appears only in historical statistics returns an error and nothing is removed.",
     permission_category="clients",
     permission_action="update",
+    risk="erases_data",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def forget_client(
@@ -566,6 +575,7 @@ async def forget_client(
     description="Authorize a guest client to access the guest network by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def authorize_guest(
@@ -661,6 +671,7 @@ async def authorize_guest(
     description="Revoke authorization for a guest client by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def unauthorize_guest(
@@ -744,6 +755,7 @@ record stays on is refused by the controller; turn the record off in the same ca
 (local_dns_record_enabled=false).""",
     permission_category="clients",
     permission_action="update",
+    risk="none",
 )
 async def set_client_ip_settings(
     mac_address: Annotated[
@@ -928,6 +940,7 @@ async def set_client_ip_settings(
     ),
     permission_category="clients",
     permission_action="update",
+    risk="none",
 )
 async def set_client_fixed_ap(
     mac_address: Annotated[str, Field(description="MAC address of the wireless client")],

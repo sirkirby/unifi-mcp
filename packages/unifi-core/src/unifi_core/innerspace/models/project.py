@@ -16,8 +16,9 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import UniFiMalformedResponseError
 from unifi_core.innerspace.models._coerce import as_dict, as_list, finite, flag, length, number, text, whole_or_number
 from unifi_core.innerspace.models.floor_plans import NO_GEOMETRY, PlanGeometry, image_transform, scale_per_unit
@@ -52,7 +53,7 @@ ShapeType = Literal["map", "scale", "device", "wall", "attenuationObject", "rack
 Quaternion = dict[str, float]
 
 
-class Project(BaseModel):
+class Project(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -62,7 +63,7 @@ class Project(BaseModel):
     updated_at: str | None = None
 
 
-class PlanSummary(BaseModel):
+class PlanSummary(CoreModel):
     """One plan of the project.
 
     Positions on this plan line up with its image only when ``image_scale`` is 1
@@ -84,7 +85,7 @@ class PlanSummary(BaseModel):
     shape_counts: dict[str, int] = Field(default_factory=dict)
 
 
-class WallType(BaseModel):
+class WallType(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -95,7 +96,7 @@ class WallType(BaseModel):
     overrides_variant: WallVariant | str | None = None
 
 
-class Wall(BaseModel):
+class Wall(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -109,7 +110,7 @@ class Wall(BaseModel):
     wall_type_id: str | None = None
 
 
-class PlacedDevice(BaseModel):
+class PlacedDevice(CoreModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str | None = None
@@ -124,7 +125,7 @@ class PlacedDevice(BaseModel):
     rotation: dict[str, Quaternion] | None = None
 
 
-class ProjectSummary(BaseModel):
+class ProjectSummary(CoreModel):
     project: Project
     unit: Unit = Field(description=UNIT_DESCRIPTION)
     plans: list[PlanSummary]
@@ -133,7 +134,7 @@ class ProjectSummary(BaseModel):
     shapes: list[dict[str, Any]] | None = None
 
 
-class WallPage(BaseModel):
+class WallPage(CoreModel):
     unit: Unit = Field(description=UNIT_DESCRIPTION)
     plan_id: str
     walls: list[Wall]
@@ -143,7 +144,7 @@ class WallPage(BaseModel):
     unreadable: int = Field(description="Walls without exactly two readable end points; their coordinates are None")
 
 
-class PlacedDevicePage(BaseModel):
+class PlacedDevicePage(CoreModel):
     unit: Unit = Field(description=UNIT_DESCRIPTION)
     plan_id: str
     devices: list[PlacedDevice]

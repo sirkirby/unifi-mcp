@@ -22,10 +22,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class AlarmStatus(BaseModel):
+class AlarmStatus(CoreModel):
     """Canonical Protect alarm arm-state snapshot (read-only)."""
 
     armed: Optional[bool] = Field(
@@ -61,7 +63,7 @@ class AlarmStatus(BaseModel):
     )
 
 
-class AlarmProfile(BaseModel):
+class AlarmProfile(CoreModel):
     """Canonical Protect alarm profile row (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Alarm profile UUID", json_schema_extra={"mutable": False})
@@ -114,7 +116,7 @@ class AlarmProfile(BaseModel):
     )
 
 
-class AlarmProfileList(BaseModel):
+class AlarmProfileList(CoreModel):
     """Wrapper shape returned by ``protect_alarm_list_profiles`` (read-only)."""
 
     profiles: Optional[List[Any]] = Field(
@@ -125,7 +127,7 @@ class AlarmProfileList(BaseModel):
     )
 
 
-class AlarmRuleSource(BaseModel):
+class AlarmRuleSource(CoreModel):
     """Scope entry in an alarm rule (which camera/device the rule applies to)."""
 
     device: Optional[str] = Field(
@@ -140,7 +142,7 @@ class AlarmRuleSource(BaseModel):
     )
 
 
-class AlarmRuleCondition(BaseModel):
+class AlarmRuleCondition(CoreModel):
     """One AND-condition in an alarm rule.
 
     The inner ``condition`` dict is kept opaque because Protect supports a
@@ -155,7 +157,7 @@ class AlarmRuleCondition(BaseModel):
     )
 
 
-class AlarmRuleActionMetadata(BaseModel):
+class AlarmRuleActionMetadata(CoreModel):
     """Metadata block on an HTTP_REQUEST action (webhook config)."""
 
     url: Optional[str] = Field(
@@ -185,7 +187,7 @@ class AlarmRuleActionMetadata(BaseModel):
     )
 
 
-class AlarmRuleAction(BaseModel):
+class AlarmRuleAction(CoreModel):
     """One action attached to an alarm rule (webhook, notify, light, etc.)."""
 
     type: Optional[str] = Field(
@@ -205,7 +207,7 @@ class AlarmRuleAction(BaseModel):
     )
 
 
-class AlarmRuleCooldown(BaseModel):
+class AlarmRuleCooldown(CoreModel):
     """Cooldown block — suppresses repeat fires within ``timeout`` ms."""
 
     enable: Optional[bool] = Field(
@@ -220,7 +222,7 @@ class AlarmRuleCooldown(BaseModel):
     )
 
 
-class AlarmRule(BaseModel):
+class AlarmRule(CoreModel):
     """Canonical Protect alarm-manager rule (read-only).
 
     Mirrors the ``/proxy/protect/api/automations`` payload schema.
@@ -271,7 +273,7 @@ class AlarmRule(BaseModel):
     )
 
 
-class AlarmRuleList(BaseModel):
+class AlarmRuleList(CoreModel):
     """Wrapper shape returned by ``protect_alarm_list_rules`` (read-only)."""
 
     rules: Optional[List[Any]] = Field(

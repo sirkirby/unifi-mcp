@@ -645,10 +645,10 @@ class DeviceManager:
                 does not report ``outdoor_mode_override``.
         """
         if mode not in OUTDOOR_MODES:
-            raise UniFiValidationError(f"Invalid outdoor mode '{mode}'. Must be one of: {', '.join(OUTDOOR_MODES)}")
+            raise UniFiValidationError(f"mode is not an outdoor mode. Must be one of: {', '.join(OUTDOOR_MODES)}")
         device = await self._outdoor_mode_device(device_mac)
         if device.raw.get("outdoor_mode_override") == mode:
-            logger.info("Outdoor mode override on device [redacted] is already '%s'", mode)
+            logger.info("Outdoor mode override on device [redacted] is already set to the requested mode")
             return True
         if "_id" not in device.raw:
             logger.error("Cannot set outdoor mode for [redacted]: missing _id in raw payload.")
@@ -660,7 +660,7 @@ class DeviceManager:
                 data={"outdoor_mode_override": mode},
             )
             await self._connection.request(api_request)
-            logger.info("Outdoor mode override set to '%s' for device [redacted]", mode)
+            logger.info("Outdoor mode override updated for device [redacted]")
             self._connection._invalidate_cache(CACHE_PREFIX_DEVICES)
             return True
         except Exception as e:

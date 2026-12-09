@@ -265,6 +265,7 @@ async def get_event_types() -> Dict[str, Any]:
     description="Archive (resolve/dismiss) a specific alarm by its ID",
     permission_category="events",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def archive_alarm(
@@ -308,6 +309,7 @@ async def archive_alarm(
     description="Archive (resolve/dismiss) all active alarms",
     permission_category="events",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def archive_all_alarms(

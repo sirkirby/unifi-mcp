@@ -11,10 +11,12 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import create_preview, delete_preview, toggle_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, http_status
+from unifi_core.merge import deep_merge
 from unifi_core.network.models.firewall import (
     FirewallGroup,
     firewall_group_from_controller,
+    firewall_lockout_candidate,
     firewall_zone_from_controller,
     legacy_firewall_rule_from_controller,
     legacy_policy_error,
@@ -180,6 +182,7 @@ async def get_firewall_policy_details(
     description="Enable or disable a specific firewall policy by ID.",
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_firewall_policy(
@@ -230,6 +233,8 @@ async def toggle_firewall_policy(
         new_state = not current_state
 
         if not confirm:
+            if new_state and (refusal := await _lockout_error({**policy, "enabled": True})):
+                return refusal
             return toggle_preview(
                 resource_type="firewall_policy",
                 resource_id=policy_id,
@@ -269,6 +274,34 @@ async def toggle_firewall_policy(
     except Exception as e:
         logger.error("Error toggling firewall policy %s: %s", policy_id, e, exc_info=True)
         return {"success": False, "error": f"Failed to toggle firewall policy {policy_id}: {e}"}
+
+
+async def _lockout_error(policy: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The preview's refusal of a policy that would cut off device management, or None.
+
+    The check reads the controller's firewall zones. When that read fails the
+    preview cannot vouch for the policy, so it refuses with the exception class
+    and status only: controller errors can quote the request URL.
+    """
+    if not firewall_lockout_candidate(policy):
+        return None
+    try:
+        await firewall_manager.check_firewall_policy_lockout(policy)
+    except ValueError as e:
+        return {"success": False, "error": str(e)}
+    except Exception as e:
+        status = http_status(e)
+        detail = type(e).__name__ if status is None else f"{type(e).__name__}, HTTP {status}"
+        logger.error("Firewall lockout check failed: %s", detail)
+        return {
+            "success": False,
+            "error": (
+                f"Could not check whether this policy would cut off device management: reading the "
+                f"firewall zones failed ({detail}). Nothing was changed. Check that the controller is "
+                "reachable (unifi_list_firewall_zones reads the same data), then request the preview again."
+            ),
+        }
+    return None
 
 
 def _validate_zone_targeting(validated_data: Dict[str, Any]) -> str | None:
@@ -344,6 +377,7 @@ async def _read_policy(policy_id: str) -> Dict[str, Any] | None:
     ),
     permission_category="firewall_policies",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_firewall_policy(
@@ -462,6 +496,8 @@ async def create_firewall_policy(
     policy_name = validated_data.get("name", "Unnamed Policy")
 
     if not confirm:
+        if refusal := await _lockout_error(validated_data):
+            return refusal
         return redact_sensitive_fields(
             create_preview(
                 resource_type="firewall_policy",
@@ -516,6 +552,7 @@ async def create_firewall_policy(
     ),
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_firewall_policy(
@@ -577,6 +614,8 @@ async def update_firewall_policy(
             validated_data = prepare_policy_update(current, validated_data)
         except ValueError as e:
             return {"success": False, "error": str(e)}
+        if not confirm and (refusal := await _lockout_error(deep_merge(current, validated_data))):
+            return refusal
 
         if not confirm:
             return redact_sensitive_fields(
@@ -710,6 +749,7 @@ async def get_firewall_policy_ordering(
     ),
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def reorder_firewall_policies(
@@ -862,6 +902,7 @@ async def get_firewall_policy_order(
     ),
     permission_category="firewall_policies",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_firewall_policy_order(
@@ -955,6 +996,7 @@ async def list_firewall_zones() -> Dict[str, Any]:
     "Returns a V2 controller ObjectID, not an Integration API UUID. Requires confirmation.",
     permission_category="firewall",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     auth="both",
 )
@@ -997,6 +1039,7 @@ async def create_firewall_zone(
     "unifi_list_firewall_zones; it is a V2 controller ObjectID, not an Integration API UUID. Requires confirmation.",
     permission_category="firewall",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     auth="both",
 )
@@ -1056,6 +1099,7 @@ async def update_firewall_zone(
     "not an Integration API UUID. Requires confirmation.",
     permission_category="firewall",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     auth="both",
 )
@@ -1212,6 +1256,7 @@ async def get_firewall_group_details(
     "Requires confirmation.",
     permission_category="firewall",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_firewall_group(
@@ -1263,6 +1308,7 @@ async def create_firewall_group(
     "automatically preserved. Accepted fields are name and members; group_type cannot be changed. Requires confirmation.",
     permission_category="firewall",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_firewall_group(
@@ -1315,6 +1361,7 @@ async def update_firewall_group(
     "WARNING: Firewall policies referencing this group via ip_group_id or port_group_id may break.",
     permission_category="firewall",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_firewall_group(
@@ -1352,6 +1399,7 @@ async def delete_firewall_group(
     ),
     permission_category="firewall_policies",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_firewall_policy(

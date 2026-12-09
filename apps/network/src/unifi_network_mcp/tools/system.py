@@ -5,13 +5,14 @@ This module provides MCP tools to interact with a Unifi Network Controller's sys
 """
 
 import logging
+import re
 from typing import Annotated, Any, Dict, Literal, Optional
 
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, WithJsonSchema
 
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError, http_status
 from unifi_core.network.models.ips_suppression import (
     IpsSuppressionConflict,
     IpsSuppressionCreate,
@@ -76,6 +77,7 @@ async def get_mdns_settings() -> Dict[str, Any]:
     ),
     permission_category="system",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_mdns_settings(
@@ -141,6 +143,7 @@ async def update_mdns_settings(
     ),
     permission_category="system",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_threat_management_settings(
@@ -261,6 +264,7 @@ def _preview_fields(request: IpsSuppressionCreate | IpsSuppressionDelete, prepar
     ),
     permission_category="system",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def create_ips_suppression(
@@ -311,6 +315,7 @@ async def create_ips_suppression(
     ),
     permission_category="system",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_ips_suppression(
@@ -509,6 +514,7 @@ async def get_snmp_settings() -> Dict[str, Any]:
     "Requires confirm=true to apply changes.",
     permission_category="snmp",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_snmp_settings(
@@ -620,6 +626,39 @@ async def get_mgmt_settings() -> Dict[str, Any]:
 # ---- Backup Management ----
 
 
+# Core replaces a failed settings request (and, from the core release after
+# 0.4.116, a failed backup command) with fixed text: the exception class, the
+# HTTP status when known, and a fixed 403 hint. Only that exact text may pass
+# through; anything else can quote the request URL.
+_CORE_SETTINGS_FAILURE = re.compile(
+    r"Controller (?:settings|backup) request failed \(\w+(?:, HTTP \d{3})?\)\."
+    r"(?: The Network account lacks permission for this operation; "
+    r"some operations, such as backups, need the Full Admin role\.)?"
+)
+_FORBIDDEN_GUIDANCE = "The Network account lacks permission for this operation; backups need the Full Admin role."
+_RETRY_GUIDANCE = "Check that the controller is reachable and the account may manage backups, then retry."
+
+
+def _controller_failure(operation: str, error: Exception, guidance: str = _RETRY_GUIDANCE) -> Dict[str, Any]:
+    """Log *operation* with the exception class only and return an error free of exception text.
+
+    Controller errors can quote the request URL, and with it the controller's
+    address, so neither the log line nor the response repeats them. Core's
+    fixed settings-failure text is the one exception: it is passed on as is.
+    """
+    text = str(error)
+    if _CORE_SETTINGS_FAILURE.fullmatch(text):
+        logger.error("Failed to %s: %s", operation, type(error).__name__)
+        # A 403's text already names the role; any other failure gets the caller's guidance.
+        suffix = "" if "Full Admin" in text else f" {guidance}"
+        return {"success": False, "error": f"Failed to {operation}: {text}{suffix}"}
+    status = http_status(error)
+    detail = type(error).__name__ if status is None else f"{type(error).__name__}, HTTP {status}"
+    logger.error("Failed to %s: %s", operation, detail)
+    hint = _FORBIDDEN_GUIDANCE if status == 403 else guidance
+    return {"success": False, "error": f"Failed to {operation} ({detail}). {hint}"}
+
+
 @server.tool(
     name="unifi_list_backups",
     description="List available backups on the controller. Returns filename, datetime, size, and version for each backup.",
@@ -638,8 +677,7 @@ async def list_backups() -> Dict[str, Any]:
             "backups": shaped,
         }
     except Exception as e:
-        logger.error("Error listing backups: %s", e, exc_info=True)
-        return {"success": False, "error": f"Failed to list backups: {e}"}
+        return _controller_failure("list backups", e)
 
 
 @server.tool(
@@ -648,6 +686,7 @@ async def list_backups() -> Dict[str, Any]:
     "Returns the backup metadata on success. Requires confirmation.",
     permission_category="system",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_backup(
@@ -675,8 +714,11 @@ async def create_backup(
             }
         return {"success": False, "error": "Failed to create backup."}
     except Exception as e:
-        logger.error("Error creating backup: %s", e, exc_info=True)
-        return {"success": False, "error": f"Failed to create backup: {e}"}
+        return _controller_failure(
+            "create backup",
+            e,
+            "Check unifi_list_backups before retrying: the backup may have been written. " + _RETRY_GUIDANCE,
+        )
 
 
 @server.tool(
@@ -685,6 +727,7 @@ async def create_backup(
     "Requires confirmation.",
     permission_category="system",
     permission_action="delete",
+    risk="erases_data",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_backup(
@@ -711,8 +754,11 @@ async def delete_backup(
             return {"success": True, "message": f"Backup '{filename}' deleted successfully."}
         return {"success": False, "error": f"Failed to delete backup '{filename}'."}
     except Exception as e:
-        logger.error("Error deleting backup '%s': %s", filename, e, exc_info=True)
-        return {"success": False, "error": f"Failed to delete backup '{filename}': {e}"}
+        return _controller_failure(
+            f"delete backup '{filename}'",
+            e,
+            "Check unifi_list_backups before retrying: the backup may already be gone. " + _RETRY_GUIDANCE,
+        )
 
 
 @server.tool(
@@ -732,8 +778,7 @@ async def get_autobackup_settings() -> Dict[str, Any]:
             "autobackup_settings": settings,
         }
     except Exception as e:
-        logger.error("Error getting auto-backup settings: %s", type(e).__name__)
-        return {"success": False, "error": f"Failed to get auto-backup settings: {e}"}
+        return _controller_failure("get auto-backup settings", e)
 
 
 @server.tool(
@@ -746,6 +791,8 @@ async def get_autobackup_settings() -> Dict[str, Any]:
     "Requires confirmation.",
     permission_category="system",
     permission_action="update",
+    risk="none",
+    destructive_inputs=True,
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_autobackup_settings(
@@ -769,10 +816,17 @@ async def update_autobackup_settings(
 
     if not confirm:
         try:
+            await system_manager.check_autobackup_retention(validated_data)
             current = await system_manager.get_autobackup_settings()
+        except UniFiValidationError as e:
+            return {"success": False, "error": str(e)}
         except Exception as e:
-            logger.error("Error preparing auto-backup settings preview: %s", type(e).__name__)
-            return {"success": False, "error": f"Failed to prepare auto-backup settings preview: {e}"}
+            # The retention check reads the backup list; its errors can quote the controller's URL.
+            return _controller_failure(
+                "prepare auto-backup settings preview",
+                e,
+                "It reads the current settings and, for a retention change, the backup list. " + _RETRY_GUIDANCE,
+            )
         return update_preview(
             resource_type="autobackup_settings",
             resource_id="super_mgmt",
@@ -790,6 +844,11 @@ async def update_autobackup_settings(
                 "autobackup_settings": validated_data,
             }
         return {"success": False, "error": "Failed to update auto-backup settings."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
-        logger.error("Error updating auto-backup settings: %s", type(e).__name__)
-        return {"success": False, "error": f"Failed to update auto-backup settings: {e}"}
+        return _controller_failure(
+            "update auto-backup settings",
+            e,
+            "Nothing is known to have changed; run the preview again before retrying. " + _RETRY_GUIDANCE,
+        )

@@ -74,6 +74,7 @@ async def protect_list_lights() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="light",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_light(
     light_id: Annotated[str, Field(description="Light device UUID (from protect_list_lights)")],
@@ -175,6 +176,7 @@ async def protect_list_sensors() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="sensor",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_sensor_settings(
     sensor_id: Annotated[str, Field(description="Sensor device UUID from protect_list_sensors")],
@@ -258,6 +260,7 @@ async def protect_list_chimes() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="chime",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_chime(
     chime_id: Annotated[str, Field(description="Chime device UUID (from protect_list_chimes)")],
@@ -325,6 +328,7 @@ async def protect_update_chime(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="chime",
     permission_action="update",
+    risk="none",
 )
 async def protect_trigger_chime(
     chime_id: Annotated[str, Field(description="Chime device UUID (from protect_list_chimes)")],

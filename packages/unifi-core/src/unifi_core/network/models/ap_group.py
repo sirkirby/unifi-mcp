@@ -19,8 +19,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import normalize_mac, normalize_mac_list
 
 # ---------------------------------------------------------------------------
@@ -28,7 +29,7 @@ from unifi_core.mac import normalize_mac, normalize_mac_list
 # ---------------------------------------------------------------------------
 
 
-class ApGroup(BaseModel):
+class ApGroup(CoreModel):
     """Canonical AP group model (read + mutable create/update fields)."""
 
     # --- read-only ---

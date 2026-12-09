@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel
+from unifi_core.core_model import CoreModel
 from unifi_core.sitemanager.models.connections import SiteManagerConnectionCreate, SiteManagerConnectionPatch
 
 from unifi_api.auth.middleware import require_scope
@@ -33,7 +33,7 @@ router = APIRouter(
 )
 
 
-class SiteManagerConnectionOut(BaseModel):
+class SiteManagerConnectionOut(CoreModel):
     id: str
     name: str
     key_configured: bool
@@ -42,7 +42,7 @@ class SiteManagerConnectionOut(BaseModel):
     updated_at: str
 
 
-class SiteManagerProbeOut(BaseModel):
+class SiteManagerProbeOut(CoreModel):
     ok: bool
     latency_ms: int
     error_kind: str | None

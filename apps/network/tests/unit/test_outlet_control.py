@@ -400,6 +400,7 @@ class TestSetOutletStateTool:
         from unifi_network_mcp.tools.devices import set_outlet_state
 
         with patch("unifi_network_mcp.tools.devices.device_manager") as mock_dm:
+            mock_dm.assess_outlet_state = AsyncMock(return_value={})
             mock_dm.get_pdu_outlets = AsyncMock(
                 return_value={
                     "mac": "ac:8b:a9:11:22:33",

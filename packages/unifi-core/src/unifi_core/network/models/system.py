@@ -38,14 +38,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # SnmpSettings
 # ---------------------------------------------------------------------------
 
 
-class SnmpSettings(BaseModel):
+class SnmpSettings(CoreModel):
     """Canonical SNMP settings model."""
 
     # --- mutable ---
@@ -88,7 +90,7 @@ class SnmpSettings(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class AutoBackupSettings(BaseModel):
+class AutoBackupSettings(CoreModel):
     """Canonical auto-backup schedule and retention settings model.
 
     Field names match the controller's autobackup section keys
@@ -128,7 +130,7 @@ class AutoBackupSettings(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class MgmtSettings(BaseModel):
+class MgmtSettings(CoreModel):
     """Read-only posture view of the ``mgmt`` site setting: the device-SSH management plane.
 
     There is no writer for this record. Field names match the controller's
@@ -431,7 +433,7 @@ def autobackup_prune_refusal(
 # ---------------------------------------------------------------------------
 
 
-class SystemInfo(BaseModel):
+class SystemInfo(CoreModel):
     """Controller system information (read-only)."""
 
     name: Optional[str] = Field(
@@ -507,7 +509,7 @@ def system_info_from_controller(raw: Any) -> SystemInfo:
 # ---------------------------------------------------------------------------
 
 
-class WanMonitor(BaseModel):
+class WanMonitor(CoreModel):
     """One WAN connectivity monitor from a wan subsystem's ``uptime_stats`` (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Monitor identifier", json_schema_extra={"mutable": False})
@@ -532,7 +534,7 @@ class WanMonitor(BaseModel):
     )
 
 
-class WanUptimeStats(BaseModel):
+class WanUptimeStats(CoreModel):
     """Connectivity-monitor summary for one WAN interface (read-only)."""
 
     availability: Optional[float] = Field(
@@ -557,7 +559,7 @@ class WanUptimeStats(BaseModel):
     )
 
 
-class NetworkHealth(BaseModel):
+class NetworkHealth(CoreModel):
     """A network-health subsystem entry (read-only)."""
 
     subsystem: Optional[str] = Field(
@@ -826,7 +828,7 @@ def _wan_uptime_stats(raw: Any) -> Optional[Dict[str, WanUptimeStats]]:
 # ---------------------------------------------------------------------------
 
 
-class Alarm(BaseModel):
+class Alarm(CoreModel):
     """A controller alarm entry (read-only)."""
 
     id: Optional[str] = Field(
@@ -878,7 +880,7 @@ def alarm_from_controller(raw: Any) -> Alarm:
 # ---------------------------------------------------------------------------
 
 
-class Backup(BaseModel):
+class Backup(CoreModel):
     """A controller backup file metadata record (read-only)."""
 
     id: Optional[str] = Field(
@@ -924,7 +926,7 @@ def backup_from_controller(raw: Any) -> Backup:
 # ---------------------------------------------------------------------------
 
 
-class SiteSettings(BaseModel):
+class SiteSettings(CoreModel):
     """Controller site settings (read-only)."""
 
     site_id: Optional[str] = Field(
@@ -1034,7 +1036,7 @@ def site_settings_from_controller(raw: Any) -> SiteSettings:
 # ---------------------------------------------------------------------------
 
 
-class EventTypes(BaseModel):
+class EventTypes(CoreModel):
     """Wrapper for exact event-key descriptors (read-only).
 
     The catalog of observed event keys is unstructured (varies by firmware),
@@ -1069,7 +1071,7 @@ def event_types_from_controller(raw: Any) -> EventTypes:
 # ---------------------------------------------------------------------------
 
 
-class TopClient(BaseModel):
+class TopClient(CoreModel):
     """A top-traffic client entry (read-only)."""
 
     mac: Optional[str] = Field(
@@ -1142,7 +1144,7 @@ def top_client_from_controller(raw: Any) -> TopClient:
 # ---------------------------------------------------------------------------
 
 
-class SpeedtestResult(BaseModel):
+class SpeedtestResult(CoreModel):
     """A speedtest result entry (read-only)."""
 
     timestamp: Optional[int] = Field(

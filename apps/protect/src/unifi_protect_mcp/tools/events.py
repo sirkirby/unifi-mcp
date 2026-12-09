@@ -543,6 +543,7 @@ async def protect_subscribe_events() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="event",
     permission_action="update",
+    risk="none",
 )
 async def protect_acknowledge_event(
     event_id: Annotated[

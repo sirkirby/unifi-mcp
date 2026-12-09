@@ -19,14 +19,16 @@ import ipaddress
 import re
 from typing import Any, Callable, Iterator, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # EventLog
 # ---------------------------------------------------------------------------
 
 
-class EventLog(BaseModel):
+class EventLog(CoreModel):
     """Canonical event-log entry model (read-only)."""
 
     id: Optional[str] = Field(

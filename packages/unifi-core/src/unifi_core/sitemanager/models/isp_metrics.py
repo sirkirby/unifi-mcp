@@ -9,15 +9,16 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.sitemanager.models._coerce import as_dict, as_list, number, text, timestamp
 
 MAX_PERIODS = 720
 DEFAULT_PERIOD_LIMIT = 12
 
 
-class IspMetricPeriod(BaseModel):
+class IspMetricPeriod(CoreModel):
     """WAN measurements for one interval."""
 
     model_config = ConfigDict(extra="ignore")
@@ -34,7 +35,7 @@ class IspMetricPeriod(BaseModel):
     isp_asn: str | None = Field(default=None, description="ISP autonomous system number")
 
 
-class IspMetricSummary(BaseModel):
+class IspMetricSummary(CoreModel):
     """Aggregates over every period the API returned for a site, not only the periods listed."""
 
     model_config = ConfigDict(extra="ignore")
@@ -51,7 +52,7 @@ class IspMetricSummary(BaseModel):
     periods_with_downtime: int = Field(default=0, description="Number of periods reporting any downtime")
 
 
-class IspMetricSeries(BaseModel):
+class IspMetricSeries(CoreModel):
     """ISP metrics for one site."""
 
     model_config = ConfigDict(extra="ignore")
@@ -122,7 +123,7 @@ def series_from_api(raw: Any, *, period_limit: int = DEFAULT_PERIOD_LIMIT) -> Is
     )
 
 
-class SiteManagerMetricsSiteInput(BaseModel):
+class SiteManagerMetricsSiteInput(CoreModel):
     """Closed per-site query input; either timestamp may be supplied independently."""
 
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
@@ -152,7 +153,7 @@ class SiteManagerMetricsSiteInput(BaseModel):
         return value
 
 
-class SiteManagerMetricsGetInput(BaseModel):
+class SiteManagerMetricsGetInput(CoreModel):
     """Bounded metric window input shared by account data surfaces."""
 
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
@@ -182,7 +183,7 @@ class SiteManagerMetricsGetInput(BaseModel):
         return self
 
 
-class SiteManagerMetricsQueryInput(BaseModel):
+class SiteManagerMetricsQueryInput(CoreModel):
     """Strict body for the read-only ISP metrics query."""
 
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)

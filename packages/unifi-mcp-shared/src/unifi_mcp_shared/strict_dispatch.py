@@ -24,7 +24,9 @@ import pathlib
 from typing import Any
 
 from mcp.server.mcpserver import Context, MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from pydantic import ValidationError
+from unifi_core.core_model import describe_validation_failure
 from unifi_core.redaction import redaction_marker_paths
 
 from unifi_mcp_shared.call_arguments import recording_supplied_arguments
@@ -133,7 +135,18 @@ class StrictKwargFastMCP(MCPServer):
         # what the caller actually sent so bypass mode can tell an omitted
         # ``confirm`` from an explicit ``confirm=false``.
         with recording_supplied_arguments(arguments):
-            return await super().call_tool(name, arguments, context=context)
+            try:
+                return await super().call_tool(name, arguments, context=context)
+            except ToolError as error:
+                # A crash in the tool body (UnexpectedToolError) already reaches
+                # the caller as fixed text and is logged by the SDK as a crash.
+                if isinstance(error, UnexpectedToolError) or not isinstance(error.__cause__, ValidationError):
+                    raise
+                rejected = error.__cause__
+        # The SDK words an argument-schema failure as ``str(ValidationError)``,
+        # which quotes the submitted value. Restate it from field and message,
+        # raised outside the handler so no chained error carries it.
+        raise ToolError(f"Error executing tool {name}: invalid arguments: {describe_validation_failure(rejected)}")
 
 
 def _load_allowed_kwargs(manifest_path: pathlib.Path) -> dict[str, frozenset[str]]:

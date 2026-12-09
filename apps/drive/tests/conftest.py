@@ -17,3 +17,9 @@ stub_automatic_controller_connects = unifi_test_guard.connect_stub("unifi_drive_
 # Add the app's src directory to path so unifi_drive_mcp is importable
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
+
+# Import every tool module before any test can import main, so tool tests get the
+# undecorated body whatever the order; see testsupport/tool_module_isolation.py.
+from tool_module_isolation import preload_tool_modules  # noqa: E402
+
+preload_tool_modules("unifi_drive_mcp")

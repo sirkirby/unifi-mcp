@@ -11,6 +11,8 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError, field_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from unifi_core.core_model import CoreModel
+
 KNOWN_ENABLED_MODES: frozenset[str] = frozenset({"ids", "ips", "ipsInline"})
 KNOWN_DISABLED_MODES: frozenset[str] = frozenset({"disabled"})
 
@@ -26,7 +28,7 @@ READ_ONLY_FIELDS: frozenset[str] = frozenset(
 )
 
 
-class ThreatManagementSettings(BaseModel):
+class ThreatManagementSettings(CoreModel):
     """Canonical threat management (IDS/IPS) and DPI settings model.
 
     Public projection of site-wide IPS and DPI settings records.
@@ -135,7 +137,7 @@ class ThreatManagementValidationError(ValueError):
     """Fixed public validation errors; never contain controller exception text."""
 
 
-class ThreatManagementUpdate(BaseModel):
+class ThreatManagementUpdate(CoreModel):
     """Strict partial update; one settings endpoint per request, never null."""
 
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
@@ -232,7 +234,7 @@ def merge_threat_management_update(
     return {**updates, "ips_mode": mode, "advanced_filtering_preference": preference}
 
 
-class ThreatManagementToolInput(BaseModel):
+class ThreatManagementToolInput(CoreModel):
     """Model-derived MCP and API action input contract."""
 
     model_config = ConfigDict(extra="forbid", strict=True)

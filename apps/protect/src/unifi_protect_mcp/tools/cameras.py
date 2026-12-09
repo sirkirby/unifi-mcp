@@ -235,6 +235,7 @@ async def protect_get_camera_analytics(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_camera_settings(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],
@@ -304,6 +305,7 @@ async def protect_update_camera_settings(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_toggle_recording(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],
@@ -363,6 +365,7 @@ async def protect_toggle_recording(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_toggle_rtsp(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],
@@ -440,6 +443,7 @@ async def protect_toggle_rtsp(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_rename_camera_detection_area(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],
@@ -511,6 +515,7 @@ async def protect_rename_camera_detection_area(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_ptz_move(
     camera_id: Annotated[str, Field(description="Camera UUID of a PTZ-capable camera (from protect_list_cameras)")],
@@ -576,6 +581,7 @@ async def protect_ptz_move(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_ptz_zoom(
     camera_id: Annotated[str, Field(description="Camera UUID of a PTZ-capable camera (from protect_list_cameras)")],
@@ -637,6 +643,7 @@ async def protect_ptz_zoom(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_ptz_preset(
     camera_id: Annotated[str, Field(description="Camera UUID of a PTZ-capable camera (from protect_list_cameras)")],
@@ -689,6 +696,7 @@ async def protect_ptz_preset(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
+    risk="none",
 )
 async def protect_reboot_camera(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],

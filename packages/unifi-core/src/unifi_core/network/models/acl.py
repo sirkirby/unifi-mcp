@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator
+from pydantic import Field, TypeAdapter, ValidationError, field_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import canonical_mac, normalize_mac, normalize_mac_list
 
 # A MAC netmask is the number of leading bits that must match (the UI's
@@ -89,7 +90,7 @@ def read_mask_fields(traffic: Dict[str, Any]) -> Tuple[Optional[str], Optional[i
     return mask, mac_mask_to_netmask(mask)
 
 
-class AclRule(BaseModel):
+class AclRule(CoreModel):
     """Canonical ACL rule model.
 
     Field metadata ``json_schema_extra={"mutable": False}`` marks fields

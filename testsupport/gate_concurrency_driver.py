@@ -232,6 +232,12 @@ def run_in_subprocess(product: str, *, cwd: str) -> dict:
     from pathlib import Path
 
     env = {k: v for k, v in os.environ.items() if not k.startswith("UNIFI_") and k != "CONFIG_PATH"}
+    # Keep SDK state (saved login cookies) out of the developer's home.
+    home = os.path.join(cwd, "home")
+    os.makedirs(home, exist_ok=True)
+    env.update(
+        {"HOME": home, "XDG_CONFIG_HOME": os.path.join(home, ".config"), "XDG_CACHE_HOME": os.path.join(home, ".cache")}
+    )
     here = str(Path(__file__).resolve().parent)
     env["PYTHONPATH"] = os.pathsep.join(filter(None, [here, env.get("PYTHONPATH", "")]))
     completed = subprocess.run(

@@ -91,6 +91,7 @@ ProjectUnit = Annotated[
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="project",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_set_project_unit(unit: ProjectUnit, confirm: Confirm = False) -> Dict[str, Any]:

@@ -99,6 +99,7 @@ async def get_dynamic_dns_entry_details(
     "Requires confirmation.",
     permission_category="dynamic_dns",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_dynamic_dns(
@@ -162,6 +163,7 @@ async def create_dynamic_dns(
     "Requires confirmation.",
     permission_category="dynamic_dns",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_dynamic_dns(
@@ -227,6 +229,7 @@ async def update_dynamic_dns(
     description="Delete a Dynamic DNS entry. Use unifi_list_dynamic_dns to find entry IDs. Requires confirmation.",
     permission_category="dynamic_dns",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_dynamic_dns(

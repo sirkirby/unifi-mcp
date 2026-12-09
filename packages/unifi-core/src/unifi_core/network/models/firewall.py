@@ -30,8 +30,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import canonical_mac, looks_like_mac, normalize_mac
 from unifi_core.merge import deep_merge
 
@@ -40,7 +41,7 @@ from unifi_core.merge import deep_merge
 # ---------------------------------------------------------------------------
 
 
-class FirewallRule(BaseModel):
+class FirewallRule(CoreModel):
     """Canonical V2 zone-based firewall policy model."""
 
     # --- read-only ---
@@ -163,7 +164,7 @@ _LEGACY_MIGRATION_ERROR = (
 # ---------------------------------------------------------------------------
 
 
-class FirewallGroup(BaseModel):
+class FirewallGroup(CoreModel):
     """Canonical firewall address/port group model."""
 
     # --- read-only ---
@@ -207,7 +208,7 @@ FIREWALLGROUP_UPDATE_FIELDS: frozenset[str] = frozenset({"name", "members"})
 # ---------------------------------------------------------------------------
 
 
-class FirewallZone(BaseModel):
+class FirewallZone(CoreModel):
     """Canonical firewall zone model (mutable name only)."""
 
     id: Optional[str] = Field(
@@ -270,7 +271,7 @@ LEGACY_RULESETS: frozenset[str] = frozenset(
 LEGACY_ACTIONS: frozenset[str] = frozenset({"accept", "drop", "reject"})
 
 
-class LegacyFirewallRule(BaseModel):
+class LegacyFirewallRule(CoreModel):
     """Canonical pre-zone-based (legacy) firewall rule model (read-only).
 
     Distinct from :class:`FirewallRule`, which models the V2 zone-based engine.
