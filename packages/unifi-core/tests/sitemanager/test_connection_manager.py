@@ -254,7 +254,8 @@ async def test_real_transport_failure_logs_only_route_template(path, template, u
             await client.get(path + "?cursor=CALLER-CURSOR-456")
         records = [record for record in caplog.records if record.name == cm.__name__]
         assert len(records) == 1
-        assert records[0].getMessage() == f"Site Manager request GET {template} failed (ClientConnectorError)"
+        expected = f"Site Manager request GET {template} failed (ClientConnectorError: connection_refused)"
+        assert records[0].getMessage() == expected
         assert records[0].exc_info is None
         assert "CALLER" not in records[0].getMessage() and "?" not in records[0].getMessage()
         assert KEY not in caplog.text

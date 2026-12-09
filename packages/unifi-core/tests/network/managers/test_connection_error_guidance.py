@@ -18,6 +18,11 @@ from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.tls import CertificateVerificationError
 
 
+def _without_reason(attempt: dict) -> dict:
+    """The attempt record without its transport reason, which has its own tests."""
+    return {key: value for key, value in attempt.items() if key != "transport_reason"}
+
+
 def _guidance(error: BaseException) -> str:
     return ConnectionManager("192.0.2.1", "admin", "secret")._sanitize_connection_error(error)
 
@@ -185,7 +190,7 @@ def test_record_connection_error_classifies_status_and_failure_type(
     cm._record_connection_error(error)
 
     attempt = cm.support_status()["last_attempt"]
-    assert attempt == {
+    assert _without_reason(attempt) == {
         "status": "failed",
         "error_category": expected_category,
         "http_status": expected_status,
@@ -224,7 +229,7 @@ async def test_key_only_probe_failure_preserves_class_name_and_syncs_status(
     assert cm.last_connection_error == (
         f"API-key capability probe failed ({type(probe_error).__name__}); verify controller connectivity and API key."
     )
-    assert cm.support_status()["last_attempt"] == {
+    assert _without_reason(cm.support_status()["last_attempt"]) == {
         "status": "failed",
         "error_category": expected_category,
         "http_status": None,
@@ -255,7 +260,7 @@ async def test_key_only_public_probe_certificate_failure_syncs_status(monkeypatc
 
     assert cm.last_connection_error is not None
     assert cm.last_connection_error.startswith("CertificateVerificationError:")
-    assert cm.support_status()["last_attempt"] == {
+    assert _without_reason(cm.support_status()["last_attempt"]) == {
         "status": "failed",
         "error_category": "connection",
         "http_status": None,
@@ -365,7 +370,7 @@ async def test_dual_auth_failure_preserves_session_classification_over_key_probe
         finally:
             await cm.cleanup()
 
-    assert status["last_attempt"] == {
+    assert _without_reason(status["last_attempt"]) == {
         "status": "failed",
         "error_category": expected_category,
         "http_status": expected_status,
@@ -463,3 +468,39 @@ async def test_dual_auth_both_rejected_states_the_auth_hint_once(monkeypatch: py
     assert "API-key fallback also failed: No usable Network authentication path." in last_error
     assert last_error.count(hint) == 1, last_error
     assert last_error.index(hint) < last_error.index("API-key fallback")
+
+
+@pytest.mark.asyncio
+async def test_a_wrapped_no_route_to_host_is_named_in_the_log_and_the_bundle(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """aiounifi drops the socket error from its message chain; its reason still reaches the log."""
+    import errno
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("UNIFI_CONTROLLER_TYPE", "proxy")
+    try:
+        try:
+            raise aiohttp.ClientConnectorError(
+                SimpleNamespace(host="192.0.2.1", port=443, ssl=False), OSError(errno.EHOSTUNREACH, "No route to host")
+            )
+        except aiohttp.ClientError as err:
+            raise RequestError(f"Error requesting data from https://192.0.2.1:443: {err}") from None
+    except RequestError as exc:
+        login_error = exc
+    cm = ConnectionManager("192.0.2.1", "private-user", "private-password", max_retries=1)
+    controller = MagicMock()
+    controller.connectivity = MagicMock(is_unifi_os=True)
+    controller.login = AsyncMock(side_effect=login_error)
+
+    with patch.object(cm_module, "Controller", return_value=controller), caplog.at_level("WARNING"):
+        try:
+            assert await cm.initialize() is False
+            attempt = cm.support_status()["last_attempt"]
+        finally:
+            await cm.cleanup()
+
+    assert attempt["transport_reason"] == "host_unreachable"
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("RequestError: host_unreachable" in message for message in messages)
+    assert not any("192.0.2.1:443" in message or "No route to host" in message for message in messages)

@@ -75,6 +75,7 @@ from unifi_core.exceptions import (
 )
 from unifi_core.innerspace.models.status import app_status_from_api
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
+from unifi_core.support_bundle import failure_label
 from unifi_core.tls import (
     CertificateVerificationError,
     certificate_error_hint,
@@ -734,10 +735,8 @@ class InnerSpaceConnectionManager:
             cause = type(exc).__name__
             failure = UniFiConnectionError(f"{operation}: the UniFi OS console did not answer in time")
         except aiohttp.ClientError as exc:
-            cause = type(exc).__name__
-            failure = UniFiConnectionError(
-                f"{operation}: the request to the UniFi OS console failed ({type(exc).__name__})"
-            )
+            cause = failure_label(exc)
+            failure = UniFiConnectionError(f"{operation}: the request to the UniFi OS console failed ({cause})")
         if failure is not None:
             logger.warning("[innerspace-cm] %s: %s %s failed (%s)", operation, method, _log_route(path), cause)
             raise failure

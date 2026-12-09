@@ -53,6 +53,7 @@ from unifi_core.support_bundle import (
     connection_attempt_succeeded,
     connectivity_http_outcome,
     connectivity_probe_result,
+    failure_label,
 )
 from unifi_core.support_transport import no_retry_support_request
 from unifi_core.tls import (
@@ -638,7 +639,7 @@ class AccessConnectionManager:
             # _unreachable_message() once every path has failed.
             logger.warning(
                 "[access-cm] API client auth failed (non-fatal, will try proxy): %s",
-                type(exc).__name__,
+                failure_label(exc),
             )
             # Clean up the failed session
             if self._api_session and not self._api_session.closed:
@@ -676,7 +677,7 @@ class AccessConnectionManager:
             self._proxy_support_attempt = connection_attempt_failed(exc)
             logger.warning(
                 "[access-cm] Proxy login failed (non-fatal if API client available): %s",
-                type(exc).__name__,
+                failure_label(exc),
             )
             if self._proxy_session and not self._proxy_session.closed:
                 await self._proxy_session.close()
