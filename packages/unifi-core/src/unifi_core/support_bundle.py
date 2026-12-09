@@ -20,6 +20,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import (
     UniFiAuthError,
     UniFiConnectionError,
@@ -50,7 +51,7 @@ _RFC3339_UTC_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-
 _FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,95}$")
 
 
-class _ClosedModel(BaseModel):
+class _ClosedModel(CoreModel):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
 

@@ -42,14 +42,17 @@ def _parse_iso_timestamp(value: str | None, name: str) -> tuple[datetime, str] |
     if value is None:
         return None, None
     if not isinstance(value, str):
-        raise ValueError(f"Invalid timestamp {value!r} for {name}: expected ISO 8601 string")
+        raise ValueError(f"{name} is not an ISO 8601 timestamp.")
     text = value.strip()
     if not text:
         return None, None
     try:
         dt = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except Exception as exc:
-        raise ValueError(f"Invalid timestamp {value!r} for {name}: expected ISO 8601 string") from exc
+    except Exception:
+        dt = None
+    if dt is None:
+        # Raised outside the handler: the parser's error quotes the value.
+        raise ValueError(f"{name} is not an ISO 8601 timestamp.")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     else:
@@ -413,7 +416,7 @@ class EventManager:
         """
         if topic not in SYSTEM_LOG_TOPICS:
             raise ValueError(
-                f"Unsupported topic {topic!r}. The controller accepts only "
+                "topic is not a supported system log topic. The controller accepts only "
                 f"{', '.join(SYSTEM_LOG_TOPICS)}. Door unlock and open/close history "
                 "is under 'unlocks'; denied attempts are under 'access_denial'."
             )

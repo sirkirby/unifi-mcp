@@ -19,7 +19,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 _CONTROLLER_FIELD_NAMES = {"fwd_protocol": "proto", "fwd_ip": "fwd"}
 
@@ -28,7 +30,7 @@ _CONTROLLER_FIELD_NAMES = {"fwd_protocol": "proto", "fwd_ip": "fwd"}
 # ---------------------------------------------------------------------------
 
 
-class PortForward(BaseModel):
+class PortForward(CoreModel):
     """Canonical port-forward rule model (read + mutable create/update fields)."""
 
     # --- read-only ---

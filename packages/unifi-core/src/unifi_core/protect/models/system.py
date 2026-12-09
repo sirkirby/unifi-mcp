@@ -17,10 +17,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError, model_validator
+from pydantic import ConfigDict, Field, StrictBool, ValidationError, model_validator
+
+from unifi_core.core_model import CoreModel
 
 
-class ProtectSystemInfo(BaseModel):
+class ProtectSystemInfo(CoreModel):
     """NVR-level system info snapshot (read-only)."""
 
     id: Optional[str] = Field(default=None, description="NVR UUID", json_schema_extra={"mutable": False})
@@ -63,7 +65,7 @@ class ProtectSystemInfo(BaseModel):
     )
 
 
-class ProtectHealth(BaseModel):
+class ProtectHealth(CoreModel):
     """NVR health snapshot (read-only)."""
 
     cpu: Optional[Any] = Field(
@@ -83,7 +85,7 @@ class ProtectHealth(BaseModel):
     )
 
 
-class FirmwareStatus(BaseModel):
+class FirmwareStatus(CoreModel):
     """Firmware update status for the NVR and all adopted devices (read-only)."""
 
     nvr: Optional[Any] = Field(
@@ -104,7 +106,7 @@ class FirmwareStatus(BaseModel):
     )
 
 
-class Viewer(BaseModel):
+class Viewer(CoreModel):
     """Canonical Protect viewer (Viewport) model (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Viewer UUID", json_schema_extra={"mutable": False})
@@ -135,7 +137,7 @@ class Viewer(BaseModel):
     )
 
 
-class ViewerList(BaseModel):
+class ViewerList(CoreModel):
     """Wrapper shape returned by ``protect_list_viewers`` (read-only)."""
 
     viewers: Optional[Any] = Field(
@@ -146,7 +148,7 @@ class ViewerList(BaseModel):
     )
 
 
-class ViewerUpdate(BaseModel):
+class ViewerUpdate(CoreModel):
     """Agent-facing viewer settings accepted by ``protect_update_viewer``."""
 
     model_config = ConfigDict(extra="forbid")

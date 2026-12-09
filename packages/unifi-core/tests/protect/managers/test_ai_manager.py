@@ -372,9 +372,9 @@ async def test_policy_already_in_requested_state_is_not_written():
 @pytest.mark.parametrize("bad", ["personReverification", "../nvr", "", "aiSummary/extra"])
 async def test_policy_rejects_unsupported_types_before_any_request(bad):
     mgr, client = _policy_manager({"aiSummary": False})
-    with pytest.raises(ValueError, match="Unsupported AI policy"):
+    with pytest.raises(ValueError, match="policy_type is not a supported AI policy"):
         await mgr.update_ai_policy(bad, True)
-    with pytest.raises(ValueError, match="Unsupported AI policy"):
+    with pytest.raises(ValueError, match="policy_type is not a supported AI policy"):
         await mgr.apply_ai_policy_update(bad, True)
     assert client.calls == []
 
@@ -605,7 +605,7 @@ async def test_turning_on_or_a_no_op_off_is_never_refused(closed_ai_gate):
         ([{"type": "aiSummary", "enabled": False}, {"type": "aiSummary", "enabled": True}], "aiSummary", "guess"),
         ([{"type": "aiSummary", "enabled": False}], "aiSummary", "no camera scope"),
         ([], "aiSummary", "does not report"),
-        ([], "personReverification", "Unsupported AI policy"),
+        ([], "personReverification", "policy_type is not a supported AI policy"),
     ],
     ids=["camera-scoped", "ambiguous", "no-scope", "missing", "unsupported"],
 )

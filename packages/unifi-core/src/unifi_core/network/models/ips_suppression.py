@@ -16,15 +16,16 @@ import ipaddress
 from copy import deepcopy
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
+from pydantic import ConfigDict, Field, StrictInt, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import UniFiNotFoundError
 
 _DIRECTION_SCOPES = {"src": "source", "dest": "destination", "both": "both"}
 _SCOPE_DIRECTIONS = {scope: direction for direction, scope in _DIRECTION_SCOPES.items()}
 
 
-class IpsExclusion(BaseModel):
+class IpsExclusion(CoreModel):
     """An address excluded from all IPS detection."""
 
     scope: str | None = Field(default=None, description="source, destination, or both; null if unknown")
@@ -33,7 +34,7 @@ class IpsExclusion(BaseModel):
     target: str | None = Field(default=None, description="Excluded address, subnet, or network")
 
 
-class IpsSuppression(BaseModel):
+class IpsSuppression(CoreModel):
     """One suppressed signature for one target, or for all traffic."""
 
     signature_id: int = Field(description="Signature ID")
@@ -47,7 +48,7 @@ class IpsSuppression(BaseModel):
     target: str | None = Field(default=None, description="Suppressed address, subnet, or network")
 
 
-class IpsSuppressions(BaseModel):
+class IpsSuppressions(CoreModel):
     """Every signature suppression and detection exclusion on the site."""
 
     suppressions: list[IpsSuppression]
@@ -121,7 +122,7 @@ def _normalized_target(target: str) -> tuple[str, str]:
         raise ValueError("target must be an IP address or a CIDR subnet with no host bits set") from None
 
 
-class IpsSuppressionCreate(BaseModel):
+class IpsSuppressionCreate(CoreModel):
     """Suppress one signature for all traffic, or for one target in one direction."""
 
     model_config = ConfigDict(extra="forbid")
@@ -160,7 +161,7 @@ class IpsSuppressionCreate(BaseModel):
         return {"mode": mode, "value": value, "direction": _SCOPE_DIRECTIONS[self.scope]}
 
 
-class IpsSuppressionDelete(BaseModel):
+class IpsSuppressionDelete(CoreModel):
     """Remove a signature's suppression, or one of its targets."""
 
     model_config = ConfigDict(extra="forbid")

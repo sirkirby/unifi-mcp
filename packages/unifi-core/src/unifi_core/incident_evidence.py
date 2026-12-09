@@ -40,7 +40,6 @@ from typing import Any, Literal
 from urllib.parse import quote
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     Field,
     StrictBool,
@@ -51,6 +50,7 @@ from pydantic import (
     model_validator,
 )
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import UniFiMalformedResponseError, http_status
 from unifi_core.mac import canonical_mac
 from unifi_core.redaction import is_sensitive_key
@@ -79,7 +79,7 @@ _EPOCH_MILLIS_MAX = Decimal(10) ** 14
 _UNSUPPORTED_STATUSES = frozenset({404, 405, 501})
 
 
-class _ClosedModel(BaseModel):
+class _ClosedModel(CoreModel):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
 

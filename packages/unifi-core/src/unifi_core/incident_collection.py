@@ -37,6 +37,7 @@ from typing import Any, TypeVar, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel, value_free_errors
 from unifi_core.incident_evidence import (
     BudgetKind,
     BudgetLimits,
@@ -131,7 +132,7 @@ def parse_window_bound(value: Any, name: str) -> datetime:
     return parsed
 
 
-class IncidentCollectionRequest(BaseModel):
+class IncidentCollectionRequest(CoreModel):
     """Arguments shared by every product's incident evidence collection.
 
     Adapters build the product subclass from caller input; the collector
@@ -240,7 +241,7 @@ def describe_validation_error(error: ValidationError, model: type[BaseModel] | N
     indexes and identifiers before an ``extra_forbidden`` key are kept.
     """
     problems = []
-    for item in error.errors(include_input=False, include_url=False, include_context=False):
+    for item in value_free_errors(error):
         location = tuple(item.get("loc", ()))
         if model is None and item.get("type") == "extra_forbidden":
             location = location[:-1]
