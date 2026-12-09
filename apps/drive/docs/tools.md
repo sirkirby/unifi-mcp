@@ -126,7 +126,7 @@ No parameters. Reads `GET /proxy/drive/api/v2/services/rsync/settings` and `GET 
 
 ## NFS connections
 
-`GET`/`PATCH /proxy/drive/api/v1/services/nfs/advanced-settings` hold every client in one list, and a `PATCH` of `connections` replaces the whole list while Drive keeps its other NFS settings (Drive refuses a `PUT` here). Each write tool reads the list, changes one client, sends every other client back exactly as it was read (including any setting this server does not know about), and reads the list again to check the result. If another client is missing afterwards, the tool reports it.
+`GET`/`PATCH /proxy/drive/api/v1/services/nfs/advanced-settings` hold every client in one list, and a `PATCH` of `connections` replaces the whole list while Drive keeps its other NFS settings (Drive 4.6 and later refuse a `PUT` here). Older Drive (4.4) has no `PATCH` on this path and keeps nothing but the list there; when a `PATCH` gets 404 or 405, the same list is sent once with `PUT`, but only if the settings read just before the write hold nothing besides the list. Otherwise the write stops with nothing changed, because a `PUT` would reset the other NFS settings. Each write tool reads the list, changes one client, sends every other client back exactly as it was read (including any setting this server does not know about), and reads the list again to check the result. If another client is missing afterwards, the tool reports it.
 
 NFS writes from one server run one at a time. Just before the `PATCH`, a write reads the list once more and stops without writing if it changed since the change was planned, for example by an edit in the Drive web app. Run the tool again in that case.
 

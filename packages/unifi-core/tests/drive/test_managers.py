@@ -822,6 +822,23 @@ async def test_a_drive_without_patch_gets_the_same_list_with_put(files, console,
     assert [r.method for r in console.writes] == ["POST", "PATCH", "PUT"]
 
 
+async def test_no_put_fallback_when_drive_keeps_other_nfs_settings(files, console):
+    # Drive 4.6 and later keep domainName, maxProtocolVersion and security beside the
+    # list; a PUT of the list alone would reset them, so nothing more is sent.
+    with_settings = _existing()
+    with_settings["data"].update({"domainName": "", "maxProtocolVersion": 4, "security": ["sys"]})
+    console.reply("GET", NFS_ADVANCED, with_settings)  # plan
+    _script_add_lookups(console)
+    console.reply("GET", NFS_ADVANCED, with_settings)  # re-read before the write
+    console.reply("PATCH", NFS_ADVANCED, {"err": {"msg": "not here"}}, status=404)
+
+    with pytest.raises(UniFiOperationError, match="would reset them. Nothing was written"):
+        await files.update_nfs_connection(fx.OTHER_CLIENT, async_writes=True)
+
+    assert len(console.calls("PATCH", NFS_ADVANCED)) == 1
+    assert console.calls("PUT") == []
+
+
 async def test_a_put_fallback_that_reads_back_differently_is_reported(files, console):
     console.reply("GET", NFS_ADVANCED, _existing())
     _script_add_lookups(console)
