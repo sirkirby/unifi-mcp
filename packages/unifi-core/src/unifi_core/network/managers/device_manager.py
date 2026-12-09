@@ -12,6 +12,7 @@ from unifi_core.mac import looks_like_mac, mac_equal, normalize_mac
 from unifi_core.network.managers.connection_manager import (
     ConnectionManager,
     controller_error_code,
+    controller_failure_message,
     response_status,
 )
 from unifi_core.network.managers.event_manager import _legacy_rows
@@ -22,11 +23,16 @@ from unifi_core.network.models.devices import (
     ip_settings_change,
     ip_settings_view,
     management_network_change,
-    management_uplink_check,
     normalize_radio_channel,
     normalize_radio_ht,
 )
-from unifi_core.network.reachability import assess_device_ip, assess_outlet, assess_radio, read_topology
+from unifi_core.network.reachability import (
+    assess_device_ip,
+    assess_management_network,
+    assess_outlet,
+    assess_radio,
+    read_topology,
+)
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
@@ -678,46 +684,40 @@ class DeviceManager:
 
     async def _management_network_change(
         self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
-    ) -> tuple[Device, List[Dict[str, Any]], Dict[str, Any]]:
-        """Build a fresh preview with target-DHCP and best-effort uplink checks."""
+    ) -> tuple[Dict[str, Any], List[Dict[str, Any]], Dict[str, Any]]:
+        """Build a fresh preview and assess real changes against current topology."""
         if not await self._connection.ensure_session_connected():
             raise UniFiValidationError("Changing a device management network requires Network session authentication")
-        device = await self.get_device_details(device_mac)
         response = await self._connection.request(ApiRequest(method="get", path="/rest/networkconf"))
         networks = response.get("data") if isinstance(response, dict) else response
         if not isinstance(networks, list) or not all(isinstance(item, dict) for item in networks):
             raise UniFiMalformedResponseError("Controller returned an invalid network list response")
+
+        # Keep the strictly validated inventory authoritative: tolerant topology
+        # reads must not turn malformed or missing network rows into "not found".
+        topology = replace(
+            await read_topology(self._connection, networks=False, port_profiles=True),
+            networks=networks,
+        )
+        device_raw = topology.device(device_mac)
+        if device_raw is None:
+            raise UniFiNotFoundError("device", device_mac)
         try:
-            change = management_network_change(device.raw, networks, network_id, external_dhcp_ack=external_dhcp_ack)
+            change = management_network_change(device_raw, networks, network_id, external_dhcp_ack=external_dhcp_ack)
         except ValueError as exc:
             raise UniFiValidationError(str(exc)) from None
 
-        target = next(network for network in networks if network.get("_id") == network_id)
-        upstream_raw = None
-        uplink = device.raw.get("uplink") or device.raw.get("last_uplink")
-        if isinstance(uplink, dict) and uplink.get("type") == "wire" and uplink.get("uplink_mac"):
-            try:
-                upstream = await self.get_device_details(uplink["uplink_mac"])
-                upstream_raw = upstream.raw
-            except Exception as exc:
-                logger.error("Failed to read device uplink for management-network preview: %s", type(exc).__name__)
-        uplink_check = management_uplink_check(device.raw, upstream_raw, target)
-        warnings = [uplink_check["warning"]] if uplink_check.get("warning") else []
-        if external_dhcp_ack and target.get("purpose") == "vlan-only":
-            warnings.append("External DHCP on the target VLAN was acknowledged but cannot be verified.")
-        return (
-            device,
-            networks,
-            {
-                "mac": device.raw.get("mac", device_mac),
-                "name": device.raw.get("name") or device.raw.get("model"),
-                "model": device.raw.get("model"),
-                **change,
-                "can_confirm": uplink_check["status"] != "blocked",
-                "uplink_check": uplink_check,
-                "warnings": warnings,
-            },
-        )
+        preview = {
+            "mac": device_raw.get("mac", device_mac),
+            "name": device_raw.get("name") or device_raw.get("model"),
+            "model": device_raw.get("model"),
+            **change,
+        }
+        if change["unchanged"]:
+            return device_raw, networks, preview
+
+        preview["reachability"] = assess_management_network(topology, device_raw, change)
+        return device_raw, networks, preview
 
     async def preview_device_management_network(
         self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
@@ -732,9 +732,9 @@ class DeviceManager:
         self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
     ) -> WriteVerificationResult:
         """Change only ``mgmt_network_id`` and verify the stored setting on a fresh read."""
-        verification = {"verification_scope": "controller_saved_setting", "reachability": "not_verified"}
+        verification = {"verification_scope": "controller_saved_setting", "device_reachability": "not_verified"}
         try:
-            device, networks, preview = await self._management_network_change(
+            device_raw, networks, preview = await self._management_network_change(
                 device_mac, network_id, external_dhcp_ack=external_dhcp_ack
             )
         except (UniFiValidationError, UniFiNotFoundError) as exc:
@@ -748,9 +748,7 @@ class DeviceManager:
             )
         if preview["unchanged"]:
             return noop_write(resource=preview["current"], metadata=verification)
-        if not preview["can_confirm"]:
-            return failed_write(preview["uplink_check"]["detail"], operation="update", mutation_applied=False)
-        device_id = device.raw.get("_id")
+        device_id = device_raw.get("_id")
         if not device_id:
             return failed_write("Device record has no ID; no changes were applied", operation="update")
 
@@ -769,7 +767,11 @@ class DeviceManager:
                 or controller_error_code(exc) is not None
                 or response_status(exc) in {400, 401, 403, 404, 405, 409, 422, 429}
             ):
-                return failed_write("Controller rejected device management network update", operation="update")
+                return failed_write(
+                    controller_failure_message(exc, "device management network update"),
+                    operation="update",
+                    mutation_applied=False,
+                )
             return failed_write(
                 "Device management network write outcome uncertain; inspect the device before another update",
                 operation="update",

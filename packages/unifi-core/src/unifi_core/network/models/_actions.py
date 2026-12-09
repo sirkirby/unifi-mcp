@@ -223,7 +223,10 @@ class SetDeviceManagementNetworkInput(CoreModel):
     network_id: str = Field(description="Target management network ID (from unifi_list_networks)")
     external_dhcp_ack: bool = Field(
         default=False,
-        description="Acknowledge that a VLAN-only target has external DHCP on the device's uplink",
+        description=(
+            "Acknowledge that a VLAN-only target has external DHCP on the device's uplink and a working route "
+            "back to the controller; Core can verify neither"
+        ),
     )
 
     @field_validator("device_mac")
