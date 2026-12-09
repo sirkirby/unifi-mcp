@@ -1226,8 +1226,14 @@ def _translate_update_port_forward(args: dict[str, Any]) -> tuple[tuple[Any, ...
 
 
 def _translate_snapshot(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Drop include_image; parse timestamp into the manager's ``dt`` as the MCP tool does."""
+    from unifi_core.protect.models._validators import parse_snapshot_timestamp
+
     out = dict(args)
-    out.pop("include_image", None)
+    include_image = bool(out.pop("include_image", False))
+    timestamp = out.pop("timestamp", None)
+    if timestamp is not None:
+        out["dt"] = parse_snapshot_timestamp(timestamp, include_image=include_image)
     return (), out
 
 
@@ -1834,11 +1840,7 @@ def _traffic_flows_result(result: Any, _args: dict[str, Any], _manager: Any) -> 
     return ShapedReadResult({**page, "success": True, "flows": rows}, "flows", render_hints)
 
 
-UNSUPPORTED_ACTION_PARAMETERS: dict[str, frozenset[str]] = {
-    # The MCP tool parses and checks timestamp before handing the manager a datetime;
-    # the action endpoint has no such step yet, so it refuses the field.
-    "protect_get_snapshot": frozenset({"timestamp"}),
-}
+UNSUPPORTED_ACTION_PARAMETERS: dict[str, frozenset[str]] = {}
 
 DirectResultAdapter = Callable[[dict[str, Any]], tuple[bool, Any]]
 ResultAdapter = Callable[[Any, dict[str, Any], Any], Any]
@@ -2124,7 +2126,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "protect_alarm_create_rule": _spec(_translate_alarm_create, "fields"),
     "protect_alarm_update_rule": _spec(_translate_alarm_update, "rule_id", "fields"),
     "protect_alarm_delete_rule": _spec(_translate_alarm_delete, "rule_id"),
-    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height"),
+    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height", "dt"),
     "protect_recent_events": _spec(_translate_recent_events, "event_type", "camera_id", "min_confidence", "limit"),
     # Network identifier aliases.
     "unifi_adopt_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),

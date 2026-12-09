@@ -1035,6 +1035,8 @@ class TestProtectGetSnapshotTool:
         assert result["success"] is False
         assert "Failed to get snapshot: invalid timestamp" in result["error"]
         assert "ISO 8601" in result["error"]
+        if timestamp:
+            assert timestamp not in result["error"]
         mock_camera_manager.get_snapshot.assert_not_called()
 
     @pytest.mark.asyncio

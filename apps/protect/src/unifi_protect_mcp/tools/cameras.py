@@ -6,7 +6,7 @@ snapshots, stream URLs, settings, recording, PTZ control, and reboots.
 
 import base64
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Annotated, Any, Dict, Literal, Optional
 
 from mcp.types import ToolAnnotations
@@ -23,6 +23,7 @@ from unifi_core.protect.models._actions import (
     ToggleRecordingInput,
     ToggleRtspInput,
 )
+from unifi_core.protect.models._validators import parse_snapshot_timestamp
 from unifi_core.protect.models.cameras import (
     from_controller as camera_from_controller,
 )
@@ -33,15 +34,6 @@ from unifi_core.redaction import redact_sensitive_fields
 from unifi_protect_mcp.runtime import camera_manager, server, should_redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
-
-
-def _parse_snapshot_timestamp(value: str) -> Optional[datetime]:
-    """Parse an ISO 8601 timestamp, reading a naive one as UTC; None if unparseable."""
-    try:
-        dt = datetime.fromisoformat(value.strip())
-    except (ValueError, TypeError, AttributeError):
-        return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -177,31 +169,10 @@ async def protect_get_snapshot(
     logger.info("protect_get_snapshot tool called for %s (include_image=%s)", camera_id, include_image)
     dt: Optional[datetime] = None
     if timestamp is not None:
-        dt = _parse_snapshot_timestamp(timestamp)
-        if dt is None:
-            return {
-                "success": False,
-                "error": (
-                    f"Failed to get snapshot: invalid timestamp {timestamp!r}: expected ISO 8601, e.g. '2026-01-15T14:30:00Z' "
-                    "(a time without an offset is read as UTC)."
-                ),
-            }
-        if dt > datetime.now(timezone.utc):
-            return {
-                "success": False,
-                "error": (
-                    f"Failed to get snapshot: timestamp {timestamp!r} is in the future; "
-                    "a historical snapshot needs a past time."
-                ),
-            }
-        if not include_image:
-            return {
-                "success": False,
-                "error": (
-                    "Failed to get snapshot: timestamp requires include_image=true; "
-                    "the snapshot resource URI serves only the live image."
-                ),
-            }
+        try:
+            dt = parse_snapshot_timestamp(timestamp, include_image=include_image)
+        except ValueError as e:
+            return {"success": False, "error": f"Failed to get snapshot: {e}"}
     try:
         if include_image:
             if dt is None:
