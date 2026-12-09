@@ -67,6 +67,8 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 - `UNIFI_POLICY_ACCESS_POLICIES_UPDATE=true` — update access policies
 - `UNIFI_POLICY_ACCESS_DEVICES_UPDATE=true` — reboot devices
 
+`access_update_device_config` refuses keys that could strand a hub or reader (network settings, the pairing identity `cert_fingerprint` / `nacl_public_key`) and read-only telemetry (`power_*`, `wiring_state*`), in the preview and on confirm. Its preview lists the keys it will write.
+
 **Confirmation flow** — every mutation uses preview-then-confirm:
 1. Default call → returns preview of what would change
 2. Call with `confirm=true` → executes the mutation
