@@ -118,7 +118,7 @@ Always available, regardless of registration mode.
 | `protect_export_clip` | Read | Exports a video clip from a camera for a specified time range. |
 | `protect_get_recording_status` | Read | Returns the current recording state for one or all cameras. |
 | `protect_list_recordings` | Read | Returns recording availability information for a camera within a time range. |
-| `protect_delete_recording` | Mutate | Attempts to delete recordings for a camera in a time range. |
+| `protect_delete_recording` | Mutate | Explains how to remove recordings for a camera in a time range. |
 <!-- /AUTO:tools:recordings -->
 
 **Tips:**
