@@ -22,7 +22,7 @@ In lazy mode, an additional meta-tool is available:
 
 - `protect_list_cameras` -- List all cameras with name, model, state, recording mode
 - `protect_get_camera` -- Detailed camera info: firmware, IP, MAC, IR/HDR, smart detection, PTZ. Listed directly in lazy mode so read-only clients can read a camera's MAC.
-- `protect_get_snapshot` -- Fetch JPEG snapshot (base64 or resource reference)
+- `protect_get_snapshot` -- Fetch a live JPEG snapshot (base64 or resource reference), or with `timestamp` (ISO 8601, `include_image=true`, media-read permission) the recorded frame nearest that time, echoed back as `requested_timestamp`. Recorded frames are full size (often 1-2 MB); the NVR ignores `width`/`height` for them. `high_quality` (true/false, needs a Protect API key) fetches the live frame from the public API instead; true asks for the camera's full-HD frame. It does not fall back: a rejected key or a camera without full-HD support returns an error. Unset, the live snapshot is unchanged.
 - `protect_get_camera_streams` -- RTSP/RTSPS stream URLs by channel (High/Medium/Low)
 - `protect_get_camera_analytics` -- Motion and smart detection analytics with timestamps
 - `protect_list_camera_detection_areas` -- List a camera's crossing lines, smart-detect zones and loiter zones with id, name, kind, object types and line direction, read fresh from the NVR
