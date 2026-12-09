@@ -3091,6 +3091,10 @@
             "description": "When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI.",
             "type": "boolean"
           },
+          "timestamp": {
+            "description": "Fetch the recorded frame nearest this time instead of the live view. ISO 8601, e.g. '2026-01-15T14:30:00Z' or '2026-01-15T14:30:00+01:00'; a time without an offset is read as UTC. Must not be in the future. Approximate (+/- a few seconds). Requires include_image=true and the media-read permission on the camera.",
+            "type": "string"
+          },
           "width": {
             "description": "Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set.",
             "type": "integer"

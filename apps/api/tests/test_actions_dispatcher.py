@@ -3593,6 +3593,27 @@ async def test_snapshot_image_result_is_base64_encoded() -> None:
 
 
 @pytest.mark.asyncio
+async def test_snapshot_timestamp_is_refused_before_manager() -> None:
+    entry = PRODUCTION_REGISTRY.resolve("protect_get_snapshot")
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="timestamp are not supported by the typed API action endpoint"):
+        await dispatch_action(
+            registry=PRODUCTION_REGISTRY,
+            factory=factory,
+            session=MagicMock(),
+            tool_name=entry.name,
+            controller_id="cid",
+            controller_products=[entry.product],
+            site="default",
+            args={"camera_id": "camera-1", "include_image": True, "timestamp": "2026-01-15T14:30:00Z"},
+            confirm=False,
+        )
+
+    factory.get_domain_manager.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_recent_events_strips_internal_and_unrequested_metadata() -> None:
     entry = PRODUCTION_REGISTRY.resolve("protect_recent_events")
     manager = MagicMock(buffer_size=2)

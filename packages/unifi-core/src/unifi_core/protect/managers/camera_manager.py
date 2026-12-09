@@ -9,11 +9,13 @@ from __future__ import annotations
 import asyncio
 import copy
 import logging
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from uiprotect.data.types import IRLEDMode, PublicHdrMode, RecordingMode
+from uiprotect.exceptions import NotAuthorized
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiPermissionError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 from unifi_core.protect.models.cameras import normalize_hdr_mode, to_controller_update
 
@@ -190,15 +192,43 @@ class CameraManager:
 
         return detail
 
-    async def get_snapshot(self, camera_id: str, width: Optional[int] = None, height: Optional[int] = None) -> bytes:
+    async def get_snapshot(
+        self,
+        camera_id: str,
+        width: Optional[int] = None,
+        height: Optional[int] = None,
+        dt: Optional[datetime] = None,
+    ) -> bytes:
         """Fetch a JPEG snapshot from the camera.
+
+        With ``dt`` set, uiprotect reads the frame nearest that time from the
+        recording instead of the live view (approximate, +/- a few seconds).
+        That needs the media-read permission: uiprotect refuses up front with
+        ``NotAuthorized`` when the bootstrap says the account lacks it, and
+        returns None when the NVR refuses or has no recording at that time.
 
         Returns raw JPEG bytes. The tool layer handles base64 encoding.
         """
         camera = self._get_camera(camera_id)
-        snapshot = await camera.get_snapshot(width=width, height=height)
+        if dt is None:
+            snapshot = await camera.get_snapshot(width=width, height=height)
+            if snapshot is None:
+                raise RuntimeError(f"Failed to get snapshot from camera {camera_id}: camera returned None")
+            return snapshot
+
+        try:
+            snapshot = await camera.get_snapshot(width=width, height=height, dt=dt)
+        except NotAuthorized as exc:
+            raise UniFiPermissionError(
+                f"Reading a historical snapshot from camera {camera_id} requires the media-read "
+                "(READ_MEDIA) permission on that camera; the Protect account lacks it."
+            ) from exc
         if snapshot is None:
-            raise RuntimeError(f"Failed to get snapshot from camera {camera_id}: camera returned None")
+            raise RuntimeError(
+                f"Failed to get historical snapshot from camera {camera_id} at {dt.isoformat()}: "
+                "the NVR returned no image. There may be no recording at that time, or the "
+                "Protect account may lack the media-read (READ_MEDIA) permission."
+            )
         return snapshot
 
     async def get_camera_streams(self, camera_id: str) -> Dict[str, Any]:

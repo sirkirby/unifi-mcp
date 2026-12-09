@@ -3578,7 +3578,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Fetches a JPEG snapshot from a camera. When include_image is True, returns the image as a base64-encoded string. When False (default), returns a reference URL. Optionally specify width and height to resize.",
+      "description": "Fetches a JPEG snapshot from a camera. When include_image is True, returns the image as a base64-encoded string. When False (default), returns a reference URL. Optionally specify width and height to resize. Pass timestamp (ISO 8601) to fetch a historical frame from the camera's recording instead of the live view; it needs include_image=True, the time is approximate (+/- a few seconds), and the Protect account needs the media-read permission on that camera.",
       "name": "protect_get_snapshot",
       "schema": {
         "input": {
@@ -3594,6 +3594,10 @@
             "include_image": {
               "description": "When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI.",
               "type": "boolean"
+            },
+            "timestamp": {
+              "description": "Fetch the recorded frame nearest this time instead of the live view. ISO 8601, e.g. '2026-01-15T14:30:00Z' or '2026-01-15T14:30:00+01:00'; a time without an offset is read as UTC. Must not be in the future. Approximate (+/- a few seconds). Requires include_image=true and the media-read permission on the camera.",
+              "type": "string"
             },
             "width": {
               "description": "Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set.",

@@ -6,6 +6,7 @@ snapshots, stream URLs, settings, recording, PTZ control, and reboots.
 
 import base64
 import logging
+from datetime import datetime, timezone
 from typing import Annotated, Any, Dict, Literal, Optional
 
 from mcp.types import ToolAnnotations
@@ -32,6 +33,15 @@ from unifi_core.redaction import redact_sensitive_fields
 from unifi_protect_mcp.runtime import camera_manager, server, should_redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_snapshot_timestamp(value: str) -> Optional[datetime]:
+    """Parse an ISO 8601 timestamp, reading a naive one as UTC; None if unparseable."""
+    try:
+        dt = datetime.fromisoformat(value.strip())
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
 
 
 # ---------------------------------------------------------------------------
@@ -114,7 +124,11 @@ async def protect_list_camera_detection_areas(
     description=(
         "Fetches a JPEG snapshot from a camera. When include_image is True, "
         "returns the image as a base64-encoded string. When False (default), "
-        "returns a reference URL. Optionally specify width and height to resize."
+        "returns a reference URL. Optionally specify width and height to resize. "
+        "Pass timestamp (ISO 8601) to fetch a historical frame from the camera's "
+        "recording instead of the live view; it needs include_image=True, the time "
+        "is approximate (+/- a few seconds), and the Protect account needs the "
+        "media-read permission on that camera."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -138,19 +152,60 @@ async def protect_get_snapshot(
             description="Resize the snapshot to this height in pixels. Aspect ratio is preserved if only width or height is set."
         ),
     ] = None,
+    timestamp: Annotated[
+        Optional[str],
+        Field(
+            description=(
+                "Fetch the recorded frame nearest this time instead of the live view. ISO 8601, "
+                "e.g. '2026-01-15T14:30:00Z' or '2026-01-15T14:30:00+01:00'; a time without an "
+                "offset is read as UTC. Must not be in the future. Approximate (+/- a few seconds). "
+                "Requires include_image=true and the media-read permission on the camera."
+            )
+        ),
+    ] = None,
 ) -> Dict[str, Any]:
-    """Get a snapshot from a camera."""
+    """Get a snapshot from a camera, live or (with ``timestamp``) from the recording."""
     logger.info("protect_get_snapshot tool called for %s (include_image=%s)", camera_id, include_image)
+    dt: Optional[datetime] = None
+    if timestamp is not None:
+        dt = _parse_snapshot_timestamp(timestamp)
+        if dt is None:
+            return {
+                "success": False,
+                "error": (
+                    f"Failed to get snapshot: invalid timestamp {timestamp!r}: expected ISO 8601, e.g. '2026-01-15T14:30:00Z' "
+                    "(a time without an offset is read as UTC)."
+                ),
+            }
+        if dt > datetime.now(timezone.utc):
+            return {
+                "success": False,
+                "error": (
+                    f"Failed to get snapshot: timestamp {timestamp!r} is in the future; "
+                    "a historical snapshot needs a past time."
+                ),
+            }
+        if not include_image:
+            return {
+                "success": False,
+                "error": (
+                    "Failed to get snapshot: timestamp requires include_image=true; "
+                    "the snapshot resource URI serves only the live image."
+                ),
+            }
     try:
         if include_image:
-            snapshot_bytes = await camera_manager.get_snapshot(camera_id, width=width, height=height)
-            return {
-                "success": True,
-                "data": {
-                    "image_base64": base64.b64encode(snapshot_bytes).decode(),
-                    "content_type": "image/jpeg",
-                },
+            if dt is None:
+                snapshot_bytes = await camera_manager.get_snapshot(camera_id, width=width, height=height)
+            else:
+                snapshot_bytes = await camera_manager.get_snapshot(camera_id, width=width, height=height, dt=dt)
+            data = {
+                "image_base64": base64.b64encode(snapshot_bytes).decode(),
+                "content_type": "image/jpeg",
             }
+            if dt is not None:
+                data["timestamp"] = dt.isoformat()
+            return {"success": True, "data": data}
         else:
             # Return a reference URL; snapshot resources handle actual delivery
             return {

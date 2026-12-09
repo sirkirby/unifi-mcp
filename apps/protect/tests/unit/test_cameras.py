@@ -357,6 +357,52 @@ class TestCameraManagerGetSnapshot:
         with pytest.raises(UniFiNotFoundError):
             await mgr.get_snapshot("nonexistent")
 
+    @pytest.mark.asyncio
+    async def test_no_dt_keeps_live_call(self, mock_cm):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        mgr = CameraManager(mock_cm)
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        await mgr.get_snapshot("cam-001")
+        cam.get_snapshot.assert_awaited_once_with(width=None, height=None)
+
+    @pytest.mark.asyncio
+    async def test_dt_passed_to_uiprotect(self, mock_cm):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        mgr = CameraManager(mock_cm)
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        dt = datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)
+        result = await mgr.get_snapshot("cam-001", width=640, dt=dt)
+        assert result == b"\xff\xd8\xff\xe0JPEG"
+        cam.get_snapshot.assert_awaited_once_with(
+            width=640, height=None, dt=datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)
+        )
+
+    @pytest.mark.asyncio
+    async def test_dt_not_authorized_raises_permission_error(self, mock_cm):
+        from uiprotect.exceptions import NotAuthorized
+
+        from unifi_core.exceptions import UniFiPermissionError
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        cam.get_snapshot = AsyncMock(side_effect=NotAuthorized("Do not have permission to read media"))
+        mgr = CameraManager(mock_cm)
+        with pytest.raises(UniFiPermissionError, match="READ_MEDIA"):
+            await mgr.get_snapshot("cam-001", dt=datetime(2026, 1, 15, tzinfo=timezone.utc))
+
+    @pytest.mark.asyncio
+    async def test_dt_none_snapshot_raises(self, mock_cm):
+        from unifi_core.protect.managers.camera_manager import CameraManager
+
+        cam = mock_cm.client.bootstrap.cameras["cam-001"]
+        cam.get_snapshot = AsyncMock(return_value=None)
+        mgr = CameraManager(mock_cm)
+        with pytest.raises(RuntimeError, match="historical snapshot.*2026-01-15T00:00:00\\+00:00") as excinfo:
+            await mgr.get_snapshot("cam-001", dt=datetime(2026, 1, 15, tzinfo=timezone.utc))
+        assert "READ_MEDIA" in str(excinfo.value)
+
 
 class TestCameraManagerGetCameraStreams:
     @pytest.mark.asyncio
@@ -873,6 +919,97 @@ class TestProtectGetSnapshotTool:
         result = await protect_get_snapshot("x", include_image=True)
         assert result["success"] is False
         assert "Camera not found" in result["error"]
+
+    @pytest.mark.asyncio
+    async def test_no_timestamp_unchanged(self, mock_camera_manager):
+        from unifi_protect_mcp.tools.cameras import protect_get_snapshot
+
+        mock_camera_manager.get_snapshot = AsyncMock(return_value=b"\xff\xd8JPEG")
+        result = await protect_get_snapshot("cam-001", include_image=True, width=320)
+        assert result == {
+            "success": True,
+            "data": {"image_base64": base64.b64encode(b"\xff\xd8JPEG").decode(), "content_type": "image/jpeg"},
+        }
+        mock_camera_manager.get_snapshot.assert_awaited_once_with("cam-001", width=320, height=None)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("timestamp", "expected"),
+        [
+            ("2026-01-15T14:30:00Z", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+            ("2026-01-15T15:30:00+01:00", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+            ("2026-01-15T14:30:00", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+        ],
+    )
+    async def test_valid_timestamp_passes_dt(self, mock_camera_manager, timestamp, expected):
+        from unifi_protect_mcp.tools.cameras import protect_get_snapshot
+
+        mock_camera_manager.get_snapshot = AsyncMock(return_value=b"\xff\xd8JPEG")
+        result = await protect_get_snapshot("cam-001", include_image=True, timestamp=timestamp)
+        assert result["success"] is True
+        assert base64.b64decode(result["data"]["image_base64"]) == b"\xff\xd8JPEG"
+        assert result["data"]["content_type"] == "image/jpeg"
+        assert datetime.fromisoformat(result["data"]["timestamp"]) == expected
+        mock_camera_manager.get_snapshot.assert_awaited_once()
+        call = mock_camera_manager.get_snapshot.await_args
+        assert call.args == ("cam-001",)
+        assert call.kwargs == {"width": None, "height": None, "dt": expected}
+        assert call.kwargs["dt"].tzinfo is not None
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("timestamp", ["yesterday", "", "2026-13-45T99:00:00Z", "1700000000"])
+    async def test_bad_timestamp_format(self, mock_camera_manager, timestamp):
+        from unifi_protect_mcp.tools.cameras import protect_get_snapshot
+
+        result = await protect_get_snapshot("cam-001", include_image=True, timestamp=timestamp)
+        assert result["success"] is False
+        assert "Failed to get snapshot: invalid timestamp" in result["error"]
+        assert "ISO 8601" in result["error"]
+        mock_camera_manager.get_snapshot.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_future_timestamp(self, mock_camera_manager):
+        from unifi_protect_mcp.tools.cameras import protect_get_snapshot
+
+        future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+        result = await protect_get_snapshot("cam-001", include_image=True, timestamp=future)
+        assert result["success"] is False
+        assert "in the future" in result["error"]
+        mock_camera_manager.get_snapshot.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_timestamp_requires_include_image(self, mock_camera_manager):
+        from unifi_protect_mcp.tools.cameras import protect_get_snapshot
+
+        result = await protect_get_snapshot("cam-001", timestamp="2026-01-15T14:30:00Z")
+        assert result["success"] is False
+        assert "include_image=true" in result["error"]
+        mock_camera_manager.get_snapshot.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_timestamp_permission_error(self, mock_camera_manager):
+        from unifi_core.exceptions import UniFiPermissionError
+        from unifi_protect_mcp.tools.cameras import protect_get_snapshot
+
+        mock_camera_manager.get_snapshot = AsyncMock(
+            side_effect=UniFiPermissionError("historical snapshot requires the media-read (READ_MEDIA) permission")
+        )
+        result = await protect_get_snapshot("cam-001", include_image=True, timestamp="2026-01-15T14:30:00Z")
+        assert result == {
+            "success": False,
+            "error": "Failed to get snapshot: historical snapshot requires the media-read (READ_MEDIA) permission",
+        }
+
+    @pytest.mark.asyncio
+    async def test_timestamp_none_result_error(self, mock_camera_manager):
+        from unifi_protect_mcp.tools.cameras import protect_get_snapshot
+
+        mock_camera_manager.get_snapshot = AsyncMock(
+            side_effect=RuntimeError("Failed to get historical snapshot from camera cam-001: the NVR returned no image")
+        )
+        result = await protect_get_snapshot("cam-001", include_image=True, timestamp="2026-01-15T14:30:00Z")
+        assert result["success"] is False
+        assert "the NVR returned no image" in result["error"]
 
 
 class TestProtectGetCameraStreamsTool:

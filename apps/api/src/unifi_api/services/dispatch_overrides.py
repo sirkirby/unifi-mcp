@@ -1834,7 +1834,11 @@ def _traffic_flows_result(result: Any, _args: dict[str, Any], _manager: Any) -> 
     return ShapedReadResult({**page, "success": True, "flows": rows}, "flows", render_hints)
 
 
-UNSUPPORTED_ACTION_PARAMETERS: dict[str, frozenset[str]] = {}
+UNSUPPORTED_ACTION_PARAMETERS: dict[str, frozenset[str]] = {
+    # The MCP tool parses and checks timestamp before handing the manager a datetime;
+    # the action endpoint has no such step yet, so it refuses the field.
+    "protect_get_snapshot": frozenset({"timestamp"}),
+}
 
 DirectResultAdapter = Callable[[dict[str, Any]], tuple[bool, Any]]
 ResultAdapter = Callable[[Any, dict[str, Any], Any], Any]
