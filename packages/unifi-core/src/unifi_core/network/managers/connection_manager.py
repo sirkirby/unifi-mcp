@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import re
 import time as _time
@@ -30,6 +31,7 @@ from unifi_core.mac import mask_exception_macs, mask_macs
 from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import (
     collect_secret_values,
+    redact_sensitive_pairs,
     sanitize_exception,
     scrub_secret_values,
     strip_exception_url_origins,
@@ -118,6 +120,12 @@ _UNREACHABLE_REQUEST_PREFIX = "Error requesting data from "
 # token after the first whitespace-free run following "Call ". The URL and the
 # body may contain any digits and are never consulted.
 _RESPONSE_STATUS_RE = re.compile(r"^Call \S+ received (\d{3})(?!\d)")
+
+# How much of a controller's own rejection message a raised error keeps.
+_CONTROLLER_REASON_LIMIT = 200
+
+# The same message with the body aiounifi quotes after a 429 (``: b'...'``).
+_STATUS_WITH_BODY_RE = re.compile(r"^(Call \S+ received \d{3})(?!\d):")
 
 # aiounifi raises ``Forbidden`` for every 403 and its text names only the path,
 # so a caller cannot tell a missing role from an outage. Fixed text: it never
@@ -261,10 +269,101 @@ def controller_error_code(exc: BaseException) -> Optional[str]:
         return None
     body = exc.args[0]
     meta = body.get("meta") if isinstance(body, dict) else None
-    msg = meta.get("msg") if isinstance(meta, dict) else None
-    if not isinstance(msg, str) or not msg.startswith("api.err.") or not msg.replace(".", "").isalnum():
+    return _controller_code(meta.get("msg") if isinstance(meta, dict) else None)
+
+
+def _controller_code(value: Any) -> Optional[str]:
+    """``value`` when it is shaped like a controller ``api.err.*`` code, else ``None``."""
+    if isinstance(value, str) and value.startswith("api.err.") and value.replace(".", "").isalnum():
+        return value
+    return None
+
+
+def _controller_reason(value: Any) -> Optional[str]:
+    """The controller's own explanation, as one capped line with sensitive pairs hidden.
+
+    By the time this runs the text has already lost the configured credentials,
+    the submitted secret values, MAC addresses and the controller's address.
+    """
+    if not isinstance(value, str):
         return None
-    return msg
+    reason = " ".join(redact_sensitive_pairs(value, marker=_CREDENTIAL_MASK).split())
+    if len(reason) > _CONTROLLER_REASON_LIMIT:
+        reason = reason[: _CONTROLLER_REASON_LIMIT - 1].rstrip() + "\u2026"
+    return reason or None
+
+
+def _safe_controller_body(body: Mapping[str, Any]) -> dict[str, Any]:
+    """The parts of a decoded controller error that say what failed: status, code and reason.
+
+    A v1 body is ``{"meta": {"rc", "msg", ...}, "data": [...]}`` and a v2 body is
+    ``{"errorCode", "code", "message", "details", ...}``. The echoed record
+    (``data``, ``details`` and every other field) is dropped. Kept: the v2
+    status (read by ``http_status``), a code-shaped ``code``, and the message
+    (v2 ``message``, v1 ``meta.msg``) as the controller's reason, which a
+    caller needs to see what to fix ("name already taken"); a code-shaped
+    ``meta.msg`` is what ``controller_error_code`` reads.
+    """
+    if "errorCode" in body:
+        safe: dict[str, Any] = {}
+        if isinstance(body.get("errorCode"), int):
+            safe["errorCode"] = body["errorCode"]
+        code = _controller_code(body.get("code"))
+        if code is not None:
+            safe["code"] = code
+        reason = _controller_reason(body.get("message"))
+        if reason is not None:
+            safe["message"] = reason
+        return safe
+    meta = body.get("meta")
+    if not isinstance(meta, Mapping):
+        return {}
+    safe_meta: dict[str, Any] = {}
+    if meta.get("rc") in ("ok", "error"):
+        safe_meta["rc"] = meta["rc"]
+    reason = _controller_reason(meta.get("msg"))
+    if reason is not None:
+        safe_meta["msg"] = reason
+    return {"meta": safe_meta}
+
+
+def _drop_controller_text(error: BaseException) -> None:
+    """Reduce what the controller wrote inside ``error`` and its chain to class, status, code and reason.
+
+    In place, keeping each exception's class and identity. A decoded error body
+    keeps its status, code and capped message (see ``_safe_controller_body``); a 429 loses the raw body
+    aiounifi quotes after the status; a transport failure keeps aiounifi's
+    prefix and the request path but names only the aiohttp error class, since
+    aiohttp's text quotes the addresses the controller's name resolved to. A
+    JSON decode error drops the document it holds.
+    """
+    seen: set[int] = set()
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if current.args:
+            head = current.args[0]
+            if isinstance(head, Mapping) and isinstance(current, AiounifiException):
+                current.args = (_safe_controller_body(head), *current.args[1:])
+            elif isinstance(head, str):
+                current.args = (_safe_controller_message(current, head), *current.args[1:])
+        if isinstance(current, json.JSONDecodeError):
+            current.doc = ""
+        current = current.__cause__ if current.__cause__ is not None else current.__context__
+
+
+def _safe_controller_message(error: BaseException, message: str) -> str:
+    match = _STATUS_WITH_BODY_RE.match(message)
+    if match:
+        return match.group(1)
+    if isinstance(error, RequestError) and message.startswith(_UNREACHABLE_REQUEST_PREFIX):
+        # aiounifi raises ``from None``; the transport error is still the context.
+        # The path holds no whitespace; aiounifi puts ": " between it and aiohttp's text.
+        path = message[len(_UNREACHABLE_REQUEST_PREFIX) :].split(" ", 1)[0].removesuffix(":")
+        transport = error.__cause__ or error.__context__
+        reason = type(transport).__name__ if transport is not None else "transport failure"
+        return f"{_UNREACHABLE_REQUEST_PREFIX}{path}: {reason}"
+    return message
 
 
 async def detect_unifi_os_pre_login(
@@ -756,7 +855,9 @@ class ConnectionManager:
 
         MAC addresses are masked as well, and the controller's address is
         removed: aiounifi quotes the full request URL, so ``scheme://host:port``
-        is dropped and the path kept. A 403 gains a fixed permission hint.
+        is dropped and the path kept. What the controller wrote is then cut down
+        to the class, the status, any ``api.err.*`` code and the controller's
+        capped reason (see ``_drop_controller_text``). A 403 gains a fixed permission hint.
         Returns the secret set so the log sink can scrub the text it is about
         to write: an exception whose ``__str__`` ignores ``args`` (pydantic's
         ValidationError) passes through the rewrite untouched.
@@ -774,6 +875,8 @@ class ConnectionManager:
         # be a URL, and stripping its origin first would leave the rest of it
         # unrecognisable to the secret match.
         strip_exception_url_origins(error, self._controller_hosts())
+        # Last: the passes above may still need the full text to find what they mask.
+        _drop_controller_text(error)
         if forbidden:
             _add_forbidden_hint(error)
         return secrets
