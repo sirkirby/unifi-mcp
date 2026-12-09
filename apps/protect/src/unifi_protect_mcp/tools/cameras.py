@@ -6,13 +6,14 @@ snapshots, stream URLs, settings, recording, PTZ control, and reboots.
 
 import base64
 import logging
+from datetime import datetime
 from typing import Annotated, Any, Dict, Literal, Optional
 
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import preview_response
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiPermissionError
 from unifi_core.protect.models._actions import (
     PtzMoveInput,
     PtzPresetInput,
@@ -22,6 +23,7 @@ from unifi_core.protect.models._actions import (
     ToggleRecordingInput,
     ToggleRtspInput,
 )
+from unifi_core.protect.models._validators import parse_snapshot_timestamp
 from unifi_core.protect.models.cameras import (
     from_controller as camera_from_controller,
 )
@@ -114,7 +116,7 @@ async def protect_list_camera_detection_areas(
     description=(
         "Fetches a JPEG snapshot from a camera. When include_image is True, "
         "returns the image as a base64-encoded string. When False (default), "
-        "returns a reference URL. Optionally specify width and height to resize."
+        "returns a reference URL. Pass a timestamp for a recorded frame."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -129,28 +131,77 @@ async def protect_get_snapshot(
     width: Annotated[
         Optional[int],
         Field(
-            description="Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set."
+            description=(
+                "Requested width in pixels for a live snapshot. The controller decides the final "
+                "resolution and may ignore it. Not applied to a recorded frame (timestamp) or a "
+                "public API snapshot (high_quality)."
+            )
         ),
     ] = None,
     height: Annotated[
         Optional[int],
         Field(
-            description="Resize the snapshot to this height in pixels. Aspect ratio is preserved if only width or height is set."
+            description=(
+                "Requested height in pixels for a live snapshot. The controller decides the final "
+                "resolution and may ignore it. Not applied to a recorded frame (timestamp) or a "
+                "public API snapshot (high_quality)."
+            )
+        ),
+    ] = None,
+    timestamp: Annotated[
+        Optional[str],
+        Field(
+            description=(
+                "Fetch the recorded frame nearest this time instead of the live view. ISO 8601, "
+                "e.g. '2026-01-15T14:30:00Z' or '2026-01-15T14:30:00+01:00'; a time without an "
+                "offset is read as UTC. Must not be in the future. Approximate (+/- a few seconds). "
+                "Requires include_image=true and the media-read permission on the camera. Recorded "
+                "frames come back full size (often 1-2 MB) and the controller ignores width and "
+                "height for them. The result echoes the requested time as requested_timestamp."
+            )
+        ),
+    ] = None,
+    high_quality: Annotated[
+        Optional[bool],
+        Field(
+            description=(
+                "Live snapshot from the Protect public API instead of the default endpoint; needs "
+                "include_image=true and a Protect API key. true asks for the camera's full-HD frame "
+                "(several times larger), false for its standard frame. Leave unset for the default "
+                "live snapshot. Not used with timestamp. There is no fallback: if the public API "
+                "refuses the request or returns no image, the tool returns an error naming the "
+                "likely cause (a rejected API key, or a camera without full-HD support)."
+            )
         ),
     ] = None,
 ) -> Dict[str, Any]:
-    """Get a snapshot from a camera."""
+    """Get a snapshot from a camera, live or (with ``timestamp``) from the recording."""
     logger.info("protect_get_snapshot tool called for %s (include_image=%s)", camera_id, include_image)
+    dt: Optional[datetime] = None
+    try:
+        if timestamp is not None:
+            dt = parse_snapshot_timestamp(timestamp, include_image=include_image)
+        if high_quality is not None and not include_image:
+            raise ValueError(
+                "high_quality requires include_image=true; the snapshot resource URI serves the default live image."
+            )
+    except ValueError as e:
+        return {"success": False, "error": f"Failed to get snapshot: {e}"}
     try:
         if include_image:
-            snapshot_bytes = await camera_manager.get_snapshot(camera_id, width=width, height=height)
-            return {
-                "success": True,
-                "data": {
-                    "image_base64": base64.b64encode(snapshot_bytes).decode(),
-                    "content_type": "image/jpeg",
-                },
+            extra: Dict[str, Any] = {}
+            if dt is not None:
+                extra["dt"] = dt
+            if high_quality is not None:
+                extra["high_quality"] = high_quality
+            snapshot_bytes = await camera_manager.get_snapshot(camera_id, width=width, height=height, **extra)
+            data = {
+                "image_base64": base64.b64encode(snapshot_bytes).decode(),
+                "content_type": "image/jpeg",
             }
+            if dt is not None:
+                data["requested_timestamp"] = dt.isoformat()
+            return {"success": True, "data": data}
         else:
             # Return a reference URL; snapshot resources handle actual delivery
             return {
@@ -159,7 +210,7 @@ async def protect_get_snapshot(
                     "snapshot_url": f"protect://cameras/{camera_id}/snapshot",
                 },
             }
-    except (UniFiNotFoundError, ValueError) as e:
+    except (UniFiNotFoundError, UniFiPermissionError, UniFiOperationError, ValueError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error getting snapshot for camera %s: %s", camera_id, e, exc_info=True)
