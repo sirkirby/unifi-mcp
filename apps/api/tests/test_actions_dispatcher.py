@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -3590,6 +3591,112 @@ async def test_snapshot_image_result_is_base64_encoded() -> None:
         "content_type": "image/jpeg",
     }
     manager.get_snapshot.assert_awaited_once_with(camera_id="camera-1")
+
+
+async def _dispatch_snapshot(args: dict, factory: MagicMock) -> object:
+    entry = PRODUCTION_REGISTRY.resolve("protect_get_snapshot")
+    return await dispatch_action(
+        registry=PRODUCTION_REGISTRY,
+        factory=factory,
+        session=MagicMock(),
+        tool_name=entry.name,
+        controller_id="cid",
+        controller_products=[entry.product],
+        site="default",
+        args=args,
+        confirm=False,
+    )
+
+
+def _snapshot_factory(data: bytes = b"jpeg-data") -> tuple[MagicMock, MagicMock]:
+    manager = MagicMock()
+    manager.get_snapshot = AsyncMock(return_value=data)
+    factory = MagicMock()
+    factory.get_domain_manager = AsyncMock(return_value=manager)
+    return factory, manager
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("timestamp", "expected"),
+    [
+        ("2026-01-15T14:30:00Z", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+        ("2026-01-15T15:30:00+01:00", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+        ("2026-01-15T14:30:00", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+    ],
+)
+async def test_snapshot_timestamp_passes_dt_and_returns_requested_timestamp(timestamp: str, expected: datetime) -> None:
+    factory, manager = _snapshot_factory()
+
+    result = await _dispatch_snapshot(
+        {"camera_id": "camera-1", "include_image": True, "width": 640, "timestamp": timestamp}, factory
+    )
+
+    assert set(result) == {"image_base64", "content_type", "requested_timestamp"}
+    assert result["image_base64"] == base64.b64encode(b"jpeg-data").decode()
+    assert result["content_type"] == "image/jpeg"
+    assert datetime.fromisoformat(result["requested_timestamp"]) == expected
+    manager.get_snapshot.assert_awaited_once_with(camera_id="camera-1", width=640, dt=expected)
+    assert manager.get_snapshot.await_args.kwargs["dt"].tzinfo is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("high_quality", [True, False])
+async def test_snapshot_high_quality_is_passed_to_manager(high_quality: bool) -> None:
+    factory, manager = _snapshot_factory()
+
+    result = await _dispatch_snapshot(
+        {"camera_id": "camera-1", "include_image": True, "high_quality": high_quality}, factory
+    )
+
+    assert result == {"image_base64": base64.b64encode(b"jpeg-data").decode(), "content_type": "image/jpeg"}
+    manager.get_snapshot.assert_awaited_once_with(camera_id="camera-1", high_quality=high_quality)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_high_quality_without_image_is_refused_not_served_live() -> None:
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="high_quality requires include_image=true"):
+        await _dispatch_snapshot({"camera_id": "camera-1", "high_quality": True}, factory)
+
+    factory.get_domain_manager.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timestamp", ["yesterday", "", "2026-13-45T99:00:00Z", "1700000000"])
+async def test_snapshot_bad_timestamp_is_refused_before_manager(timestamp: str) -> None:
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="invalid timestamp: expected ISO 8601") as excinfo:
+        await _dispatch_snapshot({"camera_id": "camera-1", "include_image": True, "timestamp": timestamp}, factory)
+
+    factory.get_domain_manager.assert_not_called()
+    if timestamp:
+        assert timestamp not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_future_timestamp_is_refused_before_manager() -> None:
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="timestamp is in the future") as excinfo:
+        await _dispatch_snapshot({"camera_id": "camera-1", "include_image": True, "timestamp": future}, factory)
+
+    factory.get_domain_manager.assert_not_called()
+    assert future not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_timestamp_without_image_is_refused_not_served_live() -> None:
+    # Without the check the direct adapter would answer with the live snapshot URI.
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="timestamp requires include_image=true"):
+        await _dispatch_snapshot({"camera_id": "camera-1", "timestamp": "2026-01-15T14:30:00Z"}, factory)
+
+    factory.get_domain_manager.assert_not_called()
 
 
 @pytest.mark.asyncio

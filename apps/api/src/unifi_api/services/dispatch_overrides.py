@@ -59,6 +59,7 @@ from unifi_core.network.read_views import (
     shape_wlan_list,
 )
 from unifi_core.network.time_window import duration_hours, parse_window_bound
+from unifi_core.protect.models._validators import parse_snapshot_timestamp
 
 from unifi_api.services.action_results import ShapedReadResult
 
@@ -1226,8 +1227,18 @@ def _translate_update_port_forward(args: dict[str, Any]) -> tuple[tuple[Any, ...
 
 
 def _translate_snapshot(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Validate timestamp/high_quality as the MCP tool does; timestamp becomes the manager's ``dt``."""
     out = dict(args)
-    out.pop("include_image", None)
+    include_image = bool(out.pop("include_image", False))
+    timestamp = out.pop("timestamp", None)
+    if timestamp is not None:
+        out["dt"] = parse_snapshot_timestamp(timestamp, include_image=include_image)
+    if out.get("high_quality") is None:
+        out.pop("high_quality", None)
+    elif not include_image:
+        raise ValueError(
+            "high_quality requires include_image=true; the snapshot resource URI serves the default live image."
+        )
     return (), out
 
 
@@ -1548,13 +1559,17 @@ def _snapshot_direct_result(args: dict[str, Any]) -> tuple[bool, Any]:
     return True, {"snapshot_url": f"protect://cameras/{camera_id}/snapshot"}
 
 
-def _snapshot_result(result: Any, _args: dict[str, Any], _manager: Any) -> dict[str, Any]:
+def _snapshot_result(result: Any, args: dict[str, Any], _manager: Any) -> dict[str, Any]:
     if not isinstance(result, (bytes, bytearray)):
         raise ValueError("Protect snapshot manager returned a non-bytes result")
-    return {
+    data = {
         "image_base64": base64.b64encode(result).decode(),
         "content_type": "image/jpeg",
     }
+    if args.get("timestamp") is not None:
+        # The requested time, as the MCP tool reports it; the frame itself is within a few seconds of it.
+        data["requested_timestamp"] = parse_snapshot_timestamp(args["timestamp"], include_image=True).isoformat()
+    return data
 
 
 def _recent_events_result(result: Any, args: dict[str, Any], manager: Any) -> dict[str, Any]:
@@ -2120,7 +2135,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "protect_alarm_create_rule": _spec(_translate_alarm_create, "fields"),
     "protect_alarm_update_rule": _spec(_translate_alarm_update, "rule_id", "fields"),
     "protect_alarm_delete_rule": _spec(_translate_alarm_delete, "rule_id"),
-    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height"),
+    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height", "dt", "high_quality"),
     "protect_recent_events": _spec(_translate_recent_events, "event_type", "camera_id", "min_confidence", "limit"),
     # Network identifier aliases.
     "unifi_adopt_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
