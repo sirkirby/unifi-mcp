@@ -1,0 +1,75 @@
+"""Console targeting: which console and site a request runs on, decided before any I/O.
+
+One model for every surface. See :mod:`unifi_core.targeting.model` for the
+profiles and registry, :mod:`unifi_core.targeting.rules` for the rules,
+:mod:`unifi_core.targeting.identity` for the identity check on connect
+(:mod:`unifi_core.targeting.read_identity` prints it for setup),
+:mod:`unifi_core.targeting.preview` for target-bound preview tokens, and
+:mod:`unifi_core.targeting.contract` for the contract other runtimes implement.
+"""
+
+from unifi_core.targeting.contract import TARGETING_CONTRACT_VERSION, load_targeting_contract
+from unifi_core.targeting.identity import (
+    ConsoleIdentityMismatch,
+    ConsoleIdentityUnavailable,
+    identity_from_status,
+    identity_from_system,
+    read_console_identity,
+    verify_console_identity,
+)
+from unifi_core.targeting.model import (
+    CONSOLE_HANDLE_PATTERN,
+    RESERVED_CONSOLE_HANDLES,
+    ConsoleConfigurationError,
+    ConsoleIdentity,
+    ConsoleProfile,
+    ConsoleRegistry,
+    Target,
+    TargetingMode,
+    is_console_handle,
+    is_valid_site,
+    normalize_console_host,
+    url_host,
+)
+from unifi_core.targeting.preview import PreviewTokenStore, request_digest
+from unifi_core.targeting.rules import (
+    FAN_OUT,
+    READ_ACTION,
+    WRITE_ACTIONS,
+    Operation,
+    TargetRefused,
+    operation_for,
+    resolve_targets,
+)
+
+__all__ = [
+    "CONSOLE_HANDLE_PATTERN",
+    "FAN_OUT",
+    "READ_ACTION",
+    "RESERVED_CONSOLE_HANDLES",
+    "TARGETING_CONTRACT_VERSION",
+    "WRITE_ACTIONS",
+    "ConsoleIdentity",
+    "ConsoleIdentityMismatch",
+    "ConsoleIdentityUnavailable",
+    "ConsoleProfile",
+    "ConsoleRegistry",
+    "Operation",
+    "PreviewTokenStore",
+    "Target",
+    "TargetRefused",
+    "TargetingMode",
+    "ConsoleConfigurationError",
+    "identity_from_status",
+    "identity_from_system",
+    "is_console_handle",
+    "is_valid_site",
+    "normalize_console_host",
+    "url_host",
+    "load_targeting_contract",
+    "operation_for",
+    "read_console_identity",
+    "request_digest",
+    "resolve_targets",
+    "verify_console_identity",
+]
