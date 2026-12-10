@@ -11,7 +11,7 @@ from typing import Annotated, Any, Dict, Optional
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from unifi_access_mcp.runtime import event_manager, server
+from unifi_access_mcp.runtime import event_manager, server, serves_several_consoles
 from unifi_core.access.managers.event_manager import MAX_EVENT_QUERY_LIMIT
 from unifi_core.access.models.events import (
     activity_summary_from_controller,
@@ -185,6 +185,23 @@ async def access_recent_events(
 async def access_subscribe_events() -> Dict[str, Any]:
     """Return subscription instructions for event streaming."""
     logger.info("access_subscribe_events called")
+    if serves_several_consoles():
+        # The event resources name no console, so they are not offered; each
+        # console's buffer is read through the tool, which takes ``console``.
+        return {
+            "success": True,
+            "data": {
+                "instructions": (
+                    "To monitor events in real-time with more than one console:\n"
+                    "1. Call 'access_recent_events' with the same console (or a list, or '*'); "
+                    "each console's events come from that console's own websocket buffer\n"
+                    "2. Poll every 5-10 seconds for near-real-time updates\n"
+                    "\n"
+                    "The access://events resources are not offered with more than one console."
+                ),
+                "buffer_size": event_manager.buffer_size,
+            },
+        }
     return {
         "success": True,
         "data": {
