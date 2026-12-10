@@ -29,7 +29,7 @@ from unifi_core.protect.models.cameras import (
     to_controller_update as camera_to_controller_update,
 )
 from unifi_core.redaction import redact_sensitive_fields
-from unifi_protect_mcp.runtime import camera_manager, server, should_redact_sensitive_fields
+from unifi_protect_mcp.runtime import camera_manager, server, serves_several_consoles, should_redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
 
@@ -154,6 +154,15 @@ async def protect_get_snapshot(
                     "image_base64": base64.b64encode(snapshot_bytes).decode(),
                     "content_type": "image/jpeg",
                 },
+            }
+        elif serves_several_consoles():
+            # The snapshot resource names no console, so it is not offered.
+            return {
+                "success": False,
+                "error": (
+                    "Snapshot resource URLs are not offered with more than one console; "
+                    "call protect_get_snapshot again with include_image=true."
+                ),
             }
         else:
             # Return a reference URL; snapshot resources handle actual delivery

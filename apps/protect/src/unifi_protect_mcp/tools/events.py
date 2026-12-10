@@ -21,7 +21,7 @@ from unifi_core.protect.models.events import (
     smart_detection_from_controller,
     thumbnail_from_controller,
 )
-from unifi_protect_mcp.runtime import event_manager, server
+from unifi_protect_mcp.runtime import event_manager, server, serves_several_consoles
 
 logger = logging.getLogger(__name__)
 
@@ -516,6 +516,23 @@ async def protect_recent_events(
 async def protect_subscribe_events() -> Dict[str, Any]:
     """Return subscription instructions for event streaming."""
     logger.info("protect_subscribe_events called")
+    if serves_several_consoles():
+        # The event resources name no console, so they are not offered; each
+        # console's buffer is read through the tool, which takes ``console``.
+        return {
+            "success": True,
+            "data": {
+                "instructions": (
+                    "To monitor events in real-time with more than one console:\n"
+                    "1. Call 'protect_recent_events' with the same console (or a list, or '*'); "
+                    "each console's events come from that console's own websocket buffer\n"
+                    "2. Poll every 5-10 seconds for near-real-time updates\n"
+                    "\n"
+                    "The protect://events resources are not offered with more than one console."
+                ),
+                "buffer_size": event_manager.buffer_size,
+            },
+        }
     return {
         "success": True,
         "data": {
