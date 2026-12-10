@@ -81,6 +81,7 @@ async def update_vpn_server_alternate_address(
 
 @server.tool(
     name="unifi_list_vpn_clients",
+    permission_action="read",
     auth="either",
     description="List all configured VPN clients (Wireguard, OpenVPN, etc).",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -106,6 +107,7 @@ async def list_vpn_clients() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_vpn_client_details",
+    permission_action="read",
     auth="either",
     description="Get details for a specific VPN client by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -232,6 +234,7 @@ async def delete_vpn_client(
 
 @server.tool(
     name="unifi_list_vpn_servers",
+    permission_action="read",
     auth="either",
     description=(
         "List all configured VPN servers (Wireguard, OpenVPN, L2TP, etc). "
@@ -261,6 +264,7 @@ async def list_vpn_servers() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_vpn_server_details",
+    permission_action="read",
     auth="either",
     description="Get details for a specific VPN server by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -353,6 +357,7 @@ _TELEPORT_CLIENT_WARNING = (
 
 @server.tool(
     name="unifi_get_teleport_settings",
+    permission_action="read",
     auth="either",
     description=(
         "Get the site's Teleport VPN settings: whether Teleport is enabled and its client address range "

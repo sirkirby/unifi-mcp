@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_get_system_info",
+    permission_action="read",
     description=(
         "Returns NVR model, firmware version, uptime, storage usage, and connected device counts. "
         "Use for basic 'is the NVR healthy?' checks and capacity overview."
@@ -46,6 +47,7 @@ async def protect_get_system_info() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_get_health",
+    permission_action="read",
     description=(
         "Returns NVR health summary including CPU load and temperature, memory usage, "
         "and storage utilization. Use to diagnose performance issues or storage pressure."
@@ -66,6 +68,7 @@ async def protect_get_health() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_list_viewers",
+    permission_action="read",
     description=(
         "Lists all connected Protect viewers (e.g., UP-Viewer, Viewport) with their "
         "connection state, firmware version, and assigned liveview."
@@ -146,6 +149,7 @@ async def protect_update_viewer(
 
 @server.tool(
     name="protect_get_firmware_status",
+    permission_action="read",
     description=(
         "Returns firmware update availability for the NVR and all adopted devices "
         "(cameras, lights, sensors, viewers, chimes, bridges, doorlocks). "

@@ -35,6 +35,7 @@ _OPERATION = "Failed to collect incident evidence"
 
 @server.tool(
     name="protect_get_incident_evidence",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Collects bounded, read-only Protect event evidence for one incident window. Returns a "

@@ -13,6 +13,7 @@ import pytest
 
 from unifi_core.auth import AuthenticationStatus
 from unifi_network_mcp import main as network_main
+from unifi_network_mcp import runtime as network_runtime
 from unifi_network_mcp.runtime import config
 
 
@@ -52,8 +53,8 @@ def _startup(
                 api_key_available=connected and api_key_configured and not session_available,
             ),
         ),
-        patch.object(network_main.event_manager, "start_listening", listener or AsyncMock()) as started,
-        patch.object(network_main.event_manager, "stop_listening", AsyncMock()) as stopped,
+        patch.object(network_runtime.event_manager, "start_listening", listener or AsyncMock()) as started,
+        patch.object(network_runtime.event_manager, "stop_listening", AsyncMock()) as stopped,
         patch("unifi_mcp_shared.tool_registration.register_tools_for_mode", registration or AsyncMock()),
         patch("unifi_mcp_shared.transport.resolve_http_config", return_value=(False, "http", "0.0.0.0", 3000)),
         patch(

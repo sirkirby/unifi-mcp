@@ -29,10 +29,11 @@ from unifi_network_mcp.reconnect import reconnecting_tool_decorator
 from unifi_network_mcp.runtime import (
     config,
     connection_manager,
-    event_manager,
+    console_handles,
+    for_console,
     get_operation_gate,
+    get_support_bundle_handler,
     server,
-    support_bundle_service,
 )
 from unifi_network_mcp.tool_index import register_tool, tool_index_handler
 from unifi_network_mcp.utils.diagnostics import diagnostics_enabled, wrap_tool
@@ -164,7 +165,7 @@ async def main_async():
         )
         return
 
-    background_task = None
+    background_tasks: list[asyncio.Task] = []
     try:
         # Local MCP clients enforce a short startup timeout, so the server
         # answers initialize before it reaches the controller: the connection
@@ -174,22 +175,18 @@ async def main_async():
         defer_controller_init = parse_config_bool(config.server.get("defer_controller_init", False))
         if defer_controller_init:
             logger.info("Deferring controller initialization until the first tool call")
-            background_task = asyncio.create_task(
-                start_event_listener_after_connection(
-                    config=config,
-                    connection_manager=connection_manager,
-                    event_manager=event_manager,
-                ),
-                name="network-deferred-event-listener",
-            )
-        else:
-            background_task = asyncio.create_task(
-                connect_controller_at_startup(
-                    config=config,
-                    connection_manager=connection_manager,
-                    event_manager=event_manager,
-                ),
-                name="network-startup-connect",
+        # One connection, and one event listener, per console.
+        for handle in console_handles():
+            start = start_event_listener_after_connection if defer_controller_init else connect_controller_at_startup
+            background_tasks.append(
+                asyncio.create_task(
+                    start(
+                        config=config,
+                        connection_manager=for_console(handle, "connection_manager"),
+                        event_manager=for_console(handle, "event_manager"),
+                    ),
+                    name=f"network-startup-{handle or 'connect'}",
+                )
             )
 
         # ---- Register tools ----
@@ -206,7 +203,7 @@ async def main_async():
             base_package="unifi_network_mcp.tools",
             config=config,
             logger=logger,
-            support_bundle_handler=support_bundle_service.generate,
+            support_bundle_handler=get_support_bundle_handler(),
             include_meta_tools=parse_config_bool(config.server.get("meta_tools_enabled", True), default=True),
             lazy_direct_tools=LAZY_DIRECT_TOOLS,
         )
@@ -228,14 +225,24 @@ async def main_async():
             else None,
         )
     finally:
-        if background_task is not None and not background_task.done():
-            background_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await background_task
-        try:
-            await event_manager.stop_listening()
-        finally:
-            await connection_manager.cleanup()
+        for task in background_tasks:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+        # Every console is cleaned up even when another's shutdown fails or the
+        # shutdown is cancelled; a cancellation is re-raised once all steps ran.
+        cancelled: asyncio.CancelledError | None = None
+        for handle in console_handles():
+            for name, step in (("event_manager", "stop_listening"), ("connection_manager", "cleanup")):
+                try:
+                    await getattr(for_console(handle, name), step)()
+                except asyncio.CancelledError as error:
+                    cancelled = cancelled or error
+                except Exception as error:
+                    logger.error("Shutdown step %s.%s failed: %s", name, step, type(error).__name__)
+        if cancelled is not None:
+            raise cancelled
 
 
 def main():

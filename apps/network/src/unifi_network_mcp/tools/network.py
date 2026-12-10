@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_networks",
+    permission_action="read",
     auth="either",
     description=(
         "Returns configured networks (LAN, WAN, VLAN-only) with name, purpose, "
@@ -159,6 +160,7 @@ async def list_networks(
 
 @server.tool(
     name="unifi_get_network_details",
+    permission_action="read",
     auth="either",
     description=(
         "Get details for a specific network by ID. By default (summary=false) returns the full raw "
@@ -765,6 +767,7 @@ async def create_network(
 
 @server.tool(
     name="unifi_list_wlans",
+    permission_action="read",
     auth="either",
     description=(
         "List configured Wireless LANs (WLANs) on the Unifi Network controller.\n\n"
@@ -839,6 +842,7 @@ async def list_wlans(
 
 @server.tool(
     name="unifi_get_wlan_details",
+    permission_action="read",
     auth="either",
     description="Get details for a specific WLAN by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -1272,6 +1276,7 @@ async def toggle_wlan(
 
 @server.tool(
     name="unifi_list_ap_groups",
+    permission_action="read",
     auth="either",
     description=(
         "List all AP groups configured on the controller. "
@@ -1298,6 +1303,7 @@ async def list_ap_groups() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_ap_group_details",
+    permission_action="read",
     auth="either",
     description="Get details of a specific AP group by ID, including member APs and WLANs.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),

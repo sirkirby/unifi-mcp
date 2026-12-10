@@ -61,6 +61,7 @@ def _default_window(start: Optional[datetime], end: Optional[datetime]) -> tuple
 
 @server.tool(
     name="protect_list_events",
+    permission_action="read",
     description=(
         "Query events from the NVR with optional filters. Returns events from "
         "the Protect controller's database via REST API. Supports filtering by "
@@ -142,6 +143,7 @@ async def protect_list_events(
 
 @server.tool(
     name="protect_get_event",
+    permission_action="read",
     description=(
         "Get detailed information for a single event by ID. Returns event type, "
         "camera, timestamps, score, smart detection types, thumbnail info, and "
@@ -179,6 +181,7 @@ async def protect_get_event(
 
 @server.tool(
     name="protect_get_event_thumbnail",
+    permission_action="read",
     description=(
         "Get the thumbnail image for an event. Returns a base64-encoded JPEG. "
         "Thumbnails are generated after an event ends; in-progress events may "
@@ -215,6 +218,7 @@ async def protect_get_event_thumbnail(
 
 @server.tool(
     name="protect_list_smart_detections",
+    permission_action="read",
     description=(
         "List smart detection events (person, vehicle, animal, package, etc.) "
         "with optional filters. Filters by detection type, camera, confidence "
@@ -303,6 +307,7 @@ async def protect_list_smart_detections(
 
 @server.tool(
     name="protect_search_detections",
+    permission_action="read",
     description=(
         "Search detections across all cameras using Protect's 'Find Anything' "
         "filter vocabulary. Pass one or more labels of the form 'prefix:value' "
@@ -386,6 +391,7 @@ async def protect_search_detections(
 
 @server.tool(
     name="protect_detection_search_labels",
+    permission_action="read",
     description=(
         "List the detection-search filter vocabulary supported by this controller. "
         "Returns the legal label values (colors, vehicle types, smart detection "
@@ -409,6 +415,7 @@ async def protect_detection_search_labels() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_recent_events",
+    permission_action="read",
     description=(
         "Get recent events from the in-memory websocket buffer. This is fast "
         "(no API call) and returns events received via the real-time websocket "
@@ -498,6 +505,7 @@ async def protect_recent_events(
 
 @server.tool(
     name="protect_subscribe_events",
+    permission_action="read",
     description=(
         "Returns instructions for subscribing to real-time Protect events. "
         "Provides the MCP resource URI for the event stream and guidance on "

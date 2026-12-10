@@ -30,11 +30,11 @@ _NOT_ATTACHED_HINT = (
 
 
 def _get_event_manager():
-    """The runtime's EventManager singleton (the one main_async starts); resolved
-    lazily so importing this module does not import the runtime's managers."""
-    from unifi_network_mcp.runtime import get_event_manager
+    """The EventManager of the console this call targets (the one main_async starts);
+    resolved lazily so importing this module does not import the runtime's managers."""
+    from unifi_network_mcp.runtime import for_current_console
 
-    return get_event_manager()
+    return for_current_console("event_manager")
 
 
 def _listener_state(mgr) -> Dict[str, Any]:
@@ -54,6 +54,7 @@ def _listener_state(mgr) -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_list_events",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns timestamped event log entries (client connects/disconnects, device "
@@ -126,6 +127,7 @@ async def list_events(
 
 @server.tool(
     name="unifi_list_alarms",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns active alarms (security alerts, connectivity issues, firmware warnings). "
@@ -163,6 +165,7 @@ async def list_alarms(
 
 @server.tool(
     name="unifi_recent_events",
+    permission_action="read",
     description=(
         "Get recent events from the in-memory websocket buffer. This is fast "
         "(no API call) and returns events received via the real-time websocket "
@@ -206,6 +209,7 @@ async def unifi_recent_events(
 
 @server.tool(
     name="unifi_subscribe_events",
+    permission_action="read",
     description=(
         "Returns a handle describing how to subscribe to live network events. "
         "Provides the MCP resource URI for the event stream and pointers to the "
@@ -235,6 +239,7 @@ async def unifi_subscribe_events() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_event_types",
+    permission_action="read",
     description="""Get recently observed exact event keys for filtering events.
 
 Use a returned key with the unifi_list_events event_type parameter. Keys are sampled from the 1,000 most recent events within the last 7 days, so event types absent from that sample are not included.""",

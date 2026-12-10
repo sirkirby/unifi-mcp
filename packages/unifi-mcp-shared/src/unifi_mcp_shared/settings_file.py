@@ -43,7 +43,7 @@ class SettingsFileReport:
         self.messages.append((level, message, args))
 
 
-def parse_settings(text: str, report: SettingsFileReport) -> dict[str, str]:
+def parse_settings(text: str, report: SettingsFileReport, source: str = SETTINGS_FILE_VAR) -> dict[str, str]:
     """Parse dotenv-style ``KEY=VALUE`` lines, keeping only ``UNIFI_`` keys.
 
     Blank lines and ``#`` comments are skipped. One pair of matching quotes
@@ -61,20 +61,18 @@ def parse_settings(text: str, report: SettingsFileReport) -> dict[str, str]:
         key = key.strip()
         value = value.strip()
         if not sep or not _KEY.fullmatch(key) or "\0" in value:
-            report.note(logging.WARNING, "[settings] %s line %d is not KEY=VALUE; ignored.", SETTINGS_FILE_VAR, number)
+            report.note(logging.WARNING, "[settings] %s line %d is not KEY=VALUE; ignored.", source, number)
             continue
         if value[:1] in {'"', "'"}:
             if len(value) < 2 or value[-1] != value[0]:
-                report.note(
-                    logging.WARNING, "[settings] %s line %d has an unclosed quote; ignored.", SETTINGS_FILE_VAR, number
-                )
+                report.note(logging.WARNING, "[settings] %s line %d has an unclosed quote; ignored.", source, number)
                 continue
             value = value[1:-1]
         if not key.startswith("UNIFI_"):
-            report.note(logging.WARNING, "[settings] %s: %s is not a UNIFI_ setting; ignored.", SETTINGS_FILE_VAR, key)
+            report.note(logging.WARNING, "[settings] %s: %s is not a UNIFI_ setting; ignored.", source, key)
             continue
         if key == SETTINGS_FILE_VAR:
-            report.note(logging.WARNING, "[settings] %s cannot name another settings file; ignored.", SETTINGS_FILE_VAR)
+            report.note(logging.WARNING, "[settings] %s cannot name another settings file; ignored.", source)
             continue
         settings[key] = value
     return settings
@@ -112,21 +110,21 @@ def _read_capped(fd: int) -> bytes:
     return b"".join(chunks)
 
 
-def _read(path: Path, report: SettingsFileReport, os_name: str) -> str | None:
+def _read(path: Path, report: SettingsFileReport, os_name: str, source: str = SETTINGS_FILE_VAR) -> str | None:
     """Read the file after checking who controls it, or record why not."""
     try:
         # Non-blocking so a FIFO cannot stall startup before fstat refuses it.
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))
     except FileNotFoundError:
         report.state = "missing"
-        report.note(logging.INFO, "[settings] %s names %s, which does not exist yet.", SETTINGS_FILE_VAR, path)
+        report.note(logging.INFO, "[settings] %s names %s, which does not exist yet.", source, path)
         return None
     except OSError as exc:
         report.state = "ignored"
         report.note(
             logging.ERROR,
             "[settings] %s names %s, which could not be opened (%s); ignoring it.",
-            SETTINGS_FILE_VAR,
+            source,
             path,
             exc.strerror or type(exc).__name__,
         )
@@ -135,7 +133,7 @@ def _read(path: Path, report: SettingsFileReport, os_name: str) -> str | None:
         concern = _concern(os.fstat(fd), os_name)
         if concern is not None:
             level, message, *args = concern
-            report.note(level, "[settings] %s names %s, " + message, SETTINGS_FILE_VAR, path, *args)
+            report.note(level, "[settings] %s names %s, " + message, source, path, *args)
             if level >= logging.ERROR:
                 report.state = "ignored"
                 return None
@@ -145,7 +143,7 @@ def _read(path: Path, report: SettingsFileReport, os_name: str) -> str | None:
         report.note(
             logging.ERROR,
             "[settings] %s names %s, which could not be read (%s); ignoring it.",
-            SETTINGS_FILE_VAR,
+            source,
             path,
             exc.strerror or type(exc).__name__,
         )
@@ -157,7 +155,7 @@ def _read(path: Path, report: SettingsFileReport, os_name: str) -> str | None:
         report.note(
             logging.ERROR,
             "[settings] %s names %s, which is larger than %d bytes; ignoring it.",
-            SETTINGS_FILE_VAR,
+            source,
             path,
             _MAX_BYTES,
         )
@@ -167,9 +165,7 @@ def _read(path: Path, report: SettingsFileReport, os_name: str) -> str | None:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError:
         report.state = "ignored"
-        report.note(
-            logging.ERROR, "[settings] %s names %s, which is not valid UTF-8; ignoring it.", SETTINGS_FILE_VAR, path
-        )
+        report.note(logging.ERROR, "[settings] %s names %s, which is not valid UTF-8; ignoring it.", source, path)
         return None
 
 

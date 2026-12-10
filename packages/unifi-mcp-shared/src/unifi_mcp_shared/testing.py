@@ -150,7 +150,8 @@ async def _record(name, result=None):
     return result
 
 m.connection_manager.initialize = lambda *a, **k: _record("initialize", False)
-m.event_manager.start_listening = lambda *a, **k: _record("start_listening")
+import {module}.runtime as runtime
+runtime.event_manager.start_listening = lambda *a, **k: _record("start_listening")
 
 async def _serve(**kwargs):
     # The controller connects in the background; serve until that is done.

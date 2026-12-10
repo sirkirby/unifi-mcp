@@ -137,6 +137,7 @@ async def create_traffic_route(
 
 @server.tool(
     name="unifi_list_traffic_routes",
+    permission_action="read",
     auth="either",
     description="""List all traffic routes (policy-based routing rules) for the current site.
 
@@ -184,6 +185,7 @@ async def list_traffic_routes() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_traffic_route_details",
+    permission_action="read",
     auth="either",
     description="Get detailed information for a specific traffic route by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),

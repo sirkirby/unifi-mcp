@@ -31,6 +31,7 @@ def _error_response(label: str, exc: Exception) -> Dict[str, Any]:
     name="unifi_list_thread_networks",
     auth="local_only",
     permission_category="matter",
+    permission_action="read",
     description=(
         "List Thread networks detected by the UniFi Network console (Network 11+), including "
         "border routers, channel, extended PAN ID, and Matter fabrics. Requires Network session "
@@ -57,6 +58,7 @@ async def list_thread_networks() -> Dict[str, Any]:
     name="unifi_list_matter_nodes",
     auth="local_only",
     permission_category="matter",
+    permission_action="read",
     description=(
         "List Matter nodes commissioned through the UniFi Network console (Network 11+). "
         "Setup/pairing codes are never returned. Requires Network session authentication. "

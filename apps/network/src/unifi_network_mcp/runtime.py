@@ -19,7 +19,8 @@ errors from unrecognized decorator kwargs like `permission_category`.
 """
 
 import os
-from functools import lru_cache
+from collections.abc import Callable
+from functools import lru_cache, wraps
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +28,16 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from unifi_core.auth import UniFiAuth
 from unifi_core.operation_gate import GateKey, GateSettings, OperationGate, gate_registry
-from unifi_core.tls import server_ssl_setting
+from unifi_core.targeting import ConsoleIdentity, ConsoleRegistry
+from unifi_core.tls import server_ssl_setting, ssl_setting
 from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
+from unifi_mcp_shared.console_settings import ConsoleSettings, ConsoleSettingsError, load_console_registry
+from unifi_mcp_shared.console_targeting import (
+    ConsoleTargetMissing,
+    console_routed,
+    current_target,
+    set_console_registry,
+)
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, configure_mcp_server_metadata
 from unifi_mcp_shared.response_policy import resolve_mcp_content_mode, should_redact_response_sensitive_fields
 from unifi_mcp_shared.server import UniFiMCPServer, resolve_allowed_hosts
@@ -150,6 +159,48 @@ def get_server() -> UniFiMCPServer:
 # Manager factories ---------------------------------------------------------
 # ---------------------------------------------------------------------------
 
+# How each manager is built from the others of the same console. ``m(name)``
+# returns that console's ``connection_manager``, ``auth`` or another manager,
+# so the server's own console and every extra console share one wiring.
+_MANAGER_BUILDERS: dict[str, Callable[[Callable[[str], Any]], Any]] = {
+    "acl_manager": lambda m: AclManager(m("connection_manager")),
+    "client_group_manager": lambda m: ClientGroupManager(m("connection_manager")),
+    "client_manager": lambda m: ClientManager(m("connection_manager")),
+    "content_filter_manager": lambda m: ContentFilterManager(m("connection_manager")),
+    "dns_manager": lambda m: DnsManager(m("connection_manager")),
+    "dynamic_dns_manager": lambda m: DynamicDnsManager(m("connection_manager")),
+    "dpi_manager": lambda m: DpiManager(m("connection_manager"), m("auth")),
+    "device_manager": lambda m: DeviceManager(m("connection_manager")),
+    "stats_manager": lambda m: StatsManager(m("connection_manager"), m("client_manager")),
+    "qos_manager": lambda m: QosManager(m("connection_manager")),
+    "vpn_manager": lambda m: VpnManager(m("connection_manager")),
+    "network_manager": lambda m: NetworkManager(m("connection_manager")),
+    "oon_manager": lambda m: OonManager(m("connection_manager")),
+    "switch_manager": lambda m: SwitchManager(m("connection_manager")),
+    "system_manager": lambda m: SystemManager(m("connection_manager")),
+    "firewall_manager": lambda m: FirewallManager(
+        m("connection_manager"),
+        m("auth"),
+        traffic_route_manager=m("traffic_route_manager"),
+    ),
+    "gateway_settings_manager": lambda m: GatewaySettingsManager(m("connection_manager")),
+    "hotspot_manager": lambda m: HotspotManager(m("connection_manager")),
+    "matter_manager": lambda m: MatterManager(m("connection_manager")),
+    "usergroup_manager": lambda m: UsergroupManager(m("connection_manager")),
+    "routing_manager": lambda m: RoutingManager(m("connection_manager")),
+    "nat_manager": lambda m: NatManager(m("connection_manager")),
+    "traffic_flow_manager": lambda m: TrafficFlowManager(
+        m("connection_manager"), m("dpi_manager"), m("client_manager")
+    ),
+    "traffic_route_manager": lambda m: TrafficRouteManager(m("connection_manager"), m("network_manager")),
+    "event_manager": lambda m: EventManager(m("connection_manager"), config=_events_config()),
+}
+
+
+def _primary(name: str) -> Any:
+    """The server's own console's ``name``, through its ``get_*`` factory (patchable in tests)."""
+    return globals()[f"get_{name}"]()
+
 
 def _unifi_settings() -> Any:
     cfg = get_config().unifi
@@ -186,142 +237,273 @@ def get_connection_manager() -> ConnectionManager:
         tls_env_prefix="NETWORK",
         auth=get_auth(),
         auth_failure_hint=credential_cut_hint("NETWORK"),
+        console_identity=_own_console_identity(),
     )
+
+
+# ---------------------------------------------------------------------------
+# Consoles ------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+# Extra consoles by handle, filled by get_console_registry.
+_EXTRA_CONSOLES: dict[str, ConsoleSettings] = {}
+_EXTRA_GRAPHS: dict[str, Callable[[str], Any]] = {}
+
+
+@lru_cache
+def get_console_registry() -> ConsoleRegistry | None:
+    """Every console this server reaches, or ``None`` for the one console it has always had.
+
+    Extra consoles come from ``network.d/<console>.env`` files (see
+    :mod:`unifi_mcp_shared.console_settings`). A console file that cannot be
+    used refuses startup. Registers the result with the shared targeting layer,
+    which then requires a ``console`` on every tool call.
+    """
+    cfg = _unifi_settings()
+    if not cfg.host:
+        return None  # Setup mode: nothing to target yet.
+    try:
+        registry, extras = load_console_registry("network", host=cfg.host, port=cfg.port, site=cfg.site, logger=logger)
+    except ConsoleSettingsError as error:
+        logger.critical("[network] %s", error)
+        raise SystemExit(2) from None
+    _EXTRA_CONSOLES.clear()
+    _EXTRA_CONSOLES.update({console.profile.console: console for console in extras})
+    set_console_registry(registry)
+    if registry is not None:
+        logger.info("[network] Serving %d consoles: %s", len(registry.handles()), ", ".join(registry.handles()))
+    return registry
+
+
+def _own_console_identity() -> ConsoleIdentity | None:
+    """The identity recorded for the server's own console, checked before every login once consoles are named."""
+    registry = get_console_registry()
+    if registry is None:
+        return None
+    return registry.get(own_console_handle()).identity
+
+
+def own_console_handle() -> str | None:
+    """The handle of the console from the server's own settings; ``None`` with one console."""
+    registry = get_console_registry()
+    if registry is None:
+        return None
+    extras = set(_EXTRA_CONSOLES)
+    return next(handle for handle in registry.handles() if handle not in extras)
+
+
+def _extra_connection_manager(console: ConsoleSettings) -> ConnectionManager:
+    profile = console.profile
+    where = console.path.name
+    verify_ssl = parse_verify_ssl(
+        console.get("UNIFI_VERIFY_SSL") or "false", key_name=f"UNIFI_VERIFY_SSL in {where}", logger=logger
+    )
+    fingerprint = console.get("UNIFI_SSL_FINGERPRINT")
+    try:
+        ssl_setting(verify_ssl, fingerprint)
+    except ValueError:
+        logger.critical("[network] Console %r (%s) has an invalid UNIFI_SSL_FINGERPRINT.", profile.console, where)
+        raise SystemExit(2) from None
+    if not verify_ssl and not fingerprint:
+        logger.warning(
+            "[network] Console %r does not check its certificate; set UNIFI_SSL_FINGERPRINT in %s to pin it.",
+            profile.console,
+            where,
+        )
+    api_key = console.secret("UNIFI_API_KEY", logger)
+    return ConnectionManager(
+        host=profile.host,
+        username=console.get("UNIFI_USERNAME") or "",
+        password=console.secret("UNIFI_PASSWORD", logger) or "",
+        port=profile.port,
+        site=profile.default_site or "default",
+        verify_ssl=verify_ssl,
+        ssl_fingerprint=fingerprint,
+        auth=UniFiAuth(api_key=api_key or None),
+        console_identity=profile.identity,
+    )
+
+
+def _console_graph(handle: str) -> Callable[[str], Any]:
+    """``m(name)`` for *handle*: that console's connection, auth and managers, each built once."""
+    if handle == own_console_handle():
+        return _primary
+    graph = _EXTRA_GRAPHS.get(handle)
+    if graph is not None:
+        return graph
+    connection = _extra_connection_manager(_EXTRA_CONSOLES[handle])
+    built: dict[str, Any] = {"connection_manager": connection, "auth": connection.unifi_auth}
+
+    def lookup(name: str) -> Any:
+        if name not in built:
+            built[name] = _MANAGER_BUILDERS[name](lookup)
+        return built[name]
+
+    _EXTRA_GRAPHS[handle] = lookup
+    return lookup
+
+
+def console_routed_runtime(name: str) -> Any:
+    """``name`` (``connection_manager``, ``event_manager``, ...) for whichever console the call targets.
+
+    With one console this is the plain singleton, exactly as before.
+    """
+    registry = get_console_registry()
+    if registry is None:
+        return _primary(name)
+    return console_routed(registry, lambda profile: _console_graph(profile.console)(name), label=name)
+
+
+def for_current_console(name: str) -> Any:
+    """``name`` for the console the running call targets: the plain singleton with one console."""
+    if get_console_registry() is None:
+        return _primary(name)
+    return globals()[name]
+
+
+def console_handles() -> tuple[str | None, ...]:
+    """Every console to connect at startup and clean up at shutdown; ``(None,)`` with one console."""
+    registry = get_console_registry()
+    return (None,) if registry is None else tuple(registry.handles())
+
+
+def for_console(handle: str | None, name: str) -> Any:
+    """``name`` for one console by handle, for startup and shutdown work; ``None`` is the only console."""
+    return _primary(name) if handle is None else _console_graph(handle)(name)
 
 
 @lru_cache
 def get_acl_manager() -> AclManager:
-    return AclManager(get_connection_manager())
+    return _MANAGER_BUILDERS["acl_manager"](_primary)
 
 
 @lru_cache
 def get_client_group_manager() -> ClientGroupManager:
-    return ClientGroupManager(get_connection_manager())
+    return _MANAGER_BUILDERS["client_group_manager"](_primary)
 
 
 @lru_cache
 def get_client_manager() -> ClientManager:
-    return ClientManager(get_connection_manager())
+    return _MANAGER_BUILDERS["client_manager"](_primary)
 
 
 @lru_cache
 def get_content_filter_manager() -> ContentFilterManager:
-    return ContentFilterManager(get_connection_manager())
+    return _MANAGER_BUILDERS["content_filter_manager"](_primary)
 
 
 @lru_cache
 def get_dns_manager() -> DnsManager:
-    return DnsManager(get_connection_manager())
+    return _MANAGER_BUILDERS["dns_manager"](_primary)
 
 
 @lru_cache
 def get_dynamic_dns_manager() -> DynamicDnsManager:
-    return DynamicDnsManager(get_connection_manager())
+    return _MANAGER_BUILDERS["dynamic_dns_manager"](_primary)
 
 
 @lru_cache
 def get_dpi_manager() -> DpiManager:
-    return DpiManager(get_connection_manager(), get_auth())
+    return _MANAGER_BUILDERS["dpi_manager"](_primary)
 
 
 @lru_cache
 def get_device_manager() -> DeviceManager:
-    return DeviceManager(get_connection_manager())
+    return _MANAGER_BUILDERS["device_manager"](_primary)
 
 
 @lru_cache
 def get_stats_manager() -> StatsManager:
-    return StatsManager(get_connection_manager(), get_client_manager())
+    return _MANAGER_BUILDERS["stats_manager"](_primary)
 
 
 @lru_cache
 def get_qos_manager() -> QosManager:
-    return QosManager(get_connection_manager())
+    return _MANAGER_BUILDERS["qos_manager"](_primary)
 
 
 @lru_cache
 def get_vpn_manager() -> VpnManager:
-    return VpnManager(get_connection_manager())
+    return _MANAGER_BUILDERS["vpn_manager"](_primary)
 
 
 @lru_cache
 def get_network_manager() -> NetworkManager:
-    return NetworkManager(get_connection_manager())
+    return _MANAGER_BUILDERS["network_manager"](_primary)
 
 
 @lru_cache
 def get_oon_manager() -> OonManager:
-    return OonManager(get_connection_manager())
+    return _MANAGER_BUILDERS["oon_manager"](_primary)
 
 
 @lru_cache
 def get_switch_manager() -> SwitchManager:
-    return SwitchManager(get_connection_manager())
+    return _MANAGER_BUILDERS["switch_manager"](_primary)
 
 
 @lru_cache
 def get_system_manager() -> SystemManager:
-    return SystemManager(get_connection_manager())
+    return _MANAGER_BUILDERS["system_manager"](_primary)
 
 
 @lru_cache
 def get_firewall_manager() -> FirewallManager:
-    return FirewallManager(
-        get_connection_manager(),
-        get_auth(),
-        traffic_route_manager=get_traffic_route_manager(),
-    )
+    return _MANAGER_BUILDERS["firewall_manager"](_primary)
 
 
 @lru_cache
 def get_gateway_settings_manager() -> GatewaySettingsManager:
-    return GatewaySettingsManager(get_connection_manager())
+    return _MANAGER_BUILDERS["gateway_settings_manager"](_primary)
+
+
+def _events_config() -> dict:
+    cfg = get_config()
+    try:
+        return dict(cfg.network.events) if hasattr(cfg, "network") and hasattr(cfg.network, "events") else {}
+    except Exception as exc:
+        logger.warning("Ignoring unreadable network.events config (%s); using defaults", type(exc).__name__)
+        return {}
 
 
 @lru_cache
 def get_event_manager() -> EventManager:
-    cfg = get_config()
-    events_cfg: dict = {}
-    try:
-        events_cfg = dict(cfg.network.events) if hasattr(cfg, "network") and hasattr(cfg.network, "events") else {}
-    except Exception as exc:
-        logger.warning("Ignoring unreadable network.events config (%s); using defaults", type(exc).__name__)
-    return EventManager(get_connection_manager(), config=events_cfg)
+    return _MANAGER_BUILDERS["event_manager"](_primary)
 
 
 @lru_cache
 def get_hotspot_manager() -> HotspotManager:
-    return HotspotManager(get_connection_manager())
+    return _MANAGER_BUILDERS["hotspot_manager"](_primary)
 
 
 @lru_cache
 def get_matter_manager() -> MatterManager:
-    return MatterManager(get_connection_manager())
+    return _MANAGER_BUILDERS["matter_manager"](_primary)
 
 
 @lru_cache
 def get_usergroup_manager() -> UsergroupManager:
-    return UsergroupManager(get_connection_manager())
+    return _MANAGER_BUILDERS["usergroup_manager"](_primary)
 
 
 @lru_cache
 def get_routing_manager() -> RoutingManager:
-    return RoutingManager(get_connection_manager())
+    return _MANAGER_BUILDERS["routing_manager"](_primary)
 
 
 @lru_cache
 def get_nat_manager() -> NatManager:
-    return NatManager(get_connection_manager())
+    return _MANAGER_BUILDERS["nat_manager"](_primary)
 
 
 @lru_cache
 def get_traffic_flow_manager() -> TrafficFlowManager:
-    return TrafficFlowManager(get_connection_manager(), get_dpi_manager(), get_client_manager())
+    return _MANAGER_BUILDERS["traffic_flow_manager"](_primary)
 
 
 @lru_cache
 def get_traffic_route_manager() -> TrafficRouteManager:
-    return TrafficRouteManager(get_connection_manager(), get_network_manager())
+    return _MANAGER_BUILDERS["traffic_route_manager"](_primary)
 
 
 @lru_cache
@@ -337,15 +519,32 @@ def get_gate_settings() -> GateSettings:
 
 
 def get_operation_gate() -> OperationGate | None:
-    """This server's controller operation gate; ``None`` while no host is configured (setup mode).
+    """The operation gate of the console this call targets; ``None`` while no host is configured (setup mode).
 
-    Keyed by the configured host and port plus the product, so it outlives any
-    connection manager and is shared by every tool call in this process.
+    With one console it is keyed by the configured host and port plus the
+    product, as always. With several, each console's gate is keyed by its
+    recorded identity, so two names or addresses for one console share a gate
+    and two consoles never do. Outlives any connection manager.
     """
-    cm = get_connection_manager()
-    if not cm.host:
-        return None
-    return gate_registry().get(GateKey.for_host(cm.host, cm.port, "network"), get_gate_settings())
+    registry = get_console_registry()
+    if registry is None:
+        cm = get_connection_manager()
+        if not cm.host:
+            return None
+        return gate_registry().get(GateKey.for_host(cm.host, cm.port, "network"), get_gate_settings())
+    target = current_target()
+    if target is None:
+        raise ConsoleTargetMissing("the operation gate was requested outside a call that names its console")
+    return console_operation_gate(target.console)
+
+
+def console_operation_gate(handle: str) -> OperationGate:
+    """The operation gate of one named console (multi-console only)."""
+    registry = get_console_registry()
+    profile = registry.get(handle) if registry is not None else None
+    if profile is None or profile.identity is None:
+        raise ConsoleTargetMissing(f"no console {handle!r} with a recorded identity")
+    return gate_registry().get(GateKey.for_console(profile.identity, "network"), get_gate_settings())
 
 
 @lru_cache
@@ -354,8 +553,14 @@ def get_support_bundle_adapter() -> NetworkSupportBundleAdapter:
     return NetworkSupportBundleAdapter(
         get_connection_manager(),
         integration_api_key_configured=get_auth().has_api_key,
-        operation_gate=get_operation_gate,
+        operation_gate=_own_console_operation_gate,
     )
+
+
+def _own_console_operation_gate() -> OperationGate | None:
+    """The support bundle reports on the server's own console, whatever the call targets."""
+    handle = own_console_handle()
+    return get_operation_gate() if handle is None else console_operation_gate(handle)
 
 
 @lru_cache
@@ -383,39 +588,67 @@ def get_support_bundle_service() -> SupportBundleService:
 # the first time the corresponding factory is called.
 
 config = get_config()
+console_registry = get_console_registry()
 auth = get_auth()
 server = get_server()
-connection_manager = get_connection_manager()
-acl_manager = get_acl_manager()
-client_group_manager = get_client_group_manager()
-client_manager = get_client_manager()
-content_filter_manager = get_content_filter_manager()
-dns_manager = get_dns_manager()
-dynamic_dns_manager = get_dynamic_dns_manager()
-dpi_manager = get_dpi_manager()
-device_manager = get_device_manager()
-stats_manager = get_stats_manager()
-switch_manager = get_switch_manager()
-qos_manager = get_qos_manager()
-vpn_manager = get_vpn_manager()
-network_manager = get_network_manager()
-oon_manager = get_oon_manager()
-system_manager = get_system_manager()
-firewall_manager = get_firewall_manager()
-gateway_settings_manager = get_gateway_settings_manager()
-event_manager = get_event_manager()
-hotspot_manager = get_hotspot_manager()
-matter_manager = get_matter_manager()
-usergroup_manager = get_usergroup_manager()
-routing_manager = get_routing_manager()
-nat_manager = get_nat_manager()
-traffic_flow_manager = get_traffic_flow_manager()
-traffic_route_manager = get_traffic_route_manager()
+connection_manager = console_routed_runtime("connection_manager")
+acl_manager = console_routed_runtime("acl_manager")
+client_group_manager = console_routed_runtime("client_group_manager")
+client_manager = console_routed_runtime("client_manager")
+content_filter_manager = console_routed_runtime("content_filter_manager")
+dns_manager = console_routed_runtime("dns_manager")
+dynamic_dns_manager = console_routed_runtime("dynamic_dns_manager")
+dpi_manager = console_routed_runtime("dpi_manager")
+device_manager = console_routed_runtime("device_manager")
+stats_manager = console_routed_runtime("stats_manager")
+switch_manager = console_routed_runtime("switch_manager")
+qos_manager = console_routed_runtime("qos_manager")
+vpn_manager = console_routed_runtime("vpn_manager")
+network_manager = console_routed_runtime("network_manager")
+oon_manager = console_routed_runtime("oon_manager")
+system_manager = console_routed_runtime("system_manager")
+firewall_manager = console_routed_runtime("firewall_manager")
+gateway_settings_manager = console_routed_runtime("gateway_settings_manager")
+event_manager = console_routed_runtime("event_manager")
+hotspot_manager = console_routed_runtime("hotspot_manager")
+matter_manager = console_routed_runtime("matter_manager")
+usergroup_manager = console_routed_runtime("usergroup_manager")
+routing_manager = console_routed_runtime("routing_manager")
+nat_manager = console_routed_runtime("nat_manager")
+traffic_flow_manager = console_routed_runtime("traffic_flow_manager")
+traffic_route_manager = console_routed_runtime("traffic_route_manager")
 tool_registry = get_tool_registry()
 # Read now, so a bad gate setting refuses startup instead of the first tool call.
 gate_settings = get_gate_settings()
+# Every console's connection is built now, so a console file whose credentials
+# cannot be resolved refuses startup instead of the first call that names it.
+for _handle in console_handles():
+    for_console(_handle, "connection_manager")
 support_bundle_adapter = get_support_bundle_adapter()
 support_bundle_service = get_support_bundle_service()
+
+
+def get_support_bundle_handler() -> Callable[..., Any]:
+    """The support bundle tool's handler. With several consoles it reports on this server's own console and says so."""
+    generate = get_support_bundle_service().generate
+    handle = own_console_handle()
+    if handle is None:
+        return generate
+
+    @wraps(generate)
+    async def labelled(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        result = await generate(*args, **kwargs)
+        others = [h for h in console_handles() if h != handle]
+        return {
+            **result,
+            "console": handle,
+            "note": (
+                f"This bundle covers this server's own console, {handle}, only; "
+                f"it says nothing about {', '.join(others)}."
+            ),
+        }
+
+    return labelled
 
 
 def should_redact_sensitive_fields() -> bool:

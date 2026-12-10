@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_dynamic_dns",
+    permission_action="read",
     description="List all Dynamic DNS provider entries configured on the controller. "
     "Returns hostname, service/provider, WAN interface, login, and options for each entry. "
     "The provider password/token is redacted.",
@@ -64,6 +65,7 @@ async def list_dynamic_dns() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_dynamic_dns_entry_details",
+    permission_action="read",
     description="Get details for a specific Dynamic DNS entry by ID. The provider password/token is redacted.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )

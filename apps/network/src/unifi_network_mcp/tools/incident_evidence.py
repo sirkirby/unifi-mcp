@@ -35,6 +35,7 @@ _OPERATION = "Failed to collect incident evidence"
 
 @server.tool(
     name="unifi_get_incident_evidence",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Collects bounded, read-only Network event evidence for one incident window. Returns a "
@@ -124,17 +125,17 @@ async def get_incident_evidence(
     except ValidationError as exc:
         return {"success": False, "error": f"{_OPERATION}: {describe_validation_error(exc, EvidencePresentation)}"}
     try:
-        from unifi_network_mcp.runtime import get_connection_manager, get_event_manager
+        from unifi_network_mcp.runtime import for_current_console
 
         # The configured site is recorded in each source's scope, so it is held to the label rule.
         try:
-            site = require_label("configured site", get_connection_manager().site)
+            site = require_label("configured site", for_current_console("connection_manager").site)
         except ValueError as exc:
             return {
                 "success": False,
                 "error": f"{_OPERATION}: {exc}; set UNIFI_NETWORK_SITE to the site's name, for example default",
             }
-        evidence = await collect_network_incident_evidence(get_event_manager(), request, site=site)
+        evidence = await collect_network_incident_evidence(for_current_console("event_manager"), request, site=site)
         return {"success": True, "data": presentation.render(evidence)}
     except EvidenceViewTooLarge as exc:
         return {"success": False, "error": f"{_OPERATION}: {exc}"}
