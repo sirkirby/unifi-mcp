@@ -262,3 +262,14 @@ def test_a_console_file_with_settings_innerspace_does_not_use_refuses_startup(tm
     assert result.returncode == 2
     assert "UNIFI_API_KEY, UNIFI_SITE" in result.stderr and "'lake'" in result.stderr
     assert "SENTINEL" not in result.stderr
+
+
+def test_a_conflicting_password_setting_is_named_as_the_problem(tmp_path):
+    secret_file = tmp_path / "lake-password"
+    secret_file.write_text("SENTINEL-file-password\n", encoding="utf-8")
+    lake = _LAKE + f"UNIFI_PASSWORD_FILE={secret_file}\n"
+    result = _run(tmp_path, _SINGLE_PROBE, {"lake": lake})
+    assert result.returncode == 2
+    assert "sets UNIFI_PASSWORD and UNIFI_PASSWORD_FILE; keep one" in result.stderr
+    assert "UNIFI_HOST or UNIFI_PORT" not in result.stderr
+    assert "SENTINEL" not in result.stderr

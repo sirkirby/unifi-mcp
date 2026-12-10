@@ -293,10 +293,16 @@ def _extra_connection_manager(console: ConsoleSettings) -> DriveConnectionManage
             profile.console,
             where,
         )
+    try:
+        password = console.secret("UNIFI_PASSWORD", logger) or ""
+    except ConsoleSettingsError as error:
+        # Read first: its text names the password setting at fault, never a value.
+        logger.critical("[drive] %s", error)
+        raise SystemExit(2) from None
     return DriveConnectionManager(
         host=profile.host,
         username=console.get("UNIFI_USERNAME") or "",
-        password=console.secret("UNIFI_PASSWORD", logger) or "",
+        password=password,
         port=profile.port,
         verify_ssl=verify_ssl,
         ssl_fingerprint=fingerprint,
