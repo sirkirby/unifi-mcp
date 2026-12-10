@@ -1295,6 +1295,7 @@ class ConnectionManager:
             attempts=self._max_retries,
             retry_delay=self._retry_delay,
             product="network",
+            console_name=self.console_name,
             # Resolved here, so the check stays replaceable at this module's boundary.
             verify=verify_console_identity,
         )
