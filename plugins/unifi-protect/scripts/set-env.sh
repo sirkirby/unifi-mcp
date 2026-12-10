@@ -9,6 +9,7 @@ input_json=false
 refresh=false
 migrate=false
 replace=false
+console=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) [ $# -ge 2 ] || { echo 'ERROR: target is required.' >&2; exit 1; }; target=$2; shift 2 ;;
@@ -17,6 +18,10 @@ while [ $# -gt 0 ]; do
     --migrate) migrate=true; flags+=(--migrate); shift ;;
     --replace) replace=true; flags+=(--replace); shift ;;
     --dry-run) flags+=(--dry-run); shift ;;
+    --console-list) console=(--console-list); shift ;;
+    --console-add|--console-remove)
+      [ $# -ge 2 ] || { echo 'ERROR: a console name is required.' >&2; exit 1; }
+      console=("$1" "$2"); shift 2 ;;
     --input-json) input_json=true; shift ;;
     --) shift; break ;;
     -*) echo 'ERROR: unsupported setup option.' >&2; exit 1 ;;
@@ -41,6 +46,18 @@ if [ ${#runner[@]} -eq 0 ]; then
   runner=(uv run --no-project --python '>=3.11' python)
 fi
 script_dir="$(cd "$(dirname "$0")" && pwd)"
+if [ ${#console[@]} -gt 0 ]; then
+  [ $# -eq 0 ] && [ "$refresh" = false ] && [ "$migrate" = false ] || {
+    echo 'ERROR: console commands take no environment arguments.' >&2; exit 1;
+  }
+  if [ "${console[0]}" = --console-add ]; then
+    [ "$input_json" = true ] || {
+      echo 'ERROR: --console-add reads the console settings as JSON on stdin; add --input-json.' >&2; exit 1;
+    }
+    exec "${runner[@]}" "$script_dir/setup_config.py" --target "$target" "${console[@]}" "${flags[@]}"
+  fi
+  exec "${runner[@]}" "$script_dir/setup_config.py" --target "$target" "${console[@]}" "${flags[@]}" </dev/null
+fi
 if [ "$refresh" = true ]; then
   { [ "$target" = codex ] || [ "$target" = openclaw ]; } && [ "$input_json" = false ] && [ $# -eq 0 ] || {
     echo 'ERROR: --refresh requires --target codex or openclaw and no environment arguments.' >&2; exit 1;

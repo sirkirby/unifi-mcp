@@ -453,6 +453,237 @@ def settings_path(product):
     return Path.home() / ".config" / "unifi-mcp" / (product.lower() + ".env")
 
 
+# More than one console --------------------------------------------------------
+# Products whose server can reach more than one console. The server's own console
+# keeps its settings where they are and gets a name; each further console is one
+# owner-only file, <handle>.env, in the product's console directory.
+CONSOLE_PRODUCTS = ("NETWORK",)
+CONSOLE_HANDLE = re.compile(r"[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?")
+RESERVED_CONSOLE_HANDLES = frozenset({"all", "any", "default", "none"})
+CONSOLE_SECRETS = ("UNIFI_PASSWORD", "UNIFI_API_KEY")
+# What a console file may hold; the server refuses any other key in one.
+CONSOLE_FILE_KEYS = frozenset(
+    {"UNIFI_HOST", "UNIFI_PORT", "UNIFI_USERNAME", "UNIFI_VERIFY_SSL", "UNIFI_SSL_FINGERPRINT", "UNIFI_SITE"}
+    | {base + suffix for base in CONSOLE_SECRETS for suffix in ("", "_FILE", "_COMMAND")}
+)
+IDENTITY_TOKEN = re.compile(r"(?:mac|controller):[0-9a-z:.-]{1,64}")
+IDENTITY_SECONDS = 300  # The first run of a server version installs it.
+
+
+def console_handle(value):
+    if not isinstance(value, str) or not CONSOLE_HANDLE.fullmatch(value) or value in RESERVED_CONSOLE_HANDLES:
+        refuse(
+            "A console name is 1-32 lower-case letters, digits and inner hyphens, starting with a letter, and not "
+            "all, any, default or none."
+        )
+    return value
+
+
+def consoles_dir(product):
+    """Where the server looks for extra console files (UNIFI_<PRODUCT>_CONSOLES_DIR overrides it)."""
+    override = os.environ.get("UNIFI_" + product + "_CONSOLES_DIR", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            refuse("UNIFI_" + product + "_CONSOLES_DIR must be an absolute path.")
+        return path
+    return Path.home() / ".config" / "unifi-mcp" / (product.lower() + ".d")
+
+
+def console_files(product):
+    """{handle: settings} for every console file; a file setup cannot read is refused, never skipped."""
+    directory = consoles_dir(product)
+    consoles = {}
+    if directory.is_dir():
+        for path in sorted(directory.glob("*.env")):
+            consoles[console_handle(path.stem)] = read_settings(path) or {}
+    return consoles
+
+
+def read_console_identity(root, name, host, port, verify_ssl, fingerprint):
+    """The console's identity token, read by the plugin's own server package. Sends no credentials."""
+    if not host:
+        refuse("The console has no host; set it first.")
+    command = [
+        "uvx",
+        "--python-preference",
+        "system",
+        "--from",
+        package_pin(root, name, bundled=True),
+        "python",
+        "-I",
+        "-m",
+        "unifi_core.targeting.read_identity",
+        "--host",
+        host,
+        "--port",
+        str(port or 443),
+    ]
+    if str(verify_ssl or "").strip().lower() in VERIFY_SSL_TRUE:
+        command.append("--verify-ssl")
+    if fingerprint:
+        command += ["--ssl-fingerprint", fingerprint]
+    environment = {key: os.environ[key] for key in CODEX_SERVER_ENV if os.environ.get(key)}
+    try:
+        result = subprocess.run(
+            command,
+            cwd=Path.home(),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=IDENTITY_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        refuse("Could not run the plugin's server to read the console's identity; check uvx and rerun.")
+    token = result.stdout.decode("utf-8", "replace").strip()
+    if result.returncode != 0 or not IDENTITY_TOKEN.fullmatch(token):
+        # The identity reader names no address; uv's own errors carry no settings.
+        why = result.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["no reason given"]
+        refuse("Could not read the console's identity, so it cannot be added or renamed: " + why[0][:300])
+    return token
+
+
+def own_connection(settings, product):
+    """Host, port, verify_ssl and pin of the server's own console, as the server resolves them."""
+
+    def value(key):
+        return settings.get("UNIFI_" + product + "_" + key) or settings.get("UNIFI_" + key) or ""
+
+    return value("HOST"), value("PORT") or "443", value("VERIFY_SSL"), value("SSL_FINGERPRINT")
+
+
+def with_console_identity(before, patch, product, root, name, *, dry_run):
+    """*patch* plus the own console's identity, read again whenever its name or address changes.
+
+    Only setup records an identity: a patch that sets one is refused. Naming the
+    console (UNIFI_<PRODUCT>_CONSOLE_NAME) records it; clearing the name clears it.
+    """
+    name_key, identity_key = "UNIFI_" + product + "_CONSOLE_NAME", "UNIFI_" + product + "_CONSOLE_IDENTITY"
+    if identity_key in patch:
+        refuse("Setup records " + identity_key + " itself; set " + name_key + " to name this console.")
+    if product not in CONSOLE_PRODUCTS:
+        if name_key in patch:
+            refuse("This plugin's server reaches one console; it has no console name.")
+        return patch
+    after = {**before, **{k: v for k, v in patch.items() if v is not None}}
+    for key, value in patch.items():
+        if value is None:
+            after.pop(key, None)
+    handle = after.get(name_key)
+    if not handle:
+        if name_key in patch and console_files(product):
+            refuse("Remove the other consoles first (--console-remove); a console name is required while they exist.")
+        return {**patch, identity_key: None} if before.get(identity_key) else patch
+    console_handle(handle)
+    if handle in console_files(product):
+        refuse("Another console is already named " + handle + "; choose another name.")
+    if own_connection(after, product) == own_connection(before, product) and before.get(identity_key):
+        if name_key not in patch or before.get(name_key) == handle:
+            return patch
+    if dry_run:
+        return patch
+    host, port, verify_ssl, fingerprint = own_connection(after, product)
+    return {**patch, identity_key: read_console_identity(root, name, host, port, verify_ssl, fingerprint)}
+
+
+def console_main(args, root, name, product, own):
+    """--console-list, --console-add and --console-remove. *own* is the client's saved settings."""
+    if product not in CONSOLE_PRODUCTS:
+        refuse("This plugin's server reaches one console; it has no other consoles to manage.")
+    name_key, identity_key = "UNIFI_" + product + "_CONSOLE_NAME", "UNIFI_" + product + "_CONSOLE_IDENTITY"
+    directory = consoles_dir(product)
+    consoles = console_files(product)
+    if args.console_list:
+        own_name = (own or {}).get(name_key)
+        print("This server's own console: " + (own_name or "not named (only needed once other consoles exist)"))
+        for handle, settings in consoles.items():
+            kind = settings.get("UNIFI_CONSOLE_IDENTITY", "").partition(":")[0] or "no identity"
+            print("Console " + handle + ": " + settings.get("UNIFI_HOST", "no host") + " (" + kind + ")")
+        if not consoles:
+            print("No other consoles; " + str(directory) + " holds none.")
+        return
+    if args.console_remove:
+        handle = console_handle(args.console_remove)
+        if handle not in consoles:
+            refuse("No console named " + handle + " in " + str(directory) + ".")
+        (directory / (handle + ".env")).unlink()
+        print("Removed console " + handle + ". Restart the server (start a new session) for it to take effect.")
+        if len(consoles) == 1:
+            print("No other consoles remain, so tool calls no longer take a console argument.")
+        return
+    handle = console_handle(args.console_add)
+    if not own or not own.get(name_key) or not own.get(identity_key):
+        refuse(
+            "Name this server's own console first: set " + name_key + " (for example home) with set-env, which "
+            "also records its identity. Then add other consoles."
+        )
+    if handle == own.get(name_key):
+        refuse("This server's own console is already named " + handle + "; choose another name.")
+    patch = json_object(sys.stdin.buffer.read().decode("utf-8-sig"))
+    existing = consoles.get(handle, {})
+    unknown = sorted(set(patch) - CONSOLE_FILE_KEYS)
+    if unknown:
+        refuse(
+            "A console file holds only connection settings and credentials; not " + ", ".join(unknown) + ". Policy "
+            "and permission settings apply to every console and stay in this server's own settings."
+        )
+    settings = dict(existing)
+    for key, value in patch.items():
+        if value is not None and (not isinstance(value, str) or "\0" in value):
+            refuse("Console settings must be strings or null deletions, without NUL bytes.")
+        if key in settings or value is None:
+            settings.pop(key, None)
+        if value is not None:
+            settings[key] = value
+    for base in CONSOLE_SECRETS:
+        given = [k for k in (base, base + "_FILE", base + "_COMMAND") if patch.get(k)]
+        if len(given) > 1:
+            refuse("Select exactly one spelling of each credential.")
+        if given:
+            for key in (base, base + "_FILE", base + "_COMMAND"):
+                if key != given[0]:
+                    settings.pop(key, None)
+            validate_provider(given[0].replace("UNIFI_", "UNIFI_" + product + "_", 1), patch[given[0]], product)
+    if not any(settings.get(base + suffix) for base in CONSOLE_SECRETS for suffix in ("", "_FILE", "_COMMAND")):
+        refuse("The console needs a password or an API key (or a _FILE / _COMMAND provider for one).")
+    host, port = settings.get("UNIFI_HOST", ""), settings.get("UNIFI_PORT", "") or "443"
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        refuse("UNIFI_PORT must be a port number.")
+    if args.dry_run:
+        print("Validation passed; dry run made no changes and read no identity. Values are omitted.")
+        return
+    connection = (host, port, settings.get("UNIFI_VERIFY_SSL"), settings.get("UNIFI_SSL_FINGERPRINT"))
+    old = (existing.get("UNIFI_HOST", ""), existing.get("UNIFI_PORT", "") or "443")
+    old += (existing.get("UNIFI_VERIFY_SSL"), existing.get("UNIFI_SSL_FINGERPRINT"))
+    identity = existing.get("UNIFI_CONSOLE_IDENTITY")
+    if connection != old or not identity:
+        identity = read_console_identity(root, name, *connection)
+    taken = {own.get(identity_key): own.get(name_key)}
+    taken.update({s.get("UNIFI_CONSOLE_IDENTITY"): h for h, s in consoles.items() if h != handle})
+    if identity in taken:
+        refuse("That console is already configured, as " + str(taken[identity]) + ".")
+    settings["UNIFI_CONSOLE_IDENTITY"] = identity
+    lines = [
+        "# Console " + handle + " for the " + name + " server, written by the plugin's setup. Readable by you only.",
+        "# The identity was read from the console when it was added; rerun setup to change this console.",
+    ]
+    for key, value in settings.items():
+        if len(("|" + value + "|").splitlines()) != 1:
+            refuse("Console settings must be single lines; correct the value and rerun.")
+        lines.append(key + '="' + value + '"')
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    write_private(directory / (handle + ".env"), ("\n".join(lines) + "\n").encode("utf-8"))
+    print(
+        ("Updated" if existing else "Added")
+        + " console "
+        + handle
+        + " (identity "
+        + identity.partition(":")[0]
+        + " recorded). Restart the server (start a new session) to use it. Every tool call now names its console."
+    )
+
+
 def read_settings(path):
     """Parse the settings file as the server does, refusing anything it would skip."""
     if path.is_symlink():
@@ -990,6 +1221,7 @@ def claude_main(args, root, name, product):
     unsupported = sorted(key for key in patch if key not in mapping)
     if unsupported:
         refuse(no_claude_option_message(unsupported))
+    patch = with_console_identity(saved, patch, product, root, name, dry_run=args.dry_run)
     merged = merge_env(saved, patch, product, inherited)
     wanted = claude_values(merged, mapping, schema)
     before = claude_values(saved, mapping, schema)
@@ -1504,6 +1736,7 @@ def bundled_main(args, root, name, product, patch, client):
     # An empty file (a reset that deleted every key, or one made by hand) is a first setup too.
     if not saved and entry is None:
         patch = {**first_setup_defaults(product), **patch}
+    patch = with_console_identity(base, patch, product, root, name, dry_run=args.dry_run)
     merged = merge_env(base, patch, product)
     text = settings_text(merged, name).encode("utf-8")
     auto_notice = auto_confirm_notice(merged, product)
@@ -1591,6 +1824,10 @@ def main():
     parser.add_argument(
         "--replace", action="store_true", help="Let a migration replace differing options saved from another project"
     )
+    consoles = parser.add_mutually_exclusive_group()
+    consoles.add_argument("--console-list", action="store_true", help="List this server's consoles")
+    consoles.add_argument("--console-add", metavar="NAME", help="Add or update a console; settings as JSON on stdin")
+    consoles.add_argument("--console-remove", metavar="NAME", help="Remove a console")
     args = parser.parse_args()
     if sys.version_info < (3, 11):
         refuse("No usable setup interpreter; install uv (which supplies Python) and rerun.")
@@ -1613,6 +1850,17 @@ def main():
         refuse("uvx is required; install uv from https://astral.sh/uv/install.sh and rerun.")
     if not shutil.which(target):
         refuse("The selected client CLI is missing from PATH; install it and rerun.")
+    if args.console_list or args.console_add or args.console_remove:
+        if args.pairs or args.check or args.refresh or args.migrate:
+            refuse("Console commands take no other setup options except --dry-run.")
+        if target == "claude":
+            mapping, schema = claude_options(root)
+            environment = {k: v for k, v in os.environ.items() if not k.startswith("UNIFI_")}
+            own = claude_saved(claude_plugin_id(root, environment), environment, mapping, schema)
+        else:
+            own = read_settings(settings_path(product))
+        console_main(args, root, name, product, own)
+        return
     if target == "claude":
         claude_main(args, root, name, product)
         return

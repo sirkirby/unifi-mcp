@@ -46,7 +46,7 @@ DIRECTORY_CHECKS = re.compile(
 USER_CONFIG_REFERENCE = re.compile(r"^\$\{user_config\.([A-Za-z_][A-Za-z0-9_]*)\}$")
 # Variables the servers resolve with resolve_env, where an empty value counts as unset.
 EMPTY_IS_UNSET = re.compile(
-    r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_(?:HOST|USERNAME|(?:API_)?SSL_FINGERPRINT|(?:PASSWORD|API_KEY)(?:_FILE|_COMMAND)?)$"
+    r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_(?:HOST|USERNAME|CONSOLE_NAME|CONSOLE_IDENTITY|(?:API_)?SSL_FINGERPRINT|(?:PASSWORD|API_KEY)(?:_FILE|_COMMAND)?)$"
 )
 RAW_SECRET = re.compile(r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_(?:PASSWORD|API_KEY)$")
 # Claude option defaults must match today's closed, preview-first behaviour.
