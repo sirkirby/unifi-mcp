@@ -20,6 +20,10 @@ from tests.drive.fixtures import service
 
 SMB = "/proxy/drive/api/v1/services/smb/settings"
 
+# The impatient clients wait 1 s, so requests a busy CI runner answers late
+# still finish in time; these replies come well after that.
+SLOW_REPLY = 3
+
 
 async def test_logs_in_once_and_sends_the_csrf_token(connection, console):
     console.reply("GET", SMB, service(True), always=True)
@@ -238,13 +242,13 @@ async def test_write_rejected_twice_is_not_sent_a_third_time(connection, console
 @pytest.fixture
 async def impatient(console):
     """A client whose own request timeout is far shorter than the console's slow replies."""
-    manager = DriveConnectionManager(HOST, USERNAME, PASSWORD, base_url=console.base_url, timeout_seconds=0.2)
+    manager = DriveConnectionManager(HOST, USERNAME, PASSWORD, base_url=console.base_url, timeout_seconds=1.0)
     yield manager
     await manager.close()
 
 
 async def test_a_change_sent_and_never_answered_has_an_unknown_outcome(impatient, console):
-    console.reply("PUT", SMB, service(False), delay=1)
+    console.reply("PUT", SMB, service(False), delay=SLOW_REPLY)
 
     with pytest.raises(DriveWriteOutcomeUnknown, match="whether it was applied is unknown") as raised:
         await impatient.put(SMB, {"enable": False})
@@ -255,7 +259,7 @@ async def test_a_change_sent_and_never_answered_has_an_unknown_outcome(impatient
 
 
 async def test_a_read_that_is_never_answered_is_a_plain_connection_error(impatient, console):
-    console.reply("GET", SMB, service(True), delay=1)
+    console.reply("GET", SMB, service(True), delay=SLOW_REPLY)
 
     with pytest.raises(UniFiConnectionError, match="timed out") as raised:
         await impatient.get(SMB)
