@@ -41,7 +41,7 @@ def render(product: Product) -> str:
     )
     consoles = (
         "\nWhen the server reaches more than one console, pass the `console` the problem\n"
-        "concerns; each bundle covers only that console's connection. Use `console=\"*\"`\n"
+        'concerns; each bundle covers only that console\'s connection. Use `console="*"`\n'
         "only when the user wants every console checked, which returns one bundle per console.\n"
         if product.consoles
         else ""
