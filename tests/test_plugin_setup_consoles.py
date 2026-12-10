@@ -192,7 +192,7 @@ class TestIdentityCommand:
             "python",
             "-I",
             "-m",
-            "unifi_core.targeting.identity",
+            "unifi_core.targeting.read_identity",
         ]
         assert command[command.index("--host") :] == [
             "--host",

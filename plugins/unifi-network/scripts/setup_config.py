@@ -513,7 +513,7 @@ def read_console_identity(root, name, host, port, verify_ssl, fingerprint):
         "python",
         "-I",
         "-m",
-        "unifi_core.targeting.identity",
+        "unifi_core.targeting.read_identity",
         "--host",
         host,
         "--port",
