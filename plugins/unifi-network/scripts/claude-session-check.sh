@@ -33,9 +33,22 @@ if [ -n "$masked" ]; then
   pin_ctx=$(printf ' %s %s set in this environment, but the %s plugin passes its own empty certificate fingerprint option in its place, so the %s server does not use %s; the certificate is unchecked unless a shared UNIFI_SSL_FINGERPRINT (controller port only) or the Verify SSL option applies. Tell the user and offer to save the pin as the plugin option, but only for the controller the plugin options name, after any controller difference above is settled: run the plugin scripts/set-env.sh --target claude with each variable set from the environment (for example UNIFI_%s_SSL_FINGERPRINT=\\"$UNIFI_%s_SSL_FINGERPRINT\\"), then the user runs /reload-plugins. Never print the fingerprint values.' \
     "$masked" "$verb" "$plugin" "$label" "$them" "$upper" "$upper")
 fi
+# Other consoles in console files need this console named, with the identity setup
+# records; without both the server refuses to start. Names the directory only.
+if [ "$upper" = NETWORK ]; then
+  consoles="${UNIFI_NETWORK_CONSOLES_DIR:-$HOME/.config/unifi-mcp/network.d}"
+  for console_file in "$consoles"/*.env; do
+    [ -e "$console_file" ] || continue
+    if [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_NAME:-}" ] || [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_IDENTITY:-}" ]; then
+      pin_sys="$pin_sys $(printf 'Other consoles are configured in %s, but this console has no name, so the %s server will not start. Ask Claude to name it with the %s-setup skill, then run /reload-plugins.' "$consoles" "$label" "$plugin")"
+      pin_ctx="$pin_ctx $(printf 'Console files exist in %s, but the %s plugin options give this console no name or no recorded identity, so the server refuses to start. Offer to name it with the %s-setup skill (scripts/set-env.sh --target claude UNIFI_NETWORK_CONSOLE_NAME=<name>), which records its identity; never set the identity by hand.' "$consoles" "$plugin" "$plugin")"
+    fi
+    break
+  done
+fi
 # Print the pin notice alone and stop, when there is nothing else to report.
 pin_only() {
-  if [ -n "$masked" ]; then
+  if [ -n "$pin_sys" ]; then
     printf '{"systemMessage":"%s plugin:%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' \
       "$label" "$pin_sys" "${pin_ctx# }"
   fi
