@@ -101,7 +101,10 @@ def normalize_console_host(value: object) -> str:
         try:
             return ipaddress.IPv6Address(text[1:-1]).compressed
         except ValueError:
-            raise ValueError("a bracketed host must be an IPv6 address") from None
+            pass
+        # Raised outside the handler so the parser's error, which quotes the
+        # value, is not kept as this one's context.
+        raise ValueError("a bracketed host must be an IPv6 address")
     try:
         return ipaddress.ip_address(text).compressed
     except ValueError:
@@ -175,7 +178,7 @@ class ConsoleIdentity(CoreModel):
         """Read the stored ``<kind>:<value>`` form back."""
         if not isinstance(text, str) or ":" not in text:
             raise ValueError("identity must be written as <kind>:<value>")
-        kind, _, value = text.strip().partition(":")
+        kind, _, value = text.partition(":")
         return cls(kind=kind, value=value)  # type: ignore[arg-type]
 
 

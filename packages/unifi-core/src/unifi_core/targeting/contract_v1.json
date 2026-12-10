@@ -114,7 +114,7 @@
     {"token": "mac:02-00-00-AA-BB-CC", "canonical": "mac:02:00:00:aa:bb:cc"},
     {"token": "mac:020000aabbcc", "canonical": "mac:02:00:00:aa:bb:cc"},
     {"token": "controller:ABCDEF01-0000-4000-8000-000000000000", "canonical": "controller:abcdef01-0000-4000-8000-000000000000"},
-    {"token": "controller: abc", "canonical": null},
+    {"token": "controller: abc", "canonical": null}, {"token": "controller:abc ", "canonical": null}, {"token": " mac:02:00:00:aa:bb:cc", "canonical": null},
     {"token": "controller:", "canonical": null},
     {"token": "mac:00:00:00:00:00:00", "canonical": null},
     {"token": "mac:ff:ff:ff:ff:ff:ff", "canonical": null},

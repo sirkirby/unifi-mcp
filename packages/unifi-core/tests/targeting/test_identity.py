@@ -122,6 +122,18 @@ class TestReadConsoleIdentity:
         for headers in console_server.seen_headers:
             assert "Authorization" not in headers and "Cookie" not in headers and "X-API-KEY" not in headers
 
+    async def test_cookie_from_the_first_answer_is_not_sent_on(self, console_server):
+        # A name, not an IP: aiohttp's default jar would keep a cookie for a name.
+        async def system(request):
+            response = web.json_response({"name": "console"})
+            response.set_cookie("TOKEN", "issued-by-console")
+            return response
+
+        port = await console_server({"/api/system": system, "/status": {"meta": {"uuid": "abc-123"}}})
+        assert await read_console_identity("localhost", port) == ConsoleIdentity(kind="controller", value="abc-123")
+        assert len(console_server.seen_headers) == 2
+        assert all("Cookie" not in headers for headers in console_server.seen_headers)
+
     async def test_neither_endpoint_reports_one(self, console_server):
         port = await console_server({"/api/system": {"name": "no mac"}, "/status": web.Response(status=404)})
         with pytest.raises(ConsoleIdentityUnavailable):

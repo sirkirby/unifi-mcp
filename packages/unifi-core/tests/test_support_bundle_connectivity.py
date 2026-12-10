@@ -411,6 +411,7 @@ async def test_support_transport_reduces_retryable_errors_without_copying_detail
     assert type(caught.value) is aiohttp.ClientConnectionError
     assert str(caught.value) == "Support connectivity transport failed"
     assert caught.value.__suppress_context__ is True
+    assert caught.value.__context__ is None and caught.value.__cause__ is None
     handler.assert_awaited_once_with(request)
 
 

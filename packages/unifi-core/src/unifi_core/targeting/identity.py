@@ -160,7 +160,9 @@ async def _probe(base: str, ssl_context: Any) -> ConsoleIdentity | None:
     # The no-retry middleware is outermost: the certificate middleware has to see
     # aiohttp's certificate error before it is reduced to a plain connection error.
     middlewares = (no_retry_support_request, certificate_safe_middleware())
-    async with aiohttp.ClientSession(trust_env=False) as session:
+    # No cookie jar: a cookie set by the first answer must not make the second
+    # request carry a credential.
+    async with aiohttp.ClientSession(trust_env=False, cookie_jar=aiohttp.DummyCookieJar()) as session:
         for path, parse in ((SYSTEM_PATH, identity_from_system), (STATUS_PATH, identity_from_status)):
             identity = parse(await _get_json(session, f"{base}{path}", ssl_context, middlewares))
             if identity is not None:

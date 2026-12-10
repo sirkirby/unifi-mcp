@@ -136,7 +136,12 @@ class TestHosts:
         with pytest.raises(ValueError) as error:
             normalize_console_host(given)
         if isinstance(given, str) and given:
-            assert given not in str(error.value)
+            # Nothing in the chain quotes it either: a log with a traceback shows the context.
+            value = given.strip("[] ")
+            link = error.value
+            while link is not None:
+                assert given not in str(link) and value not in str(link)
+                link = link.__cause__ or link.__context__
 
     def test_url_host_brackets_ipv6(self):
         assert url_host("::1") == "[::1]"
