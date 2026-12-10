@@ -141,6 +141,10 @@ class AccessUnavailableError(UniFiConnectionError):
     """No auth path can serve the operation; carries the last connection failure."""
 
 
+class _IdentityRefused(Exception):
+    """The console could not be confirmed before a connection attempt; the failure is already recorded."""
+
+
 class AccessConnectionManager:
     """Manages the dual-path connection to the UniFi Access controller.
 
@@ -346,19 +350,34 @@ class AccessConnectionManager:
             )
             self._record_connect_failure(error)
             return False
-        if not await self._confirm_console_identity(
-            attempts=_STARTUP_IDENTITY_ATTEMPTS, retry_delay=_STARTUP_IDENTITY_RETRY_DELAY_SECONDS
-        ):
-            return False
-
         policy = RetryPolicy(
             max_retries=3,
             base_delay=2.0,
             max_delay=30.0,
             retryable_exceptions=(UniFiConnectionError,),
         )
+        attempts = 0
+
+        async def _confirmed_attempt() -> None:
+            # Every attempt confirms the console first: the address can reach
+            # another console during the back-off. The first is asked on the
+            # start-up schedule; a refusal is final and ends the back-off.
+            nonlocal attempts
+            attempts += 1
+            schedule = (
+                {"attempts": _STARTUP_IDENTITY_ATTEMPTS, "retry_delay": _STARTUP_IDENTITY_RETRY_DELAY_SECONDS}
+                if attempts == 1
+                else {}
+            )
+            if not await self._confirm_console_identity(**schedule):
+                raise _IdentityRefused
+            await self._connect_once()
+
         try:
-            await retry_with_backoff(self._connect_once, policy=policy)
+            await retry_with_backoff(_confirmed_attempt, policy=policy)
+        except _IdentityRefused:
+            # Recorded by the check; no login was attempted.
+            return False
         except Exception as exc:
             self._record_connect_failure(exc)
             return False

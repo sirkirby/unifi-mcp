@@ -1690,10 +1690,12 @@ class ConnectionManager:
             if self._initialized and self.controller and self._aiohttp_session and not self._aiohttp_session.closed:
                 return True
 
-            if not await self._confirm_console_identity():
-                return False
             logger.info("Attempting to connect to %s...", self._console_label())
             for attempt in range(self._max_retries):
+                # Every attempt confirms the console first: the address can reach
+                # another console between attempts.
+                if not await self._confirm_console_identity():
+                    return False
                 self._support_attempt = connection_attempt_started()
                 try:
                     if self.controller:

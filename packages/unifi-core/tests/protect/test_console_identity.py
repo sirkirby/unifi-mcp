@@ -136,3 +136,20 @@ async def test_logs_name_the_console_and_never_its_address(make_manager, caplog)
         await manager2.initialize()
     assert "[protect] Not logging in to console 'nvr'" in caplog.text
     assert HOST not in caplog.text
+
+
+async def test_every_start_up_attempt_confirms_the_console_again(make_manager, monkeypatch):
+    """Confirmed, then a failed bootstrap, then another console: no second client logs in."""
+    import unifi_core.retry as retry_module
+
+    failing = _client()
+    failing.update = AsyncMock(side_effect=OSError("transient"))
+    manager, factory = make_manager(client=failing)
+    monkeypatch.setattr(module, "retry_with_backoff", retry_module.retry_with_backoff)
+    monkeypatch.setattr(retry_module.asyncio, "sleep", AsyncMock())
+    with patch(VERIFY, new=AsyncMock(side_effect=[None, MISMATCH])) as verify:
+        assert await manager.initialize() is False
+    assert verify.await_count == 2
+    factory.assert_called_once()  # the retry built no client, so nothing logged in
+    assert "different console" in manager.last_connection_error
+    assert not manager.reconnect_cooldown_active

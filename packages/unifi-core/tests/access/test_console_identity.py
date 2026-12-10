@@ -133,3 +133,18 @@ async def test_logs_name_the_console_and_never_its_address(caplog):
         await refused.initialize()
     assert "[access] Not logging in to console 'door'" in caplog.text
     assert HOST not in caplog.text
+
+
+async def test_every_start_up_attempt_confirms_the_console_again(monkeypatch):
+    """Confirmed, then a transient failure, then another console: the retry sends nothing."""
+    import unifi_core.retry as retry_module
+
+    monkeypatch.setattr(retry_module.asyncio, "sleep", AsyncMock())
+    manager = _manager()
+    with patch(VERIFY, new=AsyncMock(side_effect=[None, MISMATCH])) as verify:
+        assert await manager.initialize() is False
+    assert verify.await_count == 2
+    manager._try_api_client.assert_awaited_once()
+    manager._try_proxy_session.assert_awaited_once()
+    assert manager.last_connection_error == "The console now answers as a different console."
+    assert manager._reconnect_block_remaining() == 0

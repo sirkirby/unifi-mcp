@@ -263,8 +263,24 @@ class ProtectConnectionManager:
             retryable_exceptions=(Exception,),
         )
         rejected: list[Exception] = []
+        refused = False
+        attempts = 0
 
         async def _connect() -> None:
+            # Every attempt confirms the console first: the address can reach
+            # another console during the back-off, and a new client logs in
+            # during its bootstrap. The first is asked on the start-up
+            # schedule; a refusal is final and ends the back-off.
+            nonlocal refused, attempts
+            attempts += 1
+            schedule = (
+                {"attempts": _STARTUP_IDENTITY_ATTEMPTS, "retry_delay": _STARTUP_IDENTITY_RETRY_DELAY_SECONDS}
+                if attempts == 1
+                else {}
+            )
+            if not await self._confirm_console_identity(**schedule):
+                refused = True
+                return
             try:
                 async with asyncio.timeout(self._reconnect_attempt_timeout):
                     await self._connect_once()
@@ -284,16 +300,15 @@ class ProtectConnectionManager:
             if not self._credentials_configured():
                 self._fail_without_credentials()
                 return False
-            if not await self._confirm_console_identity(
-                attempts=_STARTUP_IDENTITY_ATTEMPTS, retry_delay=_STARTUP_IDENTITY_RETRY_DELAY_SECONDS
-            ):
-                return False
             try:
                 await retry_with_backoff(_connect, policy=policy)
             except Exception as exc:
                 self._connection_failed(exc)
                 # Class only: SDK and transport messages can carry controller text.
                 logger.error("[protect-cm] Failed to connect to %s: %s", self._console_label(), failure_label(exc))
+                return False
+            if refused:
+                # Recorded by the check; no login was attempted.
                 return False
             if rejected:
                 self._connection_failed(rejected[-1])
