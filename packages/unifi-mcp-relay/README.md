@@ -98,12 +98,15 @@ recorded identity token and default site, never a host, port or credential.
   (`set-env.sh --target <target> UNIFI_<PRODUCT>_CONSOLE_NAME=<name>`, which
   records its identity) before another console joins the same agent token:
   with more than one console in view, the worker refuses a console without a
-  recorded identity.
+  recorded identity. Where another product at the location already names the
+  same physical console, use the same name to join them into one console.
 - A multi-console server's published names must match the `console` its tools
-  take. If they do not, or its tools take `console` but it publishes no list
-  (a server older than the relay), the relay registers the server with an
-  error instead of guessing, and the worker refuses calls to it with that
-  error.
+  take. If they do not, the relay registers the server with an error instead
+  of guessing, and the worker refuses calls to it with that error.
+- A server whose tools take `console` but whose index lists no consoles (one
+  older than console publishing) is registered with `legacy_console: true`.
+  The worker passes its calls through unchanged while it is the only console
+  in view, and asks for it to be upgraded otherwise.
 - Each tool carries the `permission_action` and `risk` its server declares, so
   the worker can tell a read from a change. A tool that declares neither is
   refused once more than one console is in view.
@@ -115,7 +118,7 @@ and so on, and the worker names the one that must run each call.
 
 Protocol version 1, with the `console_targeting_v1` capability: `register` and
 `catalog_update` add `servers` (`[{"server", "consoles": [{"console",
-"identity", "default_site"}] | null, "error"?}]`) and per-tool
+"identity", "default_site"}] | null, "error"?, "legacy_console"?}]`) and per-tool
 `permission_action` and `risk`; `tool_call` may carry `server`. A worker
 without the capability ignores the new fields, and a relay without it is routed
 as one unnamed console per location.

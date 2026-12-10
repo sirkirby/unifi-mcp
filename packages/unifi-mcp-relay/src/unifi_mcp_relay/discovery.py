@@ -45,6 +45,8 @@ class ServerInfo:
     server's own name, numbered when two servers share it). ``consoles`` is the
     list the server's tool index publishes, or None when it publishes none (a
     single console). ``console_error`` says why its consoles cannot be used.
+    ``legacy_console`` marks a server whose tools take ``console`` while its
+    index lists no consoles: one that predates console publishing.
     """
 
     name: str
@@ -55,6 +57,7 @@ class ServerInfo:
     tools: list[ToolInfo] = field(default_factory=list)
     consoles: tuple[dict, ...] | None = None
     console_error: str | None = None
+    legacy_console: bool = False
     key: str | None = None
 
     @property
@@ -63,7 +66,12 @@ class ServerInfo:
 
     def registration(self) -> ServerConsoles:
         """This server as the worker sees it: its key and the consoles it serves."""
-        return ServerConsoles(server=self.server_key, consoles=self.consoles, error=self.console_error)
+        return ServerConsoles(
+            server=self.server_key,
+            consoles=self.consoles,
+            error=self.console_error,
+            legacy_console=self.legacy_console,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -401,15 +409,12 @@ def server_consoles(published: object, tools: list[ToolInfo]) -> tuple[tuple[dic
     in the tool schemas is the cross-check. A server publishing more than one
     console must accept exactly those handles; one publishing a single console
     or none must take no ``console`` argument. Anything else is refused, never
-    guessed: the error is registered so the worker reports it.
+    guessed: the error is registered so the worker reports it. A server whose
+    index lists no consoles at all predates console publishing, which is not
+    an error (see :func:`legacy_console_server`).
     """
     takes_console = _schema_takes_console(tools)
     if published is None:
-        if takes_console:
-            return None, (
-                "the server's tools take a console argument but its tool index lists no consoles; "
-                "upgrade the server so the relay can route to its consoles"
-            )
         return None, None
     if not isinstance(published, list) or not published:
         return None, "the server's tool index lists its consoles in a form the relay cannot read"
@@ -437,6 +442,16 @@ def server_consoles(published: object, tools: list[ToolInfo]) -> tuple[tuple[dic
     elif takes_console:
         return None, "the server lists one console but its tools take a console argument"
     return tuple(consoles), None
+
+
+def legacy_console_server(published: object, tools: list[ToolInfo]) -> bool:
+    """Whether a server's tools take ``console`` while its index lists no consoles.
+
+    Such a server predates console publishing: it serves its own consoles but
+    does not say which. The worker routes it unchanged while it is the only
+    console in a caller's view, and asks for an upgrade otherwise.
+    """
+    return published is None and _schema_takes_console(tools)
 
 
 # ---------------------------------------------------------------------------
@@ -526,9 +541,17 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
             logger.info("[discovery] No tool index found on %s, using tools/list directly", server_name)
             tools = _build_tools_from_list(listed_tools, server_name)
 
-        consoles, console_error = server_consoles(index_data.get("consoles") if index_data is not None else None, tools)
+        published = index_data.get("consoles") if index_data is not None else None
+        consoles, console_error = server_consoles(published, tools)
+        legacy_console = legacy_console_server(published, tools)
         if console_error is not None:
             logger.error("[discovery] %s: %s", server_name, console_error)
+        elif legacy_console:
+            logger.warning(
+                "[discovery] %s takes a console argument but lists no consoles; upgrade it so the worker can "
+                "route to its consoles when an agent sees more than one",
+                server_name,
+            )
         info = ServerInfo(
             name=server_name,
             url=server_url,
@@ -538,6 +561,7 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
             tools=tools,
             consoles=consoles,
             console_error=console_error,
+            legacy_console=legacy_console,
         )
         logger.info("[discovery] Discovered %d tools from %s (%s)", len(tools), server_name, server_url)
         return info

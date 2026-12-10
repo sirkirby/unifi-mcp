@@ -8,7 +8,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from unifi_mcp_relay.client import RelayClient
 from unifi_mcp_relay.config import RelayConfig
-from unifi_mcp_relay.discovery import ServerInfo, assign_server_keys, discover_tools, server_consoles
+from unifi_mcp_relay.discovery import (
+    ServerInfo,
+    assign_server_keys,
+    discover_tools,
+    legacy_console_server,
+    server_consoles,
+)
 from unifi_mcp_relay.forwarder import ToolForwarder
 from unifi_mcp_relay.protocol import ToolCallMessage, ToolInfo
 
@@ -54,8 +60,7 @@ class TestServerConsoles:
             # The schema accepts a console the list does not name, or the reverse.
             ([HOME, LAKE], [_console_schema("home", "lake", "barn")]),
             ([HOME, LAKE, {**HOME, "console": "barn", "identity": "mac:02:00:00:00:00:0c"}], [_console_schema("home")]),
-            # Tools take a console, but the index publishes none or only one.
-            (None, [_console_schema("home", "lake")]),
+            # Tools take a console, but the index publishes only one.
             ([HOME], [_console_schema("home", "lake")]),
             # Several consoles published, but no tool takes one.
             ([HOME, LAKE], [{"type": "object", "properties": {}}]),
@@ -70,6 +75,14 @@ class TestServerConsoles:
     def test_a_mismatch_is_refused_not_guessed(self, published, schemas):
         consoles, error = server_consoles(published, [_tool(f"t{i}", s) for i, s in enumerate(schemas)])
         assert consoles is None and error
+
+    def test_a_server_older_than_console_publishing_is_legacy_not_an_error(self):
+        tools = [_tool("unifi_list_clients", _console_schema("home", "lake"))]
+
+        assert server_consoles(None, tools) == (None, None)
+        assert legacy_console_server(None, tools) is True
+        assert legacy_console_server(None, [_tool("t")]) is False
+        assert legacy_console_server([HOME, LAKE], tools) is False
 
     def test_an_invalid_default_site_is_dropped_not_trusted(self):
         consoles, _ = server_consoles([{**HOME, "default_site": " lab "}], [_tool("t")])
@@ -115,6 +128,39 @@ async def test_discovery_reads_consoles_and_classification_from_the_index():
     classified = {tool.name: (tool.permission_action, tool.risk) for tool in info.tools}
     assert classified == {"unifi_list_clients": ("read", None), "unifi_update_wlan": ("update", "none")}
     assert info.registration().to_wire() == {"server": "unifi-network-mcp", "consoles": [HOME, LAKE]}
+
+
+@pytest.mark.asyncio
+async def test_a_server_whose_index_lists_no_consoles_registers_as_legacy_not_an_error():
+    # A Network server from before console publishing: its tools take console,
+    # its index has no consoles list.
+    index = {
+        "tools": [
+            {
+                "name": "unifi_list_clients",
+                "description": "List clients",
+                "schema": {"input": _console_schema("home", "lake")},
+                "permission_action": "read",
+            }
+        ]
+    }
+
+    def route(method, params=None):
+        if method == "initialize":
+            return {"protocolVersion": "2025-03-26", "serverInfo": {"name": "unifi-network-mcp"}}
+        if method == "tools/list":
+            return {"tools": [{"name": "unifi_tool_index", "description": "index", "inputSchema": {}}]}
+        return {"content": [{"type": "text", "text": json.dumps(index)}]}
+
+    client = MagicMock()
+    client.request = AsyncMock(side_effect=route)
+    client.notify = AsyncMock()
+    client.close = AsyncMock()
+    with patch("unifi_mcp_relay.discovery.McpHttpClient", MagicMock(return_value=client)):
+        info = await discover_tools("http://192.0.2.10:3000")
+
+    assert info.consoles is None and info.console_error is None and info.legacy_console is True
+    assert info.registration().to_wire() == {"server": "unifi-network-mcp", "consoles": None, "legacy_console": True}
 
 
 def test_servers_sharing_a_name_get_distinct_keys_stamped_on_their_tools():

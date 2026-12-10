@@ -43,17 +43,23 @@ class ServerConsoles:
     recorded ``identity`` and ``default_site``), or None for a server that
     publishes none: a single console the worker names after the location.
     ``error`` says why the server's consoles cannot be used; the worker reports
-    it and routes nothing to them.
+    it and routes nothing to them. ``legacy_console`` marks a server whose
+    tools take ``console`` but whose index lists none (one older than console
+    publishing): the worker routes it as before while it is the only console in
+    view, and asks for the server to be upgraded otherwise.
     """
 
     server: str
     consoles: tuple[dict, ...] | None = None
     error: str | None = None
+    legacy_console: bool = False
 
     def to_wire(self) -> dict:
         data: dict = {"server": self.server, "consoles": None if self.consoles is None else list(self.consoles)}
         if self.error is not None:
             data["error"] = self.error
+        if self.legacy_console:
+            data["legacy_console"] = True
         return data
 
 
