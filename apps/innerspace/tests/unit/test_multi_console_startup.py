@@ -273,3 +273,30 @@ def test_a_conflicting_password_setting_is_named_as_the_problem(tmp_path):
     assert "sets UNIFI_PASSWORD and UNIFI_PASSWORD_FILE; keep one" in result.stderr
     assert "UNIFI_HOST or UNIFI_PORT" not in result.stderr
     assert "SENTINEL" not in result.stderr
+
+
+_LONE_PROBE = (
+    _GUARD
+    + """
+import unifi_innerspace_mcp.main as m
+from unifi_innerspace_mcp import runtime
+from unifi_mcp_shared.console_targeting import published_consoles
+
+assert runtime.console_registry is None
+print("published", published_consoles())
+"""
+)
+
+
+def test_a_named_lone_console_is_published_for_gateways(tmp_path):
+    # An empty console directory: one console, named by setup with its identity recorded.
+    result = _run(tmp_path, _LONE_PROBE, {})
+    assert result.returncode == 0, result.stderr
+    assert "published [{'console': 'home', 'identity': 'mac:02:00:00:00:00:0a', 'default_site': None}]" in result.stdout
+    assert "192.0.2" not in result.stdout
+
+
+def test_an_unnamed_lone_console_is_not_published(tmp_path):
+    result = _run(tmp_path, _LONE_PROBE, None)
+    assert result.returncode == 0, result.stderr
+    assert "published None" in result.stdout

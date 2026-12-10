@@ -311,6 +311,9 @@ def get_tool_index(
                 "auth_method": t.get("auth_method", "local_only"),
                 **({"risk": t["risk"]} if t.get("risk") else {}),
                 **({"destructive_gate": t["destructive_gate"]} if t.get("destructive_gate") else {}),
+                # Classification is not schema: every tier says whether a tool reads or writes.
+                **({"permission_category": t["permission_category"]} if t.get("permission_category") else {}),
+                **({"permission_action": t["permission_action"]} if t.get("permission_action") else {}),
             }
             for t in all_tools
         ]

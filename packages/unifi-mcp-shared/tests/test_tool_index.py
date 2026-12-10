@@ -596,8 +596,8 @@ class TestClassificationAcrossModes:
         manifest_path = tmp_path / "tools_manifest.json"
         manifest_path.write_text(json.dumps({"tools": [meta.to_dict() for meta in TOOL_REGISTRY.values()]}))
 
-        def classification(mode):
-            index = get_tool_index(registration_mode=mode, manifest_path=manifest_path, include_schemas=True)
+        def classification(mode, include_schemas=True):
+            index = get_tool_index(registration_mode=mode, manifest_path=manifest_path, include_schemas=include_schemas)
             return {
                 tool["name"]: (tool.get("permission_category"), tool.get("permission_action"), tool.get("risk"))
                 for tool in index["tools"]
@@ -605,6 +605,8 @@ class TestClassificationAcrossModes:
 
         eager = classification("eager")
         assert eager == classification("lazy")
+        # The compact tier classifies tools the same way; only schemas are left out.
+        assert eager == classification("eager", include_schemas=False) == classification("lazy", include_schemas=False)
         assert eager == {
             "list_things": ("things", "read", None),
             "move_thing": ("things", "update", "reachability"),
