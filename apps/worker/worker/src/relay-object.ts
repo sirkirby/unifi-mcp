@@ -270,12 +270,17 @@ function configurationRefused(toolName: string, message: string, operation: Oper
   return refusal(toolName, "console_configuration", message, operation);
 }
 
-/** A result labelled with where it ran: the location, and the console within it */
+/**
+ * A result labelled with where it ran: the location, and the console within
+ * it. A server from before console targeting that names its own console keeps
+ * that name, since the worker only knows its location.
+ */
 function labelled(result: Record<string, unknown>, slot: ConsoleSlot): Record<string, unknown> {
   const existing = result.target && typeof result.target === "object" ? (result.target as Record<string, unknown>) : {};
+  const name = slot.legacy !== null && typeof existing.console === "string" ? existing.console : slot.console;
   return {
     ...result,
-    target: { ...existing, console: slot.console, location_id: slot.locationId, location_name: slot.locationName },
+    target: { ...existing, console: name, location_id: slot.locationId, location_name: slot.locationName },
   };
 }
 
@@ -1557,6 +1562,13 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * worker token, which only the caller holds.
    */
   private async issuePreviewToken(digest: string, principal: string, serverToken: string | null): Promise<string> {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const token = WORKER_PREVIEW_TOKEN_PREFIX + base64Url(bytes);
+    const tokenHash = await hashToken(token);
+    const sealed = serverToken === null ? null : await sealServerToken(token, serverToken);
+    // No await from here on: eviction and insert run as one step, so issues
+    // running side by side (a batch) cannot overshoot the bounds.
     const sql = this.ctx.storage.sql;
     const now = this.now();
     sql.exec(`DELETE FROM worker_preview_tokens WHERE expires_at <= ?`, now);
@@ -1572,17 +1584,14 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
          SELECT token_hash FROM worker_preview_tokens ORDER BY rowid DESC LIMIT -1 OFFSET ?)`,
       MAX_PREVIEW_TOKENS - 1,
     );
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    const token = WORKER_PREVIEW_TOKEN_PREFIX + base64Url(bytes);
     sql.exec(
       `INSERT INTO worker_preview_tokens (token_hash, principal, digest, expires_at, server_token)
        VALUES (?, ?, ?, ?, ?)`,
-      await hashToken(token),
+      tokenHash,
       principal,
       digest,
       now + WORKER_PREVIEW_TTL_SECONDS * 1000,
-      serverToken === null ? null : await sealServerToken(token, serverToken),
+      sealed,
     );
     return token;
   }

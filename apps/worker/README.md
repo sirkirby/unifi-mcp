@@ -263,10 +263,13 @@ multi-console server lists each console's name and recorded identity, a server
 whose own console is named (`UNIFI_<PRODUCT>_CONSOLE_NAME`) lists that one, and
 a server that names none is one console named after its location. Network and
 Protect (or any two products) that publish the same name and identity at one
-location are one console.
+location are one console. A product named after its location is never the same
+console as a published one, even when the names match, and products that all
+publish none at one location are one console between them.
 
-**One console in view** (one location whose products all name the same
-console, or none of them; or a token scoped to such a location): nothing
+**One console in view** (one location whose products all publish the same
+console name and identity, or all publish none; or a token scoped to such a
+location): nothing
 changes. Calls name no console and run there; a `__location` naming that
 location's ID is still accepted. A server or relay from before console
 targeting gets every argument, `console` included, exactly as before. Every
@@ -288,9 +291,12 @@ required, listing the consoles that serve the tool):
   tool index) takes exactly one console. A list or `"*"` is refused.
 - A change runs only after its own preview: call it with `confirm: false`,
   then repeat the same arguments with `confirm: true` and the `preview_token`
-  from that response. That token is always the worker's (prefixed `wpt_`):
+  from that response (the tool's schema lists `preview_token` for every change
+  that can be previewed). That token is always the worker's (prefixed `wpt_`):
   single use, valid for 5 minutes, and bound to the tool, the arguments, the
-  console it ran on and the agent token that asked. When the server issues a
+  console it ran on (its recorded identity and default site included, so a
+  re-registration that changes either refuses it) and the agent token that
+  asked. When the server issues a
   preview token of its own, the worker keeps it sealed with the worker token,
   never returns it, and forwards it to the server with the confirm, so the
   server checks it too. A confirm without a worker token (a server's own token

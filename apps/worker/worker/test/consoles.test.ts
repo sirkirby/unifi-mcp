@@ -61,6 +61,44 @@ describe("consoleSlots", () => {
     expect(configurationProblems(slots, "single").size).toBe(0);
   });
 
+  it("counts consoles by name and identity, never merging a location-named one with a published name", () => {
+    const home = { console: "home", identity: "mac:02:00:00:00:00:0a", default_site: "default" };
+    const at = (servers: LocationCatalog["servers"]): LocationCatalog => ({
+      locationId: "loc-h",
+      locationName: "home",
+      tools: [tool("unifi_list_clients", NETWORK), tool("protect_list_cameras", PROTECT)],
+      servers,
+    });
+
+    // Protect publishes nothing at a location called home: not Network's home.
+    expect(consoleMode(consoleSlots([at([{ server: NETWORK, consoles: [home] }, { server: PROTECT, consoles: null }])]))).toBe(
+      "multi",
+    );
+    // Same name, another identity (or none): two consoles.
+    expect(
+      consoleMode(
+        consoleSlots([
+          at([
+            { server: NETWORK, consoles: [home] },
+            { server: PROTECT, consoles: [{ ...home, identity: "mac:02:00:00:00:00:0b" }] },
+          ]),
+        ]),
+      ),
+    ).toBe("multi");
+    expect(
+      consoleMode(
+        consoleSlots([at([{ server: NETWORK, consoles: [home] }, { server: PROTECT, consoles: [{ ...home, identity: null }] }])]),
+      ),
+    ).toBe("multi");
+    // Same name and identity: one console. Both unnamed: one, as before.
+    expect(consoleMode(consoleSlots([at([{ server: NETWORK, consoles: [home] }, { server: PROTECT, consoles: [home] }])]))).toBe(
+      "single",
+    );
+    expect(
+      consoleMode(consoleSlots([at([{ server: NETWORK, consoles: null }, { server: PROTECT, consoles: null }])])),
+    ).toBe("single");
+  });
+
   it("carries a server's reported error as its console's problem", () => {
     const slots = consoleSlots([{ ...lake, servers: [{ server: NETWORK, consoles: null, error: "upgrade the server" }] }]);
 
@@ -151,6 +189,29 @@ describe("withConsoleArgument", () => {
       properties: { console: { type: "string", enum: ["home", "lake"], description: expect.any(String) } },
       required: ["console"],
     });
+  });
+
+  it("adds the worker's preview_token to a write that can be previewed, and only there", () => {
+    const write: ToolInfo = {
+      ...tool("unifi_update_wlan", NETWORK, "update"),
+      inputSchema: { type: "object", properties: { confirm: { type: "boolean" } } },
+    };
+    const direct: ToolInfo = { ...tool("reboot_now", NETWORK, "update"), inputSchema: { type: "object", properties: {} } };
+    const read: ToolInfo = {
+      ...tool("unifi_list_clients", NETWORK, "read"),
+      inputSchema: { type: "object", properties: { confirm: { type: "boolean" } } },
+    };
+
+    expect(withConsoleArgument(write, ["home", "lake"], "write").inputSchema!.properties).toMatchObject({
+      preview_token: { type: "string", description: expect.stringContaining("preview") },
+    });
+    expect(withConsoleArgument(write, ["home", "lake"], "write").inputSchema!.required).toEqual(["console"]);
+    expect(withConsoleArgument(direct, ["home", "lake"], "write").inputSchema!.properties).not.toHaveProperty(
+      "preview_token",
+    );
+    expect(withConsoleArgument(read, ["home", "lake"], "read").inputSchema!.properties).not.toHaveProperty(
+      "preview_token",
+    );
   });
 
   it("leaves a tool that declares no action as it is", () => {

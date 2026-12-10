@@ -9,6 +9,7 @@
 // console, which the target carries), target and caller.
 
 import type { ConsoleSlot } from "./consoles";
+import { canonicalIdentity } from "./targeting";
 
 export const PREVIEW_TOKEN_ARGUMENT = "preview_token";
 /** Worker tokens carry this prefix, so one is never mistaken for a server's token */
@@ -48,7 +49,7 @@ export function canonicalJson(value: unknown): string {
 export async function previewDigest(
   toolName: string,
   args: Record<string, unknown>,
-  slot: Pick<ConsoleSlot, "locationId" | "server" | "console">,
+  slot: Pick<ConsoleSlot, "locationId" | "server" | "console" | "identity" | "defaultSite">,
   principal: string,
 ): Promise<string> {
   // A null-prototype object, so an argument named "__proto__" is an own key
@@ -60,7 +61,7 @@ export async function previewDigest(
   const canonical = canonicalJson({
     v: 1,
     tool: toolName,
-    target: [slot.locationId, slot.server ?? "", slot.console],
+    target: [slot.locationId, slot.server ?? "", slot.console, canonicalIdentity(slot.identity), slot.defaultSite ?? null],
     principal,
     args: payload,
   });

@@ -6,7 +6,13 @@
 import { describe, expect, it } from "vitest";
 import { canonicalJson, isWorkerPreviewToken, openServerToken, previewDigest, sealServerToken } from "../src/preview";
 
-const home = { locationId: "loc-a", server: "unifi-network-mcp", console: "home" };
+const home = {
+  locationId: "loc-a",
+  server: "unifi-network-mcp",
+  console: "home",
+  identity: "controller:0a",
+  defaultSite: "default",
+};
 
 describe("previewDigest", () => {
   it("ignores key order, confirm, preview_token and console", async () => {
@@ -27,6 +33,8 @@ describe("previewDigest", () => {
     ["the location", ["t", { a: 1 }, { ...home, locationId: "loc-b" }, "static"]],
     ["the server", ["t", { a: 1 }, { ...home, server: "unifi-network-mcp#2" }, "static"]],
     ["the console", ["t", { a: 1 }, { ...home, console: "barn" }, "static"]],
+    ["the console's identity", ["t", { a: 1 }, { ...home, identity: "controller:0b" }, "static"]],
+    ["the default site", ["t", { a: 1 }, { ...home, defaultSite: "branch" }, "static"]],
     ["the caller", ["t", { a: 1 }, home, "agent:x"]],
   ])("changes with %s", async (_label, args) => {
     const base = await previewDigest("t", { a: 1 }, home, "static");

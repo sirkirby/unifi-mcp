@@ -121,9 +121,22 @@ function endpointOf(locationId: string, server: string, handle: string): string 
   return JSON.stringify([locationId, server, handle]);
 }
 
-/** single when the caller can reach one console name, multi otherwise */
+/**
+ * Which console a slot is, for counting them. Products that publish a console
+ * are one console only when both name and identity match. A console named
+ * after its location is never the same as a published one, even under the
+ * same name, since nothing recorded says it is; the unnamed products at one
+ * location count as one console between them, as before console targeting.
+ */
+export function consoleKey(slot: ConsoleSlot): string {
+  return slot.published
+    ? JSON.stringify(["published", slot.console, canonicalIdentity(slot.identity)])
+    : JSON.stringify(["location", slot.locationId]);
+}
+
+/** single when the caller can reach one console, multi otherwise */
 export function consoleMode(slots: readonly ConsoleSlot[]): "single" | "multi" {
-  return new Set(slots.map((slot) => slot.console)).size > 1 ? "multi" : "single";
+  return new Set(slots.map(consoleKey)).size > 1 ? "multi" : "single";
 }
 
 /**
@@ -403,8 +416,10 @@ export function describeConsoles(
  * required, naming the consoles that serve it, as the MCP servers describe
  * their own (a read also takes a list or "*"; a write exactly one). A server's
  * own `console` property is replaced, since the caller's view spans more
- * consoles than one server's. A tool that declares no action is left as it
- * is: calls to it are refused.
+ * consoles than one server's. A write that can be previewed also takes
+ * `preview_token`, which its confirm needs whatever the server's own schema
+ * says. A tool that declares no action is left as it is: calls to it are
+ * refused.
  */
 export function withConsoleArgument(tool: ToolInfo, handles: readonly string[], operation: Operation | null): ToolInfo {
   if (operation === null || handles.length === 0) return tool;
@@ -421,6 +436,12 @@ export function withConsoleArgument(tool: ToolInfo, handles: readonly string[], 
           ],
           description: `The console to read: one, a list, or "${FAN_OUT}" for every console with this tool`,
         };
+  if (operation === "write" && Object.prototype.hasOwnProperty.call(properties, "confirm")) {
+    properties.preview_token = {
+      type: "string",
+      description: "The preview_token from this change's preview (confirm=false); required with confirm=true",
+    };
+  }
   const required = Array.isArray(schema.required) ? (schema.required as string[]) : [];
   const inputSchema = {
     ...schema,
