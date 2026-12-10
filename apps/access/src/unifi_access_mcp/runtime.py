@@ -60,6 +60,7 @@ from unifi_mcp_shared.console_targeting import (
     ConsoleTargetMissing,
     console_routed,
     current_target,
+    published_consoles,
     set_console_registry,
 )
 
@@ -287,11 +288,14 @@ def get_console_registry() -> ConsoleRegistry | None:
 
 
 def _own_console_identity() -> ConsoleIdentity | None:
-    """The identity recorded for the server's own console, checked before every login once consoles are named."""
+    """The identity recorded for the server's own console, checked before every login once setup named it."""
     registry = get_console_registry()
-    if registry is None:
-        return None
-    return registry.get(own_console_handle()).identity
+    if registry is not None:
+        return registry.get(own_console_handle()).identity
+    # A lone console named by setup is published with this identity for gateways to
+    # route by, so it is confirmed exactly like a console among several.
+    lone = published_consoles()
+    return ConsoleIdentity.parse(lone[0]["identity"]) if lone else None
 
 
 def own_console_handle() -> str | None:
