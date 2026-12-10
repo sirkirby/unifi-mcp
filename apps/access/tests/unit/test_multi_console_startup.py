@@ -221,3 +221,19 @@ def test_a_console_file_with_a_bad_api_pin_refuses_startup(tmp_path):
     assert result.returncode == 2
     assert "UNIFI_API_SSL_FINGERPRINT" in result.stderr and "'lake'" in result.stderr
     assert "not-a-pin" not in result.stderr
+
+
+def test_a_conflicting_password_setting_is_named_as_the_problem(tmp_path):
+    secret_file = tmp_path / "lake-password"
+    secret_file.write_text("SENTINEL-file-password\n", encoding="utf-8")
+    result = _run(
+        tmp_path,
+        _PROBE,
+        {
+            "lake": "UNIFI_HOST=192.0.2.12\nUNIFI_PASSWORD=SENTINEL-lake-password\n"
+            f"UNIFI_PASSWORD_FILE={secret_file}\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\n"
+        },
+    )
+    assert result.returncode == 2
+    assert "sets UNIFI_PASSWORD and UNIFI_PASSWORD_FILE; keep one" in result.stderr
+    assert "SENTINEL" not in result.stderr

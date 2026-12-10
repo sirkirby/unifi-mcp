@@ -188,3 +188,16 @@ def test_an_unusable_console_file_refuses_startup(tmp_path):
     assert result.returncode == 2
     assert "UNIFI_CONSOLE_IDENTITY" in result.stderr
     assert "SENTINEL" not in result.stderr
+
+
+def test_a_conflicting_password_setting_is_named_as_the_problem(tmp_path):
+    secret_file = tmp_path / "lake-password"
+    secret_file.write_text("SENTINEL-file-password\n", encoding="utf-8")
+    result = _run(
+        tmp_path,
+        "UNIFI_HOST=192.0.2.12\nUNIFI_PASSWORD=SENTINEL-lake-password\n"
+        f"UNIFI_PASSWORD_FILE={secret_file}\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\n",
+    )
+    assert result.returncode == 2
+    assert "sets UNIFI_PASSWORD and UNIFI_PASSWORD_FILE; keep one" in result.stderr
+    assert "SENTINEL" not in result.stderr

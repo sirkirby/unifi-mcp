@@ -324,11 +324,17 @@ def _extra_connection_manager(console: ConsoleSettings) -> AccessConnectionManag
             profile.console,
             where,
         )
-    api_key = console.secret("UNIFI_API_KEY", logger)
+    try:
+        api_key = console.secret("UNIFI_API_KEY", logger)
+        password = console.secret("UNIFI_PASSWORD", logger) or ""
+    except ConsoleSettingsError as error:
+        # Read first: its text names the credential setting at fault, never a value.
+        logger.critical("[access] %s", error)
+        raise SystemExit(2) from None
     return AccessConnectionManager(
         host=profile.host,
         username=console.get("UNIFI_USERNAME") or "",
-        password=console.secret("UNIFI_PASSWORD", logger) or "",
+        password=password,
         port=profile.port,
         verify_ssl=verify_ssl,
         api_key=api_key or None,

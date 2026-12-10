@@ -292,11 +292,17 @@ def _extra_connection_manager(console: ConsoleSettings) -> ProtectConnectionMana
             profile.console,
             where,
         )
-    api_key = console.secret("UNIFI_API_KEY", logger)
+    try:
+        api_key = console.secret("UNIFI_API_KEY", logger)
+        password = console.secret("UNIFI_PASSWORD", logger) or ""
+    except ConsoleSettingsError as error:
+        # Read first: its text names the credential setting at fault, never a value.
+        logger.critical("[protect] %s", error)
+        raise SystemExit(2) from None
     return ProtectConnectionManager(
         host=profile.host,
         username=console.get("UNIFI_USERNAME") or "",
-        password=console.secret("UNIFI_PASSWORD", logger) or "",
+        password=password,
         port=profile.port,
         site=profile.default_site or "default",
         verify_ssl=verify_ssl,
