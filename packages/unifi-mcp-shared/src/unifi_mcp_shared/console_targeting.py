@@ -50,6 +50,7 @@ __all__ = [
     "multi_console",
     "set_console_registry",
     "targeted",
+    "targeted_operation",
     "targeted_tools",
     "targeting_tool_decorator",
 ]
@@ -62,8 +63,9 @@ logger = logging.getLogger(__name__)
 
 _current_target: ContextVar[Target | None] = ContextVar("unifi_mcp_current_target", default=None)
 
-# Tools registered with the ``console`` argument in this process, for strict dispatch.
-_targeted_tools: set[str] = set()
+# Tools registered with the ``console`` argument in this process, and whether
+# each reads or writes, for strict dispatch and the tool index.
+_targeted_tools: dict[str, Operation] = {}
 
 # The registry this process's server was configured with. Set once at startup
 # by the app runtime; None means one console (nothing in this module applies).
@@ -85,6 +87,11 @@ def set_console_registry(registry: ConsoleRegistry | None) -> None:
 def targeted_tools() -> frozenset[str]:
     """Names of the tools registered to take ``console``."""
     return frozenset(_targeted_tools)
+
+
+def targeted_operation(tool_name: str) -> Operation | None:
+    """Whether a tool registered to take ``console`` reads or writes; ``None`` for any other tool."""
+    return _targeted_tools.get(tool_name)
 
 
 def active_console_registry() -> ConsoleRegistry | None:
@@ -274,7 +281,7 @@ def targeting_tool_decorator(
                     entries.append(entry)
                 return {"success": True, "data": {"results": entries}}
 
-            _targeted_tools.add(tool_name)
+            _targeted_tools[tool_name] = operation
             targeted_call.__signature__ = _with_console_parameter(  # type: ignore[attr-defined]
                 inspect.signature(func), annotation
             )
