@@ -13,6 +13,7 @@ from unifi_mcp_shared.console_settings import (
     load_console_files,
     load_console_registry,
 )
+from unifi_mcp_shared.console_targeting import published_consoles, set_console_registry, set_lone_console
 
 ID_A = "mac:02:00:00:00:00:0a"
 ID_B = "mac:02:00:00:00:00:0b"
@@ -235,3 +236,65 @@ def test_a_product_key_is_accepted_only_by_a_server_that_applies_it(tmp_path):
         load_console_files(tmp_path / "network.d")
     (lake,) = load_console_files(tmp_path / "network.d", extra_keys=frozenset({"UNIFI_CONTROLLER_TYPE"}))
     assert lake.get("UNIFI_CONTROLLER_TYPE") == "proxy"
+
+
+class TestLoneConsolePublication:
+    """A single-console server publishes its console for gateways once setup has named it and recorded its identity."""
+
+    @pytest.fixture(autouse=True)
+    def _clear(self):
+        set_lone_console(None)
+        yield
+        set_lone_console(None)
+
+    def test_a_named_console_with_an_identity_is_published(self, tmp_path):
+        environ = _env(
+            tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home", UNIFI_NETWORK_CONSOLE_IDENTITY="mac:02-00-00-00-00-0A"
+        )
+        registry, _ = load_console_registry("network", host="https://odd", port=443, site=None, environ=environ)
+        assert registry is None
+        assert published_consoles() == [{"console": "home", "identity": ID_A, "default_site": None}]
+
+    def test_the_site_is_the_one_the_server_runs_on(self, tmp_path):
+        environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home", UNIFI_NETWORK_CONSOLE_IDENTITY=ID_A)
+        load_console_registry("network", host="192.0.2.1", port=443, site=None, environ=environ, default_site="default")
+        assert published_consoles()[0]["default_site"] == "default"
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            {},
+            {"UNIFI_NETWORK_CONSOLE_NAME": "home"},
+            {"UNIFI_NETWORK_CONSOLE_IDENTITY": ID_A},
+        ],
+    )
+    def test_without_both_nothing_is_published(self, tmp_path, extra):
+        set_lone_console("stale", ID_B)
+        load_console_registry("network", host="192.0.2.1", port=443, site=None, environ=_env(tmp_path, **extra))
+        assert published_consoles() is None
+
+    @pytest.mark.parametrize(
+        ("name", "identity"), [("Home Lab", ID_A), ("all", ID_A), ("home", "mac:00:00:00:00:00:00"), ("home", "x")]
+    )
+    def test_an_invalid_name_or_identity_is_not_published_and_does_not_stop_the_server(
+        self, tmp_path, caplog, name, identity
+    ):
+        environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME=name, UNIFI_NETWORK_CONSOLE_IDENTITY=identity)
+        with caplog.at_level(logging.WARNING):
+            registry, _ = load_console_registry(
+                "network", host="192.0.2.1", port=443, site=None, environ=environ, logger=logging.getLogger("t")
+            )
+        assert registry is None and published_consoles() is None
+        assert "not published" in caplog.text
+        assert identity not in caplog.text
+
+    def test_console_files_publish_the_registry_instead(self, tmp_path):
+        _write(tmp_path / "network.d", "lake.env", f"UNIFI_HOST=192.0.2.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+        set_lone_console("stale", ID_B)
+        environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home", UNIFI_NETWORK_CONSOLE_IDENTITY=ID_A)
+        registry, _ = load_console_registry("network", host="192.0.2.1", port=443, site=None, environ=environ)
+        set_console_registry(registry)
+        try:
+            assert [entry["console"] for entry in published_consoles()] == ["home", "lake"]
+        finally:
+            set_console_registry(None)

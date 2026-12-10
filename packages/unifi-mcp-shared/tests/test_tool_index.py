@@ -578,3 +578,35 @@ def test_exact_name_rejects_other_filters(filters):
     assert result["success"] is False
     assert "name" in result["error"]
     assert "category" in result["error"] and "search" in result["error"]
+
+
+class TestClassificationAcrossModes:
+    """A gateway classifies a tool from its index; the registration mode must not change the answer."""
+
+    def test_eager_and_lazy_indexes_agree_on_action_and_risk(self, tmp_path):
+        register_tool(name="list_things", description="read", permission_category="things", permission_action="read")
+        register_tool(
+            name="move_thing",
+            description="write",
+            permission_category="things",
+            permission_action="update",
+            risk="reachability",
+        )
+        register_tool(name="dispatch", description="meta")
+        manifest_path = tmp_path / "tools_manifest.json"
+        manifest_path.write_text(json.dumps({"tools": [meta.to_dict() for meta in TOOL_REGISTRY.values()]}))
+
+        def classification(mode):
+            index = get_tool_index(registration_mode=mode, manifest_path=manifest_path, include_schemas=True)
+            return {
+                tool["name"]: (tool.get("permission_category"), tool.get("permission_action"), tool.get("risk"))
+                for tool in index["tools"]
+            }
+
+        eager = classification("eager")
+        assert eager == classification("lazy")
+        assert eager == {
+            "list_things": ("things", "read", None),
+            "move_thing": ("things", "update", "reachability"),
+            "dispatch": (None, None, None),
+        }

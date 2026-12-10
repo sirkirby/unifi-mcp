@@ -26,6 +26,7 @@ from unifi_mcp_shared.console_targeting import (
     active_console_registry,
     add_console_property,
     multi_console,
+    published_consoles,
     targeted_operation,
 )
 from unifi_mcp_shared.preview_token import add_preview_token_property, preview_token_mode_enabled, takes_preview_token
@@ -257,7 +258,10 @@ def get_tool_index(
         name: Exact, case-sensitive tool name. Cannot be combined with category or search.
 
     Returns:
-        Dictionary with "tools", "count", and "categories" keys.
+        Dictionary with "tools", "count", and "categories" keys. A server that
+        publishes its consoles (see
+        :func:`~unifi_mcp_shared.console_targeting.published_consoles`) lists
+        them under "consoles": handle, recorded identity and default site.
     """
     if name is not None and (category is not None or search is not None):
         return {"success": False, "error": "Tool index name cannot be combined with category or search."}
@@ -320,6 +324,9 @@ def get_tool_index(
     }
     if category or search or name is not None:
         result["filtered"] = True
+    consoles = published_consoles()
+    if consoles is not None:
+        result["consoles"] = consoles
     return result
 
 
@@ -437,6 +444,8 @@ def _tools_from_registry() -> list:
                 **({"output": meta.output_schema} if meta.output_schema else {}),
             },
             **({"annotations": meta.annotations} if meta.annotations is not None else {}),
+            **({"permission_category": meta.permission_category} if meta.permission_category is not None else {}),
+            **({"permission_action": meta.permission_action} if meta.permission_action is not None else {}),
             **({"risk": meta.risk} if meta.risk is not None else {}),
             **({"destructive_gate": meta.destructive_gate} if meta.destructive_gate else {}),
         }

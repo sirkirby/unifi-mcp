@@ -16,12 +16,13 @@ from unifi_mcp_shared.console_targeting import (
     console_routed,
     current_target,
     set_console_registry,
+    set_lone_console,
     targeted,
 )
 from unifi_mcp_shared.permissioned_tool import create_permissioned_tool
 from unifi_mcp_shared.response_serialization import normalize_call_tool_result
 from unifi_mcp_shared.strict_dispatch import StrictKwargFastMCP
-from unifi_mcp_shared.tool_index import _with_console
+from unifi_mcp_shared.tool_index import _with_console, get_tool_index
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
@@ -385,3 +386,35 @@ class TestLazyIndex:
         assert set(write_entry["schema"]["input"]["properties"]) >= {"console", "preview_token"}
         assert write_entry["schema"]["input"]["properties"]["console"]["enum"] == ["home", "office"]
         assert meta_entry is meta
+
+
+class TestPublishedConsoles:
+    """The index lists a multi-console server's consoles so a gateway can route to them."""
+
+    @pytest.mark.parametrize("mode", ["eager", "lazy"])
+    def test_multi_console_index_lists_handles_identities_and_sites_only(self, tmp_path, two_consoles, mode):
+        manifest = _manifest(tmp_path, {"r": ["name"]})
+        index = get_tool_index(registration_mode=mode, manifest_path=manifest, name="r")
+        assert index["consoles"] == [
+            {"console": "home", "identity": "mac:02:00:00:00:00:01", "default_site": "default"},
+            {"console": "office", "identity": "mac:02:00:00:00:00:02", "default_site": "default"},
+        ]
+        assert "10.0.0." not in json.dumps(index)
+
+    @pytest.mark.parametrize("configured", [None, "home"])
+    def test_one_unnamed_console_publishes_nothing(self, configured):
+        set_console_registry(_registry(configured) if configured else None)
+        try:
+            assert "consoles" not in get_tool_index(registration_mode="eager")
+        finally:
+            set_console_registry(None)
+
+    def test_one_named_console_with_an_identity_is_published(self):
+        set_lone_console("home", "mac:02:00:00:00:00:01", "default")
+        try:
+            index = get_tool_index(registration_mode="eager")
+        finally:
+            set_lone_console(None)
+        assert index["consoles"] == [
+            {"console": "home", "identity": "mac:02:00:00:00:00:01", "default_site": "default"}
+        ]

@@ -48,7 +48,9 @@ __all__ = [
     "console_routed",
     "current_target",
     "multi_console",
+    "published_consoles",
     "set_console_registry",
+    "set_lone_console",
     "targeted",
     "targeted_operation",
     "targeted_tools",
@@ -71,6 +73,10 @@ _targeted_tools: dict[str, Operation] = {}
 # by the app runtime; None means one console (nothing in this module applies).
 _registry: ConsoleRegistry | None = None
 
+# A single-console server's own console, when setup named it and recorded its
+# identity. Published for gateways only; it changes nothing about how the server runs.
+_lone_console: dict[str, str | None] | None = None
+
 
 class ConsoleTargetMissing(RuntimeError):
     """A console-routed object was used outside a targeted call while more than one console is configured."""
@@ -82,6 +88,34 @@ def set_console_registry(registry: ConsoleRegistry | None) -> None:
     if registry is not None and not isinstance(registry, ConsoleRegistry):
         raise TypeError("set_console_registry takes a ConsoleRegistry or None")
     _registry = registry
+
+
+def set_lone_console(handle: str | None, identity: str | None = None, default_site: str | None = None) -> None:
+    """Record (or, with None, clear) the named console of a server that has only one."""
+    global _lone_console
+    _lone_console = None if handle is None else {"console": handle, "identity": identity, "default_site": default_site}
+
+
+def published_consoles() -> list[dict[str, str | None]] | None:
+    """The consoles this server serves, for gateways that route to it; None when it publishes none.
+
+    With more than one console: every handle, its recorded identity and its
+    default site. With one: that console, only when setup named it and recorded
+    its identity. Hosts, ports and credentials are never published: a gateway
+    names consoles, it never reaches them.
+    """
+    if _registry is not None and _registry.mode == "multi":
+        return [
+            {
+                "console": profile.console,
+                "identity": profile.identity.token if profile.identity is not None else None,
+                "default_site": profile.default_site,
+            }
+            for profile in _registry
+        ]
+    if _lone_console is not None:
+        return [dict(_lone_console)]
+    return None
 
 
 def targeted_tools() -> frozenset[str]:
