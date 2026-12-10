@@ -40,7 +40,7 @@ async def _startup_connect_finished() -> None:
 
 @pytest.mark.asyncio
 async def test_startup_registers_tools_and_serves_when_controller_unreachable(monkeypatch):
-    from unifi_access_mcp import main
+    from unifi_access_mcp import main, runtime
 
     cm = _unreachable_cm()
     listed: list[str] = []
@@ -50,7 +50,7 @@ async def test_startup_registers_tools_and_serves_when_controller_unreachable(mo
         await _startup_connect_finished()
 
     transport = AsyncMock(side_effect=serve)
-    monkeypatch.setattr(main, "connection_manager", cm)
+    monkeypatch.setattr(runtime, "get_connection_manager", lambda: cm)
     monkeypatch.setattr("unifi_mcp_shared.bootstrap.assert_credentials_configured", lambda *a, **kw: None)
     monkeypatch.setattr("unifi_mcp_shared.transport.run_transports", transport)
     monkeypatch.setattr(
@@ -59,7 +59,7 @@ async def test_startup_registers_tools_and_serves_when_controller_unreachable(mo
     with (
         patch.object(aiohttp.ClientSession, "post", _refuse),
         patch("unifi_core.retry.asyncio.sleep", AsyncMock()),
-        patch.object(main.event_manager, "start_listening", AsyncMock()) as listener,
+        patch.object(runtime.event_manager, "start_listening", AsyncMock()) as listener,
     ):
         await main.main_async()
 
@@ -94,7 +94,7 @@ async def test_read_after_failed_startup_reports_the_connection_error():
 @pytest.mark.real_reconnect
 @pytest.mark.parametrize("websocket_enabled", [True, False])
 async def test_reconnect_after_failed_startup_starts_the_event_listener(monkeypatch, websocket_enabled):
-    from unifi_access_mcp import main
+    from unifi_access_mcp import main, runtime
     from unifi_access_mcp.runtime import config
 
     cm = _unreachable_cm()
@@ -113,7 +113,7 @@ async def test_reconnect_after_failed_startup_starts_the_event_listener(monkeypa
         with patch.object(cm, "_proxy_login", login_succeeds):
             reconnected.append(await cm.reconnect())
 
-    monkeypatch.setattr(main, "connection_manager", cm)
+    monkeypatch.setattr(runtime, "get_connection_manager", lambda: cm)
     monkeypatch.setattr("unifi_mcp_shared.bootstrap.assert_credentials_configured", lambda *a, **kw: None)
     monkeypatch.setattr("unifi_mcp_shared.tool_registration.register_tools_for_mode", AsyncMock())
     monkeypatch.setattr("unifi_mcp_shared.transport.run_transports", AsyncMock(side_effect=serve))
@@ -124,7 +124,7 @@ async def test_reconnect_after_failed_startup_starts_the_event_listener(monkeypa
         patch.object(config.access, "events", events),
         patch.object(aiohttp.ClientSession, "post", _refuse),
         patch("unifi_core.retry.asyncio.sleep", AsyncMock()),
-        patch.object(main.event_manager, "start_listening", AsyncMock()) as listener,
+        patch.object(runtime.event_manager, "start_listening", AsyncMock()) as listener,
     ):
         await main.main_async()
 

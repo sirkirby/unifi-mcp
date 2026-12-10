@@ -19,6 +19,7 @@ errors from unrecognized decorator kwargs like `permission_category`.
 """
 
 import os
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -27,8 +28,16 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from unifi_core.auth import UniFiAuth
 from unifi_core.operation_gate import GateKey, GateSettings, OperationGate, gate_registry
-from unifi_core.tls import server_ssl_setting
+from unifi_core.targeting import ConsoleIdentity, ConsoleRegistry
+from unifi_core.tls import server_ssl_setting, ssl_setting
 from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
+from unifi_mcp_shared.console_settings import ConsoleSettings, ConsoleSettingsError, load_console_registry
+from unifi_mcp_shared.console_targeting import (
+    ConsoleTargetMissing,
+    console_routed,
+    current_target,
+    set_console_registry,
+)
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, configure_mcp_server_metadata
 from unifi_mcp_shared.response_policy import resolve_mcp_content_mode, should_redact_response_sensitive_fields
 from unifi_mcp_shared.server import UniFiMCPServer, resolve_allowed_hosts
@@ -154,6 +163,34 @@ def _ssl_fingerprint(cfg: Any, key: str = "ssl_fingerprint") -> str | None:
     return str(value) if value else None
 
 
+# How each manager is built from the others of the same console. ``m(name)``
+# returns that console's ``connection_manager`` or another manager, so the
+# server's own console and every extra console share one wiring.
+_MANAGER_BUILDERS: dict[str, Callable[[Callable[[str], Any]], Any]] = {
+    "camera_manager": lambda m: CameraManager(m("connection_manager")),
+    "event_manager": lambda m: EventManager(m("connection_manager"), config=_events_config()),
+    "recording_manager": lambda m: RecordingManager(m("connection_manager")),
+    "light_manager": lambda m: LightManager(m("connection_manager")),
+    "sensor_manager": lambda m: SensorManager(m("connection_manager")),
+    "chime_manager": lambda m: ChimeManager(m("connection_manager")),
+    "liveview_manager": lambda m: LiveviewManager(m("connection_manager")),
+    "recognition_manager": lambda m: RecognitionManager(m("connection_manager")),
+    "system_manager": lambda m: SystemManager(m("connection_manager")),
+    "ai_manager": lambda m: AiManager(m("connection_manager")),
+    "alarm_manager": lambda m: AlarmManager(m("connection_manager")),
+    "alarm_facade": lambda m: AlarmRulesFacade.from_connection(m("connection_manager")),
+    # The operation gate is the one of the console the call targets (see get_operation_gate).
+    "support_bundle_adapter": lambda m: ProtectSupportBundleAdapter(
+        m("connection_manager"), operation_gate=get_operation_gate
+    ),
+}
+
+
+def _primary(name: str) -> Any:
+    """The server's own console's ``name``, through its ``get_*`` factory (patchable in tests)."""
+    return globals()[f"get_{name}"]()
+
+
 @lru_cache
 def get_connection_manager() -> ProtectConnectionManager:
     cfg = _unifi_settings()
@@ -174,73 +211,219 @@ def get_connection_manager() -> ProtectConnectionManager:
         ssl_fingerprint=fingerprint,
         tls_env_prefix="PROTECT",
         auth_failure_hint=credential_cut_hint("PROTECT"),
+        console_identity=_own_console_identity(),
+        console_name=own_console_handle(),
     )
+
+
+# ---------------------------------------------------------------------------
+# Consoles ------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+
+# Extra consoles by handle, filled by get_console_registry.
+_EXTRA_CONSOLES: dict[str, ConsoleSettings] = {}
+_EXTRA_GRAPHS: dict[str, Callable[[str], Any]] = {}
+
+
+@lru_cache
+def get_console_registry() -> ConsoleRegistry | None:
+    """Every console this server reaches, or ``None`` for the one console it has always had.
+
+    Extra consoles come from ``protect.d/<console>.env`` files (see
+    :mod:`unifi_mcp_shared.console_settings`). A console file that cannot be
+    used refuses startup. Registers the result with the shared targeting layer,
+    which then requires a ``console`` on every tool call.
+    """
+    cfg = _unifi_settings()
+    if not cfg.host:
+        return None  # Setup mode: nothing to target yet.
+    try:
+        registry, extras = load_console_registry(
+            "protect",
+            host=cfg.host,
+            port=cfg.port,
+            site=cfg.site,
+            logger=logger,
+            default_site="default",
+        )
+    except ConsoleSettingsError as error:
+        logger.critical("[protect] %s", error)
+        raise SystemExit(2) from None
+    _EXTRA_CONSOLES.clear()
+    _EXTRA_CONSOLES.update({console.profile.console: console for console in extras})
+    set_console_registry(registry)
+    if registry is not None:
+        logger.info("[protect] Serving %d consoles: %s", len(registry.handles()), ", ".join(registry.handles()))
+    return registry
+
+
+def _own_console_identity() -> ConsoleIdentity | None:
+    """The identity recorded for the server's own console, checked before every login once consoles are named."""
+    registry = get_console_registry()
+    if registry is None:
+        return None
+    return registry.get(own_console_handle()).identity
+
+
+def own_console_handle() -> str | None:
+    """The handle of the console from the server's own settings; ``None`` with one console."""
+    registry = get_console_registry()
+    if registry is None:
+        return None
+    extras = set(_EXTRA_CONSOLES)
+    return next(handle for handle in registry.handles() if handle not in extras)
+
+
+def _extra_connection_manager(console: ConsoleSettings) -> ProtectConnectionManager:
+    profile = console.profile
+    where = console.path.name
+    verify_ssl = parse_verify_ssl(
+        console.get("UNIFI_VERIFY_SSL") or "false", key_name=f"UNIFI_VERIFY_SSL in {where}", logger=logger
+    )
+    fingerprint = console.get("UNIFI_SSL_FINGERPRINT")
+    try:
+        ssl_setting(verify_ssl, fingerprint)
+    except ValueError:
+        logger.critical("[protect] Console %r (%s) has an invalid UNIFI_SSL_FINGERPRINT.", profile.console, where)
+        raise SystemExit(2) from None
+    if not verify_ssl and not fingerprint:
+        logger.warning(
+            "[protect] Console %r does not check its certificate; set UNIFI_SSL_FINGERPRINT in %s to pin it.",
+            profile.console,
+            where,
+        )
+    try:
+        api_key = console.secret("UNIFI_API_KEY", logger)
+        password = console.secret("UNIFI_PASSWORD", logger) or ""
+    except ConsoleSettingsError as error:
+        # Read first: its text names the credential setting at fault, never a value.
+        logger.critical("[protect] %s", error)
+        raise SystemExit(2) from None
+    return ProtectConnectionManager(
+        host=profile.host,
+        username=console.get("UNIFI_USERNAME") or "",
+        password=password,
+        port=profile.port,
+        site=profile.default_site or "default",
+        verify_ssl=verify_ssl,
+        api_key=api_key or None,
+        ssl_fingerprint=fingerprint,
+        console_identity=profile.identity,
+        console_name=profile.console,
+    )
+
+
+def _console_graph(handle: str) -> Callable[[str], Any]:
+    """``m(name)`` for *handle*: that console's connection and managers, each built once."""
+    if handle == own_console_handle():
+        return _primary
+    graph = _EXTRA_GRAPHS.get(handle)
+    if graph is not None:
+        return graph
+    built: dict[str, Any] = {"connection_manager": _extra_connection_manager(_EXTRA_CONSOLES[handle])}
+
+    def lookup(name: str) -> Any:
+        if name not in built:
+            built[name] = _MANAGER_BUILDERS[name](lookup)
+        return built[name]
+
+    _EXTRA_GRAPHS[handle] = lookup
+    return lookup
+
+
+def console_routed_runtime(name: str) -> Any:
+    """``name`` (``connection_manager``, ``event_manager``, ...) for whichever console the call targets.
+
+    With one console this is the plain singleton, exactly as before.
+    """
+    registry = get_console_registry()
+    if registry is None:
+        return _primary(name)
+    return console_routed(registry, lambda profile: _console_graph(profile.console)(name), label=name)
+
+
+def console_handles() -> tuple[str | None, ...]:
+    """Every console to connect at startup and clean up at shutdown; ``(None,)`` with one console."""
+    registry = get_console_registry()
+    return (None,) if registry is None else tuple(registry.handles())
+
+
+def for_console(handle: str | None, name: str) -> Any:
+    """``name`` for one console by handle, for startup and shutdown work; ``None`` is the only console."""
+    return _primary(name) if handle is None else _console_graph(handle)(name)
+
+
+def serves_several_consoles() -> bool:
+    """Whether this server reaches more than one console (every call then names its ``console``)."""
+    return get_console_registry() is not None
+
+
+def _events_config() -> dict:
+    cfg = get_config()
+    try:
+        return dict(cfg.protect.events) if hasattr(cfg, "protect") and hasattr(cfg.protect, "events") else {}
+    except Exception:
+        return {}
 
 
 @lru_cache
 def get_camera_manager() -> CameraManager:
-    return CameraManager(get_connection_manager())
+    return _MANAGER_BUILDERS["camera_manager"](_primary)
 
 
 @lru_cache
 def get_event_manager() -> EventManager:
-    cfg = get_config()
-    events_cfg: dict = {}
-    try:
-        events_cfg = dict(cfg.protect.events) if hasattr(cfg, "protect") and hasattr(cfg.protect, "events") else {}
-    except Exception:
-        pass
-    return EventManager(get_connection_manager(), config=events_cfg)
+    return _MANAGER_BUILDERS["event_manager"](_primary)
 
 
 @lru_cache
 def get_recording_manager() -> RecordingManager:
-    return RecordingManager(get_connection_manager())
+    return _MANAGER_BUILDERS["recording_manager"](_primary)
 
 
 @lru_cache
 def get_light_manager() -> LightManager:
-    return LightManager(get_connection_manager())
+    return _MANAGER_BUILDERS["light_manager"](_primary)
 
 
 @lru_cache
 def get_sensor_manager() -> SensorManager:
-    return SensorManager(get_connection_manager())
+    return _MANAGER_BUILDERS["sensor_manager"](_primary)
 
 
 @lru_cache
 def get_chime_manager() -> ChimeManager:
-    return ChimeManager(get_connection_manager())
+    return _MANAGER_BUILDERS["chime_manager"](_primary)
 
 
 @lru_cache
 def get_liveview_manager() -> LiveviewManager:
-    return LiveviewManager(get_connection_manager())
+    return _MANAGER_BUILDERS["liveview_manager"](_primary)
 
 
 @lru_cache
 def get_recognition_manager() -> RecognitionManager:
-    return RecognitionManager(get_connection_manager())
+    return _MANAGER_BUILDERS["recognition_manager"](_primary)
 
 
 @lru_cache
 def get_system_manager() -> SystemManager:
-    return SystemManager(get_connection_manager())
+    return _MANAGER_BUILDERS["system_manager"](_primary)
 
 
 @lru_cache
 def get_ai_manager() -> AiManager:
-    return AiManager(get_connection_manager())
+    return _MANAGER_BUILDERS["ai_manager"](_primary)
 
 
 @lru_cache
 def get_alarm_manager() -> AlarmManager:
-    return AlarmManager(get_connection_manager())
+    return _MANAGER_BUILDERS["alarm_manager"](_primary)
 
 
 @lru_cache
 def get_alarm_facade() -> AlarmRulesFacade:
-    return AlarmRulesFacade.from_connection(get_connection_manager())
+    return _MANAGER_BUILDERS["alarm_facade"](_primary)
 
 
 @lru_cache
@@ -256,21 +439,38 @@ def get_gate_settings() -> GateSettings:
 
 
 def get_operation_gate() -> OperationGate | None:
-    """This server's controller operation gate; ``None`` while no host is configured (setup mode).
+    """The operation gate of the console this call targets; ``None`` while no host is configured (setup mode).
 
-    Keyed by the configured host and port plus the product, so it outlives any
-    connection manager and is shared by every tool call in this process.
+    With one console it is keyed by the configured host and port plus the
+    product, as always. With several, each console's gate is keyed by its
+    recorded identity, so two names or addresses for one console share a gate
+    and two consoles never do. Outlives any connection manager.
     """
-    cm = get_connection_manager()
-    if not cm.host:
-        return None
-    return gate_registry().get(GateKey.for_host(cm.host, cm.port, "protect"), get_gate_settings())
+    registry = get_console_registry()
+    if registry is None:
+        cm = get_connection_manager()
+        if not cm.host:
+            return None
+        return gate_registry().get(GateKey.for_host(cm.host, cm.port, "protect"), get_gate_settings())
+    target = current_target()
+    if target is None:
+        raise ConsoleTargetMissing("the operation gate was requested outside a call that names its console")
+    return console_operation_gate(target.console)
+
+
+def console_operation_gate(handle: str) -> OperationGate:
+    """The operation gate of one named console (multi-console only)."""
+    registry = get_console_registry()
+    profile = registry.get(handle) if registry is not None else None
+    if profile is None or profile.identity is None:
+        raise ConsoleTargetMissing(f"no console {handle!r} with a recorded identity")
+    return gate_registry().get(GateKey.for_console(profile.identity, "protect"), get_gate_settings())
 
 
 @lru_cache
 def get_support_bundle_adapter() -> ProtectSupportBundleAdapter:
-    """Create the Protect adapter over existing safe runtime singletons."""
-    return ProtectSupportBundleAdapter(get_connection_manager(), operation_gate=get_operation_gate)
+    """The server's own console's support-bundle adapter."""
+    return _MANAGER_BUILDERS["support_bundle_adapter"](_primary)
 
 
 @lru_cache
@@ -278,7 +478,8 @@ def get_support_bundle_service() -> SupportBundleService:
     """Create the process-wide Protect support-bundle service."""
     cfg = get_config()
     return SupportBundleService(
-        adapter=get_support_bundle_adapter(),
+        # With several consoles, the adapter of the console each call targets.
+        adapter=console_routed_runtime("support_bundle_adapter"),
         registration_mode=UNIFI_TOOL_REGISTRATION_MODE,
         content_mode=resolve_mcp_content_mode("protect", config=cfg),
         transports=configured_transports(cfg.server),
@@ -298,26 +499,40 @@ def get_support_bundle_service() -> SupportBundleService:
 # the first time the corresponding factory is called.
 
 config = get_config()
+console_registry = get_console_registry()
 auth = get_auth()
 server = get_server()
-connection_manager = get_connection_manager()
-camera_manager = get_camera_manager()
-event_manager = get_event_manager()
-recording_manager = get_recording_manager()
-light_manager = get_light_manager()
-sensor_manager = get_sensor_manager()
-chime_manager = get_chime_manager()
-liveview_manager = get_liveview_manager()
-recognition_manager = get_recognition_manager()
-system_manager = get_system_manager()
-ai_manager = get_ai_manager()
-alarm_manager = get_alarm_manager()
-alarm_facade = get_alarm_facade()
+connection_manager = console_routed_runtime("connection_manager")
+camera_manager = console_routed_runtime("camera_manager")
+event_manager = console_routed_runtime("event_manager")
+recording_manager = console_routed_runtime("recording_manager")
+light_manager = console_routed_runtime("light_manager")
+sensor_manager = console_routed_runtime("sensor_manager")
+chime_manager = console_routed_runtime("chime_manager")
+liveview_manager = console_routed_runtime("liveview_manager")
+recognition_manager = console_routed_runtime("recognition_manager")
+system_manager = console_routed_runtime("system_manager")
+ai_manager = console_routed_runtime("ai_manager")
+alarm_manager = console_routed_runtime("alarm_manager")
+alarm_facade = console_routed_runtime("alarm_facade")
 tool_registry = get_tool_registry()
 # Read now, so a bad gate setting refuses startup instead of the first tool call.
 gate_settings = get_gate_settings()
+# Every console's connection is built now, so a console file whose credentials
+# cannot be resolved refuses startup instead of the first call that names it.
+for _handle in console_handles():
+    for_console(_handle, "connection_manager")
 support_bundle_adapter = get_support_bundle_adapter()
 support_bundle_service = get_support_bundle_service()
+
+
+def get_support_bundle_handler() -> Callable[..., Any]:
+    """The support bundle tool's handler: it reports on the console the call targets.
+
+    Register it with ``support_bundle_per_console=True``: with several consoles
+    the tool then takes ``console`` like any read.
+    """
+    return get_support_bundle_service().generate
 
 
 def should_redact_sensitive_fields() -> bool:

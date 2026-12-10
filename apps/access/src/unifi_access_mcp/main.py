@@ -8,6 +8,7 @@ Responsibilities:
 
 import asyncio
 from contextlib import suppress
+from functools import partial
 
 from unifi_access_mcp.bootstrap import (
     UNIFI_TOOL_REGISTRATION_MODE,
@@ -19,11 +20,13 @@ from unifi_access_mcp.jobs import get_job_status, start_async_tool
 # Shared singletons
 from unifi_access_mcp.runtime import (
     config,
-    connection_manager,
-    event_manager,
+    connection_manager,  # noqa: F401  # the shared startup test harnesses patch it on this module
+    console_handles,
+    for_console,
     get_operation_gate,
+    get_support_bundle_handler,
     server,
-    support_bundle_service,
+    serves_several_consoles,
 )
 from unifi_access_mcp.tool_index import register_tool, tool_index_handler
 from unifi_access_mcp.utils.config_helpers import parse_config_bool
@@ -49,47 +52,71 @@ setup_permissioned_tool(
 logger.debug("Access MCP server module loaded; singletons initialised.")
 
 
-async def _start_event_listener() -> None:
-    """Start the websocket event listener when enabled and connected."""
+def _access(handle: str | None) -> str:
+    """How logs name a console: by its handle with several, never by its address."""
+    return "UniFi Access" if handle is None else f"UniFi Access console {handle!r}"
+
+
+async def _start_event_listener(handle: str | None = None) -> None:
+    """Start one console's websocket event listener when enabled and connected.
+
+    Each console's listener fills that console's own event buffer only.
+    """
     ws_enabled_raw = config.access.events.get("websocket_enabled", True) if hasattr(config, "access") else True
     if not parse_config_bool(ws_enabled_raw):
         logger.info("Access event websocket disabled via config.")
         return
+    events = for_console(handle, "event_manager")
     try:
-        event_manager.set_server(server)
+        events.set_server(server)
         # start_listening needs an API client: the Access websocket is
         # key-authenticated, and a proxy-only session cannot open it.
         # It logs that condition itself and returns without raising, so
         # a proxy-only deployment keeps working with REST queries and
         # an empty recent-events buffer.
-        await event_manager.start_listening()
+        await events.start_listening()
     except Exception as ws_exc:
-        logger.error(
-            "Failed to start event websocket listener: %s. Real-time events will be unavailable; REST queries still work.",
-            ws_exc,
-            exc_info=True,
-        )
+        if handle is None:
+            logger.error(
+                "Failed to start event websocket listener: %s. Real-time events will be unavailable; REST queries still work.",
+                ws_exc,
+                exc_info=True,
+            )
+        else:
+            # The class only: transport errors can carry the console's address.
+            logger.error(
+                "Failed to start the event websocket listener for %s: %s. "
+                "Its real-time events will be unavailable; REST queries still work.",
+                _access(handle),
+                type(ws_exc).__name__,
+            )
 
 
-async def connect_at_startup() -> bool:
-    """Connect to UniFi Access in the background while the server answers MCP requests.
+async def connect_at_startup(handle: str | None = None) -> bool:
+    """Connect to one UniFi Access console in the background while the server answers MCP requests.
 
     Manager operations wait for this connection within a bound.
     """
-    logger.info("Connecting to UniFi Access in the background...")
+    connection = for_console(handle, "connection_manager")
+    logger.info("Connecting to %s in the background...", _access(handle))
     try:
-        connected = await connection_manager.initialize()
+        connected = await connection.initialize()
     except Exception as exc:
         # Nothing awaits this task's result; a failure must still be reported.
         logger.error("Unexpected error while connecting at startup: %s", type(exc).__name__)
         connected = False
     if not connected:
         logger.error(
-            "Failed to connect to UniFi Access. Tools report the connection error and try to reconnect on later calls."
+            "Failed to connect to %s. Tools report the connection error and try to reconnect on later calls.",
+            _access(handle),
         )
         return False
-    logger.info("Global Access connection initialized successfully.")
-    await _start_event_listener()
+    if handle is None:
+        logger.info("Global Access connection initialized successfully.")
+        await _start_event_listener()
+    else:
+        logger.info("Access connection to console %r initialized successfully.", handle)
+        await _start_event_listener(handle)
     return True
 
 
@@ -121,22 +148,35 @@ async def main_async():
         )
         return
 
-    startup_connect = None
+    startup_tasks: list[asyncio.Task] = []
     try:
-        # A controller that was down at startup is reconnected on demand by the
-        # managers; start the listener then, as a successful startup would.
-        connection_manager.add_reconnect_callback(_start_event_listener)
-        # Answer initialize before reaching the controller: clients enforce a
-        # short startup timeout.
-        startup_connect = asyncio.create_task(connect_at_startup(), name="access-startup-connect")
+        # Each console connects on its own. A console that was down at startup
+        # is reconnected on demand by its managers; start its listener then, as
+        # a successful startup would. Answer initialize before reaching any
+        # controller: clients enforce a short startup timeout.
+        for handle in console_handles():
+            for_console(handle, "connection_manager").add_reconnect_callback(
+                _start_event_listener if handle is None else partial(_start_event_listener, handle)
+            )
+            startup_tasks.append(
+                asyncio.create_task(
+                    connect_at_startup() if handle is None else connect_at_startup(handle),
+                    name="access-startup-connect" if handle is None else f"access-startup-connect-{handle}",
+                )
+            )
 
         # ---- Register MCP resources ----
-        try:
-            import unifi_access_mcp.resources.events  # noqa: F401
+        if serves_several_consoles():
+            # A resource read names no console, so it could only serve one of
+            # them; access_recent_events reads the same buffer and takes ``console``.
+            logger.info("MCP resources are not offered with more than one console; use access_recent_events.")
+        else:
+            try:
+                import unifi_access_mcp.resources.events  # noqa: F401
 
-            logger.info("MCP resources registered (events).")
-        except Exception as res_exc:
-            logger.error("Failed to register MCP resources: %s", res_exc, exc_info=True)
+                logger.info("MCP resources registered (events).")
+            except Exception as res_exc:
+                logger.error("Failed to register MCP resources: %s", res_exc, exc_info=True)
 
         # ---- Register tools ----
         await register_tools_for_mode(
@@ -152,7 +192,8 @@ async def main_async():
             base_package="unifi_access_mcp.tools",
             config=config,
             logger=logger,
-            support_bundle_handler=support_bundle_service.generate,
+            support_bundle_handler=get_support_bundle_handler(),
+            support_bundle_per_console=True,
             prefix="access",
             server_label="UniFi Access",
         )
@@ -174,11 +215,23 @@ async def main_async():
             else None,
         )
     finally:
-        if startup_connect is not None and not startup_connect.done():
-            startup_connect.cancel()
-            with suppress(asyncio.CancelledError):
-                await startup_connect
-        await connection_manager.close()
+        for task in startup_tasks:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+        # Every console is cleaned up even when another's shutdown fails or the
+        # shutdown is cancelled; a cancellation is re-raised once all steps ran.
+        cancelled: asyncio.CancelledError | None = None
+        for handle in console_handles():
+            try:
+                await for_console(handle, "connection_manager").close()
+            except asyncio.CancelledError as error:
+                cancelled = cancelled or error
+            except Exception as error:
+                logger.error("Shutdown step connection_manager.close failed: %s", type(error).__name__)
+        if cancelled is not None:
+            raise cancelled
 
 
 def main():

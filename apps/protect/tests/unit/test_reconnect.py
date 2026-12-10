@@ -106,6 +106,7 @@ def test_meta_tools_use_the_plain_decorator():
 async def test_down_at_start_then_up_the_next_tool_call_starts_the_listener(scratch_tool, monkeypatch):
     """End to end over the runtime singletons, with the SDK client mocked."""
     from unifi_core.protect.managers import connection_manager as module
+    from unifi_protect_mcp import runtime
 
     main, tool, calls = scratch_tool
     cm = main.connection_manager
@@ -125,7 +126,7 @@ async def test_down_at_start_then_up_the_next_tool_call_starts_the_listener(scra
         "password": "test-pass",
     }.items():
         monkeypatch.setattr(cm, attr, value)
-    monkeypatch.setattr(main.event_manager, "_ws_unsub", None)
+    monkeypatch.setattr(runtime.event_manager, "_ws_unsub", None)
 
     down = MagicMock()
     down.update = AsyncMock(side_effect=ConnectionRefusedError("controller down"))
@@ -153,7 +154,7 @@ async def test_down_at_start_then_up_the_next_tool_call_starts_the_listener(scra
 
         assert calls == ["connected"]
         up.subscribe_websocket.assert_called_once()
-        assert main.event_manager._ws_unsub is unsubscribe
+        assert runtime.event_manager._ws_unsub is unsubscribe
         assert cm._refresh_task is not None and not cm._refresh_task.done()
     finally:
         if cm._refresh_task is not None:

@@ -88,6 +88,8 @@ The recommended approach is **polling**:
 3. When the summary shows new events, read `protect://events/stream` for full details
 4. Or use `protect_recent_events` tool with filters for targeted queries
 
+With [more than one console](configuration.md#more-than-one-console), each console has its own websocket listener and buffer, the resources are not offered, and `protect_recent_events` takes `console` like any read.
+
 When FastMCP adds broadcast support for background notifications, the server can be updated to push `notifications/resources/updated` automatically from the websocket callback.
 
 ## Configuration

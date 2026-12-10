@@ -47,6 +47,21 @@ uv run --env-file /absolute/path/to/trusted.env --with unifi-protect-mcp unifi-p
 
 Only select files you trust; explicitly loading a project's malicious env file in the launcher puts those values in the trusted process environment. Docker Compose deployments that already use `env_file:` continue to work.
 
+## More Than One Console
+
+One server can reach several consoles. The console configured above stays as it is and gets a name; each further console is one file, `<name>.env`, in `~/.config/unifi-mcp/protect.d/` (or the absolute path in `UNIFI_PROTECT_CONSOLES_DIR`).
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_PROTECT_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
+| `UNIFI_PROTECT_CONSOLE_IDENTITY` | Identity recorded for that console |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` and `UNIFI_API_KEY` (or their `_FILE`/`_COMMAND` provider), `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. Policy, permission and event settings apply to every console and stay in the server's own settings, so a file that sets anything else stops the server. The directory must be owned by you and not writable by others.
+
+Read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every connection and every login the server checks that the console still reports the identity recorded for it, and sends no credentials if it does not.
+
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. Each console has its own connection, reconnect schedule, operation gate and event listener, and `protect_recent_events` reads the buffer of the console it names. `protect_get_support_bundle` takes `console` the same way. The MCP resources (`protect://events/...` and camera snapshots) name no console, so they are not offered with more than one console: use `protect_recent_events`, and `protect_get_snapshot` with `include_image=true`.
+
 ## Server Settings
 
 | Variable | Default | Description |
@@ -134,7 +149,7 @@ Every tool call takes its turn at this server's operation gate for the controlle
 | `UNIFI_PROTECT_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). Batch jobs wait as long as the queue keeps moving. |
 | `UNIFI_PROTECT_READ_CONCURRENCY` / `UNIFI_READ_CONCURRENCY` | `8` | Reads that may run at once (1 to 64). |
 
-A value that is not a number in range stops the server at startup, naming the variable. Unlike the preview-token lifetime, which is clamped, these are not guessed at: a wrong lock budget is a configuration error to fix. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write. A write cut off at its hold budget returns `mutation_applied: null`: it may have reached the NVR, and the server's cached device state may show the change until its next refresh (about a minute), whether or not it was applied. `protect_batch_cancel` withdraws batch jobs that are still queued. The support bundle reports the gate's state as flags and bucketed counts. This server has one gate, for its own controller, so a call never waits for one gate while holding another. MCP resources (event buffers and camera snapshots) are not tool calls and are read outside the gate.
+A value that is not a number in range stops the server at startup, naming the variable. Unlike the preview-token lifetime, which is clamped, these are not guessed at: a wrong lock budget is a configuration error to fix. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write. A write cut off at its hold budget returns `mutation_applied: null`: it may have reached the NVR, and the server's cached device state may show the change until its next refresh (about a minute), whether or not it was applied. `protect_batch_cancel` withdraws batch jobs that are still queued. The support bundle reports the gate's state as flags and bucketed counts. This server has one gate per console, and a call takes only the gate of the console it names, so it never waits for one gate while holding another. MCP resources (event buffers and camera snapshots) are not tool calls and are read outside the gate.
 
 ## Permissions
 
