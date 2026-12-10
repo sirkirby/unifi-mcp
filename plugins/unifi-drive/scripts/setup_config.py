@@ -602,8 +602,10 @@ def with_console_identity(before, patch, product, root, name, *, dry_run):
     console_handle(handle)
     if handle in console_files(product):
         refuse("Another console is already named " + handle + "; choose another name.")
+    # Setting the name, even to the same value, reads the identity again: that is
+    # how a replaced console is re-pinned. Other changes keep the recorded one.
     if own_connection(after, product) == own_connection(before, product) and before.get(identity_key):
-        if name_key not in patch or before.get(name_key) == handle:
+        if name_key not in patch:
             return patch
     if dry_run:
         return patch

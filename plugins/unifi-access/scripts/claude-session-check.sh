@@ -37,11 +37,15 @@ fi
 # records; without both the server refuses to start. Names the directory only.
 eval "consoles=\${UNIFI_${upper}_CONSOLES_DIR:-}"
 [ -n "$consoles" ] || consoles="$HOME/.config/unifi-mcp/$1.d"
+# The console directory as JSON string text: control characters dropped, backslash
+# and quote escaped. The path itself is only read, never changed.
+json_text() { printf '%s' "$1" | tr -d '\000-\037' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+consoles_json=$(json_text "$consoles")
 for console_file in "$consoles"/*.env; do
   [ -e "$console_file" ] || continue
   if [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_NAME:-}" ] || [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_IDENTITY:-}" ]; then
-    pin_sys="$pin_sys $(printf 'Other consoles are configured in %s, but this console has no name, so the %s server will not start. Ask Claude to name it with the %s-setup skill, then run /reload-plugins.' "$consoles" "$label" "$plugin")"
-    pin_ctx="$pin_ctx $(printf 'Console files exist in %s, but the %s plugin options give this console no name or no recorded identity, so the server refuses to start. Offer to name it with the %s-setup skill (scripts/set-env.sh --target claude UNIFI_%s_CONSOLE_NAME=<name>), which records its identity; never set the identity by hand.' "$consoles" "$plugin" "$plugin" "$upper")"
+    pin_sys="$pin_sys $(printf 'Other consoles are configured in %s, but this console has no name, so the %s server will not start. Ask Claude to name it with the %s-setup skill, then run /reload-plugins.' "$consoles_json" "$label" "$plugin")"
+    pin_ctx="$pin_ctx $(printf 'Console files exist in %s, but the %s plugin options give this console no name or no recorded identity, so the server refuses to start. Offer to name it with the %s-setup skill (scripts/set-env.sh --target claude UNIFI_%s_CONSOLE_NAME=<name>), which records its identity; never set the identity by hand.' "$consoles_json" "$plugin" "$plugin" "$upper")"
   fi
   break
 done

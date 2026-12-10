@@ -132,5 +132,8 @@ nothing else). With more than one NAS, every tool call must name its console
 
 Every change takes effect when the server restarts. If the server later
 refuses to log in because a NAS reports a different identity, the address now
-reaches another NAS: confirm the user meant to replace it, then name or add
-that NAS again to record the new identity.
+reaches another NAS: confirm the user meant to replace it, then
+record the new identity. For this server's own NAS, set its name again (the
+same name is fine): setting the name always reads the identity afresh. For
+another NAS, `--console-remove` it and `--console-add` it again with its
+settings; adding over an unchanged address keeps the old identity.

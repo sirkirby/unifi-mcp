@@ -16,6 +16,7 @@ existing install.
 - Protect, Access, Drive and InnerSpace: setup can now name this console and add more consoles to one server, as Network does. Name this console first (setup records its identity), then add each other console with `--console-add <name>`; `--console-list` and `--console-remove <name>` manage them. Nothing changes until you add one. Naming a lone console is enough for a gateway such as the cloud worker to reach it by name.
 - Each console file takes only what that product's server uses: Drive and InnerSpace take a password but no API key or site; Access also takes the pin for its API key port (`UNIFI_API_SSL_FINGERPRINT`). Setup refuses anything else, and refuses a certificate pin that is not a SHA-256 fingerprint.
 - Protect, Access, Drive and InnerSpace: Claude Code gains the console name and identity options, and a new session warns when other consoles are set up but this one has no name yet. The Protect and Access support skills pass the console a problem concerns.
+- Every console product: setting this console's name again, even to the same name, reads its identity afresh, which is how a replaced console is re-pinned. The session-start notice stays valid JSON whatever the console directory's path holds.
 - Network and Site Manager: setup shares the updated script. Network's setup skill now says that naming a lone console for a gateway changes nothing else. Nothing else changes for them.
 
 ## 2026-12-10 — unifi-network 1.23.2, unifi-innerspace 1.1.1, unifi-drive 1.3.1

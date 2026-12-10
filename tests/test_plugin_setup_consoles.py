@@ -83,6 +83,14 @@ class TestOwnConsole:
         assert patch["UNIFI_NETWORK_CONSOLE_IDENTITY"].startswith("controller:")
         assert setup.reads == [("192.0.2.99", "443", "", "")]
 
+    def test_setting_the_same_name_again_reads_the_identity_again(self, setup):
+        # How a replaced console at the same address is re-pinned.
+        patch = setup.with_console_identity(
+            OWN, {"UNIFI_NETWORK_CONSOLE_NAME": "home"}, "NETWORK", None, "x", dry_run=False
+        )
+        assert setup.reads == [("192.0.2.11", "443", "", "")]
+        assert patch["UNIFI_NETWORK_CONSOLE_IDENTITY"]
+
     def test_unrelated_changes_read_nothing(self, setup):
         patch = {"UNIFI_POLICY_NETWORK_DELETE": "true"}
         assert setup.with_console_identity(OWN, patch, "NETWORK", None, "x", dry_run=False) == patch
@@ -454,3 +462,30 @@ def test_session_start_warns_when_other_consoles_need_this_one_named(tmp_path, n
     assert str(directory) in notice["systemMessage"] and "will not start" in notice["systemMessage"]
     assert f"UNIFI_{name}_CONSOLE_NAME=<name>" in notice["hookSpecificOutput"]["additionalContext"]
     assert "192.0.2.12" not in result.stdout
+
+
+@pytest.mark.parametrize("name", CONSOLE_PRODUCTS)
+@pytest.mark.parametrize("odd", ['con"soles', "con\\soles", "con\nsoles", "con\tsoles"])
+def test_session_start_notice_is_valid_json_for_any_console_directory(tmp_path, name, odd):
+    import json
+    import subprocess
+
+    lower = name.lower()
+    directory = tmp_path / odd
+    directory.mkdir()
+    (directory / "lake.env").write_text('UNIFI_HOST="192.0.2.12"\n')
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "CLAUDE_PROJECT_DIR": str(tmp_path),
+        f"UNIFI_{name}_CONSOLES_DIR": str(directory),
+        "CLAUDE_PLUGIN_OPTION_HOST": "192.0.2.11",
+    }
+    hook = PLUGINS / f"unifi-{lower}" / "scripts" / "claude-session-check.sh"
+    result = subprocess.run(
+        ["sh", str(hook), lower], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0 and result.stderr == ""
+    notice = json.loads(result.stdout)
+    assert "will not start" in notice["systemMessage"]
+    assert "".join(ch for ch in str(directory) if ord(ch) >= 32) in notice["systemMessage"]
