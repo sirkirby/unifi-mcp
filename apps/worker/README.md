@@ -261,12 +261,17 @@ Every call runs on a console. A relay registers each local server with the
 consoles it serves, as the server publishes them in its tool index: a
 multi-console server lists each console's name and recorded identity, a server
 whose own console is named (`UNIFI_<PRODUCT>_CONSOLE_NAME`) lists that one, and
-a server that names none is one console named after its location.
+a server that names none is one console named after its location. Network and
+Protect (or any two products) that publish the same name and identity at one
+location are one console.
 
-**One console in view** (one location, or a token scoped to one): nothing
+**One console in view** (one location whose products all name the same
+console, or none of them; or a token scoped to such a location): nothing
 changes. Calls name no console and run there; a `__location` naming that
-location's ID is still accepted. Every result now carries `target` with the
-`console`, `location_id` and `location_name` it ran on.
+location's ID is still accepted. A server or relay from before console
+targeting gets every argument, `console` included, exactly as before. Every
+result now carries `target` with the `console`, `location_id` and
+`location_name` it ran on.
 
 **More than one console in view:** every call names its console in the tool's
 arguments, as `unifi_tool_index` and the `eager` tool list show (`console`,
@@ -281,46 +286,63 @@ required, listing the consoles that serve the tool):
   `results`, each with its `location_id`, `location_name` and `console`.
 - A change (`permission_action` create, update or delete, from the server's
   tool index) takes exactly one console. A list or `"*"` is refused.
+- A change runs only after its own preview: call it with `confirm: false`,
+  then repeat the same arguments with `confirm: true` and the `preview_token`
+  from that response. A server that issues its own preview token enforces
+  this itself, and its token passes through untouched. For a server that does
+  not, the worker issues the token (prefixed `wpt_`): single use, valid for 5
+  minutes, and bound to the tool, the arguments, the console it ran on and the
+  agent token that asked. A confirm without a token, or with one issued for a
+  different request, is refused (`preview_required`) before anything is sent,
+  and a presented worker token is spent either way. A change whose tool takes
+  no `confirm` cannot be previewed and is refused.
 - A tool whose server declares no action is refused (`unclassified_tool`):
   upgrade the server and the relay.
-- Each console name must be unique across everything a token sees, and each
-  console needs a recorded identity. A name used twice, or a console without an
-  identity, is a configuration problem: calls that could reach it are refused
-  (`refused: "console_configuration"`) with the fix, and the location list
+- Each console name must be unique across everything a token sees (a name at
+  two locations is a configuration problem even when they serve different
+  tools), one identity cannot carry two names, and each console needs a
+  recorded identity. A server or relay from before console targeting is refused
+  until upgraded. A configuration problem refuses the calls that could reach
+  it (`refused: "console_configuration"`) with the fix, and the location list
   reports it. Nothing is guessed.
-- `console`, `confirm` and `preview_token` pass through unchanged; a server
-  that serves more than one console receives `console`, any other server does
-  not. The servers enforce their own preview and confirm rules.
+- `console`, `confirm` and the server's own `preview_token` pass through
+  unchanged; a server that serves more than one console receives `console`,
+  any other server does not.
 
 A refusal is `{ "success": false, "error": "...", "refused": "<code>" }` with
 the targeting contract's code (`target_required`, `unknown_console`,
-`fan_out_write`, `invalid_target`, `unclassified_tool`) or
-`console_configuration`; a refused change also carries `mutation_applied: false`.
+`fan_out_write`, `invalid_target`, `unclassified_tool`), `console_configuration`
+or `preview_required`; a refused change also carries `mutation_applied: false`.
 Nothing is sent until the whole call resolves.
 
 #### Breaking change for multi-location tokens
 
 Before console targeting, a token that saw several locations fanned reads out
 to all of them implicitly and sent a write wherever `__location` pointed. Both
-are gone: a call without `console` is refused (`target_required`), and
-`__location` is refused with the console names to use instead.
+are gone: a call without `console` is refused (`target_required`),
+`__location` is refused with the console names to use instead, and a change
+needs its own preview first.
 
 Each console a multi-location token sees also needs a name and a recorded
-identity. A relay or server from before console targeting registers each
-location as one unnamed console, so its calls are refused until it is named.
-Upgrade the relay sidecar and the servers, then, on each location's server, run
-its setup once:
+identity. Upgrade the relay sidecar and every server, then, on each location's
+server, run its setup once for each product there:
 
 ```bash
-set-env.sh --target <target> UNIFI_NETWORK_CONSOLE_NAME=<name>
+set-env.sh --target <target> UNIFI_<PRODUCT>_CONSOLE_NAME=<name>
 ```
 
-(`UNIFI_PROTECT_CONSOLE_NAME` and so on for the other products.) Setup reads
-and records the console's identity; restart the server and the relay registers
-the name at its next catalog refresh. A server configured only by environment
-sets `UNIFI_<PRODUCT>_CONSOLE_NAME` and `UNIFI_<PRODUCT>_CONSOLE_IDENTITY`, read
-with `python -m unifi_core.targeting.read_identity --host <console>`.
+`<PRODUCT>` is that server's product (`NETWORK`, `PROTECT`, `ACCESS`, `DRIVE`,
+`INNERSPACE`); the refusal and the location list name the right one. When two
+products at a location reach the same physical console, give both the same
+name: the same name and identity join them into one console. Setup reads and
+records the console's identity; restart the server and the relay registers the
+name at its next catalog refresh. A server configured only by environment sets
+`UNIFI_<PRODUCT>_CONSOLE_NAME` and `UNIFI_<PRODUCT>_CONSOLE_IDENTITY`, read with
+`python -m unifi_core.targeting.read_identity --host <console>`.
 `GET /api/locations` lists what is still missing per location.
+
+The same applies to one location where one product names its console and
+another does not: that is two consoles until both carry the same name.
 
 ---
 

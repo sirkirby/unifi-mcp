@@ -7,10 +7,15 @@
 // - a server that publishes more than one console (a multi-console MCP server)
 //   serves each under its own handle and takes the `console` argument itself;
 // - a server that publishes one named console serves it under that handle;
-// - a server that publishes none (an unnamed single console, or a relay that
-//   predates console targeting) serves one console named after its location,
-//   with no recorded identity. It works while it is the only console a caller
-//   sees, and is refused in multi mode until setup names it.
+// - a server that publishes none (an unnamed single console) serves one console
+//   named after its location, with no recorded identity. It works while it is
+//   the only console a caller sees, and is refused in multi mode until setup
+//   names it;
+// - a legacy server (its tools take `console` but it publishes none), or any
+//   server behind a relay that predates console targeting, is also one console
+//   named after its location. Calls to it pass through unchanged, exactly as
+//   before console targeting, while it is the only console a caller sees; in
+//   multi mode it is refused until it (and its relay) is upgraded.
 
 import type { RelayServer, ToolInfo } from "./types";
 import { toolInputSchema, toolServerOrigin } from "./tool-info";
@@ -45,6 +50,12 @@ export interface ConsoleSlot extends ConsoleEntry {
   forwardConsole: boolean;
   /** The server published this console's name; false when named after the location */
   published: boolean;
+  /**
+   * What predates console targeting here: "relay" (it registered no servers)
+   * or "server" (its tools take console but it lists no consoles). Calls to a
+   * legacy console pass through unchanged in single mode.
+   */
+  legacy: "relay" | "server" | null;
   /** Why this console cannot be used, as the relay or worker found it */
   problem: string | null;
   tools: ReadonlySet<string>;
@@ -65,24 +76,23 @@ export function consoleSlots(locations: readonly LocationCatalog[]): ConsoleSlot
     const registered = new Map((location.servers ?? []).map((server) => [server.server, server]));
     for (const [key, tools] of toolsByServer) {
       const server = registered.get(key);
-      const base = {
+      const legacy = location.servers === null ? "relay" : server?.legacy_console ? "server" : null;
+      const fallback: ConsoleSlot = {
         locationId: location.locationId,
         locationName: location.locationName,
         server: key === UNNAMED_SERVER ? null : key,
         tools,
-      };
-      const fallback: ConsoleSlot = {
-        ...base,
         console: location.locationName,
         endpoint: endpointOf(location.locationId, key, location.locationName),
         identity: null,
         defaultSite: null,
         forwardConsole: false,
         published: false,
+        legacy,
         problem: null,
       };
       if (server?.error) {
-        slots.push({ ...fallback, problem: server.error });
+        slots.push({ ...fallback, legacy: null, problem: server.error });
         continue;
       }
       const consoles = server?.consoles ?? null;
@@ -92,14 +102,14 @@ export function consoleSlots(locations: readonly LocationCatalog[]): ConsoleSlot
       }
       for (const published of consoles) {
         slots.push({
-          ...base,
+          ...fallback,
           console: published.console,
           endpoint: endpointOf(location.locationId, key, published.console),
           identity: canonicalIdentity(published.identity),
           defaultSite: published.default_site ?? null,
           forwardConsole: consoles.length > 1,
           published: true,
-          problem: null,
+          legacy: null,
         });
       }
     }
@@ -140,26 +150,80 @@ function productPrefix(server: string | null): string {
   return match ? match[1].toUpperCase() : "<PRODUCT>";
 }
 
-/** What to do about a console that has no recorded identity: the one-command setup fix */
-export function nameConsoleFix(slot: ConsoleSlot): string {
-  const prefix = productPrefix(slot.server);
-  const where = `at location '${slot.locationName}'${slot.server ? ` (${slot.server})` : ""}`;
-  if (slot.forwardConsole || slot.published) {
+/** The product's name, as a person would say it, from a server key */
+function productName(server: string | null): string {
+  const match = server?.match(/^unifi-([a-z]+)-mcp/);
+  if (!match) return "product";
+  const word = match[1];
+  return word === "innerspace" ? "InnerSpace" : word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+function place(slot: ConsoleSlot): string {
+  return `location '${slot.locationName}'${slot.server ? ` (${slot.server})` : ""}`;
+}
+
+/** The set-env form that names a product's console, which records its identity */
+function setEnv(slot: ConsoleSlot, name: string): string {
+  return `set-env.sh --target <target> UNIFI_${productPrefix(slot.server)}_CONSOLE_NAME=${name}`;
+}
+
+/**
+ * What to do about a console with no name or recorded identity: the
+ * one-command setup fix for that server's own product. When another product at
+ * the same location already names its console, giving this one the same name
+ * joins them into one console (the same physical console reached by two
+ * products), which is usually what the user wants.
+ */
+export function nameConsoleFix(slot: ConsoleSlot, view: readonly ConsoleSlot[] = []): string {
+  const restart = "then restart the server; the relay registers it on its next refresh";
+  if (slot.published) {
     return (
-      `console '${slot.console}' ${where} has no recorded identity; re-run that server's setup for it ` +
-      `(set-env.sh --target <target> UNIFI_${prefix}_CONSOLE_NAME=${slot.console}) so the identity is recorded, ` +
-      "restart the server, and the relay registers it on its next refresh"
+      `console '${slot.console}' at ${place(slot)} has no recorded identity; re-run that server's setup for it ` +
+      `(${setEnv(slot, slot.console)}) so the identity is recorded, ${restart}`
     );
   }
+  const named = [
+    ...new Set(
+      view
+        .filter(
+          (other) =>
+            other.locationId === slot.locationId &&
+            other.server !== slot.server &&
+            other.published &&
+            canonicalIdentity(other.identity) !== null,
+        )
+        .map((other) => other.console),
+    ),
+  ];
+  const join = named.length
+    ? ` If it is the same console as ${named.map((name) => `'${name}'`).join(" or ")}, already named at this ` +
+      `location, give it the same name (${setEnv(slot, named[0])}): the same name and identity join them into one ` +
+      "console. Otherwise name it on its own."
+    : "";
   return (
-    `the console ${where} has no name or recorded identity; name it with that server's setup: ` +
-    `set-env.sh --target <target> UNIFI_${prefix}_CONSOLE_NAME=<name> (setup reads and records its identity; ` +
-    `a server configured only by environment sets UNIFI_${prefix}_CONSOLE_NAME and UNIFI_${prefix}_CONSOLE_IDENTITY, ` +
-    "read with python -m unifi_core.targeting.read_identity), then restart the server; the relay registers it on " +
-    "its next refresh"
+    `the ${productName(slot.server)} console at ${place(slot)} has no name or recorded identity; name it with that ` +
+    `server's setup: ${setEnv(slot, "<name>")} (setup reads and records its identity; a server configured only by ` +
+    `environment sets UNIFI_${productPrefix(slot.server)}_CONSOLE_NAME and ` +
+    `UNIFI_${productPrefix(slot.server)}_CONSOLE_IDENTITY, read with python -m unifi_core.targeting.read_identity), ` +
+    `${restart}.${join}`
   );
 }
 
+/** What to do about a console that predates console targeting, once more than one console is in view */
+export function upgradeFix(slot: ConsoleSlot): string {
+  const product = productName(slot.server);
+  if (slot.legacy === "relay") {
+    return (
+      `the relay at location '${slot.locationName}' predates console targeting, so the worker cannot tell its ` +
+      `consoles apart once a token sees more than one; upgrade that relay and its ${product} server, and name the ` +
+      `console with the server's setup if asked (${setEnv(slot, "<name>")})`
+    );
+  }
+  return (
+    `the ${product} server at ${place(slot)} takes a console but does not list its consoles; upgrade that ` +
+    "location's server (and relay) so the worker can route to its consoles once a token sees more than one"
+  );
+}
 
 /** Why a set of consoles cannot be routed, and the locations it concerns */
 export interface ConsoleProblem {
@@ -167,18 +231,68 @@ export interface ConsoleProblem {
   locationIds: string[];
 }
 
-function place(slot: ConsoleSlot): string {
-  return `location '${slot.locationName}'${slot.server ? ` (${slot.server})` : ""}`;
+function unusableServer(server: string, locationName: string, problem: string): string {
+  return `the server ${server} at location '${locationName}' cannot be used: ${problem}`;
+}
+
+/**
+ * Names and identities that conflict across a caller's whole view, as Core's
+ * registry refuses them: one console name used for consoles at two locations
+ * or with two different identities (duplicate_console), then one identity
+ * under two names (duplicate_identity). Keyed by the endpoint of each console
+ * concerned. The same name and identity published by two products at one
+ * location is one console, not a conflict.
+ */
+export function viewConflicts(view: readonly ConsoleSlot[]): Map<string, ConsoleProblem> {
+  const conflicts = new Map<string, ConsoleProblem>();
+  const mark = (slots: readonly ConsoleSlot[], message: string) => {
+    const problem = { message, locationIds: [...new Set(slots.map((slot) => slot.locationId))] };
+    for (const slot of slots) if (!conflicts.has(slot.endpoint)) conflicts.set(slot.endpoint, problem);
+  };
+  const byName = new Map<string, ConsoleSlot[]>();
+  for (const slot of view) byName.set(slot.console, [...(byName.get(slot.console) ?? []), slot]);
+  for (const [name, named] of byName) {
+    const locations = new Set(named.map((slot) => slot.locationId));
+    const identities = new Set(named.map((slot) => canonicalIdentity(slot.identity)).filter((id) => id !== null));
+    if (locations.size > 1 || identities.size > 1) {
+      mark(
+        named,
+        `console name '${name}' is used by more than one console (${[...new Set(named.map(place))].join(", ")}); ` +
+          "each console a token sees needs its own name: rename one with its server's setup, or rename the location",
+      );
+    }
+  }
+  const byIdentity = new Map<string, ConsoleSlot[]>();
+  for (const slot of view) {
+    const identity = canonicalIdentity(slot.identity);
+    if (identity !== null) byIdentity.set(identity, [...(byIdentity.get(identity) ?? []), slot]);
+  }
+  for (const [identity, same] of byIdentity) {
+    const names = [...new Set(same.map((slot) => slot.console))];
+    if (names.length > 1) {
+      mark(
+        same,
+        `consoles ${names.map((name) => `'${name}'`).join(" and ")} are the same console (identity ${identity}) ` +
+          "under different names; give them one name with each server's setup, or remove one",
+      );
+    }
+  }
+  return conflicts;
 }
 
 /**
  * Why a set of consoles (the consoles serving one tool) cannot be routed, with
- * what to do about it, or null when it can. `mode` is the caller's whole view:
- * in multi mode every console needs a valid name and a recorded identity.
- * Checked in the contract's order: an unusable server, a name used twice, then
- * a missing identity, then the registry's own rules.
+ * what to do about it, or null when it can. `mode` and `view` are the caller's
+ * whole view. Checked in the contract's order: an unusable server, a name
+ * used twice, one identity under two names, then (multi mode only) a console
+ * that predates console targeting or has no name or recorded identity, then
+ * the registry's own rules.
  */
-export function configurationProblem(slots: readonly ConsoleSlot[], mode: "single" | "multi"): ConsoleProblem | null {
+export function configurationProblem(
+  slots: readonly ConsoleSlot[],
+  mode: "single" | "multi",
+  view: readonly ConsoleSlot[] = slots,
+): ConsoleProblem | null {
   const broken = slots.find((slot) => slot.problem !== null);
   if (broken) {
     return {
@@ -186,23 +300,16 @@ export function configurationProblem(slots: readonly ConsoleSlot[], mode: "singl
       locationIds: [broken.locationId],
     };
   }
-  const byName = new Map<string, ConsoleSlot[]>();
-  for (const slot of slots) byName.set(slot.console, [...(byName.get(slot.console) ?? []), slot]);
-  for (const [name, named] of byName) {
-    if (named.length > 1) {
-      return {
-        message:
-          `console name '${name}' is used by more than one console (${named.map(place).join(", ")}); ` +
-          "each console a token sees needs its own name: rename one with its server's setup, or rename the location",
-        locationIds: [...new Set(named.map((slot) => slot.locationId))],
-      };
-    }
-  }
+  const conflicts = viewConflicts(view);
+  const conflict = slots.map((slot) => conflicts.get(slot.endpoint)).find((problem) => problem !== undefined);
+  if (conflict) return conflict;
   // One console in view routes without a name, as before console targeting,
   // so its name (perhaps its location's) need not be a valid handle.
   if (mode === "single") return null;
+  const legacy = slots.find((slot) => slot.legacy !== null);
+  if (legacy) return { message: upgradeFix(legacy), locationIds: [legacy.locationId] };
   const unnamed = slots.find((slot) => !isConsoleHandle(slot.console) || canonicalIdentity(slot.identity) === null);
-  if (unnamed) return { message: nameConsoleFix(unnamed), locationIds: [unnamed.locationId] };
+  if (unnamed) return { message: nameConsoleFix(unnamed, view), locationIds: [unnamed.locationId] };
   return registryProblem(slots, mode);
 }
 
@@ -211,8 +318,17 @@ function registryProblem(slots: readonly ConsoleSlot[], mode: "single" | "multi"
     new ConsoleRegistry(slots, { mode });
   } catch (error) {
     if (!(error instanceof ConsoleConfigurationError)) throw error;
-    const suffix = error.code === "duplicate_identity" ? "; remove one of them from its server's setup" : "";
-    return { message: `${error.message}${suffix}`, locationIds: [...new Set(slots.map((slot) => slot.locationId))] };
+    if (error.code === "invalid_handle" && slots.length === 1 && !slots[0].published) {
+      // One console in view, named after its location, and the caller named it.
+      const [slot] = slots;
+      return {
+        message:
+          `the location name '${slot.locationName}' cannot be used as a console name; leave console out while this ` +
+          `is the only console, or name the console with its server's setup: ${setEnv(slot, "<name>")}`,
+        locationIds: [slot.locationId],
+      };
+    }
+    return { message: error.message, locationIds: [...new Set(slots.map((slot) => slot.locationId))] };
   }
   return null;
 }
@@ -225,28 +341,24 @@ function registryProblem(slots: readonly ConsoleSlot[], mode: "single" | "multi"
 export function routingRegistry(
   slots: readonly ConsoleSlot[],
   mode: "single" | "multi",
+  view: readonly ConsoleSlot[] = slots,
 ): ConsoleRegistry<ConsoleSlot> | ConsoleProblem {
-  return configurationProblem(slots, mode) ?? registryProblem(slots, mode) ?? new ConsoleRegistry(slots, { mode });
-}
-
-function unusableServer(server: string, locationName: string, problem: string): string {
-  return `the server ${server} at location '${locationName}' cannot be used: ${problem}`;
+  return (
+    configurationProblem(slots, mode, view) ?? registryProblem(slots, mode) ?? new ConsoleRegistry(slots, { mode })
+  );
 }
 
 /**
  * Every configuration problem in a view, by location: each tool's consoles
- * are checked as a call to that tool would check them, and every server its
- * relay registered as unusable is reported, even one left with no tools.
+ * are checked as a call to that tool would check them, every name or identity
+ * conflict is reported wherever it is, and so is every server its relay
+ * registered as unusable, even one left with no tools.
  */
 export function configurationProblems(
   slots: readonly ConsoleSlot[],
   mode: "single" | "multi",
   locations: readonly LocationCatalog[] = [],
 ): Map<string, string[]> {
-  const byTool = new Map<string, ConsoleSlot[]>();
-  for (const slot of slots) {
-    for (const tool of slot.tools) byTool.set(tool, [...(byTool.get(tool) ?? []), slot]);
-  }
   const problems = new Map<string, string[]>();
   const add = (locationId: string, message: string) => {
     const list = problems.get(locationId) ?? [];
@@ -258,8 +370,15 @@ export function configurationProblems(
       if (server.error) add(location.locationId, unusableServer(server.server, location.locationName, server.error));
     }
   }
+  for (const conflict of viewConflicts(slots).values()) {
+    for (const locationId of conflict.locationIds) add(locationId, conflict.message);
+  }
+  const byTool = new Map<string, ConsoleSlot[]>();
+  for (const slot of slots) {
+    for (const tool of slot.tools) byTool.set(tool, [...(byTool.get(tool) ?? []), slot]);
+  }
   for (const group of byTool.values()) {
-    const problem = configurationProblem(group, mode);
+    const problem = configurationProblem(group, mode, slots);
     if (problem === null) continue;
     for (const locationId of problem.locationIds) add(locationId, problem.message);
   }
@@ -310,4 +429,10 @@ export function withConsoleArgument(tool: ToolInfo, handles: readonly string[], 
   };
   const { input_schema: _legacy, ...rest } = tool;
   return { ...rest, inputSchema };
+}
+
+/** Whether a tool's input schema declares an argument */
+export function takesArgument(tool: ToolInfo | undefined, name: string): boolean {
+  const properties = tool ? (toolInputSchema(tool)?.properties as Record<string, unknown> | undefined) : undefined;
+  return !!properties && Object.prototype.hasOwnProperty.call(properties, name);
 }

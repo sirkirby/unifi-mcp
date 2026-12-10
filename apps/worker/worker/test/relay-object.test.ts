@@ -765,15 +765,25 @@ function addLocation(
 const NETWORK = "unifi-network-mcp";
 
 /** A Network tool as a console-targeting relay registers it, with its declared classification */
-function networkTool(name: string, action: string | null, risk: string | null = null): ToolInfo {
-  return {
+function networkTool(
+  name: string,
+  action: string | null,
+  risk: string | null = null,
+  server: string = NETWORK,
+): ToolInfo {
+  const tool: ToolInfo = {
     name,
     description: "",
     annotations: { readOnlyHint: action === "read" },
-    serverOrigin: NETWORK,
+    serverOrigin: server,
     permission_action: action,
     risk,
   };
+  if (action !== null && action !== "read") {
+    // A change previews with confirm=false, as every server's mutating tools do.
+    tool.inputSchema = { type: "object", properties: { mac: { type: "string" }, confirm: { type: "boolean" } } };
+  }
+  return tool;
 }
 
 function networkTools(): ToolInfo[] {
@@ -782,6 +792,17 @@ function networkTools(): ToolInfo[] {
     networkTool("list_devices", "read"),
     networkTool("restart_device", "update", "reachability"),
   ];
+}
+
+const PROTECT = "unifi-protect-mcp";
+
+/** A spy that answers a preview (confirm=false) as a server that issues no preview_token does */
+function previewingServer() {
+  return vi.fn(async (locationId: string, toolName: string, args: Record<string, unknown>) =>
+    args.confirm === false
+      ? { success: true, requires_confirmation: true, preview: { locationId, toolName } }
+      : { success: true, data: { locationId, toolName, applied: true } },
+  );
 }
 
 /** A location whose Network server serves one named console with a recorded identity */
@@ -831,7 +852,7 @@ describe("scoped agent tokens: admin API", () => {
     ]);
     expect(JSON.stringify(listing)).not.toContain(minted.token);
 
-    expect(await relay.resolveAgentScope(bearer(minted.token))).toEqual({ readOnly: true, locations: null });
+    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ readOnly: true, locations: null });
   });
 
   it("resolves location names and IDs to location IDs", async () => {
@@ -842,7 +863,7 @@ describe("scoped agent tokens: admin API", () => {
     const minted = await mintAgentToken(relay, { name: "ops", read_only: false, locations: ["Home", "loc-b", "loc-a"] });
 
     expect(minted.locations).toEqual(["loc-a", "loc-b"]);
-    expect(await relay.resolveAgentScope(bearer(minted.token))).toEqual({ readOnly: false, locations: ["loc-a", "loc-b"] });
+    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ readOnly: false, locations: ["loc-a", "loc-b"] });
   });
 
   it("resolves an exact location ID before a location named the same", async () => {
@@ -854,7 +875,7 @@ describe("scoped agent tokens: admin API", () => {
     const minted = await mintAgentToken(relay, { name: "home-only", locations: ["loc-a"] });
 
     expect(minted.locations).toEqual(["loc-a"]);
-    expect(await relay.resolveAgentScope(bearer(minted.token))).toEqual({ readOnly: true, locations: ["loc-a"] });
+    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ readOnly: true, locations: ["loc-a"] });
   });
 
   it.each([
@@ -884,7 +905,7 @@ describe("scoped agent tokens: admin API", () => {
 
     expect(second.token_id).toBe(first.token_id);
     expect(await relay.resolveAgentScope(bearer(first.token))).toBeNull();
-    expect(await relay.resolveAgentScope(bearer(second.token))).toEqual({ readOnly: true, locations: ["loc-a"] });
+    expect(await relay.resolveAgentScope(bearer(second.token))).toMatchObject({ readOnly: true, locations: ["loc-a"] });
   });
 
   it("revokes a token by ID or name", async () => {
@@ -910,7 +931,7 @@ describe("scoped agent tokens: admin API", () => {
     expect((await relay.fetch(adminRequest("DELETE", `/api/agent-tokens/${target.token_id}`))).status).toBe(204);
 
     expect(await relay.resolveAgentScope(bearer(target.token))).toBeNull();
-    expect(await relay.resolveAgentScope(bearer(decoy.token))).toEqual({ readOnly: true, locations: null });
+    expect(await relay.resolveAgentScope(bearer(decoy.token))).toMatchObject({ readOnly: true, locations: null });
   });
 
   it("keeps the static AGENT_TOKEN at full scope and rejects unknown bearers", async () => {
@@ -1477,19 +1498,24 @@ describe("console targeting", () => {
     const all = await relay.handleToolCall("restart_device", { console: "*" }, FULL_AGENT_SCOPE);
     const list = await relay.handleToolCall("restart_device", { console: ["home"] }, FULL_AGENT_SCOPE);
     const unknown = await relay.handleToolCall("restart_device", { console: "lake" }, FULL_AGENT_SCOPE);
+    relay.sendToolCall = previewingServer();
+    const preview = await relay.handleToolCall("restart_device", { console: "home", mac: "aa" }, FULL_AGENT_SCOPE);
     const one = await relay.handleToolCall(
       "restart_device",
-      { console: "home", mac: "aa", confirm: true, preview_token: "opaque-token" },
+      { console: "home", mac: "aa", confirm: true, preview_token: preview.preview_token },
       FULL_AGENT_SCOPE,
     );
 
     expect(all).toMatchObject({ success: false, refused: "fan_out_write", mutation_applied: false });
     expect(list).toMatchObject({ success: false, refused: "fan_out_write" });
     expect(unknown).toMatchObject({ success: false, refused: "unknown_console" });
-    expect(one).toMatchObject({ success: true, target: { console: "home", location_id: "loc-a" } });
-    // A single-console server takes no console argument; everything else passes unchanged.
+    expect(preview).toMatchObject({ success: true, requires_confirmation: true, target: { console: "home" } });
+    expect(one).toMatchObject({ success: true, data: { applied: true }, target: { console: "home", location_id: "loc-a" } });
+    // A single-console server takes no console argument; the preview is sent
+    // with confirm=false, and the confirmed change without the worker's token.
     expect(relay.sendToolCall.mock.calls).toEqual([
-      ["loc-a", "restart_device", { mac: "aa", confirm: true, preview_token: "opaque-token" }, expect.any(Number), NETWORK],
+      ["loc-a", "restart_device", { mac: "aa", confirm: false }, expect.any(Number), NETWORK],
+      ["loc-a", "restart_device", { mac: "aa", confirm: true }, expect.any(Number), NETWORK],
     ]);
   });
 
@@ -1504,7 +1530,11 @@ describe("console targeting", () => {
 
     expect(schemaOf(eager, "restart_device")).toEqual({
       type: "object",
-      properties: { console: { type: "string", enum: ["home", "office"], description: expect.any(String) } },
+      properties: {
+        mac: { type: "string" },
+        confirm: { type: "boolean" },
+        console: { type: "string", enum: ["home", "office"], description: expect.any(String) },
+      },
       required: ["console"],
     });
     expect(schemaOf(eager, "list_clients").properties.console.anyOf).toEqual([
@@ -1513,7 +1543,7 @@ describe("console targeting", () => {
     ]);
     expect(schemaOf(index.data.tools, "restart_device")).toEqual(schemaOf(eager, "restart_device"));
     const singleEager: ToolInfo[] = await single.getToolList("eager", FULL_AGENT_SCOPE);
-    expect(singleEager.find((tool) => tool.name === "restart_device")!.inputSchema).toBeUndefined();
+    expect(singleEager.find((tool) => tool.name === "restart_device")!.inputSchema!.properties).not.toHaveProperty("console");
   });
 
   it("refuses a tool that declares no action once more than one console is in view", async () => {
@@ -1755,6 +1785,345 @@ describe("console targeting", () => {
       expect(result.error).toContain("upgrade the server");
       expect(relay.sendToolCall).not.toHaveBeenCalled();
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Review follow-ups: products at one location, previews in multi mode,
+// legacy relays and servers, and name conflicts across a token's view
+// ---------------------------------------------------------------------------
+
+const HOME_IDENTITY = "mac:02:00:00:00:00:0a";
+
+function protectTool(name: string, action: string = "read"): ToolInfo {
+  return networkTool(name, action, null, PROTECT);
+}
+
+describe("several products at one location", () => {
+  it("asks an unnamed product to name its console, suggesting the name already used there", async () => {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", [...networkTools(), protectTool("protect_list_cameras")], [
+      { server: NETWORK, consoles: [{ console: "home", identity: HOME_IDENTITY, default_site: "default" }] },
+      { server: PROTECT, consoles: null },
+    ]);
+
+    const cameras = await relay.handleToolCall("protect_list_cameras", { console: "Home" }, FULL_AGENT_SCOPE);
+
+    expect(cameras).toMatchObject({ success: false, refused: "console_configuration" });
+    expect(cameras.error).toContain("set-env.sh --target <target> UNIFI_PROTECT_CONSOLE_NAME=<name>");
+    expect(cameras.error).toContain("set-env.sh --target <target> UNIFI_PROTECT_CONSOLE_NAME=home");
+    expect(cameras.error).toContain("join them into one console");
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it("is one console once both products name it alike with the same identity", async () => {
+    const relay = createScopedRelay();
+    const home = { console: "home", identity: HOME_IDENTITY, default_site: "default" };
+    addLocation(relay, "loc-a", "Home", [...networkTools(), protectTool("protect_list_cameras")], [
+      { server: NETWORK, consoles: [home] },
+      { server: PROTECT, consoles: [{ ...home, default_site: null }] },
+    ]);
+
+    const listed: any = await (await relay.fetch(adminRequest("GET", "/api/locations"))).json();
+    const cameras = await relay.handleToolCall("protect_list_cameras", {}, FULL_AGENT_SCOPE);
+    const restart = await relay.handleToolCall("restart_device", { mac: "aa" }, FULL_AGENT_SCOPE);
+
+    expect(listed.console_mode).toBe("single");
+    expect(listed.locations[0].configuration_problems).toEqual([]);
+    expect(cameras).toMatchObject({ success: true, target: { console: "home" } });
+    expect(restart).toMatchObject({ success: true, target: { console: "home" } });
+    expect(relay.sendToolCall.mock.calls).toEqual([
+      ["loc-a", "protect_list_cameras", {}, expect.any(Number), PROTECT],
+      ["loc-a", "restart_device", { mac: "aa" }, expect.any(Number), NETWORK],
+    ]);
+  });
+
+  it("pins each timeline source to the server serving it", async () => {
+    const relay = createScopedRelay();
+    const home = { console: "home", identity: HOME_IDENTITY, default_site: null };
+    addLocation(
+      relay,
+      "loc-a",
+      "Home",
+      [networkTool("unifi_get_incident_evidence", "read"), protectTool("protect_get_incident_evidence")],
+      [
+        { server: NETWORK, consoles: [home] },
+        { server: PROTECT, consoles: [home] },
+      ],
+    );
+    relay.findWebSocketForLocation = () => ({});
+
+    await relay.handleToolCall(
+      "unifi_location_timeline",
+      { start: "2026-01-01T00:00:00Z", end: "2026-01-01T01:00:00Z" },
+      FULL_AGENT_SCOPE,
+    );
+
+    const pinned = relay.sendToolCall.mock.calls.map((call: any[]) => [call[1], call[4]]);
+    expect(pinned.sort()).toEqual([
+      ["protect_get_incident_evidence", PROTECT],
+      ["unifi_get_incident_evidence", NETWORK],
+    ]);
+  });
+});
+
+describe("a change with more than one console in view", () => {
+  const OFFICE_IDENTITY = "mac:02:00:00:00:00:0b";
+
+  /** home at loc-a, office at loc-b, and barn beside home on the same multi-console server */
+  function relayWithConsoles(): any {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", networkTools(), [
+      {
+        server: NETWORK,
+        consoles: [
+          { console: "home", identity: HOME_IDENTITY, default_site: "default" },
+          { console: "barn", identity: "mac:02:00:00:00:00:0c", default_site: "default" },
+        ],
+      },
+    ]);
+    addNamedLocation(relay, "loc-b", "Office", "office", "0b");
+    relay.sendToolCall = previewingServer();
+    return relay;
+  }
+
+  async function preview(relay: any, console: string, args: Record<string, unknown> = { mac: "aa" }, scope = FULL_AGENT_SCOPE) {
+    return relay.handleToolCall("restart_device", { ...args, console }, scope);
+  }
+
+  async function confirm(relay: any, console: string, token: unknown, args: Record<string, unknown> = { mac: "aa" }, scope = FULL_AGENT_SCOPE) {
+    return relay.handleToolCall("restart_device", { ...args, console, confirm: true, preview_token: token }, scope);
+  }
+
+  it("issues a worker preview token where the server issues none, and redeems it once", async () => {
+    const relay = relayWithConsoles();
+
+    const previewed = await preview(relay, "home");
+    const applied = await confirm(relay, "home", previewed.preview_token);
+    const replayed = await confirm(relay, "home", previewed.preview_token);
+
+    expect(previewed).toMatchObject({ success: true, requires_confirmation: true, preview_token_expires_in: 300 });
+    expect(previewed.preview_token).toMatch(/^wpt_[A-Za-z0-9_-]{43}$/);
+    expect(applied).toMatchObject({ success: true, data: { applied: true }, target: { console: "home" } });
+    expect(replayed).toMatchObject({ success: false, refused: "preview_required", mutation_applied: false });
+    expect(replayed.error).toContain("unknown or was already used");
+    // home is served by a multi-console server, which receives console; the token never reaches it.
+    expect(relay.sendToolCall.mock.calls.map((call: any[]) => call[2])).toEqual([
+      { mac: "aa", console: "home", confirm: false },
+      { mac: "aa", console: "home", confirm: true },
+    ]);
+  });
+
+  it("refuses a confirm without a token before sending anything", async () => {
+    const relay = relayWithConsoles();
+
+    const result = await confirm(relay, "office", undefined);
+    const forged = await confirm(relay, "office", "not-a-server-token");
+
+    for (const refused of [result, forged]) {
+      expect(refused).toMatchObject({ success: false, refused: "preview_required", mutation_applied: false });
+      expect(refused.error).toContain("confirm=false first");
+    }
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another console on the same server", "barn"],
+    ["a console at another location", "office"],
+  ])("refuses a token from home on %s, and spends it", async (_label, other) => {
+    const relay = relayWithConsoles();
+
+    const previewed = await preview(relay, "home");
+    const elsewhere = await confirm(relay, other, previewed.preview_token);
+    const back = await confirm(relay, "home", previewed.preview_token);
+
+    expect(elsewhere).toMatchObject({ success: false, refused: "preview_required", mutation_applied: false });
+    expect(elsewhere.error).toContain("issued for a different request");
+    expect(back.error).toContain("unknown or was already used");
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses a token for other arguments or another caller", async () => {
+    const relay = relayWithConsoles();
+    const other = { readOnly: false, locations: null, principal: "agent:other" };
+
+    const changed = await confirm(relay, "home", (await preview(relay, "home")).preview_token, { mac: "bb" });
+    const stolen = await confirm(relay, "home", (await preview(relay, "home")).preview_token, { mac: "aa" }, other);
+
+    expect(changed.error).toContain("issued for a different request");
+    expect(stolen.error).toContain("issued for a different request");
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses an expired token", async () => {
+    const relay = relayWithConsoles();
+    let clock = 1_000_000;
+    relay.now = () => clock;
+
+    const previewed = await preview(relay, "home");
+    clock += 300_000;
+    const late = await confirm(relay, "home", previewed.preview_token);
+
+    expect(late).toMatchObject({ success: false, refused: "preview_required" });
+    expect(late.error).toContain("it has expired");
+  });
+
+  it("keeps at most 64 outstanding tokens per caller, dropping the oldest", async () => {
+    const relay = relayWithConsoles();
+
+    const first = await preview(relay, "home", { mac: "first" });
+    for (let i = 0; i < 64; i++) await preview(relay, "home", { mac: `m${i}` });
+    const dropped = await confirm(relay, "home", first.preview_token, { mac: "first" });
+
+    expect(dropped.error).toContain("unknown or was already used");
+    const stored = relay.ctx.storage.sql.exec(`SELECT COUNT(*) AS n FROM worker_preview_tokens`).toArray();
+    expect(stored[0].n).toBe(64);
+  });
+
+  it("leaves a server's own preview token to the server", async () => {
+    const relay = createScopedRelay();
+    const tool = networkTool("restart_device", "update", "reachability");
+    (tool.inputSchema as any).properties.preview_token = { type: "string" };
+    addNamedLocation(relay, "loc-a", "Home", "home", "0a", [tool]);
+    addNamedLocation(relay, "loc-b", "Office", "office", "0b");
+    relay.sendToolCall = vi.fn(async (_l: string, _t: string, args: Record<string, unknown>) =>
+      args.confirm === false
+        ? { success: true, requires_confirmation: true, preview_token: "server-issued" }
+        : { success: true, data: { applied: true } },
+    );
+
+    const previewed = await preview(relay, "home");
+    const applied = await confirm(relay, "home", "server-issued");
+
+    expect(previewed.preview_token).toBe("server-issued");
+    expect(previewed).not.toHaveProperty("preview_token_expires_in");
+    expect(applied).toMatchObject({ success: true });
+    expect(relay.sendToolCall.mock.calls[1][2]).toEqual({ mac: "aa", confirm: true, preview_token: "server-issued" });
+  });
+
+  it("refuses a change that cannot be previewed", async () => {
+    const relay = relayWithConsoles();
+    relay.locationTools.get("loc-b").push({ ...networkTool("reboot_now", "update"), inputSchema: { type: "object" } });
+
+    const result = await relay.handleToolCall("reboot_now", { console: "office" }, FULL_AGENT_SCOPE);
+
+    expect(result).toMatchObject({ success: false, refused: "preview_required", mutation_applied: false });
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it("leaves a change with one console in view as it was", async () => {
+    const relay = createScopedRelay();
+    addNamedLocation(relay, "loc-a", "Home", "home", "0a");
+
+    const result = await relay.handleToolCall("restart_device", { mac: "aa", confirm: true }, FULL_AGENT_SCOPE);
+
+    expect(result).toMatchObject({ success: true });
+    expect(relay.sendToolCall.mock.calls[0][2]).toEqual({ mac: "aa", confirm: true });
+  });
+});
+
+describe("pieces from before console targeting", () => {
+  const consoleTool = (): ToolInfo => ({
+    name: "unifi_list_clients",
+    description: "",
+    annotations: { readOnlyHint: true },
+    serverOrigin: NETWORK,
+    inputSchema: { type: "object", properties: { console: { type: "string" } }, required: ["console"] },
+  });
+
+  it("routes an old relay's call that names console exactly as before, console and all", async () => {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", [consoleTool()], null);
+
+    const result = await relay.handleToolCall("unifi_list_clients", { console: "lake", limit: 5 }, FULL_AGENT_SCOPE);
+
+    expect(result).toMatchObject({ success: true, target: { location_id: "loc-a" } });
+    // Unclassified, unpinned and unchanged, as main routes it.
+    expect(relay.sendToolCall.mock.calls).toEqual([["loc-a", "unifi_list_clients", { console: "lake", limit: 5 }]]);
+  });
+
+  it("routes a legacy server behind a new relay unchanged with one console in view", async () => {
+    const relay = createScopedRelay();
+    const legacy = relayRegisterConsolesFixture();
+    legacy.servers[0] = { server: NETWORK, consoles: null, legacy_console: true };
+    legacy.servers.pop();
+    legacy.tools = legacy.tools.filter((tool: any) => tool.server_origin === NETWORK);
+    await registerLocation(relay, "loc-l", legacy);
+
+    const listed: any = await (await relay.fetch(adminRequest("GET", "/api/locations"))).json();
+    const result = await relay.handleToolCall("unifi_list_clients", { console: "barn" }, FULL_AGENT_SCOPE);
+
+    expect(relay.serversOf("loc-l")).toEqual([{ server: NETWORK, consoles: null, legacy_console: true }]);
+    expect(listed.locations[0].configuration_problems).toEqual([]);
+    expect(result).toMatchObject({ success: true });
+    expect(relay.sendToolCall.mock.calls).toEqual([
+      ["loc-l", "unifi_list_clients", { console: "barn" }, expect.any(Number), NETWORK],
+    ]);
+  });
+
+  it.each([
+    ["a legacy server", [{ server: NETWORK, consoles: null, legacy_console: true }], "upgrade that location's server (and relay)"],
+    ["an old relay", null, "upgrade that relay and its Network server"],
+  ])("refuses %s once more than one console is in view, naming its product", async (_label, servers, fix) => {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", [{ ...consoleTool(), permission_action: "read" }], servers as any);
+    addNamedLocation(relay, "loc-b", "Office", "office", "0b", [networkTool("unifi_list_clients", "read")]);
+
+    const result = await relay.handleToolCall("unifi_list_clients", { console: "*" }, FULL_AGENT_SCOPE);
+    const listed: any = await (await relay.fetch(adminRequest("GET", "/api/locations"))).json();
+
+    expect(result).toMatchObject({ success: false, refused: "console_configuration" });
+    expect(result.error).toContain(fix);
+    expect(result.error).toContain("Network");
+    expect(listed.locations.find((l: any) => l.location_id === "loc-a").configuration_problems).toEqual([
+      expect.stringContaining(fix),
+    ]);
+    expect(relay.fanOutToolCall).not.toHaveBeenCalled();
+  });
+
+  it("reads stored servers it cannot parse as an old relay's", () => {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", networkTools());
+    relay.ctx.storage.sql.exec(`UPDATE locations SET servers = ? WHERE location_id = ?`, "{not json", "loc-a");
+
+    relay.stateRebuilt = false;
+    relay.rebuildInMemoryState();
+
+    expect(relay.serversOf("loc-a")).toBeNull();
+  });
+});
+
+describe("console names across a token's view", () => {
+  it("refuses one name at two locations even when they serve different tools", async () => {
+    const relay = createScopedRelay();
+    addNamedLocation(relay, "loc-a", "Home", "home", "0a", [networkTool("list_clients", "read")]);
+    addNamedLocation(relay, "loc-b", "Office", "home", "0b", [networkTool("list_devices", "read")]);
+    addNamedLocation(relay, "loc-c", "Lab", "lab", "0c");
+
+    const clients = await relay.handleToolCall("list_clients", { console: "home" }, FULL_AGENT_SCOPE);
+    const lab = await relay.handleToolCall("list_devices", { console: "lab" }, FULL_AGENT_SCOPE);
+    const listed: any = await (await relay.fetch(adminRequest("GET", "/api/locations"))).json();
+
+    expect(clients).toMatchObject({ success: false, refused: "console_configuration" });
+    expect(clients.error).toContain("console name 'home' is used by more than one console");
+    expect(lab).toMatchObject({ success: false, refused: "console_configuration" });
+    for (const id of ["loc-a", "loc-b"]) {
+      expect(listed.locations.find((l: any) => l.location_id === id).configuration_problems).toEqual([
+        expect.stringContaining("console name 'home'"),
+      ]);
+    }
+    expect(listed.locations.find((l: any) => l.location_id === "loc-c").configuration_problems).toEqual([]);
+  });
+
+  it("says a location name cannot name a console, with one console in view", async () => {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", networkTools(), [{ server: NETWORK, consoles: null }]);
+
+    const result = await relay.handleToolCall("list_clients", { console: "Home" }, FULL_AGENT_SCOPE);
+
+    expect(result).toMatchObject({ success: false, refused: "console_configuration" });
+    expect(result.error).toContain("the location name 'Home' cannot be used as a console name");
+    expect(result.error).toContain("UNIFI_NETWORK_CONSOLE_NAME=<name>");
   });
 });
 

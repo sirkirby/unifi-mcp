@@ -29,6 +29,7 @@ import {
   CONSOLE_ARGUMENT,
   CONSOLE_TARGETING_CAPABILITY,
   FULL_AGENT_SCOPE,
+  STATIC_PRINCIPAL,
   MAX_AGENT_TOKEN_NAME_LENGTH,
   PROTOCOL_VERSION,
   TOOL_CALL_TIMEOUT_MS,
@@ -41,11 +42,25 @@ import {
   consoleSlots,
   describeConsoles,
   routingRegistry,
+  takesArgument,
   toolOperation,
+  upgradeFix,
   withConsoleArgument,
   type ConsoleSlot,
   type LocationCatalog,
 } from "./consoles";
+import {
+  MAX_PREVIEW_TOKENS,
+  MAX_PREVIEW_TOKENS_PER_PRINCIPAL,
+  PREVIEW_REFUSAL,
+  PREVIEW_TOKEN_ARGUMENT,
+  WORKER_PREVIEW_TOKEN_PREFIX,
+  WORKER_PREVIEW_TTL_SECONDS,
+  base64Url,
+  isWorkerPreviewToken,
+  previewDigest,
+  sameText,
+} from "./preview";
 import LOCATION_TIMELINE_TOOL from "./location-timeline-tool.json";
 
 // ---------------------------------------------------------------------------
@@ -198,7 +213,11 @@ function sanitizeServers(value: unknown): RelayServer[] {
       continue;
     }
     if (consoles === null || consoles === undefined) {
-      servers.push({ server, consoles: null });
+      servers.push(
+        (entry as RelayServer).legacy_console === true
+          ? { server, consoles: null, legacy_console: true }
+          : { server, consoles: null },
+      );
       continue;
     }
     const readable =
@@ -233,7 +252,7 @@ function parseStoredServers(value: unknown): RelayServer[] | null {
   try {
     return sanitizeServers(JSON.parse(value));
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -332,6 +351,16 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         read_only INTEGER NOT NULL,
         locations TEXT,
         created_at INTEGER NOT NULL
+      );
+    `);
+    // Preview tokens the worker issues for a change previewed on a server that
+    // issued none, held by hash: single use, expiring, bound to the request.
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS worker_preview_tokens (
+        token_hash TEXT PRIMARY KEY,
+        principal TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        expires_at INTEGER NOT NULL
       );
     `);
     this.ensureColumn("location_tools", "title");
@@ -687,7 +716,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     const rows = this.ctx.storage.sql.exec(
-      `SELECT read_only, locations FROM agent_tokens WHERE token_hash = ?`,
+      `SELECT token_id, read_only, locations FROM agent_tokens WHERE token_hash = ?`,
       await hashToken(token),
     ).toArray();
     if (rows.length === 0) {
@@ -695,7 +724,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     const locations = rows[0].locations === null ? null : (JSON.parse(rows[0].locations as string) as string[]);
-    return { readOnly: rows[0].read_only !== 0, locations };
+    return { readOnly: rows[0].read_only !== 0, locations, principal: `agent:${rows[0].token_id as string}` };
   }
 
   // -------------------------------------------------------------------------
@@ -1190,7 +1219,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (view.mode === "multi") {
       data.console_rule =
         "Every call names its console in arguments.console: a read takes one console, a list of consoles, " +
-        'or "*" for all of them; a write takes exactly one console.';
+        'or "*" for all of them; a write takes exactly one console, and runs after its own preview: call it with ' +
+        "confirm=false, then repeat the same arguments with confirm=true and the preview_token from that response.";
     }
     if (problems.length) data.configuration_problems = problems;
     return response;
@@ -1260,6 +1290,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       };
     }
     const targets: EvidenceTarget[] = [];
+    const servers = new Map<string, string | null>();
     const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations`).toArray();
     for (const row of locations) {
       const locationId = row.location_id as string;
@@ -1274,7 +1305,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         // this tool does not take, and is reported as unsupported.
         const slots = view.slots.filter((slot) => slot.locationId === locationId && slot.tools.has(toolName));
         const routable =
-          slots.length === 1 && !slots[0].forwardConsole && configurationProblem(slots, view.mode) === null;
+          slots.length === 1 &&
+          !slots[0].forwardConsole &&
+          configurationProblem(slots, view.mode, view.slots) === null;
+        if (routable) servers.set(`${locationId}\n${toolName}`, slots[0].legacy === "relay" ? null : slots[0].server);
         targets.push({ location_id: locationId, product, available: tools.some((tool) => tool.name === toolName) && routable });
       }
     }
@@ -1285,8 +1319,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       if (scope.readOnly && !this.isReadOnlyAt(target.location_id, tool)) {
         throw Object.assign(new Error(readOnlyDenied(tool).error as string), { status: 403 });
       }
+      // Pinned to the server serving that source, as any routed call is.
+      const server = servers.get(`${target.location_id}\n${tool}`);
       const response = await this.sendToolCall(
-        target.location_id, tool, parameters, parameters.max_elapsed_ms as number,
+        target.location_id, tool, parameters, parameters.max_elapsed_ms as number, server ?? undefined,
       );
       return response.success === true && response.data === null ? null : response;
     });
@@ -1389,8 +1425,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const { __location, ...cleanArgs } = args;
     const requested = requestedConsole(cleanArgs);
 
-    if (view.mode === "single" && requested === null) {
-      return this.routeToTheOnlyConsole(toolName, cleanArgs, candidates, scope, operation);
+    if (view.mode === "single") {
+      // A console that predates console targeting routes exactly as before it:
+      // console and every other argument pass through, classified or not.
+      if (requested === null || candidates.every((slot) => slot.legacy !== null)) {
+        return this.routeToTheOnlyConsole(toolName, cleanArgs, candidates, view.slots, scope, operation);
+      }
+    } else {
+      const legacy = candidates.find((slot) => slot.legacy !== null);
+      if (legacy) return configurationRefused(toolName, upgradeFix(legacy), operation);
     }
     if (operation === null) {
       return refusal(
@@ -1401,7 +1444,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         operation,
       );
     }
-    const registry = routingRegistry(candidates, view.mode);
+    const registry = routingRegistry(candidates, view.mode, view.slots);
     if (!("handles" in registry)) {
       return configurationRefused(toolName, registry.message, operation);
     }
@@ -1418,7 +1461,142 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (requested === FAN_OUT || Array.isArray(requested)) {
       return this.fanOutToolCall(toolName, cleanArgs, slots);
     }
+    if (operation === "write" && view.mode === "multi") {
+      return this.dispatchPreviewedWrite(slots[0], toolName, cleanArgs, scope);
+    }
     return this.dispatch(slots[0], toolName, cleanArgs);
+  }
+
+  /**
+   * A change in multi mode runs only after its own preview, on the console
+   * the preview showed. A server that enforces this itself (it issues its own
+   * preview_token) is left to do so. Where a server issues none, the worker
+   * issues one: single use, expiring, bound to the tool, the arguments, the
+   * console it ran on and the caller, and redeemed here before the change is
+   * sent. A preview is sent with confirm=false, so a server in bypass mode
+   * previews rather than applies.
+   */
+  private async dispatchPreviewedWrite(
+    slot: ConsoleSlot,
+    toolName: string,
+    args: Record<string, unknown>,
+    scope: AgentScope,
+  ): Promise<Record<string, unknown>> {
+    const record = this.toolRecord(slot.locationId, toolName);
+    if (!takesArgument(record, "confirm")) {
+      return refusal(
+        toolName,
+        PREVIEW_REFUSAL,
+        "this change takes no confirm argument, so it cannot be previewed; with more than one console in view " +
+          "every change runs after its own preview. Upgrade the server, or use a token that sees one console",
+        "write",
+      );
+    }
+    const serverIssuesTokens = takesArgument(record, PREVIEW_TOKEN_ARGUMENT);
+    const presented = args[PREVIEW_TOKEN_ARGUMENT];
+    const principal = scope.principal ?? STATIC_PRINCIPAL;
+    const digest = await previewDigest(toolName, args, slot, principal);
+
+    if (args.confirm === true) {
+      if (isWorkerPreviewToken(presented)) {
+        const reason = await this.redeemPreviewToken(presented, digest);
+        if (reason !== null) {
+          return refusal(
+            toolName,
+            PREVIEW_REFUSAL,
+            `the preview_token was refused because ${reason}. Request a new preview with confirm=false.`,
+            "write",
+          );
+        }
+        const { [PREVIEW_TOKEN_ARGUMENT]: _spent, ...confirmed } = args;
+        return this.dispatch(slot, toolName, confirmed);
+      }
+      if (typeof presented === "string" && presented.length > 0 && serverIssuesTokens) {
+        // The server's own token: the server redeems it.
+        return this.dispatch(slot, toolName, args);
+      }
+      return refusal(
+        toolName,
+        PREVIEW_REFUSAL,
+        "with more than one console in view, a change needs the preview_token from its own preview. Call it " +
+          "with confirm=false first, then repeat the same arguments with confirm=true and the preview_token from " +
+          "that response.",
+        "write",
+      );
+    }
+
+    const previewArgs: Record<string, unknown> = { ...args, confirm: false };
+    if (isWorkerPreviewToken(presented)) delete previewArgs[PREVIEW_TOKEN_ARGUMENT];
+    const result = await this.dispatch(slot, toolName, previewArgs);
+    const serverToken = result[PREVIEW_TOKEN_ARGUMENT];
+    if (
+      result.success === true &&
+      result.requires_confirmation === true &&
+      !(typeof serverToken === "string" && serverToken.length > 0)
+    ) {
+      return {
+        ...result,
+        [PREVIEW_TOKEN_ARGUMENT]: await this.issuePreviewToken(digest, principal),
+        preview_token_expires_in: WORKER_PREVIEW_TTL_SECONDS,
+      };
+    }
+    return result;
+  }
+
+  /** The current time in milliseconds; a method so tests can move the clock */
+  now(): number {
+    return Date.now();
+  }
+
+  /** Mint a worker preview token for a request digest, keeping the store bounded */
+  private async issuePreviewToken(digest: string, principal: string): Promise<string> {
+    const sql = this.ctx.storage.sql;
+    const now = this.now();
+    sql.exec(`DELETE FROM worker_preview_tokens WHERE expires_at <= ?`, now);
+    // Room for one more: the caller's oldest tokens first, then anyone's.
+    sql.exec(
+      `DELETE FROM worker_preview_tokens WHERE token_hash IN (
+         SELECT token_hash FROM worker_preview_tokens WHERE principal = ? ORDER BY rowid DESC LIMIT -1 OFFSET ?)`,
+      principal,
+      MAX_PREVIEW_TOKENS_PER_PRINCIPAL - 1,
+    );
+    sql.exec(
+      `DELETE FROM worker_preview_tokens WHERE token_hash IN (
+         SELECT token_hash FROM worker_preview_tokens ORDER BY rowid DESC LIMIT -1 OFFSET ?)`,
+      MAX_PREVIEW_TOKENS - 1,
+    );
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const token = WORKER_PREVIEW_TOKEN_PREFIX + base64Url(bytes);
+    sql.exec(
+      `INSERT INTO worker_preview_tokens (token_hash, principal, digest, expires_at) VALUES (?, ?, ?, ?)`,
+      await hashToken(token),
+      principal,
+      digest,
+      now + WORKER_PREVIEW_TTL_SECONDS * 1000,
+    );
+    return token;
+  }
+
+  /**
+   * Spend a worker preview token: null when it was issued for this request,
+   * else why not. It is spent whatever the outcome, so a refused confirm needs
+   * a fresh preview.
+   */
+  private async redeemPreviewToken(token: string, digest: string): Promise<string | null> {
+    const sql = this.ctx.storage.sql;
+    const tokenHash = await hashToken(token);
+    const rows = sql.exec(
+      `SELECT digest, expires_at FROM worker_preview_tokens WHERE token_hash = ?`,
+      tokenHash,
+    ).toArray();
+    sql.exec(`DELETE FROM worker_preview_tokens WHERE token_hash = ?`, tokenHash);
+    if (rows.length === 0) return "it is unknown or was already used";
+    if ((rows[0].expires_at as number) <= this.now()) return "it has expired";
+    if (!sameText(rows[0].digest as string, digest)) {
+      return "it was issued for a different request (tool, arguments, console or caller)";
+    }
+    return null;
   }
 
   /** One console in view and none named: run there, exactly as before console targeting */
@@ -1426,10 +1604,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     toolName: string,
     args: Record<string, unknown>,
     candidates: ConsoleSlot[],
+    view: ConsoleSlot[],
     scope: AgentScope,
     operation: Operation | null,
   ): Promise<Record<string, unknown>> {
-    const problem = configurationProblem(candidates, "single");
+    const problem = configurationProblem(candidates, "single", view);
     if (problem !== null) {
       return configurationRefused(toolName, problem.message, operation);
     }
@@ -1456,12 +1635,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     const forwarded: Record<string, unknown> = { ...args };
-    if (slot.forwardConsole) {
+    if (slot.legacy !== null) {
+      // Routed as before console targeting: every argument as the caller sent it.
+    } else if (slot.forwardConsole) {
       forwarded[CONSOLE_ARGUMENT] = slot.console;
     } else {
       delete forwarded[CONSOLE_ARGUMENT];
     }
-    return slot.server === null
+    // A relay from before console targeting picks the server by tool name, as it always has.
+    return slot.server === null || slot.legacy === "relay"
       ? this.sendToolCall(slot.locationId, toolName, forwarded)
       : this.sendToolCall(slot.locationId, toolName, forwarded, TOOL_CALL_TIMEOUT_MS, slot.server);
   }

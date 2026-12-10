@@ -96,7 +96,34 @@ describe("configurationProblem", () => {
     };
     const slots = consoleSlots([lake, office]).filter((slot) => slot.server === NETWORK);
 
-    expect(configurationProblem(slots, "multi")?.message).toContain("remove one of them");
+    expect(configurationProblem(slots, "multi")?.message).toContain("give them one name");
+  });
+
+  it("reports one identity under two names before a missing identity, in the contract's order", () => {
+    const office: LocationCatalog = {
+      locationId: "loc-o",
+      locationName: "office",
+      tools: [tool("unifi_list_clients", NETWORK), tool("protect_list_cameras", PROTECT)],
+      servers: [
+        { server: NETWORK, consoles: [{ console: "office", identity: "mac:02:00:00:00:00:0b" }] },
+        { server: PROTECT, consoles: null },
+      ],
+    };
+    const view = consoleSlots([lake, office]);
+    // The unnamed Protect console comes first in the tool's group; the conflict still wins.
+    const group = view.filter((slot) => slot.server === PROTECT || slot.console === "lake");
+
+    expect(configurationProblem(group, "multi", view)?.message).toContain("are the same console");
+  });
+
+  it("suggests the name another product already uses at the location", () => {
+    const view = consoleSlots([lake]);
+    const protect = view.filter((slot) => slot.server === PROTECT);
+
+    const message = configurationProblem(protect, "multi", view)?.message;
+
+    expect(message).toContain("UNIFI_PROTECT_CONSOLE_NAME=lake");
+    expect(message).toContain("join them into one console");
   });
 });
 

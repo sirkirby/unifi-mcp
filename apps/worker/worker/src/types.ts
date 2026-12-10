@@ -59,10 +59,15 @@ export interface AgentScope {
   readOnly: boolean;
   /** Location IDs the caller may see and call; null means every location */
   locations: string[] | null;
+  /** Who is calling, for binding worker preview tokens: the agent token's id, or "static" */
+  principal?: string;
 }
 
+/** The principal of the static AGENT_TOKEN */
+export const STATIC_PRINCIPAL = "static";
+
 /** The static AGENT_TOKEN: every tool at every location */
-export const FULL_AGENT_SCOPE: AgentScope = Object.freeze({ readOnly: false, locations: null });
+export const FULL_AGENT_SCOPE: AgentScope = Object.freeze({ readOnly: false, locations: null, principal: STATIC_PRINCIPAL });
 
 export const MAX_AGENT_TOKEN_NAME_LENGTH = 128;
 
@@ -107,6 +112,8 @@ export interface RelayServer {
   server: string;
   consoles: PublishedConsole[] | null;
   error?: string;
+  /** Its tools take `console` but it publishes none: a server older than console publishing */
+  legacy_console?: boolean;
 }
 
 // ---------------------------------------------------------------------------

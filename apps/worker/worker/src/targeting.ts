@@ -84,10 +84,16 @@ export function isValidSite(site: unknown): site is string {
 
 const MAC_RE = /^(?:[0-9a-f]{2}([:-]))(?:[0-9a-f]{2}\1){4}[0-9a-f]{2}$|^[0-9a-f]{12}$/;
 
+// Python's str.strip() whitespace (str.isspace), which differs from
+// String.prototype.trim(): it includes U+001C-U+001F and U+0085, not U+FEFF.
+const PY_SPACE = "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0  -     　";
+const PY_SURROUNDING_SPACE = new RegExp(`^[${PY_SPACE}]|[${PY_SPACE}]$`, "u");
+
 /**
  * A console identity token (`mac:<address>` or `controller:<uuid>`) in its one
- * canonical spelling, or null when it is not one. Surrounding whitespace is
- * refused, not trimmed.
+ * canonical spelling, or null when it is not one. Surrounding whitespace, as
+ * Python's str.strip() sees it, is refused, not trimmed; the value is 1-64
+ * code points, as Core counts it.
  */
 export function canonicalIdentity(token: unknown): string | null {
   if (typeof token !== "string") return null;
@@ -95,7 +101,8 @@ export function canonicalIdentity(token: unknown): string | null {
   if (colon < 0) return null;
   const kind = token.slice(0, colon);
   const value = token.slice(colon + 1);
-  if (value.length === 0 || value.length > 64 || value !== value.trim()) return null;
+  const length = Array.from(value).length;
+  if (length === 0 || length > 64 || PY_SURROUNDING_SPACE.test(value)) return null;
   if (kind === "controller") return `controller:${value.toLowerCase()}`;
   if (kind !== "mac") return null;
   const lower = value.toLowerCase();

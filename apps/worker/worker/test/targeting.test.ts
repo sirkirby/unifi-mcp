@@ -144,3 +144,20 @@ describe("worker-side registry rules", () => {
     ).toBe("identity_required");
   });
 });
+
+describe("identity whitespace and length, as Core counts them", () => {
+  it.each([
+    ["a file separator, which Python strips", "controller:abc\x1c", null],
+    ["a next-line, which Python strips", "controller:\x85abc", null],
+    ["a no-break space", "controller:abc ", null],
+    ["a byte-order mark, which Python keeps", "controller:abc﻿", "controller:abc﻿"],
+  ])("treats %s at the edge as Core does", (_label, token, canonical) => {
+    expect(canonicalIdentity(token)).toBe(canonical);
+  });
+
+  it("counts the value's length in code points", () => {
+    const astral = "\u{1F600}";
+    expect(canonicalIdentity(`controller:${astral.repeat(64)}`)).toBe(`controller:${astral.repeat(64)}`);
+    expect(canonicalIdentity(`controller:${astral.repeat(65)}`)).toBeNull();
+  });
+});
