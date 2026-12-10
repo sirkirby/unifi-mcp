@@ -57,7 +57,12 @@ from unifi_core.support_bundle import (
     safe_controller_version,
 )
 from unifi_core.support_transport import no_retry_support_request
-from unifi_core.targeting.identity import ConsoleIdentityMismatch, ConsoleIdentityUnavailable, verify_console_identity
+from unifi_core.targeting.identity import (
+    ConsoleIdentityMismatch,
+    ConsoleIdentityUnavailable,
+    ConsoleIdentityUnreachable,
+    verify_console_identity,
+)
 from unifi_core.targeting.model import ConsoleIdentity, ConsoleProfile
 from unifi_core.tls import (
     CertificateVerificationError,
@@ -1266,16 +1271,28 @@ class ConnectionManager:
         if self.console_identity is None:
             return True
         failure: str | None = None
-        try:
-            await verify_console_identity(
-                ConsoleProfile(console="console", host=self.host, port=self.port, identity=self.console_identity),
-                verify_ssl=self.verify_ssl,
-                ssl_fingerprint=self.ssl_fingerprint,
-            )
-        except (ConsoleIdentityMismatch, ConsoleIdentityUnavailable, CertificateVerificationError) as error:
-            failure = str(error).replace("Console 'console'", "The console")
-        except ValueError:
-            failure = "The console's host is not a hostname or IP address, so its identity cannot be checked."
+        # A console that could not be reached is asked again on the login's own
+        # retry schedule; any other answer (a mismatch, no identity, a TLS
+        # failure) is final.
+        for attempt in range(max(1, self._max_retries)):
+            failure = None
+            try:
+                await verify_console_identity(
+                    ConsoleProfile(console="console", host=self.host, port=self.port, identity=self.console_identity),
+                    verify_ssl=self.verify_ssl,
+                    ssl_fingerprint=self.ssl_fingerprint,
+                )
+            except ConsoleIdentityUnreachable as error:
+                failure = str(error)
+                if attempt < self._max_retries - 1:
+                    logger.warning("[network] Identity check did not get an answer; asking again.")
+                    await asyncio.sleep(self._retry_delay)
+                    continue
+            except (ConsoleIdentityMismatch, ConsoleIdentityUnavailable, CertificateVerificationError) as error:
+                failure = str(error).replace("Console 'console'", "The console")
+            except ValueError:
+                failure = "The console's host is not a hostname or IP address, so its identity cannot be checked."
+            break
         if failure is None:
             return True
         logger.error("[network] Not logging in: %s", failure)

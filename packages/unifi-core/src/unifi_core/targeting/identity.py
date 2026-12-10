@@ -45,6 +45,14 @@ class ConsoleIdentityUnavailable(UniFiConnectionError):
     """The console did not report an identity, so it cannot be checked."""
 
 
+class ConsoleIdentityUnreachable(ConsoleIdentityUnavailable):
+    """The console could not be reached or did not answer in time; asking again may succeed.
+
+    A console that answers without an identity, or with another one, is not
+    this: asking again gets the same answer.
+    """
+
+
 class ConsoleIdentityMismatch(UniFiConnectionError):
     """The console at a profile's address reports a different identity from the one recorded."""
 
@@ -102,9 +110,9 @@ async def read_console_identity(
     except CertificateVerificationError as error:
         failure = error
     except _ProbeFailed as error:
-        failure = ConsoleIdentityUnavailable(f"The console could not be reached to read its identity ({error.reason}).")
+        failure = ConsoleIdentityUnreachable(f"The console could not be reached to read its identity ({error.reason}).")
     except TimeoutError:
-        failure = ConsoleIdentityUnavailable("The console did not answer in time to read its identity.")
+        failure = ConsoleIdentityUnreachable("The console did not answer in time to read its identity.")
     if failure is not None:
         raise failure from None
     if identity is None:
