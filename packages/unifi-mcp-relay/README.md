@@ -24,8 +24,8 @@ The relay sidecar:
 
 1. **Discovers** tools from your local MCP servers via the MCP protocol
 2. **Connects** to the Cloudflare Worker via WebSocket with token authentication
-3. **Registers** your location name and full tool catalog (including annotations)
-4. **Forwards** tool calls from cloud agents to the correct local server. `*_batch_status` and `*_batch_cancel` are refused unless every job ID is one this relay started through that server's `*_batch`
+3. **Registers** your location name, full tool catalog (including annotations and each tool's declared `permission_action` and `risk`), and each local server with the consoles it serves
+4. **Forwards** tool calls from cloud agents to the correct local server, or to the one server the worker names. `*_batch_status` and `*_batch_cancel` are refused unless every job ID is one this relay started through that server's `*_batch`
 5. **Refreshes** the catalog periodically with change detection
 
 ## Quick Start
@@ -85,11 +85,43 @@ Before running the relay, you need:
 
 ## Multi-Location Support
 
-The relay + worker architecture supports multiple locations. Each location runs its own relay sidecar with a unique token and location name. The worker:
+The relay + worker architecture supports multiple locations. Each location runs its own relay sidecar with a unique token and location name. The worker routes every call to a console, by the [console targeting rules](../../apps/worker/README.md#console-targeting): with one console in view nothing changes; with more, every call names its console, reads fan out only on request, and a change runs on exactly one console. Tool discovery is deduplicated across locations in the worker's tool index.
 
-- **Read-only tools** are fanned out to all locations and results aggregated
-- **Write tools** require an explicit `__location` argument to target a specific location
-- **Tool discovery** is deduplicated across locations in the worker's tool index
+### Consoles
+
+At registration and on every catalog refresh the relay reads each local
+server's tool index and registers, per server, the consoles it publishes: name,
+recorded identity token and default site, never a host, port or credential.
+
+- A server that publishes no consoles is a single console; the worker names it
+  after the location. Name it with that server's setup
+  (`set-env.sh --target <target> UNIFI_<PRODUCT>_CONSOLE_NAME=<name>`, which
+  records its identity) before another console joins the same agent token:
+  with more than one console in view, the worker refuses a console without a
+  recorded identity.
+- A multi-console server's published names must match the `console` its tools
+  take. If they do not, or its tools take `console` but it publishes no list
+  (a server older than the relay), the relay registers the server with an
+  error instead of guessing, and the worker refuses calls to it with that
+  error.
+- Each tool carries the `permission_action` and `risk` its server declares, so
+  the worker can tell a read from a change. A tool that declares neither is
+  refused once more than one console is in view.
+
+Two local servers with the same name are registered as `<name>`, `<name>#2`,
+and so on, and the worker names the one that must run each call.
+
+### Wire protocol
+
+Protocol version 1, with the `console_targeting_v1` capability: `register` and
+`catalog_update` add `servers` (`[{"server", "consoles": [{"console",
+"identity", "default_site"}] | null, "error"?}]`) and per-tool
+`permission_action` and `risk`; `tool_call` may carry `server`. A worker
+without the capability ignores the new fields, and a relay without it is routed
+as one unnamed console per location.
+
+Requires `unifi-mcp-shared` 0.6.56 or later on the local servers, which
+publish their consoles and classification in the tool index.
 
 ## Incident evidence
 

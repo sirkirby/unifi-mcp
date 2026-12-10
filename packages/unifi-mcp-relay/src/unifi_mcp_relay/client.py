@@ -17,6 +17,7 @@ from unifi_mcp_relay.protocol import (
     HeartbeatMessage,
     RegisteredMessage,
     RegisterMessage,
+    ServerConsoles,
     ToolCallMessage,
     ToolInfo,
     ToolResultMessage,
@@ -25,8 +26,9 @@ from unifi_mcp_relay.protocol import (
 
 logger = logging.getLogger("unifi-mcp-relay")
 
-# Handler type: takes (tool_name, arguments), returns (result, None) or (None, error_string)
-ToolCallHandler = Callable[[str, dict], Awaitable[tuple[dict | None, str | None]]]
+# Handler type: takes (tool_name, arguments) and, when the worker names one, server=<key>;
+# returns (result, None) or (None, error_string)
+ToolCallHandler = Callable[..., Awaitable[tuple[dict | None, str | None]]]
 
 # Auth-related close codes that should stop reconnection
 _AUTH_FAILURE_CODES = {4001, 4003}
@@ -57,7 +59,7 @@ class RelayClient:
             raise ValueError(f"relay_url must start with http:// or https://, got: {relay_url!r}")
         return url + "/ws"
 
-    async def _connect_and_register(self, tools: list[ToolInfo]) -> None:
+    async def _connect_and_register(self, tools: list[ToolInfo], servers: list[ServerConsoles] | None = None) -> None:
         """Connect to the relay WebSocket and send registration message.
 
         Sets self._ws and self._location_id on success.
@@ -77,6 +79,7 @@ class RelayClient:
             token=self._config.relay_token,
             location_name=self._config.location_name,
             tools=tools,
+            servers=list(servers or ()),
         )
         await ws.send(register_msg.to_json())
 
@@ -124,10 +127,13 @@ class RelayClient:
 
         try:
             timeout = msg.timeout_ms / 1000 if msg.timeout_ms > 0 else None
-            result, error = await asyncio.wait_for(
-                self._tool_call_handler(msg.tool_name, msg.arguments),
-                timeout=timeout,
+            # A call the worker routed to one server carries it; older workers name none.
+            call = (
+                self._tool_call_handler(msg.tool_name, msg.arguments)
+                if msg.server is None
+                else self._tool_call_handler(msg.tool_name, msg.arguments, server=msg.server)
             )
+            result, error = await asyncio.wait_for(call, timeout=timeout)
             if error is not None:
                 response = ToolResultMessage(call_id=msg.call_id, error=error)
             else:
@@ -156,12 +162,14 @@ class RelayClient:
         tool_call_handler: ToolCallHandler,
         *,
         catalog_provider: Callable[[], list[ToolInfo]] | None = None,
+        servers_provider: Callable[[], list[ServerConsoles]] | None = None,
     ) -> None:
         """Main loop: connect, register, handle messages, reconnect on failure.
 
         Reconnects with exponential backoff. Stops on auth failures (close codes 4001/4003
         or 'rejected'/'auth' in error messages). When provided, ``catalog_provider``
-        supplies the latest discovered catalog for every reconnect registration.
+        supplies the latest discovered catalog for every reconnect registration, and
+        ``servers_provider`` the local servers with the consoles each serves.
         """
         self._tool_call_handler = tool_call_handler
         self._running = True
@@ -170,7 +178,8 @@ class RelayClient:
         while self._running:
             try:
                 registration_tools = catalog_provider() if catalog_provider is not None else tools
-                await self._connect_and_register(registration_tools)
+                registration_servers = servers_provider() if servers_provider is not None else []
+                await self._connect_and_register(registration_tools, registration_servers)
                 backoff = 1.0  # Reset on successful connection
                 logger.info("[client] Connected and registered, entering message loop")
                 await self._message_loop(self._ws)
@@ -220,7 +229,7 @@ class RelayClient:
             return True
         return False
 
-    async def send_catalog_update(self, tools: list[ToolInfo]) -> bool:
+    async def send_catalog_update(self, tools: list[ToolInfo], servers: list[ServerConsoles] | None = None) -> bool:
         """Send a catalog update over the active WebSocket.
 
         Returns True if sent successfully, False if not connected.
@@ -229,7 +238,7 @@ class RelayClient:
         if ws is None or not hasattr(ws, "state") or ws.state != WsState.OPEN:
             return False
 
-        msg = CatalogUpdateMessage(tools=tools)
+        msg = CatalogUpdateMessage(tools=tools, servers=list(servers or ()))
         try:
             await ws.send(msg.to_json())
         except Exception as exc:
