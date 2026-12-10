@@ -16,6 +16,10 @@ Which actions need a token: an action with a forcing risk class
 controller configured every change does, so a preview for one controller can
 never be confirmed on another.
 
+A controller's outstanding tokens are dropped when it is changed or deleted
+(:meth:`PreviewTokenStore.revoke_controller`): a preview of one console is never
+confirmed on whatever the controller reaches after its address or identity moved.
+
 A token proves the API produced a preview for this request. It does not prove
 a person read it.
 """
@@ -75,6 +79,11 @@ class PreviewTokenStore:
         # has its owner here: no key's issuing can push out another's.
         self._owners: dict[str, str] = {}
         self._issued: dict[str, deque[str]] = {}
+        # The controller each outstanding token was issued for, and the tokens
+        # revoked because that controller changed. Both drop a token with its
+        # owner's entry, so they stay as bounded as the sets.
+        self._controllers: dict[str, str] = {}
+        self._revoked: set[str] = set()
 
     def _store(self, key_id: str) -> _CoreStore:
         store = self._stores.get(key_id)
@@ -82,22 +91,36 @@ class PreviewTokenStore:
             while len(self._stores) >= self._max_keys:
                 evicted, _ = self._stores.popitem(last=False)
                 for token in self._issued.pop(evicted, ()):
-                    self._owners.pop(token, None)
+                    self._forget(token)
             store = _CoreStore(self.ttl_seconds, max_tokens=self._max_tokens_per_key, clock=self._clock)
             self._stores[key_id] = store
         self._stores.move_to_end(key_id)
         return store
 
-    def issue(self, digest: str, *, key_id: str = "") -> str:
-        """Mint a token for *digest* in *key_id*'s set."""
+    def _forget(self, token: str) -> None:
+        self._owners.pop(token, None)
+        self._controllers.pop(token, None)
+        self._revoked.discard(token)
+
+    def issue(self, digest: str, *, key_id: str = "", controller_id: str | None = None) -> str:
+        """Mint a token for *digest* in *key_id*'s set, for the controller it previews."""
         token = self._store(key_id).issue(digest)
         issued = self._issued.setdefault(key_id, deque())
         issued.append(token)
         self._owners[token] = key_id
+        if controller_id is not None:
+            self._controllers[token] = controller_id
         # The set drops its oldest token past its bound; drop the same entry here.
         while len(issued) > self._max_tokens_per_key:
-            self._owners.pop(issued.popleft(), None)
+            self._forget(issued.popleft())
         return token
+
+    def revoke_controller(self, controller_id: str) -> None:
+        """Refuse every outstanding token issued for *controller_id*: its connection or identity changed."""
+        for token, issued_for in list(self._controllers.items()):
+            if issued_for == controller_id:
+                del self._controllers[token]
+                self._revoked.add(token)
 
     def redeem(self, token: str | None, digest: str, *, key_id: str = "") -> None:
         """Spend *token* for *digest*, or raise :class:`PreviewTokenRejected` saying why it is not valid."""
@@ -111,8 +134,13 @@ class PreviewTokenStore:
         owner = self._owners.pop(token, None)
         if owner is not None and token in self._issued.get(owner, ()):
             self._issued[owner].remove(token)
+        self._controllers.pop(token, None)
+        revoked = token in self._revoked
+        self._revoked.discard(token)
         holder = self._stores.get(owner) if owner is not None else None
         reason = (holder or self._store(key_id)).redeem(token, digest)
+        if revoked:
+            reason = "its controller was changed after the preview"
         if reason is not None:
             raise PreviewTokenRejected(
                 f"The preview_token was refused: {reason}. Preview the action again (confirm=false) and confirm "

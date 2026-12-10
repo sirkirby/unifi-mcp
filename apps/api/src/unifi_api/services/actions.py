@@ -441,7 +441,9 @@ async def dispatch_action(
             preview.confirmation["risk"] = entry.risk
             if entry.risk == RISK_ERASES_DATA:
                 preview.confirmation["erases"] = True
-            preview.confirmation["preview_token"] = preview_tokens.issue(digest, key_id=key_id)
+            preview.confirmation["preview_token"] = preview_tokens.issue(
+                digest, key_id=key_id, controller_id=controller_id
+            )
             preview.confirmation["preview_token_expires_in_seconds"] = preview_tokens.ttl_seconds
         return preview
 

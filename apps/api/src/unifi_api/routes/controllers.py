@@ -149,6 +149,9 @@ async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> C
             await session.commit()
             await request.app.state.manager_factory.invalidate_controller(cid)
             request.app.state.capability_cache.invalidate(cid)
+            # A preview made before the change may describe another console than the
+            # controller now reaches, so none of its outstanding tokens is honored.
+            request.app.state.preview_tokens.revoke_controller(cid)
             return _row_to_out(row)
         except ControllerNotFound:
             raise HTTPException(status_code=404, detail="controller not found")
@@ -169,6 +172,7 @@ async def delete_endpoint(request: Request, cid: str) -> None:
             await session.commit()
             await request.app.state.manager_factory.invalidate_controller(cid)
             request.app.state.capability_cache.invalidate(cid)
+            request.app.state.preview_tokens.revoke_controller(cid)
         except ControllerNotFound:
             raise HTTPException(status_code=404, detail="controller not found")
 

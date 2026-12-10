@@ -597,6 +597,47 @@ def test_another_keys_attempt_is_refused_and_spends_the_token() -> None:
         store.redeem(token, "mine", key_id="owner")
 
 
+def test_revoking_a_controller_refuses_only_its_outstanding_tokens() -> None:
+    store = PreviewTokenStore()
+    home = store.issue("home-change", key_id="k", controller_id="home")
+    lake = store.issue("lake-change", key_id="k", controller_id="lake")
+    store.revoke_controller("home")
+    with pytest.raises(PreviewTokenRejected, match="controller was changed after the preview"):
+        store.redeem(home, "home-change", key_id="k")
+    # Refused once and spent: presenting it again finds nothing.
+    with pytest.raises(PreviewTokenRejected, match="unknown or was already used"):
+        store.redeem(home, "home-change", key_id="k")
+    store.redeem(lake, "lake-change", key_id="k")
+    assert not store._controllers and not store._revoked
+
+
+def test_revocation_bookkeeping_stays_bounded() -> None:
+    store = PreviewTokenStore(max_tokens_per_key=2, max_keys=2)
+    for n in range(20):
+        store.issue(f"d-{n}", key_id=f"key-{n % 3}", controller_id="home")
+        store.revoke_controller("home")
+    assert len(store._revoked) <= 4 and len(store._controllers) <= 4
+
+
+@pytest.mark.asyncio
+async def test_changing_a_controller_after_its_preview_refuses_the_confirm(tmp_path, monkeypatch) -> None:
+    name = "unifi_forget_client"
+    _open_gate(monkeypatch, name)
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    app.state.manager_factory.invalidate_controller = AsyncMock()
+    args = SAMPLE_ARGS[name]
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = (await _post(client, key, cid, name, args)).json()["preview_token"]
+        patched = await client.patch(f"/v1/controllers/{cid}", headers=headers, json={"name": "renamed"})
+        assert patched.status_code == 200, patched.text
+        confirmed = await _post(client, key, cid, name, args, confirm=True, token=token)
+    assert confirmed.status_code == 428
+    assert "controller was changed after the preview" in confirmed.json()["detail"]["message"]
+    _write(manager, name).assert_not_awaited()
+    await app.state.engine.dispose()
+
+
 # --- more than one controller -------------------------------------------------
 
 
