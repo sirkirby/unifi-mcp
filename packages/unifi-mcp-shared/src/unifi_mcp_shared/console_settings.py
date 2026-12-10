@@ -26,8 +26,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from unifi_core.targeting import ConsoleIdentity, ConsoleProfile, ConsoleRegistry, is_console_handle
+from unifi_core.targeting import ConsoleIdentity, ConsoleProfile, ConsoleRegistry, is_console_handle, is_valid_site
 
+from unifi_mcp_shared.console_targeting import set_lone_console
 from unifi_mcp_shared.settings_file import SettingsFileReport, _read, parse_settings
 
 __all__ = [
@@ -258,10 +259,12 @@ def load_console_registry(
         default_site=default_site,
         extra_keys=extra_keys,
     )
-    if not extras:
-        return None, []
     name = environ.get(f"{prefix}_CONSOLE_NAME", "").strip()
     identity_text = environ.get(f"{prefix}_CONSOLE_IDENTITY", "").strip()
+    if not extras:
+        _record_lone_console(prefix, name, identity_text, site or default_site, logger)
+        return None, []
+    set_lone_console(None)
     if not name:
         raise ConsoleSettingsError(
             f"Console files exist for {', '.join(c.profile.console for c in extras)}, so this server's own console "
@@ -285,3 +288,31 @@ def load_console_registry(
     except ValueError as error:
         raise ConsoleSettingsError(f"The configured consoles cannot be used together: {error}") from None
     return registry, extras
+
+
+def _record_lone_console(
+    prefix: str, name: str, identity_text: str, site: str | None, logger: logging.Logger | None
+) -> None:
+    """Publish a lone console's handle and identity when setup has recorded both; otherwise publish nothing.
+
+    A gateway that routes to several servers needs a name and an identity for
+    every console it reaches, a lone one included. Nothing else about the
+    server changes: it still runs exactly as a single-console server.
+    """
+    set_lone_console(None)
+    if not name or not identity_text:
+        return
+    try:
+        identity = ConsoleIdentity.parse(identity_text)
+    except ValueError:
+        identity = None
+    if not is_console_handle(name) or identity is None:
+        if logger is not None:
+            logger.warning(
+                "[console] %s_CONSOLE_NAME or %s_CONSOLE_IDENTITY is not valid, so this console is not published "
+                "for gateways. Re-run setup to name it.",
+                prefix,
+                prefix,
+            )
+        return
+    set_lone_console(name, identity.token, site if is_valid_site(site) else None)

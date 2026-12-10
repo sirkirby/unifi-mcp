@@ -38,6 +38,16 @@ assert (home._controller_type, lake._controller_type, barn._controller_type) == 
 # A console file that names no site runs on, and is labelled with, the default site.
 assert barn.site == "default" and runtime.console_registry.get("barn").default_site == "default"
 assert runtime.for_console("lake", "client_manager") is not runtime.for_console("home", "client_manager")
+# The tool index publishes every console, with its recorded identity, for gateways such as the relay.
+from unifi_network_mcp.tool_index import get_tool_index
+published = get_tool_index(name="unifi_list_clients", include_schemas=True)
+assert [(c["console"], c["identity"], c["default_site"]) for c in published["consoles"]] == [
+    ("home", "mac:02:00:00:00:00:0a", "default"),
+    ("barn", "mac:02:00:00:00:00:0c", "default"),
+    ("lake", "mac:02:00:00:00:00:0b", "cabin"),
+], published["consoles"]
+assert "192.0.2." not in repr(published["consoles"])
+assert published["tools"][0]["permission_action"] == "read"
 
 async def _down(label):
     async def ensure_connected():
