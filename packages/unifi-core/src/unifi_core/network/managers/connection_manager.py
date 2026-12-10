@@ -59,13 +59,8 @@ from unifi_core.support_bundle import (
     safe_controller_version,
 )
 from unifi_core.support_transport import no_retry_support_request
-from unifi_core.targeting.identity import (
-    ConsoleIdentityMismatch,
-    ConsoleIdentityUnavailable,
-    ConsoleIdentityUnreachable,
-    verify_console_identity,
-)
-from unifi_core.targeting.model import ConsoleIdentity, ConsoleProfile
+from unifi_core.targeting.identity import confirm_console_identity, verify_console_identity
+from unifi_core.targeting.model import ConsoleIdentity
 from unifi_core.tls import (
     CertificateVerificationError,
     SslSetting,
@@ -1290,34 +1285,21 @@ class ConnectionManager:
         unreadable identity is recorded as the connection error and refuses the
         login, so credentials are never sent to a console that cannot be confirmed.
         """
-        if self.console_identity is None:
-            return True
-        failure: str | None = None
-        # A console that could not be reached is asked again on the login's own
-        # retry schedule; any other answer (a mismatch, no identity, a TLS
-        # failure) is final.
-        for attempt in range(max(1, self._max_retries)):
-            failure = None
-            try:
-                await verify_console_identity(
-                    ConsoleProfile(console="console", host=self.host, port=self.port, identity=self.console_identity),
-                    verify_ssl=self.verify_ssl,
-                    ssl_fingerprint=self.ssl_fingerprint,
-                )
-            except ConsoleIdentityUnreachable as error:
-                failure = str(error)
-                if attempt < self._max_retries - 1:
-                    logger.warning("[network] Identity check did not get an answer; asking again.")
-                    await asyncio.sleep(self._retry_delay)
-                    continue
-            except (ConsoleIdentityMismatch, ConsoleIdentityUnavailable, CertificateVerificationError) as error:
-                failure = str(error).replace("Console 'console'", "The console")
-            except ValueError:
-                failure = "The console's host is not a hostname or IP address, so its identity cannot be checked."
-            break
+        failure = await confirm_console_identity(
+            self.host,
+            self.port,
+            self.console_identity,
+            verify_ssl=self.verify_ssl,
+            ssl_fingerprint=self.ssl_fingerprint,
+            # A console that could not be reached is asked again on the login's own retry schedule.
+            attempts=self._max_retries,
+            retry_delay=self._retry_delay,
+            product="network",
+            # Resolved here, so the check stays replaceable at this module's boundary.
+            verify=verify_console_identity,
+        )
         if failure is None:
             return True
-        logger.error("[network] Not logging in: %s", failure)
         self._last_connection_error = failure
         return False
 

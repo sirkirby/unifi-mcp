@@ -56,6 +56,8 @@ from unifi_core.support_bundle import (
     failure_label,
 )
 from unifi_core.support_transport import no_retry_support_request
+from unifi_core.targeting.identity import confirm_console_identity
+from unifi_core.targeting.model import ConsoleIdentity
 from unifi_core.tls import (
     CertificateVerificationError,
     SslSetting,
@@ -85,6 +87,11 @@ _RECONNECT_BLOCK_BASE_SECONDS = 60.0
 _RECONNECT_BLOCK_MAX_SECONDS = 900.0
 
 _PROXY_REJECTED_STATUSES = frozenset({401, 403})
+
+# The start-up identity check asks a console that did not answer on the same
+# schedule as the start-up connection's own back-off.
+_STARTUP_IDENTITY_ATTEMPTS = 4
+_STARTUP_IDENTITY_RETRY_DELAY_SECONDS = 2.0
 
 # A 403 names only the request; the caller cannot tell a missing role from an
 # outage. Fixed text: it never quotes the controller.
@@ -169,6 +176,14 @@ class AccessConnectionManager:
         Fixed text appended to the connection failure when the controller
         rejected the credentials or none are configured, and to no other
         failure. It is shown to callers verbatim, so it must not carry a secret.
+    console_identity:
+        The identity recorded when this console was set up. When given, every
+        connection, reconnection and proxy re-login first reads the console's
+        identity (no credentials sent) and stops if it differs or cannot be
+        read; see :mod:`unifi_core.targeting.identity`.
+    console_name:
+        The console's handle when a server reaches several; logs name the
+        console by it and never by its address.
     """
 
     def __init__(
@@ -184,6 +199,9 @@ class AccessConnectionManager:
         tls_env_prefix: str | None = None,
         api_ssl_fingerprint: str | None = None,
         auth_failure_hint: str | None = None,
+        *,
+        console_identity: ConsoleIdentity | None = None,
+        console_name: str | None = None,
     ) -> None:
         self.host = host
         self.username = username
@@ -194,6 +212,8 @@ class AccessConnectionManager:
         self.api_ssl_fingerprint = api_ssl_fingerprint
         self.tls_env_prefix = tls_env_prefix
         self.auth_failure_hint = auth_failure_hint
+        self.console_identity = console_identity
+        self.console_name = console_name
         # A malformed pin fails here, not on the first request.
         ssl_setting(verify_ssl, ssl_fingerprint)
         ssl_setting(verify_ssl, api_ssl_fingerprint)
@@ -326,6 +346,10 @@ class AccessConnectionManager:
             )
             self._record_connect_failure(error)
             return False
+        if not await self._confirm_console_identity(
+            attempts=_STARTUP_IDENTITY_ATTEMPTS, retry_delay=_STARTUP_IDENTITY_RETRY_DELAY_SECONDS
+        ):
+            return False
 
         policy = RetryPolicy(
             max_retries=3,
@@ -366,8 +390,10 @@ class AccessConnectionManager:
         async with self._reconnect_lock:
             if not self.reconnect_due:
                 return self.is_connected
-            logger.info("[access-cm] Attempting automatic reconnect to UniFi Access at %s", self.host)
+            logger.info("[access-cm] Attempting automatic reconnect to %s", self._console_label())
             self._support_attempt = connection_attempt_started()
+            if not await self._confirm_console_identity():
+                return False
             try:
                 await self._connect_once()
             except Exception as exc:
@@ -409,6 +435,43 @@ class AccessConnectionManager:
                 await callback()
             except Exception as exc:
                 logger.error("[access-cm] Reconnect callback failed: %s", type(exc).__name__)
+
+    def _console_label(self) -> str:
+        """How logs name this console: its handle when it has one, never its address."""
+        return f"UniFi Access on console {self.console_name!r}" if self.console_name else "UniFi Access"
+
+    async def _check_console_identity(
+        self, attempts: int | None = None, retry_delay: float | None = None
+    ) -> str | None:
+        """``None`` when the console is confirmed (or has no recorded identity), else the fixed failure text."""
+        # Both paths log in to the same console: the proxy path's TLS settings check its identity.
+        return await confirm_console_identity(
+            self.host,
+            self.port,
+            self.console_identity,
+            verify_ssl=self.verify_ssl,
+            ssl_fingerprint=self.ssl_fingerprint,
+            attempts=attempts,
+            retry_delay=retry_delay,
+            product="access",
+            console_name=self.console_name,
+        )
+
+    async def _confirm_console_identity(self, *, attempts: int | None = None, retry_delay: float | None = None) -> bool:
+        """Whether a connection may log in: the console is still the one recorded for it.
+
+        Sends no credentials on either path. A failure is recorded as the
+        connection error, without opening the auth circuit (no login was
+        rejected), and spaces the next automatic reconnect like any failed attempt.
+        """
+        failure = await self._check_console_identity(attempts, retry_delay)
+        if failure is None:
+            return True
+        self._support_attempt = connection_attempt_failed(UniFiConnectionError(failure))
+        self._last_connection_error = failure
+        self._initialized = False
+        self._last_attempt_at = time.monotonic()
+        return False
 
     def _credentials_configured(self) -> bool:
         return self.authentication_status.configured(AuthMethod.API_KEY_ONLY) or bool(self.username and self.password)
@@ -464,8 +527,8 @@ class AccessConnectionManager:
         self._reconnect_block_count = 0
         self._support_attempt = connection_attempt_succeeded()
         logger.info(
-            "[access-cm] Connected to UniFi Access at %s (api_client=%s, proxy=%s)",
-            self.host,
+            "[access-cm] Connected to %s (api_client=%s, proxy=%s)",
+            self._console_label(),
             self._api_client_available,
             self._proxy_available,
         )
@@ -670,7 +733,7 @@ class AccessConnectionManager:
             await self._proxy_login()
             self._proxy_available = True
             self._proxy_support_attempt = connection_attempt_succeeded()
-            logger.info("[access-cm] Proxy session established via %s:%s", self.host, self.port)
+            logger.info("[access-cm] Proxy session established on port %s", self.port)
         except Exception as exc:
             self._path_failures.append(exc)
             self._proxy_certificate_failure = self._path_certificate_failure(exc, None)
@@ -871,6 +934,10 @@ class AccessConnectionManager:
                 raise self.unavailable_error(f"{label} re-authentication failed")
             if self._csrf_token == token_before:
                 logger.info("[access-cm] %s session expired, re-authenticating...", label)
+                failure = await self._check_console_identity()
+                if failure is not None:
+                    await self._drop_unconfirmed_proxy_session(failure)
+                    raise self.unavailable_error(f"{label} re-authentication refused")
                 await self._proxy_login()
 
         retry_headers = {"X-CSRF-Token": self._csrf_token}
@@ -903,6 +970,21 @@ class AccessConnectionManager:
         if status == 403:
             append_exception_hint(error, _PROXY_FORBIDDEN_HINT)
         return error
+
+    async def _drop_unconfirmed_proxy_session(self, failure: str) -> None:
+        """The console could not be confirmed before a re-login: drop the proxy session, send nothing.
+
+        No login was rejected, so the auth circuit stays closed; the next
+        automatic reconnect confirms the console again.
+        """
+        self._proxy_available = False
+        if self._proxy_session is not None and not self._proxy_session.closed:
+            await self._proxy_session.close()
+        self._proxy_session = None
+        if not self._api_client_available:
+            self._initialized = False
+        self._last_connection_error = failure
+        self._last_attempt_at = time.monotonic()
 
     async def _drop_rejected_proxy_session(self) -> None:
         self._proxy_available = False
