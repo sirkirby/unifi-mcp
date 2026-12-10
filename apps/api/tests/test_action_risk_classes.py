@@ -551,7 +551,7 @@ async def test_core_recheck_inside_the_write_is_a_refusal(tmp_path) -> None:
 
 def test_token_store_bounds_outstanding_tokens_and_prunes_expired() -> None:
     now = [0.0]
-    store = PreviewTokenStore(ttl_seconds=10, max_tokens=2, clock=lambda: now[0])
+    store = PreviewTokenStore(ttl_seconds=10, max_tokens_per_key=2, clock=lambda: now[0])
     first, second = store.issue("a"), store.issue("b")
     third = store.issue("c")  # full: the oldest is dropped
     assert len(store) == 2
@@ -565,3 +565,80 @@ def test_token_store_bounds_outstanding_tokens_and_prunes_expired() -> None:
         store.redeem(second, "b")
     with pytest.raises(PreviewTokenRejected, match="requires a preview first"):
         store.redeem(None, "d")
+
+
+def test_one_key_cannot_push_out_another_keys_tokens() -> None:
+    store = PreviewTokenStore(max_tokens_per_key=2)
+    kept = store.issue("mine", key_id="careful")
+    for n in range(10):
+        store.issue(f"flood-{n}", key_id="noisy")
+    assert len(store) == 3
+    store.redeem(kept, "mine", key_id="careful")
+
+
+def test_another_keys_attempt_is_refused_and_spends_the_token() -> None:
+    store = PreviewTokenStore()
+    token = store.issue("mine", key_id="owner")
+    with pytest.raises(PreviewTokenRejected, match="different request"):
+        store.redeem(token, "theirs", key_id="other")
+    with pytest.raises(PreviewTokenRejected, match="unknown or was already used"):
+        store.redeem(token, "mine", key_id="owner")
+
+
+# --- more than one controller -------------------------------------------------
+
+
+async def _add_controller(app, name: str = "lake") -> str:
+    cid = str(uuid.uuid4())
+    async with app.state.sessionmaker() as session:
+        session.add(
+            Controller(
+                id=cid,
+                name=name,
+                base_url="https://192.0.2.2",
+                product_kinds="network",
+                credentials_blob=ColumnCipher(derive_key("k")).encrypt(b'{"username":"u","password":"p"}'),
+                verify_tls=False,
+                is_default=False,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        await session.commit()
+    return cid
+
+
+@pytest.mark.asyncio
+async def test_with_several_controllers_every_change_confirms_only_with_its_own_preview(tmp_path) -> None:
+    name, args = "unifi_toggle_wlan", {"wlan_id": "w-1"}
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    manager.toggle_wlan = AsyncMock(return_value=True)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # One controller: this change has no forced preview and confirms directly.
+        assert (await _post(client, key, cid, name, args, confirm=True)).status_code == 200
+        assert manager.toggle_wlan.await_count == 1
+        other = await _add_controller(app)
+        refused = await _post(client, key, cid, name, args, confirm=True)
+        assert refused.status_code == 428
+        assert manager.toggle_wlan.await_count == 1
+        # A preview for one controller does not confirm the same change on another.
+        token = (await _post(client, key, cid, name, args)).json()["preview_token"]
+        crossed = await _post(client, key, other, name, args, confirm=True, token=token)
+        assert crossed.status_code == 428
+        assert "different request" in crossed.json()["detail"]["message"]
+        token = (await _post(client, key, cid, name, args)).json()["preview_token"]
+        assert (await _post(client, key, cid, name, args, confirm=True, token=token)).status_code == 200
+        assert manager.toggle_wlan.await_count == 2
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_with_several_controllers_a_read_must_name_its_controller(tmp_path) -> None:
+    app, (key,), cid, _ = await _bootstrap(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await _add_controller(app)
+        response = await client.get("/v1/sites/default/networks", headers=headers)
+        assert response.status_code == 400
+        assert response.json()["detail"]["kind"] == "target_required"
+    await app.state.engine.dispose()

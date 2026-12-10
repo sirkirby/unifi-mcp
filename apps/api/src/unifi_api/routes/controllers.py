@@ -22,6 +22,7 @@ from unifi_api.services.controllers import (
     list_controllers,
     update_controller,
     validate_controller_credentials,
+    validate_tls_fingerprint,
 )
 
 router = APIRouter()
@@ -36,10 +37,12 @@ class ControllerIn(CoreModel):
     product_kinds: list[Literal["network", "protect", "access", "innerspace", "drive"]]
     verify_tls: bool = True
     is_default: bool = False
+    tls_fingerprint: str | None = None
 
     @model_validator(mode="after")
     def validate_credentials(self) -> ControllerIn:
         validate_controller_credentials(self.product_kinds, self.username, self.password, self.api_token)
+        validate_tls_fingerprint(self.tls_fingerprint)
         return self
 
 
@@ -52,6 +55,10 @@ class ControllerPatch(CoreModel):
     username: str | None = None
     password: str | None = None
     api_token: str | None = None
+    # An empty string removes the pin.
+    tls_fingerprint: str | None = None
+    # Forget the recorded console identity; the next connection records it again.
+    reset_identity: bool = False
 
 
 class ControllerOut(CoreModel):
@@ -61,6 +68,9 @@ class ControllerOut(CoreModel):
     product_kinds: list[str]
     verify_tls: bool
     is_default: bool
+    tls_pinned: bool
+    # Whether the console's identity is recorded; it is checked before every login.
+    identity_recorded: bool
     created_at: str
     updated_at: str
 
@@ -73,6 +83,8 @@ def _row_to_out(row) -> ControllerOut:
         product_kinds=[p for p in row.product_kinds.split(",") if p],
         verify_tls=row.verify_tls,
         is_default=row.is_default,
+        tls_pinned=bool(row.tls_fingerprint),
+        identity_recorded=bool(row.console_identity),
         created_at=row.created_at.isoformat(),
         updated_at=row.updated_at.isoformat(),
     )

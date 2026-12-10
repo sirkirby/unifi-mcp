@@ -34,6 +34,7 @@ from unifi_core.request_budget import create_uncharged_task
 
 from unifi_api.db.crypto import ColumnCipher
 from unifi_api.db.models import Controller
+from unifi_api.services.console_identity import ConsoleIdentityRefused, console_identity_for
 from unifi_api.services.controllers import get_controller
 from unifi_api.services.operation_gate import gate_for, in_read_scope, take_read_slot
 
@@ -68,6 +69,13 @@ class ControllerInitializationFailed(ConnectionError):
     def __init__(self, message: str, *, connection_manager: Any = None) -> None:
         super().__init__(message)
         self.connection_manager = connection_manager
+
+
+class ControllerConsoleRefused(ControllerInitializationFailed):
+    """The console at the controller's address could not be confirmed as the one recorded; nothing was sent to it.
+
+    The message is fixed text naming at most the controller record's own name.
+    """
 
 
 # Per-product mapping: runtime-singleton attribute name (as referenced by
@@ -513,6 +521,17 @@ class ManagerFactory:
             raise UnknownProduct(f"controller {controller_id} does not support product '{product}'")
         creds = json.loads(self._cipher.decrypt(controller.credentials_blob))
         host, port = _split_base_url(controller.base_url)
+        # Which console this record is: recorded on first use, then checked by
+        # the connection manager before every login (see services.console_identity).
+        try:
+            identity = await console_identity_for(self._sm, controller, host=host, port=port)
+        except ConsoleIdentityRefused as refused:
+            raise ControllerConsoleRefused(f"Failed to initialize {product} controller connection: {refused}") from None
+        console = {
+            "console_identity": identity,
+            "console_name": controller.name,
+            "ssl_fingerprint": controller.tls_fingerprint,
+        }
 
         # ConnectionManager constructors all take (host, username, password,
         # port, verify_ssl, ...). They differ in optional kwargs:
@@ -542,6 +561,7 @@ class ManagerFactory:
                 site=site or "default",
                 verify_ssl=controller.verify_tls,
                 auth=UniFiAuth(api_key=creds.get("api_token") or None),
+                **console,
             )
             # Negotiate the same independent auth routes as the MCP runtime.
             return await self._require_initialized(cm, product)
@@ -557,6 +577,7 @@ class ManagerFactory:
                 port=port,
                 verify_ssl=controller.verify_tls,
                 api_key=creds.get("api_token"),
+                **console,
             )
             return await self._require_initialized(cm, product)
         if product == "access":
@@ -571,6 +592,7 @@ class ManagerFactory:
                 port=port,
                 verify_ssl=controller.verify_tls,
                 api_key=creds.get("api_token"),
+                **console,
             )
             return await self._require_initialized(cm, product)
         if product == "innerspace":
@@ -586,6 +608,7 @@ class ManagerFactory:
                     password=creds.get("password") or "",
                     port=port,
                     verify_ssl=controller.verify_tls,
+                    **console,
                 )
             except ValueError:
                 # The manager's text is fixed; it never carries the address.
@@ -615,6 +638,7 @@ class ManagerFactory:
                 password=password,
                 port=port,
                 verify_ssl=controller.verify_tls,
+                **console,
             )
         raise UnknownProduct(f"unknown product '{product}'")
 
