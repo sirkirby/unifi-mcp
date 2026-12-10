@@ -19,7 +19,9 @@ from unifi_api.serializers._registry import SerializerRegistryError
 from unifi_api.services import actions as actions_svc
 from unifi_api.services.action_results import ShapedReadResult
 from unifi_api.services.audit import write_audit
+from unifi_api.services.console_identity import controller_count
 from unifi_api.services.controllers import ControllerNotFound, get_controller
+from unifi_api.services.managers import ControllerConsoleRefused
 from unifi_api.services.manifest import ToolNotFound
 from unifi_api.services.preview_tokens import PreviewTokenRejected
 
@@ -211,6 +213,10 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
         return {"success": False, "error": actions_svc.INCLUDE_SENSITIVE_UNSUPPORTED_ERROR}
 
     async with sm() as session:
+        # With more than one controller, every change confirms only with the
+        # token from its own preview, so a preview for one controller is never
+        # confirmed on another.
+        several_controllers = await controller_count(session) > 1
         try:
             controller = await get_controller(session, body.controller)
         except ControllerNotFound:
@@ -244,6 +250,7 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             preview_tokens=request.app.state.preview_tokens,
             preview_token=body.preview_token,
             key_id=key_prefix,
+            every_change_needs_preview=several_controllers,
         )
         redact_sensitive = request.app.state.config.policy.response.redact_sensitive_fields
         if isinstance(result, actions_svc.MutationPreview):
@@ -345,6 +352,17 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             detail=_audit_detail(e, body.args),
         )
         raise HTTPException(status_code=409, detail={"kind": "core_refusal", "message": str(e)})
+    except ControllerConsoleRefused as e:
+        # Nothing was sent: the console is not the one recorded for this controller.
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="error",
+            error_kind="console_not_confirmed",
+        )
+        raise HTTPException(status_code=409, detail={"kind": "console_not_confirmed", "message": str(e)})
     except ControllerBusyError as e:
         await _write_audit_row(
             sm,

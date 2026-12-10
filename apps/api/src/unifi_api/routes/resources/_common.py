@@ -16,7 +16,13 @@ from unifi_api.services.controllers import (
 
 async def resolve_controller(
     request: Request,
-    controller: str | None = Query(None, description="Controller UUID; omit to use default"),
+    controller: str | None = Query(
+        None,
+        description=(
+            "Controller UUID. Required when more than one controller is configured; "
+            "with one, omit it to use the default controller."
+        ),
+    ),
 ) -> Controller:
     sm = request.app.state.sessionmaker
     async with sm() as session:
@@ -26,6 +32,16 @@ async def resolve_controller(
             except ControllerNotFound:
                 raise HTTPException(status_code=404, detail="controller not found")
         rows = await list_controllers(session)
+        if len(rows) > 1:
+            # Every request names its controller once there is a choice: a
+            # default would silently pick one console for a caller that meant another.
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "kind": "target_required",
+                    "message": "more than one controller is configured; name one with ?controller=<id>",
+                },
+            )
         defaults = [r for r in rows if r.is_default]
         if not defaults:
             raise HTTPException(

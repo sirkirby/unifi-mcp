@@ -86,10 +86,31 @@ def test_upgrade_preserves_console_ciphertext_and_audit(tmp_path):
             ("synthetic-console", None)
         ]
         assert conn.execute("SELECT * FROM sitemanager_connections").fetchall() == []
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0003",)
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone() == ("0004",)
+        # An existing record keeps working and records its console's identity on first connection.
+        assert conn.execute("SELECT console_identity, tls_fingerprint FROM controllers").fetchall() == [(None, None)]
     result = _run_alembic("downgrade", "0002", db_path=db_path)
     assert result.returncode == 0, result.stderr
     with sqlite3.connect(db_path) as conn:
         assert conn.execute("SELECT credentials_blob FROM controllers").fetchone() == (b"opaque-console-ciphertext",)
         assert conn.execute("SELECT controller FROM audit_log").fetchone() == ("synthetic-console",)
         assert "sitemanager_connection" not in [r[1] for r in conn.execute("PRAGMA table_info(audit_log)")]
+
+
+def test_one_console_identity_per_record_and_a_clean_downgrade(tmp_path):
+    db_path = tmp_path / "identity.db"
+    assert _run_alembic("upgrade", "head", db_path=db_path).returncode == 0
+    row = "INSERT INTO controllers VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    with sqlite3.connect(db_path) as conn:
+        values = ["Console", "https://192.0.2.1", "network", b"x", 1, 0, "2026-01-01", "2026-01-01"]
+        conn.execute(row, ("a", *values, "mac:02:00:00:00:00:0a", None))
+        conn.execute(row, ("b", *values, None, None))
+        conn.execute(row, ("c", *values, None, None))  # Any number of records may wait for an identity.
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(row, ("d", *values, "mac:02:00:00:00:00:0a", None))
+    result = _run_alembic("downgrade", "0003", db_path=db_path)
+    assert result.returncode == 0, result.stderr
+    with sqlite3.connect(db_path) as conn:
+        columns = [r[1] for r in conn.execute("PRAGMA table_info(controllers)")]
+        assert "console_identity" not in columns and "tls_fingerprint" not in columns
+        assert conn.execute("SELECT count(*) FROM controllers").fetchone() == (3,)

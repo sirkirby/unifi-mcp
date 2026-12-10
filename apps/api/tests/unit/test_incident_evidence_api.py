@@ -677,6 +677,9 @@ async def test_a_refused_cold_protect_connection_is_permission_denied_without_nv
                 f"Request failed: https://controller.invalid/bootstrap - Status: 403 - Reason: {PRIVATE}"
             )
 
+        async def authenticate(self) -> None:
+            pass
+
         async def async_disconnect_ws(self) -> None:
             pass
 
