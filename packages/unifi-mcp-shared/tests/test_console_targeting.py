@@ -89,6 +89,8 @@ def _server(tmp_path, calls: list, gates: list | None = None) -> StrictKwargFast
     async def read_tool(name: str) -> dict:
         target = current_target()
         calls.append(("read", target))
+        if name == "boom" and target.console == "office":
+            raise OSError("connect to 198.51.100.9:443 failed")
         return {"success": True, "data": {"name": name, "seen": target.console}}
 
     @server.tool(
@@ -217,7 +219,38 @@ class TestWrites:
         assert again["success"] is False
 
 
+class TestFanOutFailures:
+    async def test_one_console_failing_keeps_the_others_results(self, tmp_path, two_consoles):
+        calls: list = []
+        server = _server(tmp_path, calls)
+        out = await _call(server, "read_tool", {"name": "boom", "console": "*"})
+        results = {row["console"]: row for row in out["data"]["results"]}
+        assert results["home"]["success"] is True
+        assert results["office"] == {
+            "console": "office",
+            "site": results["office"]["site"],
+            "success": False,
+            "error": "Failed to run read_tool: OSError",
+        }
+        assert "198.51.100.9" not in str(out)
+
+
 class TestRegistration:
+    def test_a_write_without_confirm_is_refused_with_more_than_one_console(self, tmp_path, two_consoles):
+        server = _server(tmp_path, [])
+        with pytest.raises(ValueError, match="takes no confirm"):
+
+            @server.tool(
+                name="bare_write",
+                description="t",
+                permission_category="cat",
+                permission_action="delete",
+                risk="none",
+                annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True),
+            )
+            async def bare_write(name: str) -> dict:
+                return {"success": True}
+
     def test_undeclared_read_tool_is_refused_with_several_consoles(self, two_consoles):
         pt = create_permissioned_tool(
             original_tool_decorator=lambda *a, **k: lambda f: f,

@@ -61,6 +61,8 @@ async def main():
     with targeted(Target(console="lake")):
         lake_gate = runtime.get_operation_gate()
     assert home_gate is not lake_gate
+    bundle = await runtime.get_support_bundle_handler()("summary")
+    assert bundle["console"] == "home" and "lake" in bundle["note"], bundle
 
 asyncio.run(main())
 print("multi-console-probe-ok")

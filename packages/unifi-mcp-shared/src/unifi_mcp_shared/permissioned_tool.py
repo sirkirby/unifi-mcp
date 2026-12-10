@@ -444,6 +444,12 @@ def create_permissioned_tool(
             validate_risk_declaration(str(tool_name), risk, action, annotations, func_sig.parameters)
             gated_inputs = validate_destructive_inputs(str(tool_name), destructive_inputs, risk)
             operation = tool_operation(str(tool_name), action, risk)
+            if multi_console and operation == "write" and "confirm" not in func_sig.parameters:
+                # Without confirm there is no preview to bind to a console, so it could not be forced.
+                raise ValueError(
+                    f"Tool {tool_name!r} declares permission_action={action!r} but takes no confirm parameter; "
+                    "with more than one console every write must preview first."
+                )
             # With more than one console, every write follows its own preview, so the
             # confirmed call lands on the console and site the preview showed.
             forced_preview = risk in FORCED_PREVIEW_RISKS or (

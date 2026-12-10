@@ -110,10 +110,46 @@ def console_directory(product: str, environ: Mapping[str, str] = os.environ) -> 
     return Path.home() / ".config" / "unifi-mcp" / f"{product.lower()}.d"
 
 
-def load_console_files(directory: Path, *, os_name: str = os.name) -> list[ConsoleSettings]:
-    """Every ``<console>.env`` in *directory*, in name order. A missing directory means none."""
-    if not directory.is_dir():
+def _message(note: tuple[int, str, tuple[object, ...]]) -> str:
+    _level, message, args = note
+    return (message % args).removeprefix("[settings] ")
+
+
+def _check_directory(directory: Path, os_name: str) -> None:
+    """The directory must be listable, and on POSIX owned by you and not writable by others.
+
+    Anyone who can write it can add a console, so a directory that fails either
+    check refuses startup instead of being skipped.
+    """
+    try:
+        info = directory.stat()
+        with os.scandir(directory):
+            pass
+    except OSError as error:
+        raise ConsoleSettingsError(
+            f"The console directory {directory} cannot be read ({error.strerror or type(error).__name__})."
+        ) from None
+    if os_name != "nt" and (info.st_uid != os.geteuid() or info.st_mode & 0o022):
+        raise ConsoleSettingsError(
+            f"The console directory {directory} must be owned by you and not writable by other users (chmod 700)."
+        )
+
+
+def load_console_files(
+    directory: Path, *, os_name: str = os.name, logger: logging.Logger | None = None
+) -> list[ConsoleSettings]:
+    """Every ``<console>.env`` in *directory*, in name order. A missing directory means none.
+
+    Anything that would be skipped in the server's own settings file (a line
+    that is not ``UNIFI_KEY=VALUE``, an unclosed quote) refuses the console
+    file here, so a credential or setting is never silently dropped.
+    """
+    log = logger or logging.getLogger(__name__)
+    if not os.path.lexists(directory):
         return []
+    if not directory.is_dir():
+        raise ConsoleSettingsError(f"The console directory {directory} is not a directory.")
+    _check_directory(directory, os_name)
     consoles = []
     for path in sorted(directory.glob("*.env")):
         handle = path.stem
@@ -122,14 +158,19 @@ def load_console_files(directory: Path, *, os_name: str = os.name) -> list[Conso
                 f"{path.name} in {directory} is not named after a console handle (lower-case letters, digits and "
                 "inner hyphens, starting with a letter)."
             )
+        source = f"Console {handle!r}"
         report = SettingsFileReport(path=str(path))
-        text = _read(path, report, os_name)
+        text = _read(path, report, os_name, source)
         if text is None:
-            raise ConsoleSettingsError(
-                f"Console {handle!r} ({path}) could not be used: it must be a regular file owned by you that "
-                "other users cannot write (chmod 600)."
-            )
-        values = parse_settings(text, report)
+            reasons = [_message(n) for n in report.messages if n[0] >= logging.ERROR]
+            raise ConsoleSettingsError(reasons[0] if reasons else f"{source} ({path}) could not be read.")
+        before = len(report.messages)
+        values = parse_settings(text, report, source)
+        skipped = [_message(n) for n in report.messages[before:] if n[0] >= logging.WARNING]
+        if skipped:
+            raise ConsoleSettingsError(skipped[0].replace("; ignored.", "; fix the file or re-run setup for it."))
+        for level, message, args in report.messages[:before]:
+            log.log(level, "[%s] " + message.removeprefix("[settings] "), "console-settings", *args)
         unknown = sorted(set(values) - CONSOLE_FILE_KEYS)
         if unknown:
             raise ConsoleSettingsError(
@@ -172,6 +213,7 @@ def load_console_registry(
     site: str | None,
     environ: Mapping[str, str] = os.environ,
     os_name: str = os.name,
+    logger: logging.Logger | None = None,
 ) -> tuple[ConsoleRegistry | None, list[ConsoleSettings]]:
     """The server's own console plus every console file, as a registry.
 
@@ -183,7 +225,7 @@ def load_console_registry(
             multi-console setup, is not usable. Nothing is quoted.
     """
     prefix = f"UNIFI_{product.upper()}"
-    extras = load_console_files(console_directory(product, environ), os_name=os_name)
+    extras = load_console_files(console_directory(product, environ), os_name=os_name, logger=logger)
     if not extras:
         return None, []
     name = environ.get(f"{prefix}_CONSOLE_NAME", "").strip()

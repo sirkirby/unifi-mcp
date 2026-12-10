@@ -20,7 +20,7 @@ errors from unrecognized decorator kwargs like `permission_category`.
 
 import os
 from collections.abc import Callable
-from functools import lru_cache
+from functools import lru_cache, wraps
 from pathlib import Path
 from typing import Any
 
@@ -263,7 +263,7 @@ def get_console_registry() -> ConsoleRegistry | None:
     if not cfg.host:
         return None  # Setup mode: nothing to target yet.
     try:
-        registry, extras = load_console_registry("network", host=cfg.host, port=cfg.port, site=cfg.site)
+        registry, extras = load_console_registry("network", host=cfg.host, port=cfg.port, site=cfg.site, logger=logger)
     except ConsoleSettingsError as error:
         logger.critical("[network] %s", error)
         raise SystemExit(2) from None
@@ -626,6 +626,29 @@ for _handle in console_handles():
     for_console(_handle, "connection_manager")
 support_bundle_adapter = get_support_bundle_adapter()
 support_bundle_service = get_support_bundle_service()
+
+
+def get_support_bundle_handler() -> Callable[..., Any]:
+    """The support bundle tool's handler. With several consoles it reports on this server's own console and says so."""
+    generate = get_support_bundle_service().generate
+    handle = own_console_handle()
+    if handle is None:
+        return generate
+
+    @wraps(generate)
+    async def labelled(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        result = await generate(*args, **kwargs)
+        others = [h for h in console_handles() if h != handle]
+        return {
+            **result,
+            "console": handle,
+            "note": (
+                f"This bundle covers this server's own console, {handle}, only; "
+                f"it says nothing about {', '.join(others)}."
+            ),
+        }
+
+    return labelled
 
 
 def should_redact_sensitive_fields() -> bool:

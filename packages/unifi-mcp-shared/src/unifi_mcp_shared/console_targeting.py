@@ -23,6 +23,7 @@ console under ``data.results``.
 from __future__ import annotations
 
 import inspect
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -56,6 +57,8 @@ __all__ = [
 CONSOLE_ARGUMENT = "console"
 
 T = TypeVar("T")
+
+logger = logging.getLogger(__name__)
 
 _current_target: ContextVar[Target | None] = ContextVar("unifi_mcp_current_target", default=None)
 
@@ -254,8 +257,15 @@ def targeting_tool_decorator(
                         return _labelled(await func(*args, **kwargs), target)
                 entries = []
                 for target in targets:
-                    with targeted(target):
-                        outcome = await func(*args, **dict(kwargs))
+                    try:
+                        with targeted(target):
+                            outcome = await func(*args, **dict(kwargs))
+                    except Exception as error:  # One console's failure must not lose the others' results.
+                        # The class only: transport errors can carry the console's address.
+                        logger.warning(
+                            "[console] %s failed on console %r: %s", tool_name, target.console, type(error).__name__
+                        )
+                        outcome = {"success": False, "error": f"Failed to run {tool_name}: {type(error).__name__}"}
                     entry: dict[str, Any] = dict(target.label())
                     if isinstance(outcome, dict):
                         entry.update(outcome)

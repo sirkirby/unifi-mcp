@@ -140,3 +140,47 @@ def test_secrets_are_read_only_through_secret(tmp_path):
         console.get("UNIFI_API_KEY_FILE")
     assert console.secret("UNIFI_API_KEY", logging.getLogger("test")) == "key-value"
     assert console.secret("UNIFI_PASSWORD", logging.getLogger("test")) is None
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX modes; root reads anything")
+def test_an_unreadable_directory_refuses_instead_of_dropping_consoles(tmp_path):
+    directory = tmp_path / "network.d"
+    _write(directory, "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    directory.chmod(0)
+    try:
+        with pytest.raises(ConsoleSettingsError, match="cannot be read"):
+            load_console_files(directory)
+    finally:
+        directory.chmod(0o700)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_a_directory_others_can_write_is_refused(tmp_path):
+    directory = tmp_path / "network.d"
+    _write(directory, "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    directory.chmod(0o777)
+    with pytest.raises(ConsoleSettingsError, match="chmod 700"):
+        load_console_files(directory)
+
+
+@pytest.mark.parametrize(
+    ("line", "match"),
+    [
+        ('UNIFI_PASSWORD="abc', "unclosed quote"),
+        ("PASSWORD=x", "not a UNIFI_ setting"),
+        ("export UNIFI_POLICY_NETWORK_DELETE=true", "not KEY=VALUE"),
+    ],
+)
+def test_a_line_that_would_be_skipped_is_refused(tmp_path, line, match):
+    _write(tmp_path, "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n{line}\n")
+    with pytest.raises(ConsoleSettingsError, match=match) as caught:
+        load_console_files(tmp_path)
+    assert "abc" not in str(caught.value) and "lake" in str(caught.value)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_a_file_others_can_read_loads_with_a_warning(tmp_path, caplog):
+    _write(tmp_path, "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\nUNIFI_PASSWORD=x\n", 0o644)
+    with caplog.at_level(logging.WARNING):
+        assert load_console_files(tmp_path, logger=logging.getLogger("t"))
+    assert "chmod 600" in caplog.text and "lake" in caplog.text

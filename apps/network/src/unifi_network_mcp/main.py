@@ -32,8 +32,8 @@ from unifi_network_mcp.runtime import (
     console_handles,
     for_console,
     get_operation_gate,
+    get_support_bundle_handler,
     server,
-    support_bundle_service,
 )
 from unifi_network_mcp.tool_index import register_tool, tool_index_handler
 from unifi_network_mcp.utils.diagnostics import diagnostics_enabled, wrap_tool
@@ -203,7 +203,7 @@ async def main_async():
             base_package="unifi_network_mcp.tools",
             config=config,
             logger=logger,
-            support_bundle_handler=support_bundle_service.generate,
+            support_bundle_handler=get_support_bundle_handler(),
             include_meta_tools=parse_config_bool(config.server.get("meta_tools_enabled", True), default=True),
             lazy_direct_tools=LAZY_DIRECT_TOOLS,
         )
@@ -230,11 +230,13 @@ async def main_async():
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+        # Every console is cleaned up even when another's shutdown fails.
         for handle in console_handles():
-            try:
-                await for_console(handle, "event_manager").stop_listening()
-            finally:
-                await for_console(handle, "connection_manager").cleanup()
+            for name, step in (("event_manager", "stop_listening"), ("connection_manager", "cleanup")):
+                try:
+                    await getattr(for_console(handle, name), step)()
+                except Exception as error:
+                    logger.error("Shutdown step %s.%s failed: %s", name, step, type(error).__name__)
 
 
 def main():
