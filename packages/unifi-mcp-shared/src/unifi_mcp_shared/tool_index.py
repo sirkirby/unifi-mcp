@@ -20,7 +20,9 @@ from pathlib import Path
 from typing import Any, Dict
 
 from unifi_core.policy_gate import DESTRUCTIVE_GATE_ACTION, RISK_ERASES_DATA
+from unifi_core.targeting import TargetRefused, operation_for
 
+from unifi_mcp_shared.console_targeting import active_console_registry, add_console_property, multi_console
 from unifi_mcp_shared.preview_token import add_preview_token_property, preview_token_mode_enabled, takes_preview_token
 
 logger = logging.getLogger(__name__)
@@ -263,6 +265,8 @@ def get_tool_index(
             all_tools = manifest.get("tools", [])
             if preview_token_mode_enabled():
                 all_tools = [_with_preview_token(tool) for tool in all_tools]
+            if multi_console():
+                all_tools = [_with_console(tool) for tool in all_tools]
         else:
             all_tools = _tools_from_registry()
     else:
@@ -384,6 +388,30 @@ def _with_preview_token(tool: Any) -> Any:
     if not isinstance(properties, dict) or not takes_preview_token(tool.get("permission_action"), properties):
         return tool
     return {**tool, "schema": {**tool["schema"], "input": add_preview_token_property(input_schema)}}
+
+
+def _with_console(tool: Any) -> Any:
+    """Add the required ``console`` argument to a manifest entry, as registration does.
+
+    The committed manifest is generated for one console. With more than one,
+    every classified tool takes ``console``, and every write also takes the
+    ``preview_token`` its confirmed call needs. Tools with no declared action
+    (the meta-tools) are dispatchers and take no console of their own.
+    """
+    registry = active_console_registry()
+    if registry is None or not isinstance(tool, dict) or not isinstance(tool.get("schema"), dict):
+        return tool
+    input_schema = tool["schema"].get("input")
+    properties = input_schema.get("properties") if isinstance(input_schema, dict) else None
+    if not isinstance(properties, dict):
+        return tool
+    try:
+        operation = operation_for(tool.get("permission_action"), tool.get("risk"))
+    except TargetRefused:
+        return tool
+    if operation == "write" and "confirm" in properties:
+        input_schema = add_preview_token_property(input_schema)
+    return {**tool, "schema": {**tool["schema"], "input": add_console_property(input_schema, registry, operation)}}
 
 
 def _tools_from_registry() -> list:
