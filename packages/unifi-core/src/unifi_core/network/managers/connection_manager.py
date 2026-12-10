@@ -57,6 +57,8 @@ from unifi_core.support_bundle import (
     safe_controller_version,
 )
 from unifi_core.support_transport import no_retry_support_request
+from unifi_core.targeting.identity import ConsoleIdentityMismatch, ConsoleIdentityUnavailable, verify_console_identity
+from unifi_core.targeting.model import ConsoleIdentity, ConsoleProfile
 from unifi_core.tls import (
     CertificateVerificationError,
     SslSetting,
@@ -716,6 +718,7 @@ class ConnectionManager:
         ssl_fingerprint: str | None = None,
         tls_env_prefix: str | None = None,
         auth_failure_hint: str | None = None,
+        console_identity: ConsoleIdentity | None = None,
     ):
         """Initialize the Connection Manager.
 
@@ -726,6 +729,10 @@ class ConnectionManager:
         ``auth_failure_hint`` is fixed text appended to the stored failure when the
         controller rejects the credentials, and to no other failure; it is shown
         to callers verbatim, so it must not carry a secret.
+        ``console_identity`` is the identity recorded when this console was set
+        up. When given, every connection, reconnection and re-login first reads
+        the console's identity (no credentials sent) and stops if it differs or
+        cannot be read; see :mod:`unifi_core.targeting.identity`.
 
         Raises:
             ValueError: ``ssl_fingerprint`` is set but malformed.
@@ -740,6 +747,7 @@ class ConnectionManager:
         self.ssl_fingerprint = ssl_fingerprint
         self.tls_env_prefix = tls_env_prefix
         self.auth_failure_hint = auth_failure_hint
+        self.console_identity = console_identity
         ssl_setting(verify_ssl, ssl_fingerprint)  # A malformed pin fails here, not on the first request.
         self.cache_timeout = cache_timeout
         self._max_retries = max_retries
@@ -1248,6 +1256,32 @@ class ConnectionManager:
         self._attempt.start(self._connect_attempt, name="network-connect")
         return await self._attempt.join()
 
+    async def _confirm_console_identity(self) -> bool:
+        """Whether the console at this address is still the one recorded for it. Sends no credentials.
+
+        Without a recorded identity there is nothing to check. A mismatch or an
+        unreadable identity is recorded as the connection error and refuses the
+        login, so credentials are never sent to a console that cannot be confirmed.
+        """
+        if self.console_identity is None:
+            return True
+        failure: str | None = None
+        try:
+            await verify_console_identity(
+                ConsoleProfile(console="console", host=self.host, port=self.port, identity=self.console_identity),
+                verify_ssl=self.verify_ssl,
+                ssl_fingerprint=self.ssl_fingerprint,
+            )
+        except (ConsoleIdentityMismatch, ConsoleIdentityUnavailable, CertificateVerificationError) as error:
+            failure = str(error).replace("Console 'console'", "The console")
+        except ValueError:
+            failure = "The console's host is not a hostname or IP address, so its identity cannot be checked."
+        if failure is None:
+            return True
+        logger.error("[network] Not logging in: %s", failure)
+        self._last_connection_error = failure
+        return False
+
     async def _connect_attempt(self) -> bool:
         connected = await self._initialize_routes()
         self._last_failed_connect_at = None if connected else _time.monotonic()
@@ -1365,6 +1399,8 @@ class ConnectionManager:
         from unifi_core.network.controller_type import resolve_controller_type
 
         await self._discard_connection()
+        if not await self._confirm_console_identity():
+            return False
         mode = resolve_controller_type()
         prefixes = ["/proxy/network"] if mode == "proxy" else [""] if mode == "direct" else ["/proxy/network", ""]
         session = await self._new_api_key_session(self._key_read_transport)
@@ -1634,6 +1670,8 @@ class ConnectionManager:
             if self._initialized and self.controller and self._aiohttp_session and not self._aiohttp_session.closed:
                 return True
 
+            if not await self._confirm_console_identity():
+                return False
             logger.info("Attempting to connect to Unifi controller at %s...", self.host)
             for attempt in range(self._max_retries):
                 self._support_attempt = connection_attempt_started()
@@ -1893,6 +1931,9 @@ class ConnectionManager:
             if not self.controller or not self._aiohttp_session or self._aiohttp_session.closed:
                 return False
             if rate_limit_login and not self._claim_reauthentication_attempt():
+                return False
+            if not await self._confirm_console_identity():
+                await self._discard_connection()
                 return False
 
             try:
