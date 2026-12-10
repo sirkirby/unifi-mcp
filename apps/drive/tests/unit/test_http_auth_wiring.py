@@ -11,11 +11,11 @@ import pytest
     [(True, "w" * 40), (False, None)],
 )
 async def test_http_auth_token_reaches_transport(monkeypatch, http_enabled, expected):
-    from unifi_drive_mcp import main
+    from unifi_drive_mcp import main, runtime
 
     transport = AsyncMock()
     monkeypatch.setenv("UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN", "w" * 40)
-    monkeypatch.setattr(main.connection_manager, "close", AsyncMock())
+    monkeypatch.setattr(runtime.connection_manager, "close", AsyncMock())
     monkeypatch.setattr("unifi_mcp_shared.setup_required.controller_host_configured", lambda *a, **kw: True)
     monkeypatch.setattr("unifi_mcp_shared.tool_registration.register_tools_for_mode", AsyncMock())
     monkeypatch.setattr("unifi_mcp_shared.transport.run_transports", transport)
