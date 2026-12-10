@@ -23,8 +23,46 @@ import type {
   EvidenceTarget,
   AgentScope,
   JsonRpcRequest,
+  RelayServer,
 } from "./types";
-import { FULL_AGENT_SCOPE, MAX_AGENT_TOKEN_NAME_LENGTH, PROTOCOL_VERSION, TOOL_CALL_TIMEOUT_MS } from "./types";
+import {
+  CONSOLE_ARGUMENT,
+  CONSOLE_TARGETING_CAPABILITY,
+  FULL_AGENT_SCOPE,
+  STATIC_PRINCIPAL,
+  MAX_AGENT_TOKEN_NAME_LENGTH,
+  PROTOCOL_VERSION,
+  TOOL_CALL_TIMEOUT_MS,
+} from "./types";
+import { FAN_OUT, TargetRefused, resolveTargets, type Operation } from "./targeting";
+import {
+  configurationProblem,
+  configurationProblems,
+  consoleMode,
+  consoleSlots,
+  describeConsoles,
+  routingRegistry,
+  takesArgument,
+  toolOperation,
+  upgradeFix,
+  withConsoleArgument,
+  type ConsoleSlot,
+  type LocationCatalog,
+} from "./consoles";
+import {
+  MAX_PREVIEW_TOKENS,
+  MAX_PREVIEW_TOKENS_PER_PRINCIPAL,
+  PREVIEW_REFUSAL,
+  PREVIEW_TOKEN_ARGUMENT,
+  WORKER_PREVIEW_TOKEN_PREFIX,
+  WORKER_PREVIEW_TTL_SECONDS,
+  base64Url,
+  isWorkerPreviewToken,
+  openServerToken,
+  previewDigest,
+  sameText,
+  sealServerToken,
+} from "./preview";
 import LOCATION_TIMELINE_TOOL from "./location-timeline-tool.json";
 
 // ---------------------------------------------------------------------------
@@ -45,20 +83,21 @@ const META_TOOL_EXECUTE: ToolInfo = {
   title: "UniFi Execute",
   description:
     "Execute a UniFi tool by name. Use unifi_tool_index to discover available tools first. " +
-    "Pass the tool name and its arguments.",
+    "Pass the tool name and its arguments. When the index reports console_mode multi, name the console in " +
+    'arguments.console: one console, a list, or "*" for a read; exactly one for a write.',
   inputSchema: {
     type: "object",
     properties: {
       tool: { type: "string", description: "Name of the tool to execute" },
       arguments: {
         type: "object",
-        description: "Arguments to pass to the tool",
+        description: "Arguments to pass to the tool, including console when the token reaches more than one",
         additionalProperties: true,
       },
       __location: {
         type: "string",
         description:
-          "Target location ID; must be a location that has the tool (required for multi-location write operations)",
+          "Location ID, accepted only while the token reaches a single console; otherwise name arguments.console",
       },
     },
     required: ["tool"],
@@ -76,7 +115,8 @@ const META_TOOL_BATCH: ToolInfo = {
   title: "UniFi Batch",
   description:
     "Execute multiple UniFi tools in a single request. Each call is an object with " +
-    "'tool' and 'arguments'. Results are returned in order.",
+    "'tool' and 'arguments' (with arguments.console when the token reaches more than one console). " +
+    "Results are returned in order.",
   inputSchema: {
     type: "object",
     properties: {
@@ -147,6 +187,108 @@ function hasLocation(args: object): boolean {
   );
 }
 
+const MAX_SERVERS = 64;
+const MAX_CONSOLES_PER_SERVER = 64;
+const MAX_REGISTERED_TEXT = 512;
+
+function boundedText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_REGISTERED_TEXT;
+}
+
+/**
+ * A relay's registered servers, kept only in the shape routing reads. A server
+ * entry that cannot be read is kept as unusable rather than dropped, so its
+ * tools are refused with a reason instead of routed as an unnamed console.
+ */
+function sanitizeServers(value: unknown): RelayServer[] {
+  if (!Array.isArray(value)) return [];
+  const servers: RelayServer[] = [];
+  for (const entry of value.slice(0, MAX_SERVERS)) {
+    if (!entry || typeof entry !== "object" || !boundedText((entry as RelayServer).server)) continue;
+    const { server, consoles, error } = entry as RelayServer;
+    if (error !== undefined && error !== null) {
+      servers.push({
+        server,
+        consoles: null,
+        error: boundedText(error) ? error : "the relay reported a problem with this server's consoles",
+      });
+      continue;
+    }
+    if (consoles === null || consoles === undefined) {
+      servers.push(
+        (entry as RelayServer).legacy_console === true
+          ? { server, consoles: null, legacy_console: true }
+          : { server, consoles: null },
+      );
+      continue;
+    }
+    const readable =
+      Array.isArray(consoles) &&
+      consoles.length <= MAX_CONSOLES_PER_SERVER &&
+      consoles.every(
+        (c) =>
+          c &&
+          typeof c === "object" &&
+          boundedText(c.console) &&
+          (c.identity === null || c.identity === undefined || boundedText(c.identity)) &&
+          (c.default_site === null || c.default_site === undefined || boundedText(c.default_site)),
+      );
+    servers.push(
+      readable
+        ? {
+            server,
+            consoles: consoles.map((c) => ({
+              console: c.console,
+              identity: c.identity ?? null,
+              default_site: c.default_site ?? null,
+            })),
+          }
+        : { server, consoles: null, error: "the relay registered its consoles in a form the worker cannot read" },
+    );
+  }
+  return servers;
+}
+
+function parseStoredServers(value: unknown): RelayServer[] | null {
+  if (typeof value !== "string") return null;
+  try {
+    return sanitizeServers(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
+
+/** A refusal before anything is sent, with the contract code a caller can act on */
+function refusal(toolName: string, code: string, message: string, operation: Operation | null): Record<string, unknown> {
+  const result: Record<string, unknown> = { success: false, error: `Failed to run ${toolName}: ${message}`, refused: code };
+  if (operation === "write") result.mutation_applied = false;
+  return result;
+}
+
+/** A refusal because the consoles a caller sees are not configured so they can be routed */
+function configurationRefused(toolName: string, message: string, operation: Operation | null): Record<string, unknown> {
+  return refusal(toolName, "console_configuration", message, operation);
+}
+
+/**
+ * A result labelled with where it ran: the location, and the console within
+ * it. A server from before console targeting that names its own console keeps
+ * that name, since the worker only knows its location.
+ */
+function labelled(result: Record<string, unknown>, slot: ConsoleSlot): Record<string, unknown> {
+  const existing = result.target && typeof result.target === "object" ? (result.target as Record<string, unknown>) : {};
+  const name = slot.legacy !== null && typeof existing.console === "string" ? existing.console : slot.console;
+  return {
+    ...result,
+    target: { ...existing, console: name, location_id: slot.locationId, location_name: slot.locationName },
+  };
+}
+
+/** The request's console, or null when it names none (absent and null alike) */
+function requestedConsole(args: Record<string, unknown>): unknown {
+  return Object.prototype.hasOwnProperty.call(args, CONSOLE_ARGUMENT) ? (args[CONSOLE_ARGUMENT] ?? null) : null;
+}
+
 function locationDenied(locationId: string): Record<string, unknown> {
   return { success: false, error: `Location not available to this agent token: ${locationId}` };
 }
@@ -171,6 +313,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   private locationWebSockets = new Map<string, WebSocket>();
   /** call_id -> pending promise waiting for a tool_result */
   private pending = new Map<string, PendingRequest>();
+  /** location_id -> its local servers and their consoles; null for a relay without console targeting */
+  private locationServers = new Map<string, RelayServer[] | null>();
   /** Whether in-memory state has been rebuilt from SQLite since last wake */
   private stateRebuilt = false;
 
@@ -216,14 +360,31 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         created_at INTEGER NOT NULL
       );
     `);
-    this.ensureLocationToolsTitleColumn();
+    // Preview tokens the worker issues for a change previewed on a server that
+    // issued none, held by hash: single use, expiring, bound to the request.
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS worker_preview_tokens (
+        token_hash TEXT PRIMARY KEY,
+        principal TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        server_token TEXT
+      );
+    `);
+    this.ensureColumn("location_tools", "title");
+    // Console targeting: each tool's declared classification, and each
+    // location's local servers with the consoles they serve (JSON; NULL for a
+    // relay that predates console targeting).
+    this.ensureColumn("location_tools", "permission_action");
+    this.ensureColumn("location_tools", "risk");
+    this.ensureColumn("locations", "servers");
+    this.ensureColumn("worker_preview_tokens", "server_token");
   }
 
-  private ensureLocationToolsTitleColumn(): void {
-    const columns = this.ctx.storage.sql.exec(`PRAGMA table_info(location_tools)`).toArray();
-    const hasTitle = columns.some((column) => column.name === "title");
-    if (!hasTitle) {
-      this.ctx.storage.sql.exec(`ALTER TABLE location_tools ADD COLUMN title TEXT`);
+  private ensureColumn(table: "location_tools" | "locations" | "worker_preview_tokens", column: string): void {
+    const columns = this.ctx.storage.sql.exec(`PRAGMA table_info(${table})`).toArray();
+    if (!columns.some((existing) => existing.name === column)) {
+      this.ctx.storage.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
     }
   }
 
@@ -250,9 +411,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       }
     }
 
+    this.locationServers = new Map();
+    for (const row of this.ctx.storage.sql.exec(`SELECT location_id, servers FROM locations`).toArray()) {
+      this.locationServers.set(row.location_id as string, parseStoredServers(row.servers));
+    }
+
     // Load all tools grouped by location
     const rows = this.ctx.storage.sql.exec(
-      `SELECT lt.location_id, lt.tool_name, lt.title, lt.description, lt.input_schema, lt.annotations, lt.server_origin
+      `SELECT lt.location_id, lt.tool_name, lt.title, lt.description, lt.input_schema, lt.annotations, lt.server_origin,
+              lt.permission_action, lt.risk
        FROM location_tools lt
        JOIN locations l ON lt.location_id = l.location_id`,
     ).toArray();
@@ -286,6 +453,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       }
       if (row.server_origin) {
         tool.serverOrigin = row.server_origin as string;
+      }
+      if (row.permission_action) {
+        tool.permission_action = row.permission_action as string;
+      }
+      if (row.risk) {
+        tool.risk = row.risk as string;
       }
 
       // Add to locationTools
@@ -430,6 +603,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       `SELECT location_id, location_name, created_at, last_seen FROM locations ORDER BY location_name`,
     ).toArray();
 
+    const view = this.consoleView(FULL_AGENT_SCOPE);
+    const problems = configurationProblems(view.slots, view.mode, view.locations);
+
     // Determine which locations are currently connected via WebSocket
     const connectedLocationIds = new Set<string>();
     for (const ws of this.ctx.getWebSockets()) {
@@ -449,9 +625,13 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       created_at: row.created_at as number,
       last_seen: row.last_seen as number,
       connected: connectedLocationIds.has(row.location_id as string),
+      // The consoles it serves and anything stopping a call reaching them, as
+      // a token that sees every location finds them.
+      consoles: describeConsoles(view.slots.filter((slot) => slot.locationId === row.location_id)),
+      configuration_problems: problems.get(row.location_id as string) ?? [],
     }));
 
-    return new Response(JSON.stringify({ locations }), {
+    return new Response(JSON.stringify({ locations, console_mode: view.mode }), {
       headers: { "Content-Type": "application/json" },
     });
   }
@@ -545,7 +725,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     const rows = this.ctx.storage.sql.exec(
-      `SELECT read_only, locations FROM agent_tokens WHERE token_hash = ?`,
+      `SELECT token_id, read_only, locations FROM agent_tokens WHERE token_hash = ?`,
       await hashToken(token),
     ).toArray();
     if (rows.length === 0) {
@@ -553,7 +733,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     const locations = rows[0].locations === null ? null : (JSON.parse(rows[0].locations as string) as string[]);
-    return { readOnly: rows[0].read_only !== 0, locations };
+    return { readOnly: rows[0].read_only !== 0, locations, principal: `agent:${rows[0].token_id as string}` };
   }
 
   // -------------------------------------------------------------------------
@@ -812,22 +992,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       locationId,
     );
 
-    // Replace tools for this location
-    this.ctx.storage.sql.exec(`DELETE FROM location_tools WHERE location_id = ?`, locationId);
-
-    for (const tool of msg.tools) {
-      this.ctx.storage.sql.exec(
-        `INSERT INTO location_tools (location_id, tool_name, title, description, input_schema, annotations, server_origin)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        locationId,
-        tool.name,
-        tool.title || null,
-        tool.description || "",
-        toolInputSchema(tool) ? JSON.stringify(toolInputSchema(tool)) : null,
-        tool.annotations ? JSON.stringify(tool.annotations) : null,
-        toolServerOrigin(tool) || null,
-      );
-    }
+    this.storeCatalog(locationId, msg);
 
     // Attach location_id to the WebSocket before rebuilding so this socket is
     // identifiable and can be preferred over any superseded connection.
@@ -894,22 +1059,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
 
     const locationId = attachment.locationId;
 
-    // Replace tools for this location
-    this.ctx.storage.sql.exec(`DELETE FROM location_tools WHERE location_id = ?`, locationId);
-
-    for (const tool of msg.tools) {
-      this.ctx.storage.sql.exec(
-        `INSERT INTO location_tools (location_id, tool_name, title, description, input_schema, annotations, server_origin)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        locationId,
-        tool.name,
-        tool.title || null,
-        tool.description || "",
-        toolInputSchema(tool) ? JSON.stringify(toolInputSchema(tool)) : null,
-        tool.annotations ? JSON.stringify(tool.annotations) : null,
-        toolServerOrigin(tool) || null,
-      );
-    }
+    this.storeCatalog(locationId, msg);
 
     // Rebuild in-memory state
     this.rebuildInMemoryState();
@@ -918,6 +1068,57 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     this.ctx.storage.sql.exec(
       `UPDATE locations SET last_seen = ? WHERE location_id = ?`,
       Date.now(),
+      locationId,
+    );
+  }
+
+  /**
+   * Replace a location's tools and servers. A relay that announces console
+   * targeting registers its servers; one that does not is stored with none,
+   * so each of its servers is one console named after the location. A tool
+   * name served by two servers at one location is kept for the first only,
+   * and the second server is marked unusable: the worker could not say which
+   * console a call by that name reaches.
+   */
+  private storeCatalog(locationId: string, msg: RegisterMessage | CatalogUpdateMessage): void {
+    const targeting = Array.isArray(msg.capabilities) && msg.capabilities.includes(CONSOLE_TARGETING_CAPABILITY);
+    const servers = targeting ? sanitizeServers(msg.servers) : null;
+    const tools = Array.isArray(msg.tools) ? msg.tools : [];
+
+    this.ctx.storage.sql.exec(`DELETE FROM location_tools WHERE location_id = ?`, locationId);
+    const stored = new Map<string, string>();
+    for (const tool of tools) {
+      const origin = toolServerOrigin(tool) || "";
+      const owner = stored.get(tool.name);
+      if (owner !== undefined) {
+        const clash = servers?.find((server) => server.server === origin && origin !== owner);
+        if (clash) {
+          clash.error =
+            `it serves ${tool.name}, which server ${owner || "(unnamed)"} at this location serves too; ` +
+            "run one multi-console server for these consoles instead";
+          clash.consoles = null;
+        }
+        continue;
+      }
+      stored.set(tool.name, origin);
+      this.ctx.storage.sql.exec(
+        `INSERT INTO location_tools
+           (location_id, tool_name, title, description, input_schema, annotations, server_origin, permission_action, risk)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        locationId,
+        tool.name,
+        tool.title || null,
+        tool.description || "",
+        toolInputSchema(tool) ? JSON.stringify(toolInputSchema(tool)) : null,
+        tool.annotations ? JSON.stringify(tool.annotations) : null,
+        origin || null,
+        typeof tool.permission_action === "string" ? tool.permission_action : null,
+        typeof tool.risk === "string" ? tool.risk : null,
+      );
+    }
+    this.ctx.storage.sql.exec(
+      `UPDATE locations SET servers = ? WHERE location_id = ?`,
+      servers === null ? null : JSON.stringify(servers),
       locationId,
     );
   }
@@ -1015,8 +1216,23 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   // -------------------------------------------------------------------------
 
   private handleToolIndex(args: Record<string, unknown>, scope: AgentScope): Record<string, unknown> {
-    const catalog = this.visibleCatalog(scope);
-    return buildToolIndexResponse(catalog.locationTools, catalog.toolToLocations, args);
+    const catalog = this.presentedCatalog(scope);
+    const response = buildToolIndexResponse(catalog.locationTools, catalog.toolToLocations, args);
+    if (response.success !== true) return response;
+    // The consoles this token can name, and in multi mode the rule for naming them.
+    const view = this.consoleView(scope);
+    const problems = [...new Set([...configurationProblems(view.slots, view.mode, view.locations).values()].flat())];
+    const data = response.data as Record<string, unknown>;
+    data.console_mode = view.mode;
+    data.consoles = describeConsoles(view.slots);
+    if (view.mode === "multi") {
+      data.console_rule =
+        "Every call names its console in arguments.console: a read takes one console, a list of consoles, " +
+        'or "*" for all of them; a write takes exactly one console, and runs after its own preview: call it with ' +
+        "confirm=false, then repeat the same arguments with confirm=true and the preview_token from that response.";
+    }
+    if (problems.length) data.configuration_problems = problems;
+    return response;
   }
 
   private async handleExecute(
@@ -1070,7 +1286,20 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     scope: AgentScope,
   ): Promise<Record<string, unknown>> {
     const products = ["network", "protect"] as const;
+    const view = this.consoleView(scope);
+    // With more than one console in view nothing fans out implicitly: the
+    // caller names the one location to collect from.
+    if (view.mode === "multi" && (args.location_id === undefined || args.location_id === null)) {
+      return {
+        success: false,
+        error:
+          "Failed to collect location evidence: this token reaches more than one console, so name the location " +
+          "to collect from (location_id from the location list)",
+        refused: "target_required",
+      };
+    }
     const targets: EvidenceTarget[] = [];
+    const servers = new Map<string, string | null>();
     const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations`).toArray();
     for (const row of locations) {
       const locationId = row.location_id as string;
@@ -1080,7 +1309,16 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       const tools = this.locationTools.get(locationId) ?? [];
       for (const product of products) {
         const toolName = product === "network" ? "unifi_get_incident_evidence" : "protect_get_incident_evidence";
-        targets.push({ location_id: locationId, product, available: tools.some((tool) => tool.name === toolName) });
+        // A source is collected only from a server serving one console that
+        // routes as it stands; a multi-console server needs `console`, which
+        // this tool does not take, and is reported as unsupported.
+        const slots = view.slots.filter((slot) => slot.locationId === locationId && slot.tools.has(toolName));
+        const routable =
+          slots.length === 1 &&
+          !slots[0].forwardConsole &&
+          configurationProblem(slots, view.mode, view.slots) === null;
+        if (routable) servers.set(`${locationId}\n${toolName}`, slots[0].legacy === "relay" ? null : slots[0].server);
+        targets.push({ location_id: locationId, product, available: tools.some((tool) => tool.name === toolName) && routable });
       }
     }
     return collectIncidentEvidence(args, targets, async (target, tool, parameters) => {
@@ -1090,8 +1328,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       if (scope.readOnly && !this.isReadOnlyAt(target.location_id, tool)) {
         throw Object.assign(new Error(readOnlyDenied(tool).error as string), { status: 403 });
       }
+      // Pinned to the server serving that source, as any routed call is.
+      const server = servers.get(`${target.location_id}\n${tool}`);
       const response = await this.sendToolCall(
-        target.location_id, tool, parameters, parameters.max_elapsed_ms as number,
+        target.location_id, tool, parameters, parameters.max_elapsed_ms as number, server ?? undefined,
       );
       return response.success === true && response.data === null ? null : response;
     });
@@ -1101,74 +1341,332 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   // Tool call routing
   // -------------------------------------------------------------------------
 
+  /**
+   * The consoles the caller can reach, and whether it is in single or multi
+   * mode: multi when it can reach more than one console name across its
+   * locations. A read-only token's view is the same as a full token's at the
+   * same locations, so the two name consoles alike; its write tools are then
+   * refused as writes, not reported missing.
+   */
+  private consoleView(scope: AgentScope): {
+    slots: ConsoleSlot[];
+    mode: "single" | "multi";
+    locations: LocationCatalog[];
+  } {
+    const locations = [...this.locationTools]
+      .filter(([locationId]) => canSeeLocation(scope, locationId))
+      .map(([locationId, tools]) => ({
+        locationId,
+        locationName: this.getLocationName(locationId),
+        tools,
+        servers: this.serversOf(locationId),
+      }));
+    const slots = consoleSlots(locations);
+    return { slots, mode: consoleMode(slots), locations };
+  }
+
+  private serversOf(locationId: string): RelayServer[] | null {
+    return this.locationServers?.get(locationId) ?? null;
+  }
+
+  /**
+   * Route one tool call to the console it names.
+   *
+   * With one console in view, a call that names none runs on it, as before
+   * console targeting. Otherwise every call names its console(s) in `console`,
+   * resolved with the contract rules: a read may name one console, a list, or
+   * "*"; a write names exactly one. Read vs write comes from the tool's declared
+   * permission_action and risk; an undeclared tool is refused. Nothing is sent
+   * until the whole request resolves, and every result says where it ran.
+   */
   private async routeToolCall(
     toolName: string,
     args: Record<string, unknown>,
     scope: AgentScope = FULL_AGENT_SCOPE,
   ): Promise<Record<string, unknown> | AggregatedResponse> {
     // A tool that exists only at locations outside the scope reads as missing.
-    const locations = (this.toolToLocations.get(toolName) ?? []).filter((id) => canSeeLocation(scope, id));
-    if (locations.length === 0) {
+    const view = this.consoleView(scope);
+    const candidates = view.slots.filter((slot) => slot.tools.has(toolName));
+    if (candidates.length === 0) {
       return { success: false, error: `Tool not found: ${toolName}` };
     }
+    const operation = toolOperation(candidates.map((slot) => this.toolRecord(slot.locationId, toolName)!));
 
     // An explicit __location is held to the scope on every path, so a token
     // that sees one location cannot name another and have the call land here.
-    const targetSupplied = hasLocation(args);
-    const targetLocation = args.__location;
-    if (targetSupplied && typeof targetLocation === "string" && !canSeeLocation(scope, targetLocation)) {
-      return locationDenied(targetLocation);
-    }
-    // Every path, a single location included, routes only to a location id
-    // that holds the tool. A supplied __location that is empty or not a
-    // string is refused too, so it never runs the call somewhere the caller
-    // did not name.
-    if (targetSupplied && (typeof targetLocation !== "string" || !locations.includes(targetLocation))) {
-      return {
-        success: false,
-        error:
-          `__location must be the id of a location with ${toolName}; got ${JSON.stringify(targetLocation)}. ` +
-          `Available locations: ${JSON.stringify(this.locationChoices(locations))}`,
-      };
-    }
-    const { __location, ...cleanArgs } = args;
-
-    // Single location: always route directly
-    if (this.visibleLocationIds(scope).length === 1) {
-      const locationId = locations[0];
-      if (scope.readOnly && !this.isReadOnlyAt(locationId, toolName)) {
-        return readOnlyDenied(toolName);
+    if (hasLocation(args)) {
+      const targetLocation = args.__location;
+      if (typeof targetLocation === "string" && !canSeeLocation(scope, targetLocation)) {
+        return locationDenied(targetLocation);
       }
-      return this.sendToolCall(locationId, toolName, cleanArgs);
     }
-
-    // Multi-location: check if the tool is read-only
-    const toolInfo = this.findToolInfo(toolName, locations);
-    const isReadOnly = toolInfo?.annotations?.readOnlyHint === true;
-
-    if (isReadOnly) {
-      // A read-only token never fans out to a location that annotates the
-      // same tool as a write.
-      if (scope.readOnly && !locations.every((id) => this.isReadOnlyAt(id, toolName))) {
-        return readOnlyDenied(toolName);
-      }
-      // Fan out to all locations that have this tool
-      return this.fanOutToolCall(toolName, args, locations);
-    }
-
-    if (scope.readOnly) {
+    // A read-only token runs only a tool annotated read-only and not declared
+    // a write; where it runs is checked again once the targets resolve.
+    if (
+      scope.readOnly &&
+      (operation === "write" || !candidates.some((slot) => this.isReadOnlyAt(slot.locationId, toolName)))
+    ) {
       return readOnlyDenied(toolName);
     }
+    if (hasLocation(args)) {
+      const targetLocation = args.__location;
+      if (view.mode === "multi") {
+        return refusal(
+          toolName,
+          "invalid_target",
+          `__location is no longer accepted; name the console instead (console: one of ${[
+            ...new Set(candidates.map((slot) => slot.console)),
+          ].join(", ")})`,
+          operation,
+        );
+      }
+      // One console in view: the location's id is accepted and dropped, as before.
+      const locations = [...new Set(candidates.map((slot) => slot.locationId))];
+      if (typeof targetLocation !== "string" || !locations.includes(targetLocation)) {
+        return {
+          success: false,
+          error:
+            `__location must be the id of a location with ${toolName}; got ${JSON.stringify(targetLocation)}. ` +
+            `Available locations: ${JSON.stringify(this.locationChoices(locations))}`,
+        };
+      }
+    }
+    const { __location, ...cleanArgs } = args;
+    const requested = requestedConsole(cleanArgs);
 
-    // Write tool: requires explicit __location
-    if (!targetSupplied) {
-      return {
-        success: false,
-        error: `Multi-location write operation requires __location argument. Available locations: ${JSON.stringify(this.locationChoices(locations))}`,
-      };
+    if (view.mode === "single") {
+      // A console that predates console targeting routes exactly as before it:
+      // console and every other argument pass through, classified or not.
+      if (requested === null || candidates.every((slot) => slot.legacy !== null)) {
+        return this.routeToTheOnlyConsole(toolName, cleanArgs, candidates, view.slots, scope, operation);
+      }
+    } else {
+      const legacy = candidates.find((slot) => slot.legacy !== null);
+      if (legacy) return configurationRefused(toolName, upgradeFix(legacy), operation);
+    }
+    if (operation === null) {
+      return refusal(
+        toolName,
+        "unclassified_tool",
+        "the tool declares no read, create, update or delete action, so where it may run cannot be decided " +
+          "(upgrade the relay and the server so their tool index declares it)",
+        operation,
+      );
+    }
+    const registry = routingRegistry(candidates, view.mode, view.slots);
+    if (!("handles" in registry)) {
+      return configurationRefused(toolName, registry.message, operation);
+    }
+    let slots: ConsoleSlot[];
+    try {
+      slots = resolveTargets(registry, requested, operation).map((target) => registry.get(target.console)!);
+    } catch (error) {
+      if (!(error instanceof TargetRefused)) throw error;
+      return refusal(toolName, error.code, error.message, operation);
+    }
+    if (scope.readOnly && !slots.every((slot) => this.isReadOnlyAt(slot.locationId, toolName))) {
+      return readOnlyDenied(toolName);
+    }
+    if (requested === FAN_OUT || Array.isArray(requested)) {
+      return this.fanOutToolCall(toolName, cleanArgs, slots);
+    }
+    if (operation === "write" && view.mode === "multi") {
+      return this.dispatchPreviewedWrite(slots[0], toolName, cleanArgs, scope);
+    }
+    return this.dispatch(slots[0], toolName, cleanArgs);
+  }
+
+  /**
+   * A change in multi mode runs only after its own preview through the worker,
+   * on the console that preview showed. Every confirm needs a worker preview
+   * token (wpt_): single use, expiring, bound to the tool, the arguments, the
+   * console it ran on and the caller, and redeemed here before the change is
+   * sent. When the server issues a preview_token of its own, the worker keeps
+   * it sealed in the wpt record and hands the caller only the wpt; the confirm
+   * forwards the server's token, so the server checks it as well. A server
+   * token can therefore reach the server only after a real preview through the
+   * worker, whatever mode the server runs in. A preview is sent with
+   * confirm=false, so a server in bypass mode previews rather than applies.
+   */
+  private async dispatchPreviewedWrite(
+    slot: ConsoleSlot,
+    toolName: string,
+    args: Record<string, unknown>,
+    scope: AgentScope,
+  ): Promise<Record<string, unknown>> {
+    const record = this.toolRecord(slot.locationId, toolName);
+    if (!takesArgument(record, "confirm")) {
+      return refusal(
+        toolName,
+        PREVIEW_REFUSAL,
+        "this change takes no confirm argument, so it cannot be previewed; with more than one console in view " +
+          "every change runs after its own preview. Upgrade the server, or use a token that sees one console",
+        "write",
+      );
+    }
+    const presented = args[PREVIEW_TOKEN_ARGUMENT];
+    const principal = scope.principal ?? STATIC_PRINCIPAL;
+    const digest = await previewDigest(toolName, args, slot, principal);
+    const { [PREVIEW_TOKEN_ARGUMENT]: _presented, ...withoutToken } = args;
+
+    if (args.confirm === true) {
+      if (!isWorkerPreviewToken(presented)) {
+        return refusal(
+          toolName,
+          PREVIEW_REFUSAL,
+          "with more than one console in view, a change needs the preview_token the worker returned from its own " +
+            "preview. Call it with confirm=false first, then repeat the same arguments with confirm=true and the " +
+            "preview_token from that response.",
+          "write",
+        );
+      }
+      const redeemed = await this.redeemPreviewToken(presented, digest);
+      if (typeof redeemed === "string") {
+        return refusal(
+          toolName,
+          PREVIEW_REFUSAL,
+          `the preview_token was refused because ${redeemed}. Request a new preview with confirm=false.`,
+          "write",
+        );
+      }
+      const confirmed: Record<string, unknown> =
+        redeemed.serverToken === null ? withoutToken : { ...withoutToken, [PREVIEW_TOKEN_ARGUMENT]: redeemed.serverToken };
+      return this.dispatch(slot, toolName, confirmed);
     }
 
-    return this.sendToolCall(targetLocation as string, toolName, cleanArgs);
+    const result = await this.dispatch(slot, toolName, { ...withoutToken, confirm: false });
+    if (result.success !== true || result.requires_confirmation !== true) {
+      return result;
+    }
+    const serverToken = result[PREVIEW_TOKEN_ARGUMENT];
+    const { [PREVIEW_TOKEN_ARGUMENT]: _server, preview_token_expires_in: _serverTtl, ...preview } = result;
+    return {
+      ...preview,
+      [PREVIEW_TOKEN_ARGUMENT]: await this.issuePreviewToken(
+        digest,
+        principal,
+        typeof serverToken === "string" && serverToken.length > 0 ? serverToken : null,
+      ),
+      preview_token_expires_in: WORKER_PREVIEW_TTL_SECONDS,
+    };
+  }
+
+  /** The current time in milliseconds; a method so tests can move the clock */
+  now(): number {
+    return Date.now();
+  }
+
+  /**
+   * Mint a worker preview token for a request digest, keeping the store
+   * bounded. A server's own token is stored sealed with a key derived from the
+   * worker token, which only the caller holds.
+   */
+  private async issuePreviewToken(digest: string, principal: string, serverToken: string | null): Promise<string> {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const token = WORKER_PREVIEW_TOKEN_PREFIX + base64Url(bytes);
+    const tokenHash = await hashToken(token);
+    const sealed = serverToken === null ? null : await sealServerToken(token, serverToken);
+    // No await from here on: eviction and insert run as one step, so issues
+    // running side by side (a batch) cannot overshoot the bounds.
+    const sql = this.ctx.storage.sql;
+    const now = this.now();
+    sql.exec(`DELETE FROM worker_preview_tokens WHERE expires_at <= ?`, now);
+    // Room for one more: the caller's oldest tokens first, then anyone's.
+    sql.exec(
+      `DELETE FROM worker_preview_tokens WHERE token_hash IN (
+         SELECT token_hash FROM worker_preview_tokens WHERE principal = ? ORDER BY rowid DESC LIMIT -1 OFFSET ?)`,
+      principal,
+      MAX_PREVIEW_TOKENS_PER_PRINCIPAL - 1,
+    );
+    sql.exec(
+      `DELETE FROM worker_preview_tokens WHERE token_hash IN (
+         SELECT token_hash FROM worker_preview_tokens ORDER BY rowid DESC LIMIT -1 OFFSET ?)`,
+      MAX_PREVIEW_TOKENS - 1,
+    );
+    sql.exec(
+      `INSERT INTO worker_preview_tokens (token_hash, principal, digest, expires_at, server_token)
+       VALUES (?, ?, ?, ?, ?)`,
+      tokenHash,
+      principal,
+      digest,
+      now + WORKER_PREVIEW_TTL_SECONDS * 1000,
+      sealed,
+    );
+    return token;
+  }
+
+  /**
+   * Spend a worker preview token: the server token it holds (or null) when it
+   * was issued for this request, else why not. It is spent whatever the
+   * outcome, so a refused confirm needs a fresh preview.
+   */
+  private async redeemPreviewToken(token: string, digest: string): Promise<{ serverToken: string | null } | string> {
+    const sql = this.ctx.storage.sql;
+    const tokenHash = await hashToken(token);
+    const rows = sql.exec(
+      `SELECT digest, expires_at, server_token FROM worker_preview_tokens WHERE token_hash = ?`,
+      tokenHash,
+    ).toArray();
+    sql.exec(`DELETE FROM worker_preview_tokens WHERE token_hash = ?`, tokenHash);
+    if (rows.length === 0) return "it is unknown or was already used";
+    if ((rows[0].expires_at as number) <= this.now()) return "it has expired";
+    if (!sameText(rows[0].digest as string, digest)) {
+      return "it was issued for a different request (tool, arguments, console or caller)";
+    }
+    const sealed = rows[0].server_token;
+    if (typeof sealed !== "string") return { serverToken: null };
+    const serverToken = await openServerToken(token, sealed);
+    return serverToken === null ? "the server's preview token it held could not be read" : { serverToken };
+  }
+
+  /** One console in view and none named: run there, exactly as before console targeting */
+  private async routeToTheOnlyConsole(
+    toolName: string,
+    args: Record<string, unknown>,
+    candidates: ConsoleSlot[],
+    view: ConsoleSlot[],
+    scope: AgentScope,
+    operation: Operation | null,
+  ): Promise<Record<string, unknown>> {
+    const problem = configurationProblem(candidates, "single", view);
+    if (problem !== null) {
+      return configurationRefused(toolName, problem.message, operation);
+    }
+    const [slot] = candidates;
+    if (scope.readOnly && !this.isReadOnlyAt(slot.locationId, toolName)) {
+      return readOnlyDenied(toolName);
+    }
+    return this.dispatch(slot, toolName, args);
+  }
+
+  /**
+   * Send a call to one console and label the result with where it ran. A
+   * multi-console server gets `console` (the handle the caller named, or for
+   * a fan-out the one entry it is running); any other server gets none.
+   * preview_token, confirm and every other argument pass through unchanged.
+   */
+  private async dispatch(slot: ConsoleSlot, toolName: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return labelled(await this.sendToConsole(slot, toolName, args), slot);
+  }
+
+  private async sendToConsole(
+    slot: ConsoleSlot,
+    toolName: string,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const forwarded: Record<string, unknown> = { ...args };
+    if (slot.legacy !== null) {
+      // Routed as before console targeting: every argument as the caller sent it.
+    } else if (slot.forwardConsole) {
+      forwarded[CONSOLE_ARGUMENT] = slot.console;
+    } else {
+      delete forwarded[CONSOLE_ARGUMENT];
+    }
+    // A relay from before console targeting picks the server by tool name, as it always has.
+    return slot.server === null || slot.legacy === "relay"
+      ? this.sendToolCall(slot.locationId, toolName, forwarded)
+      : this.sendToolCall(slot.locationId, toolName, forwarded, TOOL_CALL_TIMEOUT_MS, slot.server);
   }
 
   private async sendToolCall(
@@ -1176,6 +1674,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     toolName: string,
     args: Record<string, unknown>,
     timeoutMs: number = TOOL_CALL_TIMEOUT_MS,
+    server?: string,
   ): Promise<Record<string, unknown>> {
     const ws = this.findWebSocketForLocation(locationId);
     if (!ws) {
@@ -1199,6 +1698,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         arguments: args,
         timeout_ms: timeoutMs,
       };
+      if (server !== undefined) {
+        request.server = server;
+      }
 
       this.sendWs(ws, request);
     });
@@ -1211,68 +1713,31 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return { success: true, data: result };
   }
 
+  /** An explicit read fan-out: one call per named console, each entry labelled with where it ran */
   private async fanOutToolCall(
     toolName: string,
     args: Record<string, unknown>,
-    locationIds: string[],
+    slots: ConsoleSlot[],
   ): Promise<AggregatedResponse> {
-    // Remove __location from args if present (not needed for fan-out)
-    const { __location, ...cleanArgs } = args;
-
-    const promises = locationIds.map(async (locationId): Promise<FanOutResult> => {
-      const ws = this.findWebSocketForLocation(locationId);
-      const locationName = this.getLocationName(locationId);
-
-      if (!ws) {
-        return { location_id: locationId, location_name: locationName, error: "Not connected" };
-      }
-
-      const callId = `${crypto.randomUUID()}-${locationId}`;
-
-      try {
-        const result = await new Promise<unknown>((resolve, reject) => {
-          const timeout = setTimeout(() => {
-            this.pending.delete(callId);
-            reject(new Error(`Timed out after ${TOOL_CALL_TIMEOUT_MS}ms`));
-          }, TOOL_CALL_TIMEOUT_MS);
-
-          this.pending.set(callId, { resolve, reject, timeout, locationId });
-
-          const request: ToolCallRequest = {
-            type: "tool_call",
-            call_id: callId,
-            tool_name: toolName,
-            arguments: cleanArgs,
-            timeout_ms: TOOL_CALL_TIMEOUT_MS,
-          };
-
-          this.sendWs(ws, request);
-        });
-
-        return { location_id: locationId, location_name: locationName, data: result };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : "Unknown error";
-        return { location_id: locationId, location_name: locationName, error: msg };
-      }
-    });
-
-    const results = await Promise.allSettled(promises);
-    const fanOutResults: FanOutResult[] = results.map((r) => {
-      if (r.status === "fulfilled") return r.value;
-      return {
-        location_id: "unknown",
-        location_name: "unknown",
-        error: r.reason instanceof Error ? r.reason.message : "Unknown error",
-      };
-    });
-
-    const responded = fanOutResults.filter((r) => !r.error).length;
-
+    const results = await Promise.all(
+      slots.map(async (slot): Promise<FanOutResult> => {
+        const where = { location_id: slot.locationId, location_name: slot.locationName, console: slot.console };
+        if (!this.findWebSocketForLocation(slot.locationId)) {
+          return { ...where, error: "Not connected" };
+        }
+        try {
+          return { ...where, data: await this.sendToConsole(slot, toolName, args) };
+        } catch (err) {
+          return { ...where, error: err instanceof Error ? err.message : "Unknown error" };
+        }
+      }),
+    );
+    const responded = results.filter((entry) => !entry.error).length;
     return {
       success: responded > 0,
-      results: fanOutResults,
-      partial: responded > 0 && responded < locationIds.length,
-      locations_total: locationIds.length,
+      results,
+      partial: responded > 0 && responded < slots.length,
+      locations_total: slots.length,
       locations_responded: responded,
     };
   }
@@ -1286,7 +1751,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const seen = new Set<string>();
     const tools: ToolInfo[] = [];
 
-    for (const locationToolList of this.visibleCatalog(scope).locationTools.values()) {
+    for (const locationToolList of this.presentedCatalog(scope).locationTools.values()) {
       for (const tool of locationToolList) {
         if (!seen.has(tool.name)) {
           seen.add(tool.name);
@@ -1298,24 +1763,36 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return tools;
   }
 
-  private findToolInfo(toolName: string, locationIds?: string[]): ToolInfo | undefined {
-    for (const [locationId, tools] of this.locationTools) {
-      if (locationIds && !locationIds.includes(locationId)) continue;
-      const found = tools.find((t) => t.name === toolName);
-      if (found) return found;
-    }
-    return undefined;
+  /**
+   * The catalog as the caller sees it, with each tool's schema taking the
+   * `console` argument the caller must name when it reaches more than one console.
+   */
+  private presentedCatalog(scope: AgentScope): ReturnType<RelayObject["visibleCatalog"]> {
+    const catalog = this.visibleCatalog(scope);
+    const view = this.consoleView(scope);
+    if (view.mode === "single") return catalog;
+    const presented = new Map<string, ToolInfo>();
+    const present = (tool: ToolInfo): ToolInfo => {
+      if (!presented.has(tool.name)) {
+        const slots = view.slots.filter((slot) => slot.tools.has(tool.name));
+        const operation = toolOperation(slots.map((slot) => this.toolRecord(slot.locationId, tool.name)!));
+        presented.set(tool.name, withConsoleArgument(tool, [...new Set(slots.map((slot) => slot.console))], operation));
+      }
+      return presented.get(tool.name)!;
+    };
+    const locationTools = new Map([...catalog.locationTools].map(([id, tools]) => [id, tools.map(present)]));
+    return { locationTools, toolToLocations: catalog.toolToLocations };
+  }
+
+  /** The tool as registered at this location */
+  private toolRecord(locationId: string, toolName: string): ToolInfo | undefined {
+    return this.locationTools.get(locationId)?.find((t) => t.name === toolName);
   }
 
   /** Whether the tool as registered at this location is annotated read-only */
   private isReadOnlyAt(locationId: string, toolName: string): boolean {
     const tool = this.locationTools.get(locationId)?.find((t) => t.name === toolName);
     return tool?.annotations?.readOnlyHint === true;
-  }
-
-  /** Locations with a registered catalog that the caller may reach */
-  private visibleLocationIds(scope: AgentScope): string[] {
-    return [...this.locationTools.keys()].filter((id) => canSeeLocation(scope, id));
   }
 
   /**

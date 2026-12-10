@@ -317,7 +317,7 @@ async def test_refresh_loop_sends_metadata_only_catalog_update(config):
         await sidecar._refresh_loop()
 
     sidecar._discover_catalog.assert_awaited_once()
-    sidecar._client.send_catalog_update.assert_awaited_once_with(updated_catalog)
+    sidecar._client.send_catalog_update.assert_awaited_once_with(updated_catalog, [])
 
 
 @pytest.mark.asyncio

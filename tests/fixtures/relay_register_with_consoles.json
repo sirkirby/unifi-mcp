@@ -1,0 +1,132 @@
+{
+  "type": "register",
+  "protocol_version": 1,
+  "token": "test-token",
+  "location_name": "lake-house",
+  "tools": [
+    {
+      "name": "unifi_list_clients",
+      "title": "List Clients",
+      "description": "List clients",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "console": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "lake",
+                  "barn",
+                  "*"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "lake",
+                    "barn"
+                  ]
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "console"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "server_origin": "unifi-network-mcp",
+      "permission_action": "read",
+      "risk": null
+    },
+    {
+      "name": "unifi_update_wlan",
+      "title": "Update WLAN",
+      "description": "Update a WLAN",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "console": {
+            "type": "string",
+            "enum": [
+              "lake",
+              "barn"
+            ]
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "preview_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "console"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "openWorldHint": false
+      },
+      "server_origin": "unifi-network-mcp",
+      "permission_action": "update",
+      "risk": "none"
+    },
+    {
+      "name": "protect_list_cameras",
+      "title": "List Cameras",
+      "description": "List cameras",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "server_origin": "unifi-protect-mcp",
+      "permission_action": "read",
+      "risk": null
+    }
+  ],
+  "servers": [
+    {
+      "server": "unifi-network-mcp",
+      "consoles": [
+        {
+          "console": "lake",
+          "identity": "mac:02:00:00:00:00:0b",
+          "default_site": "cabin"
+        },
+        {
+          "console": "barn",
+          "identity": "mac:02:00:00:00:00:0c",
+          "default_site": "default"
+        }
+      ]
+    },
+    {
+      "server": "unifi-protect-mcp",
+      "consoles": [
+        {
+          "console": "lake",
+          "identity": "mac:02:00:00:00:00:0b",
+          "default_site": null
+        }
+      ]
+    }
+  ],
+  "capabilities": [
+    "fan_out_v1",
+    "console_targeting_v1"
+  ]
+}

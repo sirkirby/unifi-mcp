@@ -51,6 +51,8 @@ class ToolForwarder:
 
     def __init__(self, server_infos: list[ServerInfo], *, batch_jobs: RelayBatchJobs | None = None) -> None:
         self._tool_to_url: dict[str, str] = {}
+        # server key -> (url, tools it serves): a call that names its server runs only there.
+        self._servers: dict[str, tuple[str, frozenset[str]]] = {}
         self._clients: dict[str, McpHttpClient] = {}
         self._lazy_load_tool_by_url: dict[str, str] = {}
         self._lazy_advertised_tools_by_url: dict[str, set[str]] = {}
@@ -59,6 +61,7 @@ class ToolForwarder:
         for info in server_infos:
             for tool in filter_relay_tools(info.tools):
                 self._tool_to_url[tool.name] = info.url
+            self._servers[info.server_key] = (info.url, frozenset(tool.name for tool in filter_relay_tools(info.tools)))
             if info.lazy_load_tool_name:
                 self._lazy_load_tool_by_url[info.url] = info.lazy_load_tool_name
                 self._lazy_advertised_tools_by_url[info.url] = {
@@ -72,11 +75,21 @@ class ToolForwarder:
                     protocol_version=info.protocol_version,
                 )
 
-    def get_server_url(self, tool_name: str) -> str | None:
-        """Return the server URL responsible for the given tool, or None if unknown."""
+    def get_server_url(self, tool_name: str, server: object = None) -> str | None:
+        """Return the server URL responsible for the given tool, or None if unknown.
+
+        With *server* (a key from registration) only that server is eligible,
+        and only when it serves the tool: a call the worker routed to one
+        console is never redirected to another server.
+        """
         if relay_call_rejection(tool_name, {}) is not None:
             return None
-        return self._tool_to_url.get(tool_name)
+        if server is None:
+            return self._tool_to_url.get(tool_name)
+        entry = self._servers.get(server) if isinstance(server, str) else None
+        if entry is None or tool_name not in entry[1]:
+            return None
+        return entry[0]
 
     async def open(self) -> None:
         """Open HTTP sessions for all managed clients."""
@@ -145,7 +158,7 @@ class ToolForwarder:
 
         raise RuntimeError(f"Failed to load lazy tool {tool_name} via {load_tool_name}: {result}")
 
-    async def forward(self, tool_name: str, arguments: dict) -> Any | None:
+    async def forward(self, tool_name: str, arguments: dict, *, server: object = None) -> Any | None:
         """Forward a tool call to the correct server.
 
         Args:
@@ -158,18 +171,18 @@ class ToolForwarder:
         Raises:
             Exception: Propagates any transport or protocol errors from the client.
         """
-        if self._call_rejection(tool_name, arguments) is not None:
+        url = self.get_server_url(tool_name, server)
+        if self._call_rejection(tool_name, arguments, url) is not None:
             return None
-        url = self.get_server_url(tool_name)
         if not url:
             logger.warning("[forwarder] Unknown tool: %s", tool_name)
             return None
         await self._ensure_lazy_tool_loaded(url, tool_name)
         result = await self._call(url, tool_name, arguments)
-        self._record_batch_jobs(tool_name, result)
+        self._record_batch_jobs(tool_name, result, url)
         return result
 
-    async def forward_with_error(self, tool_name: str, arguments: dict) -> Any | str:
+    async def forward_with_error(self, tool_name: str, arguments: dict, *, server: object = None) -> Any | str:
         """Forward a tool call, returning an error string on any failure.
 
         Unlike ``forward()``, this method never raises. Unknown tools and
@@ -178,26 +191,27 @@ class ToolForwarder:
         Args:
             tool_name: The tool to invoke.
             arguments: Tool arguments dict.
+            server: The registered key of the server that must run it, or None.
 
         Returns:
             The tool result on success, or an error string on failure.
         """
-        rejection = self._call_rejection(tool_name, arguments)
+        url = self.get_server_url(tool_name, server)
+        rejection = self._call_rejection(tool_name, arguments, url)
         if rejection is not None:
             return rejection
-        url = self.get_server_url(tool_name)
         if not url:
-            return f"Unknown tool: {tool_name}"
+            return f"Unknown tool: {tool_name}" if server is None else f"Unknown tool on that server: {tool_name}"
         try:
             await self._ensure_lazy_tool_loaded(url, tool_name)
             result = await self._call(url, tool_name, arguments)
-            self._record_batch_jobs(tool_name, result)
+            self._record_batch_jobs(tool_name, result, url)
             return result
         except Exception as e:
             logger.exception("[forwarder] Failed to forward %s to %s", tool_name, url)
             return str(e)
 
-    def _call_rejection(self, tool_name: str, arguments: dict) -> str | None:
+    def _call_rejection(self, tool_name: str, arguments: dict, url: str | None) -> str | None:
         rejection = relay_call_rejection(tool_name, arguments)
         if rejection is not None:
             return rejection
@@ -218,13 +232,12 @@ class ToolForwarder:
 
         # Jobs are recorded under the product's status tool; cancel shares that scope.
         status_name = f"{tool_name[: -len(suffix)]}_batch_status"
-        url = self.get_server_url(tool_name)
         known = self._relay_batch_jobs.get((url, status_name), {}) if url is not None else {}
         if any(not isinstance(job_id, str) or job_id not in known for job_id in job_ids):
             return _RELAY_JOB_TOOL_ERRORS[suffix]
         return None
 
-    def _record_batch_jobs(self, tool_name: str, result: Any) -> None:
+    def _record_batch_jobs(self, tool_name: str, result: Any, url: str | None) -> None:
         if not tool_name.endswith("_batch") or not isinstance(result, dict):
             return
         jobs = result.get("jobs")
@@ -232,7 +245,6 @@ class ToolForwarder:
             return
 
         status_name = f"{tool_name[: -len('_batch')]}_batch_status"
-        url = self.get_server_url(tool_name)
         if url is None:
             return
         known = self._relay_batch_jobs.setdefault((url, status_name), {})

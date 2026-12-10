@@ -251,8 +251,8 @@ async def test_client_reconnect_registers_latest_catalog(config, tools):
         )
 
     assert client._connect_and_register.await_count == 2
-    assert client._connect_and_register.await_args_list[0].args == (tools,)
-    assert client._connect_and_register.await_args_list[1].args == (updated_tools,)
+    assert client._connect_and_register.await_args_list[0].args == (tools, [])
+    assert client._connect_and_register.await_args_list[1].args == (updated_tools, [])
 
 
 async def test_client_stop(config):

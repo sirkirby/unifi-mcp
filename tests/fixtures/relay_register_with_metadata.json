@@ -20,10 +20,19 @@
         "readOnlyHint": true,
         "openWorldHint": false
       },
-      "server_origin": "unifi-network-mcp"
+      "server_origin": "unifi-network-mcp",
+      "permission_action": "read",
+      "risk": null
+    }
+  ],
+  "servers": [
+    {
+      "server": "unifi-network-mcp",
+      "consoles": null
     }
   ],
   "capabilities": [
-    "fan_out_v1"
+    "fan_out_v1",
+    "console_targeting_v1"
   ]
 }

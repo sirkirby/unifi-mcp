@@ -18,11 +18,11 @@ dependencies = [
     "multidict>=6.9.1",
     "aiohttp>=3.14.5",
     "python-dotenv>=1.2.2",
-    "unifi-mcp-shared>=0.6.18,<0.7",
-    # The relay imports no unifi_core module; unifi-mcp-shared does. Declare the
-    # floor so relay installs get controller credential redaction (Core 0.4.51).
-    # The shared operation gate it runs on requires Core 0.4.103.
-    "unifi-core>=0.4.103,<0.5",
+    # 0.6.56: servers publish their consoles and classification in the tool index.
+    "unifi-mcp-shared>=0.6.56,<0.7",
+    # The relay validates console handles, sites and identities with Core's
+    # targeting rules (unifi_core.targeting, Core 0.4.119).
+    "unifi-core>=0.4.119,<0.5",
 ]
 
 [project.scripts]

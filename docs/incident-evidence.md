@@ -662,7 +662,12 @@ Access). The worker counts selected locations × requested products, with Protec
 once per camera ID, and refuses a call over the limit before any read, naming
 the counts; select one `location_id`, or fewer products or cameras. A failed
 location still contributes its sources, so the limit keeps the view of every
-allowed call within budget.
+allowed call within budget. When the agent token reaches more than one
+console, the timeline never collects across locations implicitly: `location_id`
+is required, and a source whose server serves more than one console, or whose
+console the worker cannot route, is `unsupported` (call that server's evidence
+tool with `console` instead). See the worker's
+[console targeting](../apps/worker/README.md#console-targeting).
 
 The worker sends one evidence-tool call to each selected location through its
 relay and validates the
