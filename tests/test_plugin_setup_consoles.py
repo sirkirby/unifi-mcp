@@ -119,6 +119,30 @@ class TestOtherConsoles:
         assert registry.get("lake").identity.token == "mac:02:00:00:00:00:0b"
         assert extras[0].secret("UNIFI_PASSWORD", logging.getLogger("t")) == "hunter2"
 
+    def test_a_console_can_set_its_own_controller_type(self, setup, monkeypatch, tmp_path):
+        _add(
+            setup,
+            monkeypatch,
+            "lake",
+            {"UNIFI_HOST": "192.0.2.12", "UNIFI_PASSWORD": "x", "UNIFI_CONTROLLER_TYPE": " PROXY"},
+        )
+        assert 'UNIFI_CONTROLLER_TYPE="proxy"' in (tmp_path / "network.d" / "lake.env").read_text()
+        environ = {**OWN, "UNIFI_NETWORK_CONSOLES_DIR": str(tmp_path / "network.d")}
+        _, extras = load_console_registry(
+            "network", host="192.0.2.11", port=443, site=None, environ=environ, extra_keys={"UNIFI_CONTROLLER_TYPE"}
+        )
+        assert extras[0].values["UNIFI_CONTROLLER_TYPE"] == "proxy"
+
+    def test_an_unknown_controller_type_is_refused(self, setup, monkeypatch, tmp_path):
+        with pytest.raises(setup.SetupError, match="auto, proxy or direct"):
+            _add(
+                setup,
+                monkeypatch,
+                "lake",
+                {"UNIFI_HOST": "192.0.2.12", "UNIFI_PASSWORD": "x", "UNIFI_CONTROLLER_TYPE": "udm"},
+            )
+        assert not (tmp_path / "network.d" / "lake.env").exists()
+
     def test_own_console_must_be_named_first(self, setup, monkeypatch):
         with pytest.raises(setup.SetupError, match="own console first"):
             _add(setup, monkeypatch, "lake", {"UNIFI_HOST": "192.0.2.12", "UNIFI_PASSWORD": "x"}, own={})

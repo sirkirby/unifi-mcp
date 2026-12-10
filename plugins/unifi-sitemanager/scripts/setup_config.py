@@ -464,6 +464,7 @@ CONSOLE_SECRETS = ("UNIFI_PASSWORD", "UNIFI_API_KEY")
 # What a console file may hold; the server refuses any other key in one.
 CONSOLE_FILE_KEYS = frozenset(
     {"UNIFI_HOST", "UNIFI_PORT", "UNIFI_USERNAME", "UNIFI_VERIFY_SSL", "UNIFI_SSL_FINGERPRINT", "UNIFI_SITE"}
+    | {"UNIFI_CONTROLLER_TYPE"}
     | {base + suffix for base in CONSOLE_SECRETS for suffix in ("", "_FILE", "_COMMAND")}
 )
 IDENTITY_TOKEN = re.compile(r"(?:mac|controller):[0-9a-z:.-]{1,64}")
@@ -650,6 +651,12 @@ def console_main(args, root, name, product, own):
     host, port = settings.get("UNIFI_HOST", ""), settings.get("UNIFI_PORT", "") or "443"
     if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
         refuse("UNIFI_PORT must be a port number.")
+    if "UNIFI_CONTROLLER_TYPE" in settings:
+        # The server refuses to start on any other value; it reads them case-insensitively.
+        controller_type = settings["UNIFI_CONTROLLER_TYPE"].strip().lower()
+        if controller_type not in ("auto", "proxy", "direct"):
+            refuse("UNIFI_CONTROLLER_TYPE must be auto, proxy or direct.")
+        settings["UNIFI_CONTROLLER_TYPE"] = controller_type
     if args.dry_run:
         print("Validation passed; dry run made no changes and read no identity. Values are omitted.")
         return

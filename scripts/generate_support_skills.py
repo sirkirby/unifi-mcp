@@ -17,11 +17,13 @@ class Product:
     label: str
     tool: str
     setup_skill: str
+    # Whether the server can reach more than one console, so the bundle takes ``console``.
+    consoles: bool = False
 
 
 # Only products with a support-bundle tool belong here; Site Manager has none.
 PRODUCTS = (
-    Product("network", "Network", "unifi_get_support_bundle", "unifi-network-setup"),
+    Product("network", "Network", "unifi_get_support_bundle", "unifi-network-setup", consoles=True),
     Product("protect", "Protect", "protect_get_support_bundle", "unifi-protect-setup"),
     Product("access", "Access", "access_get_support_bundle", "unifi-access-setup"),
 )
@@ -35,6 +37,13 @@ def render(product: Product) -> str:
         "Do not request or call this probe in the current release. "
         "Do not claim UP-AirQuality sensor-shape coverage.\n"
         if product.slug == "protect"
+        else ""
+    )
+    consoles = (
+        "\nWhen the server reaches more than one console, pass the `console` the problem\n"
+        'concerns; each bundle covers only that console\'s connection. Use `console="*"`\n'
+        "only when the user wants every console checked, which returns one bundle per console.\n"
+        if product.consoles
         else ""
     )
     return f"""---
@@ -83,7 +92,7 @@ the included/excluded data classes before invoking the tool.
 Call `{product.tool}(probe="summary")` unless the user selected and confirmed another
 supported probe. Never route this tool through `*_execute`, `*_batch`, a relay, or a
 multi-location fan-out.
-
+{consoles}
 If the tool is missing, recommend updating the `{product.slug}` plugin or package and
 restarting the MCP client. If the server cannot start or register tools, use
 `${product.setup_skill}` for setup help and fall back to the bug form's manual version,
