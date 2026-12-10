@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-10 — unifi-network 1.23.2, unifi-innerspace 1.1.1, unifi-drive 1.3.1
+
+- Pins `unifi-network-mcp` [0.57.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.2), `unifi-innerspace-mcp` [0.3.1](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.1) and `unifi-drive-mcp` [0.4.1](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.1).
+
+
 ## 2026-12-10 — unifi-protect 1.11.0, unifi-access 1.7.0
 
 - Pins `unifi-protect-mcp` [0.18.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.0) and `unifi-access-mcp` [0.12.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.0).

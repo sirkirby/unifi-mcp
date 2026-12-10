@@ -6,7 +6,7 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-innerspace-mcp==0.3.0"
+        "unifi-innerspace-mcp==0.3.1"
       ],
       "env": {
         "UNIFI_SETTINGS_FILE": "~/.config/unifi-mcp/innerspace.env"
