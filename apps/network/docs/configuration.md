@@ -63,6 +63,21 @@ The server auto-detects whether your controller uses UniFi OS proxy paths (`/pro
 - `proxy` — UniFi OS controllers (Cloud Gateway, UDM-Pro, UniFi OS 4.x+)
 - `direct` — Standalone UniFi Network controllers
 
+## More Than One Console
+
+One server can reach several consoles. The console configured above stays as it is and gets a name; each further console is one file, `<name>.env`, in `~/.config/unifi-mcp/network.d/` (or the absolute path in `UNIFI_NETWORK_CONSOLES_DIR`). The plugin's setup (`--console-add`) writes these files and records each console's identity for you.
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_NETWORK_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
+| `UNIFI_NETWORK_CONSOLE_IDENTITY` | Identity recorded for that console; setup reads it |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` or `UNIFI_API_KEY` (or their `_FILE`/`_COMMAND` provider), `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`, `UNIFI_CONTROLLER_TYPE` and `UNIFI_CONSOLE_IDENTITY`. A console's `UNIFI_CONTROLLER_TYPE` applies to that console only; without one it uses the server-wide setting. A console with no `UNIFI_SITE` uses `default`. Policy and permission settings apply to every console and stay in the server's own settings, so a file that sets anything else stops the server. The directory must be owned by you and not writable by others.
+
+Without setup, read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login the server checks that the console still reports the identity recorded for it.
+
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. `unifi_get_support_bundle` takes `console` the same way, so `"*"` gives one bundle per console.
+
 ## Server Settings
 
 | Variable | Default | Description |

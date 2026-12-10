@@ -20,7 +20,7 @@ errors from unrecognized decorator kwargs like `permission_category`.
 
 import os
 from collections.abc import Callable
-from functools import lru_cache, wraps
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +52,7 @@ from unifi_network_mcp.bootstrap import UNIFI_TOOL_REGISTRATION_MODE, load_confi
 from unifi_network_mcp.support import NetworkSupportBundleAdapter
 
 _TOOLS_MANIFEST_PATH = Path(__file__).resolve().parent / "tools_manifest.json"
+from unifi_core.network.controller_type import VALID_CONTROLLER_TYPES
 from unifi_core.network.managers.acl_manager import AclManager
 from unifi_core.network.managers.client_group_manager import ClientGroupManager
 from unifi_core.network.managers.client_manager import ClientManager
@@ -194,7 +195,17 @@ _MANAGER_BUILDERS: dict[str, Callable[[Callable[[str], Any]], Any]] = {
     ),
     "traffic_route_manager": lambda m: TrafficRouteManager(m("connection_manager"), m("network_manager")),
     "event_manager": lambda m: EventManager(m("connection_manager"), config=_events_config()),
+    # The operation gate is the one of the console the call targets (see get_operation_gate).
+    "support_bundle_adapter": lambda m: NetworkSupportBundleAdapter(
+        m("connection_manager"),
+        integration_api_key_configured=m("auth").has_api_key,
+        operation_gate=get_operation_gate,
+    ),
 }
+
+# What a console file may set besides its connection and credentials: the
+# connection manager applies each to that console only.
+_CONSOLE_FILE_KEYS = frozenset({"UNIFI_CONTROLLER_TYPE"})
 
 
 def _primary(name: str) -> Any:
@@ -238,6 +249,7 @@ def get_connection_manager() -> ConnectionManager:
         auth=get_auth(),
         auth_failure_hint=credential_cut_hint("NETWORK"),
         console_identity=_own_console_identity(),
+        console_name=own_console_handle(),
     )
 
 
@@ -263,7 +275,15 @@ def get_console_registry() -> ConsoleRegistry | None:
     if not cfg.host:
         return None  # Setup mode: nothing to target yet.
     try:
-        registry, extras = load_console_registry("network", host=cfg.host, port=cfg.port, site=cfg.site, logger=logger)
+        registry, extras = load_console_registry(
+            "network",
+            host=cfg.host,
+            port=cfg.port,
+            site=cfg.site,
+            logger=logger,
+            default_site="default",
+            extra_keys=_CONSOLE_FILE_KEYS,
+        )
     except ConsoleSettingsError as error:
         logger.critical("[network] %s", error)
         raise SystemExit(2) from None
@@ -310,6 +330,14 @@ def _extra_connection_manager(console: ConsoleSettings) -> ConnectionManager:
             profile.console,
             where,
         )
+    controller_type = (console.get("UNIFI_CONTROLLER_TYPE") or "").lower() or None
+    if controller_type is not None and controller_type not in VALID_CONTROLLER_TYPES:
+        logger.critical(
+            "[network] Console %r (%s) has an invalid UNIFI_CONTROLLER_TYPE; use auto, proxy or direct.",
+            profile.console,
+            where,
+        )
+        raise SystemExit(2)
     api_key = console.secret("UNIFI_API_KEY", logger)
     return ConnectionManager(
         host=profile.host,
@@ -321,6 +349,8 @@ def _extra_connection_manager(console: ConsoleSettings) -> ConnectionManager:
         ssl_fingerprint=fingerprint,
         auth=UniFiAuth(api_key=api_key or None),
         console_identity=profile.identity,
+        controller_type=controller_type,
+        console_name=profile.console,
     )
 
 
@@ -549,18 +579,8 @@ def console_operation_gate(handle: str) -> OperationGate:
 
 @lru_cache
 def get_support_bundle_adapter() -> NetworkSupportBundleAdapter:
-    """Create the Network adapter over existing safe runtime singletons."""
-    return NetworkSupportBundleAdapter(
-        get_connection_manager(),
-        integration_api_key_configured=get_auth().has_api_key,
-        operation_gate=_own_console_operation_gate,
-    )
-
-
-def _own_console_operation_gate() -> OperationGate | None:
-    """The support bundle reports on the server's own console, whatever the call targets."""
-    handle = own_console_handle()
-    return get_operation_gate() if handle is None else console_operation_gate(handle)
+    """The server's own console's support-bundle adapter."""
+    return _MANAGER_BUILDERS["support_bundle_adapter"](_primary)
 
 
 @lru_cache
@@ -568,7 +588,8 @@ def get_support_bundle_service() -> SupportBundleService:
     """Create the process-wide Network support-bundle service."""
     cfg = get_config()
     return SupportBundleService(
-        adapter=get_support_bundle_adapter(),
+        # With several consoles, the adapter of the console each call targets.
+        adapter=console_routed_runtime("support_bundle_adapter"),
         registration_mode=UNIFI_TOOL_REGISTRATION_MODE,
         content_mode=resolve_mcp_content_mode("network", config=cfg),
         transports=configured_transports(cfg.server),
@@ -629,26 +650,12 @@ support_bundle_service = get_support_bundle_service()
 
 
 def get_support_bundle_handler() -> Callable[..., Any]:
-    """The support bundle tool's handler. With several consoles it reports on this server's own console and says so."""
-    generate = get_support_bundle_service().generate
-    handle = own_console_handle()
-    if handle is None:
-        return generate
+    """The support bundle tool's handler: it reports on the console the call targets.
 
-    @wraps(generate)
-    async def labelled(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        result = await generate(*args, **kwargs)
-        others = [h for h in console_handles() if h != handle]
-        return {
-            **result,
-            "console": handle,
-            "note": (
-                f"This bundle covers this server's own console, {handle}, only; "
-                f"it says nothing about {', '.join(others)}."
-            ),
-        }
-
-    return labelled
+    Register it with ``support_bundle_per_console=True``: with several consoles
+    the tool then takes ``console`` like any read.
+    """
+    return get_support_bundle_service().generate
 
 
 def should_redact_sensitive_fields() -> bool:

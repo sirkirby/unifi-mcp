@@ -25,12 +25,18 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 assert runtime.console_registry.mode == "multi"
 assert runtime.own_console_handle() == "home"
-assert runtime.console_handles() == ("home", "lake")
+assert runtime.console_handles() == ("home", "barn", "lake")
 home = runtime.for_console("home", "connection_manager")
 lake = runtime.for_console("lake", "connection_manager")
+barn = runtime.for_console("barn", "connection_manager")
 assert home is not lake
 assert (lake.host, lake.site, lake.console_identity.token) == ("192.0.2.12", "cabin", "mac:02:00:00:00:00:0b")
 assert home.console_identity.token == "mac:02:00:00:00:00:0a"
+# Each console names itself in logs, and keeps its own controller type.
+assert (home.console_name, lake.console_name, barn.console_name) == ("home", "lake", "barn")
+assert (home._controller_type, lake._controller_type, barn._controller_type) == (None, "proxy", None)
+# A console file that names no site runs on, and is labelled with, the default site.
+assert barn.site == "default" and runtime.console_registry.get("barn").default_site == "default"
 assert runtime.for_console("lake", "client_manager") is not runtime.for_console("home", "client_manager")
 
 async def _down(label):
@@ -39,7 +45,7 @@ async def _down(label):
     return ensure_connected
 
 async def main():
-    for cm, label in ((home, "HOME-DOWN"), (lake, "LAKE-DOWN")):
+    for cm, label in ((home, "HOME-DOWN"), (lake, "LAKE-DOWN"), (barn, "BARN-DOWN")):
         cm.ensure_connected = await _down(label)
         cm.not_connected_message = (lambda text: lambda: text)(label)
     tools = {t.name: t for t in await m.server.list_tools()}
@@ -61,20 +67,65 @@ async def main():
     with targeted(Target(console="lake")):
         lake_gate = runtime.get_operation_gate()
     assert home_gate is not lake_gate
-    bundle = await runtime.get_support_bundle_handler()("summary")
-    assert bundle["console"] == "home" and "lake" in bundle["note"], bundle
+    await _registered_by_main(_support_bundle_checks)
+
+
+async def _registered_by_main(checks):
+    # Run main_async as the server would, with checks in place of the transports and no controller I/O.
+    import unifi_mcp_shared.transport as transport
+
+    async def no_connect(**_):
+        return False
+
+    async def serve(**_):
+        await checks()
+
+    m.connect_controller_at_startup = no_connect
+    transport.run_transports = serve
+    await m.main_async()
+
+
+async def _support_bundle_checks():
+    tools = {t.name: t for t in await m.server.list_tools()}
+    assert "console" in tools["unifi_get_support_bundle"].input_schema["required"]
+    try:
+        await m.server.call_tool("unifi_get_support_bundle", {"probe": "summary"})
+    except ToolError as error:
+        assert "console" in str(error), error
+    else:
+        raise AssertionError("a support bundle without a console ran")
+    lake._unifi_os_override = True  # As a login with the console's own type, proxy, leaves it.
+    one = normalize_call_tool_result(
+        await m.server.call_tool("unifi_get_support_bundle", {"probe": "summary", "console": "lake"})
+    )
+    assert one["target"] == {"console": "lake", "site": "cabin"}, one
+    assert one["data"]["connection"]["capabilities"]["controller_type"] == "proxy", one
+    every = normalize_call_tool_result(
+        await m.server.call_tool("unifi_get_support_bundle", {"probe": "summary", "console": "*"})
+    )
+    by_console = {r["console"]: r for r in every["data"]["results"]}
+    assert sorted(by_console) == ["barn", "home", "lake"], every
+    assert by_console["barn"]["site"] == "default", every
+    assert by_console["lake"]["data"]["connection"]["capabilities"]["controller_type"] == "proxy"
+    assert by_console["home"]["data"]["connection"]["capabilities"]["controller_type"] == "unknown"
+
+
 
 asyncio.run(main())
 print("multi-console-probe-ok")
 """
 
 
-def _run(tmp_path, lake_body: str):
+_BARN = "UNIFI_HOST=192.0.2.13\nUNIFI_PASSWORD=SENTINEL-barn-password\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0c\n"
+
+
+def _run(tmp_path, lake_body: str, **others: str):
     consoles = tmp_path / "network.d"
     consoles.mkdir()
-    lake = consoles / "lake.env"
-    lake.write_text(lake_body, encoding="utf-8")
-    lake.chmod(0o600)
+    for handle, body in {"lake": lake_body, **others}.items():
+        path = consoles / f"{handle}.env"
+        path.write_text(body, encoding="utf-8")
+        path.chmod(0o600)
     probe = tmp_path / "probe.py"
     probe.write_text(_PROBE, encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith("UNIFI_") and k != "CONFIG_PATH"}
@@ -97,7 +148,8 @@ def test_every_call_names_a_console_and_reaches_only_that_console(tmp_path):
     result = _run(
         tmp_path,
         "UNIFI_HOST=192.0.2.12\nUNIFI_USERNAME=lake-user\nUNIFI_PASSWORD=SENTINEL-lake-password\n"
-        "UNIFI_SITE=cabin\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\n",
+        "UNIFI_SITE=cabin\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\nUNIFI_CONTROLLER_TYPE=PROXY\n",
+        barn=_BARN,
     )
     assert result.returncode == 0, result.stderr
     assert "multi-console-probe-ok" in result.stdout
@@ -108,4 +160,15 @@ def test_an_unusable_console_file_refuses_startup(tmp_path):
     result = _run(tmp_path, "UNIFI_HOST=192.0.2.12\nUNIFI_PASSWORD=SENTINEL-lake-password\n")
     assert result.returncode == 2
     assert "UNIFI_CONSOLE_IDENTITY" in result.stderr
+    assert "SENTINEL" not in result.stderr
+
+
+def test_an_unknown_controller_type_refuses_startup(tmp_path):
+    result = _run(
+        tmp_path,
+        "UNIFI_HOST=192.0.2.12\nUNIFI_PASSWORD=SENTINEL-lake-password\n"
+        "UNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\nUNIFI_CONTROLLER_TYPE=udmpro\n",
+    )
+    assert result.returncode == 2
+    assert "UNIFI_CONTROLLER_TYPE" in result.stderr and "'lake'" in result.stderr
     assert "SENTINEL" not in result.stderr

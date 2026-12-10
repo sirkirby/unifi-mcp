@@ -204,6 +204,7 @@ async def main_async():
             config=config,
             logger=logger,
             support_bundle_handler=get_support_bundle_handler(),
+            support_bundle_per_console=True,
             include_meta_tools=parse_config_bool(config.server.get("meta_tools_enabled", True), default=True),
             lazy_direct_tools=LAZY_DIRECT_TOOLS,
         )
