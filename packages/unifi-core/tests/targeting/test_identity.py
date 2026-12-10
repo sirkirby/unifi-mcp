@@ -244,3 +244,35 @@ class TestVerifyConsoleIdentity:
     async def test_profile_without_identity_is_not_probed(self):
         # Port 1 would fail to connect; nothing is sent at all.
         await verify_console_identity(ConsoleProfile(console="home", host="127.0.0.1", port=1))
+
+
+class TestCommandLine:
+    """Setup records an identity by running this module; the output is the token alone."""
+
+    def test_prints_the_token(self, capsys, monkeypatch):
+        from unifi_core.targeting import identity as module
+
+        async def fake(host, port, **kwargs):
+            assert (host, port, kwargs["verify_ssl"], kwargs["ssl_fingerprint"]) == ("console.lan", 8443, True, None)
+            return module.ConsoleIdentity(kind="mac", value="02:00:00:00:00:01")
+
+        monkeypatch.setattr(module, "read_console_identity", fake)
+        assert module.main(["--host", "console.lan", "--port", "8443", "--verify-ssl"]) == 0
+        assert capsys.readouterr().out == "mac:02:00:00:00:00:01\n"
+
+    def test_failure_names_no_address(self, capsys, monkeypatch):
+        from unifi_core.targeting import identity as module
+
+        async def fake(host, port, **kwargs):
+            raise module.ConsoleIdentityUnavailable("The console did not answer in time to read its identity.")
+
+        monkeypatch.setattr(module, "read_console_identity", fake)
+        assert module.main(["--host", "198.51.100.7"]) == 1
+        captured = capsys.readouterr()
+        assert captured.out == "" and "198.51.100.7" not in captured.err
+
+    def test_invalid_host_exits_2(self, capsys):
+        from unifi_core.targeting import identity as module
+
+        assert module.main(["--host", "https://x/"]) == 2
+        assert "https://x/" not in capsys.readouterr().err
