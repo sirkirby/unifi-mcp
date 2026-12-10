@@ -21,9 +21,17 @@ from unifi_innerspace_mcp.categories import (
     setup_lazy_loading,
 )
 from unifi_innerspace_mcp.jobs import get_job_status, start_async_tool
-from unifi_innerspace_mcp.runtime import config, connection_manager, get_operation_gate, server
+from unifi_innerspace_mcp.runtime import (
+    config,
+    connection_manager,
+    console_handles,
+    for_console,
+    get_operation_gate,
+    server,
+)
 from unifi_innerspace_mcp.tool_index import register_tool, tool_index_handler
 from unifi_innerspace_mcp.utils.diagnostics import diagnostics_enabled, wrap_tool
+from unifi_mcp_shared.console_targeting import multi_console
 from unifi_mcp_shared.permissioned_tool import setup_permissioned_tool
 
 # --- Permission system setup (module-level, before any tool imports) ---
@@ -43,24 +51,35 @@ setup_permissioned_tool(
 )
 
 
-async def connect_at_startup() -> bool:
-    """Connect to the console in the background while the server answers MCP requests.
+def _console_label(handle: str | None) -> str:
+    """How logs name a console: its handle with several, never its address."""
+    return f"console {handle!r}" if handle else "the UniFi OS console"
+
+
+def _connection(handle: str | None):
+    """One console's connection manager; with one console, this module's ``connection_manager``."""
+    return connection_manager if handle is None else for_console(handle, "connection_manager")
+
+
+async def connect_at_startup(cm, handle: str | None = None) -> bool:
+    """Connect to one console in the background while the server answers MCP requests.
 
     Manager operations wait for this connection within a bound.
     """
-    logger.info("Connecting to the UniFi OS console in the background...")
+    where = _console_label(handle)
+    logger.info("Connecting to %s in the background...", where)
     try:
-        connected = await connection_manager.initialize()
+        connected = await cm.initialize()
     except Exception as exc:
         # Nothing awaits this task's result; a failure must still be reported.
-        logger.error("Unexpected error while connecting at startup: %s", type(exc).__name__)
+        logger.error("Unexpected error while connecting to %s at startup: %s", where, type(exc).__name__)
         connected = False
     if not connected:
         logger.error(
-            "Failed to connect to the UniFi OS console. Tools report the connection error and try to reconnect on later calls."
+            "Failed to connect to %s. Tools report the connection error and try to reconnect on later calls.", where
         )
         return False
-    logger.info("Global InnerSpace connection initialized successfully.")
+    logger.info("InnerSpace connection to %s initialized successfully.", where)
     return True
 
 
@@ -103,11 +122,17 @@ async def main_async():
         )
         return
 
-    startup_connect = None
+    startup_connects: list[asyncio.Task] = []
     try:
         # Answer initialize before reaching the console: clients enforce a
-        # short startup timeout.
-        startup_connect = asyncio.create_task(connect_at_startup(), name="innerspace-startup-connect")
+        # short startup timeout. One connection per console.
+        for handle in console_handles():
+            startup_connects.append(
+                asyncio.create_task(
+                    connect_at_startup(_connection(handle), handle),
+                    name=f"innerspace-startup-{handle or 'connect'}",
+                )
+            )
 
         # ---- Register tools ----
         await register_tools_for_mode(
@@ -129,7 +154,10 @@ async def main_async():
         )
 
         # ---- Register MCP resources ----
-        if await plan_image_resource_enabled():
+        if multi_console():
+            # A resource URI names no console, so with several there is no telling which one to read.
+            logger.info("Plan image resources not registered: more than one console is configured.")
+        elif await plan_image_resource_enabled():
             from unifi_innerspace_mcp.resources.plan_image import register_plan_image_resource
 
             register_plan_image_resource()
@@ -154,15 +182,25 @@ async def main_async():
             else None,
         )
     finally:
-        if startup_connect is not None and not startup_connect.done():
-            startup_connect.cancel()
-            with suppress(asyncio.CancelledError):
-                await startup_connect
-        try:
-            await connection_manager.close()
-        except Exception as exc:
-            # Logged by class only, and never in place of the error that ended the server.
-            logger.error("Failed to close the console connection: %s", type(exc).__name__)
+        for task in startup_connects:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+        # Every console is closed even when another's close fails or the
+        # shutdown is cancelled; a cancellation is re-raised once all ran.
+        cancelled: asyncio.CancelledError | None = None
+        for handle in console_handles():
+            try:
+                await _connection(handle).close()
+            except asyncio.CancelledError as error:
+                cancelled = cancelled or error
+            except Exception as exc:
+                # Logged by class only, and never in place of the error that ended the server.
+                where = f" of console {handle!r}" if handle else ""
+                logger.error("Failed to close the console connection%s: %s", where, type(exc).__name__)
+        if cancelled is not None:
+            raise cancelled
 
 
 def main():

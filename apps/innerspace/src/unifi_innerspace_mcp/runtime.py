@@ -9,6 +9,7 @@ substitute fakes by monkey-patching them.
 """
 
 import os
+from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -29,11 +30,19 @@ from unifi_core.innerspace.managers.wall_type_manager import InnerSpaceWallTypeM
 from unifi_core.innerspace.models import writes as write_models
 from unifi_core.operation_gate import GateKey, GateSettings, OperationGate, gate_registry
 from unifi_core.redaction import redact_sensitive_fields
+from unifi_core.targeting import ConsoleIdentity, ConsoleRegistry
 from unifi_core.tls import ssl_setting
 from unifi_core.write_verification import WriteVerificationResult, format_tool_payload
 from unifi_innerspace_mcp.bootstrap import load_config, logger
 from unifi_innerspace_mcp.tool_index import TOOL_REGISTRY
 from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
+from unifi_mcp_shared.console_settings import ConsoleSettings, ConsoleSettingsError, load_console_registry
+from unifi_mcp_shared.console_targeting import (
+    ConsoleTargetMissing,
+    console_routed,
+    current_target,
+    set_console_registry,
+)
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, configure_mcp_server_metadata
 from unifi_mcp_shared.response_policy import resolve_mcp_content_mode, should_redact_response_sensitive_fields
 from unifi_mcp_shared.server import UniFiMCPServer, resolve_allowed_hosts
@@ -138,31 +147,227 @@ def get_connection_manager() -> InnerSpaceConnectionManager:
             ssl_fingerprint=fingerprint,
             tls_env_prefix="INNERSPACE",
             auth_failure_hint=credential_cut_hint("INNERSPACE"),
+            console_identity=_own_console_identity(),
+            console_name=own_console_handle(),
         )
     except ValueError:
         # The manager's text is fixed and carries nothing from the settings.
-        logger.critical("UNIFI_INNERSPACE_HOST and UNIFI_INNERSPACE_PORT must name a valid console address.")
+        logger.critical(_INVALID_ADDRESS)
         raise SystemExit(2) from None
+
+
+_INVALID_ADDRESS = "UNIFI_INNERSPACE_HOST and UNIFI_INNERSPACE_PORT must name a valid console address."
+
+# How each manager is built from the others of the same console. ``m(name)``
+# returns that console's ``connection_manager`` or another manager, so the
+# server's own console and every extra console share one wiring.
+_MANAGER_BUILDERS: dict[str, Callable[[Callable[[str], Any]], Any]] = {
+    "project_manager": lambda m: InnerSpaceProjectManager(m("connection_manager")),
+    "floor_plan_manager": lambda m: InnerSpaceFloorPlanManager(m("connection_manager")),
+    "inventory_manager": lambda m: InnerSpaceInventoryManager(m("connection_manager")),
+    "system_manager": lambda m: InnerSpaceSystemManager(m("connection_manager")),
+    "wall_manager": lambda m: InnerSpaceWallManager(m("connection_manager")),
+    "wall_type_manager": lambda m: InnerSpaceWallTypeManager(m("connection_manager")),
+    "attenuation_manager": lambda m: InnerSpaceAttenuationManager(m("connection_manager")),
+    "project_settings_manager": lambda m: InnerSpaceProjectSettingsManager(m("connection_manager")),
+}
+
+
+def _primary(name: str) -> Any:
+    """The server's own console's ``name``, through its ``get_*`` factory (patchable in tests)."""
+    return globals()[f"get_{name}"]()
 
 
 @lru_cache
 def get_project_manager() -> InnerSpaceProjectManager:
-    return InnerSpaceProjectManager(get_connection_manager())
+    return _MANAGER_BUILDERS["project_manager"](_primary)
 
 
 @lru_cache
 def get_floor_plan_manager() -> InnerSpaceFloorPlanManager:
-    return InnerSpaceFloorPlanManager(get_connection_manager())
+    return _MANAGER_BUILDERS["floor_plan_manager"](_primary)
 
 
 @lru_cache
 def get_inventory_manager() -> InnerSpaceInventoryManager:
-    return InnerSpaceInventoryManager(get_connection_manager())
+    return _MANAGER_BUILDERS["inventory_manager"](_primary)
 
 
 @lru_cache
 def get_system_manager() -> InnerSpaceSystemManager:
-    return InnerSpaceSystemManager(get_connection_manager())
+    return _MANAGER_BUILDERS["system_manager"](_primary)
+
+
+@lru_cache
+def get_wall_manager() -> InnerSpaceWallManager:
+    return _MANAGER_BUILDERS["wall_manager"](_primary)
+
+
+@lru_cache
+def get_wall_type_manager() -> InnerSpaceWallTypeManager:
+    return _MANAGER_BUILDERS["wall_type_manager"](_primary)
+
+
+@lru_cache
+def get_attenuation_manager() -> InnerSpaceAttenuationManager:
+    return _MANAGER_BUILDERS["attenuation_manager"](_primary)
+
+
+@lru_cache
+def get_project_settings_manager() -> InnerSpaceProjectSettingsManager:
+    return _MANAGER_BUILDERS["project_settings_manager"](_primary)
+
+
+# ---------------------------------------------------------------------------
+# Consoles
+# ---------------------------------------------------------------------------
+
+# Extra consoles by handle, filled by get_console_registry.
+_EXTRA_CONSOLES: dict[str, ConsoleSettings] = {}
+_EXTRA_GRAPHS: dict[str, Callable[[str], Any]] = {}
+
+# Console-file keys InnerSpace has no use for: it logs in with a session only and
+# has no sites. A file that sets one is refused rather than half-applied.
+_UNUSED_CONSOLE_KEYS = frozenset({"UNIFI_SITE", *(f"UNIFI_API_KEY{suffix}" for suffix in ("", "_FILE", "_COMMAND"))})
+
+
+@lru_cache
+def get_console_registry() -> ConsoleRegistry | None:
+    """Every console this server reaches, or ``None`` for the one console it has always had.
+
+    Extra consoles come from ``innerspace.d/<console>.env`` files (see
+    :mod:`unifi_mcp_shared.console_settings`). A console file that cannot be
+    used refuses startup. Registers the result with the shared targeting layer,
+    which then requires a ``console`` on every tool call.
+    """
+    cfg = get_config().unifi
+    host = str(cfg.host or "").strip()
+    if not host:
+        return None  # Setup mode: nothing to target yet.
+    try:
+        port = _port(cfg)
+    except ValueError:
+        logger.critical(_INVALID_ADDRESS)
+        raise SystemExit(2) from None
+    try:
+        registry, extras = load_console_registry("innerspace", host=host, port=port, site=None, logger=logger)
+    except ConsoleSettingsError as error:
+        logger.critical("[innerspace] %s", error)
+        raise SystemExit(2) from None
+    for console in extras:
+        unused = sorted(key for key in console.values if key in _UNUSED_CONSOLE_KEYS)
+        if unused:
+            logger.critical(
+                "[innerspace] Console %r (%s) sets %s, which InnerSpace does not use: it logs in with a username "
+                "and password and has no sites. Remove it from the file.",
+                console.profile.console,
+                console.path.name,
+                ", ".join(unused),
+            )
+            raise SystemExit(2)
+    _EXTRA_CONSOLES.clear()
+    _EXTRA_CONSOLES.update({console.profile.console: console for console in extras})
+    set_console_registry(registry)
+    if registry is not None:
+        logger.info("[innerspace] Serving %d consoles: %s", len(registry.handles()), ", ".join(registry.handles()))
+    return registry
+
+
+def _own_console_identity() -> ConsoleIdentity | None:
+    """The identity recorded for the server's own console, checked before every login once consoles are named."""
+    registry = get_console_registry()
+    if registry is None:
+        return None
+    return registry.get(own_console_handle()).identity
+
+
+def own_console_handle() -> str | None:
+    """The handle of the console from the server's own settings; ``None`` with one console."""
+    registry = get_console_registry()
+    if registry is None:
+        return None
+    extras = set(_EXTRA_CONSOLES)
+    return next(handle for handle in registry.handles() if handle not in extras)
+
+
+def _extra_connection_manager(console: ConsoleSettings) -> InnerSpaceConnectionManager:
+    profile = console.profile
+    where = console.path.name
+    verify_ssl = parse_verify_ssl(
+        console.get("UNIFI_VERIFY_SSL") or "false", key_name=f"UNIFI_VERIFY_SSL in {where}", logger=logger
+    )
+    fingerprint = console.get("UNIFI_SSL_FINGERPRINT")
+    try:
+        ssl_setting(verify_ssl, fingerprint)
+    except ValueError:
+        logger.critical("[innerspace] Console %r (%s) has an invalid UNIFI_SSL_FINGERPRINT.", profile.console, where)
+        raise SystemExit(2) from None
+    if not verify_ssl and not fingerprint:
+        logger.warning(
+            "[innerspace] Console %r does not check its certificate; set UNIFI_SSL_FINGERPRINT in %s to pin it.",
+            profile.console,
+            where,
+        )
+    try:
+        password = console.secret("UNIFI_PASSWORD", logger) or ""
+    except ConsoleSettingsError as error:
+        # Read first: its text names the password setting at fault, never a value.
+        logger.critical("[innerspace] %s", error)
+        raise SystemExit(2) from None
+    try:
+        return InnerSpaceConnectionManager(
+            host=profile.host,
+            username=console.get("UNIFI_USERNAME") or "",
+            password=password,
+            port=profile.port,
+            verify_ssl=verify_ssl,
+            ssl_fingerprint=fingerprint,
+            console_identity=profile.identity,
+            console_name=profile.console,
+        )
+    except ValueError:
+        logger.critical("[innerspace] Console %r (%s) has an invalid UNIFI_HOST or UNIFI_PORT.", profile.console, where)
+        raise SystemExit(2) from None
+
+
+def _console_graph(handle: str) -> Callable[[str], Any]:
+    """``m(name)`` for *handle*: that console's connection and managers, each built once."""
+    if handle == own_console_handle():
+        return _primary
+    graph = _EXTRA_GRAPHS.get(handle)
+    if graph is not None:
+        return graph
+    built: dict[str, Any] = {"connection_manager": _extra_connection_manager(_EXTRA_CONSOLES[handle])}
+
+    def lookup(name: str) -> Any:
+        if name not in built:
+            built[name] = _MANAGER_BUILDERS[name](lookup)
+        return built[name]
+
+    _EXTRA_GRAPHS[handle] = lookup
+    return lookup
+
+
+def console_routed_runtime(name: str) -> Any:
+    """``name`` (``connection_manager``, ``project_manager``, ...) for whichever console the call targets.
+
+    With one console this is the plain singleton, exactly as before.
+    """
+    registry = get_console_registry()
+    if registry is None:
+        return _primary(name)
+    return console_routed(registry, lambda profile: _console_graph(profile.console)(name), label=name)
+
+
+def console_handles() -> tuple[str | None, ...]:
+    """Every console to connect at startup and close at shutdown; ``(None,)`` with one console."""
+    registry = get_console_registry()
+    return (None,) if registry is None else tuple(registry.handles())
+
+
+def for_console(handle: str | None, name: str) -> Any:
+    """``name`` for one console by handle, for startup and shutdown work; ``None`` is the only console."""
+    return _primary(name) if handle is None else _console_graph(handle)(name)
 
 
 @lru_cache
@@ -172,35 +377,32 @@ def get_gate_settings() -> GateSettings:
 
 
 def get_operation_gate() -> OperationGate | None:
-    """This server's console operation gate; ``None`` while no host is configured (setup mode).
+    """The operation gate of the console this call targets; ``None`` while no host is configured (setup mode).
 
-    Keyed by the configured host and port plus the product, so it outlives any
-    connection manager and is shared by every tool call in this process.
+    With one console it is keyed by the configured host and port plus the
+    product, as always. With several, each console's gate is keyed by its
+    recorded identity, so two names or addresses for one console share a gate
+    and two consoles never do. Outlives any connection manager.
     """
-    cm = get_connection_manager()
-    if not cm.host:
-        return None
-    return gate_registry().get(GateKey.for_host(cm.host, cm.port, "innerspace"), get_gate_settings())
+    registry = get_console_registry()
+    if registry is None:
+        cm = get_connection_manager()
+        if not cm.host:
+            return None
+        return gate_registry().get(GateKey.for_host(cm.host, cm.port, "innerspace"), get_gate_settings())
+    target = current_target()
+    if target is None:
+        raise ConsoleTargetMissing("the operation gate was requested outside a call that names its console")
+    return console_operation_gate(target.console)
 
 
-@lru_cache
-def get_wall_manager() -> InnerSpaceWallManager:
-    return InnerSpaceWallManager(get_connection_manager())
-
-
-@lru_cache
-def get_wall_type_manager() -> InnerSpaceWallTypeManager:
-    return InnerSpaceWallTypeManager(get_connection_manager())
-
-
-@lru_cache
-def get_attenuation_manager() -> InnerSpaceAttenuationManager:
-    return InnerSpaceAttenuationManager(get_connection_manager())
-
-
-@lru_cache
-def get_project_settings_manager() -> InnerSpaceProjectSettingsManager:
-    return InnerSpaceProjectSettingsManager(get_connection_manager())
+def console_operation_gate(handle: str) -> OperationGate:
+    """The operation gate of one named console (multi-console only)."""
+    registry = get_console_registry()
+    profile = registry.get(handle) if registry is not None else None
+    if profile is None or profile.identity is None:
+        raise ConsoleTargetMissing(f"no console {handle!r} with a recorded identity")
+    return gate_registry().get(GateKey.for_console(profile.identity, "innerspace"), get_gate_settings())
 
 
 @lru_cache
@@ -210,19 +412,24 @@ def get_tool_registry() -> dict[str, Any]:
 
 
 config = get_config()
+console_registry = get_console_registry()
 server = get_server()
-connection_manager = get_connection_manager()
-project_manager = get_project_manager()
-floor_plan_manager = get_floor_plan_manager()
-inventory_manager = get_inventory_manager()
-system_manager = get_system_manager()
-wall_manager = get_wall_manager()
-wall_type_manager = get_wall_type_manager()
-attenuation_manager = get_attenuation_manager()
-project_settings_manager = get_project_settings_manager()
+connection_manager = console_routed_runtime("connection_manager")
+project_manager = console_routed_runtime("project_manager")
+floor_plan_manager = console_routed_runtime("floor_plan_manager")
+inventory_manager = console_routed_runtime("inventory_manager")
+system_manager = console_routed_runtime("system_manager")
+wall_manager = console_routed_runtime("wall_manager")
+wall_type_manager = console_routed_runtime("wall_type_manager")
+attenuation_manager = console_routed_runtime("attenuation_manager")
+project_settings_manager = console_routed_runtime("project_settings_manager")
 tool_registry = get_tool_registry()
 # Read now, so a bad gate setting refuses startup instead of the first tool call.
 gate_settings = get_gate_settings()
+# Every console's connection is built now, so a console file whose credentials
+# cannot be resolved refuses startup instead of the first call that names it.
+for _handle in console_handles():
+    for_console(_handle, "connection_manager")
 
 
 def should_redact_sensitive_fields() -> bool:

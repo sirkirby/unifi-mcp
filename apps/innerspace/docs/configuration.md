@@ -21,6 +21,21 @@ The account must be able to open the InnerSpace application on the console, for 
 
 Without a host the server starts in setup mode: it answers the client, offers only `innerspace_setup_status`, explains what to set, and makes no request. With a host that cannot be reached at startup the server still serves; each call returns fixed text until the console answers, and the first call after it does logs in once.
 
+## More than one console
+
+One server can reach InnerSpace on several consoles. The console configured above stays as it is and gets a name; each further console is one file, `<name>.env`, in `~/.config/unifi-mcp/innerspace.d/` (or the absolute path in `UNIFI_INNERSPACE_CONSOLES_DIR`).
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_INNERSPACE_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
+| `UNIFI_INNERSPACE_CONSOLE_IDENTITY` | Identity recorded for that console |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` (or its `_FILE`/`_COMMAND` provider), `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. InnerSpace has no sites and no API key, so a file that sets `UNIFI_SITE` or `UNIFI_API_KEY` stops the server, as does any other setting: policy and permission settings apply to every console and stay in the server's own settings. The directory must be owned by you and not writable by others.
+
+Read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login and re-login the server checks that the console still reports the identity recorded for it, and sends no credentials if it does not. Each console has its own session, reconnect pause and operation gate, and each is connected in the background at startup.
+
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. The plan image resources are not served, because a resource URI names no console, and `innerspace_get_plan_asset` returns no `resource_uri`.
+
 ## Settings
 
 | Variable | Default | Purpose |
