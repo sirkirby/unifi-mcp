@@ -11,6 +11,12 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-10 — unifi-network 1.21.0, unifi-protect 1.10.5, unifi-access 1.6.4, unifi-sitemanager 1.1.7, unifi-innerspace 1.0.5, unifi-drive 1.2.4
+
+- Network: setup can now add more consoles to one server. Name this console first (setup records its identity), then add each other console with `--console-add <name>`; `--console-list` and `--console-remove <name>` manage them. Each console's file holds only its connection settings, credentials and recorded identity. Once a second console exists, every tool call names its console and every change previews first. Nothing changes until you add one.
+- Network: a new session warns when other consoles are set up but this one has no name or recorded identity yet.
+- All plugins: setup shares the updated script. It refuses to name a console for servers that only reach one, and nothing else changes for them.
+
 ## 2026-12-10 — unifi-network 1.20.0
 
 - Pins `unifi-network-mcp` [0.56.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.56.0).
