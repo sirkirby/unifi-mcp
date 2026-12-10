@@ -245,11 +245,11 @@ class CameraManager:
             dt = dt.replace(tzinfo=timezone.utc)
         try:
             snapshot = await camera.get_snapshot(width=width, height=height, dt=dt)
-        except NotAuthorized as exc:
+        except NotAuthorized:
             raise UniFiPermissionError(
                 f"Reading a historical snapshot from camera {camera_id} requires the media-read "
                 "(READ_MEDIA) permission on that camera; the Protect account lacks it."
-            ) from exc
+            ) from None
         if snapshot is None:
             raise RuntimeError(
                 f"Failed to get historical snapshot from camera {camera_id} at {dt.isoformat()}: "
@@ -269,15 +269,15 @@ class CameraManager:
         remediation = protect_api_key_remediation(getattr(self._cm, "tls_env_prefix", None))
         try:
             snapshot = await camera.get_public_api_snapshot(high_quality=high_quality)
-        except NotAuthorized as exc:
+        except NotAuthorized:
             raise UniFiPermissionError(
                 f"The Protect public API refused the snapshot request for camera {camera_id} "
                 f"(NotAuthorized). {remediation}"
-            ) from exc
+            ) from None
         except Exception as exc:
             raise UniFiOperationError(
                 f"Public API snapshot for camera {camera_id} failed ({type(exc).__name__})."
-            ) from exc
+            ) from None
         if snapshot:
             return snapshot
         if high_quality and not getattr(camera.feature_flags, "support_full_hd_snapshot", False):

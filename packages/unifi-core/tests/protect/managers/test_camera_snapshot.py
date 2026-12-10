@@ -1,5 +1,6 @@
 """CameraManager.get_snapshot: live, public API (opt-in) and recorded frames."""
 
+import traceback
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
@@ -28,6 +29,15 @@ def _manager(camera: MagicMock, *, api_key: str | None) -> CameraManager:
     cm._client.bootstrap.cameras = {"cam-1": camera}
     cm._initialized = True
     return CameraManager(cm)
+
+
+def _assert_chain_hidden(exc: BaseException, *secrets: str) -> None:
+    """The SDK exception must not ride along in the chain, where tracebacks and exc_info logs would print it."""
+    assert exc.__cause__ is None
+    assert exc.__suppress_context__ is True
+    formatted = "".join(traceback.format_exception(exc))
+    for secret in secrets:
+        assert secret not in formatted
 
 
 @pytest.mark.asyncio
@@ -86,6 +96,7 @@ async def test_public_exception_raises_naming_only_its_class_without_falling_bac
     assert "cam-1" in message
     assert "secret-detail" not in message
     assert "192.0.2.1" not in message
+    _assert_chain_hidden(excinfo.value, "secret-detail", "192.0.2.1")
     camera.get_snapshot.assert_not_awaited()
 
 
@@ -99,6 +110,7 @@ async def test_public_not_authorized_raises_permission_error_pointing_at_the_key
     assert "NotAuthorized" in message
     assert "UNIFI_PROTECT_API_KEY" in message
     assert "Cannot get public API snapshot" not in message
+    _assert_chain_hidden(excinfo.value, "Cannot get public API snapshot")
     camera.get_snapshot.assert_not_awaited()
 
 
@@ -173,6 +185,7 @@ async def test_dt_not_authorized_raises_permission_error():
     with pytest.raises(UniFiPermissionError, match="READ_MEDIA") as excinfo:
         await _manager(camera, api_key=None).get_snapshot("cam-1", dt=WHEN)
     assert "Do not have permission" not in str(excinfo.value)
+    _assert_chain_hidden(excinfo.value, "Do not have permission")
 
 
 @pytest.mark.asyncio
