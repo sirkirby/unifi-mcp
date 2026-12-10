@@ -4,7 +4,7 @@
 // part of where and by whom it runs.
 
 import { describe, expect, it } from "vitest";
-import { canonicalJson, isWorkerPreviewToken, previewDigest } from "../src/preview";
+import { canonicalJson, isWorkerPreviewToken, openServerToken, previewDigest, sealServerToken } from "../src/preview";
 
 const home = { locationId: "loc-a", server: "unifi-network-mcp", console: "home" };
 
@@ -31,6 +31,29 @@ describe("previewDigest", () => {
   ])("changes with %s", async (_label, args) => {
     const base = await previewDigest("t", { a: 1 }, home, "static");
     expect(await previewDigest(...(args as Parameters<typeof previewDigest>))).not.toBe(base);
+  });
+
+  it("hashes a top-level __proto__ argument like any other", async () => {
+    // JSON.parse makes "__proto__" an own key, as a caller's arguments arrive.
+    const withProto = JSON.parse('{"a": 1, "__proto__": {"b": 2}}');
+    const otherProto = JSON.parse('{"a": 1, "__proto__": {"b": 3}}');
+
+    const base = await previewDigest("t", { a: 1 }, home, "static");
+    const first = await previewDigest("t", withProto, home, "static");
+
+    expect(first).not.toBe(base);
+    expect(await previewDigest("t", otherProto, home, "static")).not.toBe(first);
+  });
+});
+
+describe("sealServerToken", () => {
+  it("opens only with the worker token it was sealed under", async () => {
+    const sealed = await sealServerToken("wpt_one", "server-secret");
+
+    expect(sealed).not.toContain("server-secret");
+    expect(await openServerToken("wpt_one", sealed)).toBe("server-secret");
+    expect(await openServerToken("wpt_two", sealed)).toBeNull();
+    expect(await openServerToken("wpt_one", "not-sealed")).toBeNull();
   });
 });
 

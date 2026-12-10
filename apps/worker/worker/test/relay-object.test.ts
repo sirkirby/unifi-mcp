@@ -1685,22 +1685,37 @@ describe("console targeting", () => {
       expect(index.data.configuration_problems).toBeUndefined();
     });
 
-    it("forwards console, confirm and preview_token unchanged and pins the server", async () => {
+    it("forwards console and confirm, and the server's own token only after a preview, pinned to the server", async () => {
       const { relay, ws } = await registered();
+
+      const previewing = relay.handleToolCall("unifi_update_wlan", { console: "barn", wlan_id: "w1" }, FULL_AGENT_SCOPE);
+      await vi.waitFor(() => expect(toolCalls(ws)).toHaveLength(1));
+      answerCalls(relay, ws, () => ({
+        success: true,
+        requires_confirmation: true,
+        preview_token: "server-issued",
+        preview_token_expires_in: 120,
+      }));
+      const previewed = await previewing;
+      ws.sent.length = 0;
 
       const pending = relay.handleToolCall(
         "unifi_update_wlan",
-        { console: "barn", wlan_id: "w1", confirm: true, preview_token: "opaque-token" },
+        { console: "barn", wlan_id: "w1", confirm: true, preview_token: previewed.preview_token },
         FULL_AGENT_SCOPE,
       );
       await vi.waitFor(() => expect(toolCalls(ws)).toHaveLength(1));
       answerCalls(relay, ws, () => ({ success: true, data: { applied: true }, target: { console: "barn", site: "default" } }));
       const result = await pending;
 
+      // The caller only ever sees the worker's token; the server's own is held back.
+      expect(previewed.preview_token).toMatch(/^wpt_/);
+      expect(JSON.stringify(previewed)).not.toContain("server-issued");
+      expect(previewed.preview_token_expires_in).toBe(300);
       expect(toolCalls(ws)[0]).toMatchObject({
         tool_name: "unifi_update_wlan",
         server: NETWORK,
-        arguments: { console: "barn", wlan_id: "w1", confirm: true, preview_token: "opaque-token" },
+        arguments: { console: "barn", wlan_id: "w1", confirm: true, preview_token: "server-issued" },
       });
       expect(result).toEqual({
         success: true,
@@ -1980,25 +1995,85 @@ describe("a change with more than one console in view", () => {
     expect(stored[0].n).toBe(64);
   });
 
-  it("leaves a server's own preview token to the server", async () => {
+  /** home and office, each on a server whose tools take its own preview_token and issue one on preview */
+  function relayWithServerTokens(): any {
+    const relay = createScopedRelay();
+    const tool = () => {
+      const t = networkTool("restart_device", "update", "reachability");
+      (t.inputSchema as any).properties.preview_token = { type: "string" };
+      return t;
+    };
+    addNamedLocation(relay, "loc-a", "Home", "home", "0a", [tool()]);
+    addNamedLocation(relay, "loc-b", "Office", "office", "0b", [tool()]);
+    relay.sendToolCall = vi.fn(async (locationId: string, _t: string, args: Record<string, unknown>) =>
+      args.confirm === false
+        ? { success: true, requires_confirmation: true, preview_token: `server-issued-${locationId}` }
+        : { success: true, data: { applied: true } },
+    );
+    return relay;
+  }
+
+  it("refuses a server's token presented without the worker's preview, even where the tool takes one", async () => {
+    // A server in bypass mode with preview tokens on would take this token
+    // unchecked and apply the change; it never reaches the server.
+    const relay = relayWithServerTokens();
+
+    const result = await confirm(relay, "home", "x");
+
+    expect(result).toMatchObject({ success: false, refused: "preview_required", mutation_applied: false });
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it("wraps a server's own preview token in a worker token, and forwards it on confirm", async () => {
+    const relay = relayWithServerTokens();
+
+    const previewed = await preview(relay, "home");
+    const stored = relay.ctx.storage.sql.exec(`SELECT server_token FROM worker_preview_tokens`).toArray();
+    const applied = await confirm(relay, "home", previewed.preview_token);
+
+    expect(previewed.preview_token).toMatch(/^wpt_/);
+    expect(JSON.stringify(previewed)).not.toContain("server-issued");
+    expect(stored).toHaveLength(1);
+    expect(String(stored[0].server_token)).not.toContain("server-issued");
+    expect(applied).toMatchObject({ success: true, data: { applied: true } });
+    expect(relay.sendToolCall.mock.calls.map((call: any[]) => call[2])).toEqual([
+      { mac: "aa", confirm: false },
+      { mac: "aa", confirm: true, preview_token: "server-issued-loc-a" },
+    ]);
+  });
+
+  it("refuses a wrapped token from home on office, and spends it", async () => {
+    const relay = relayWithServerTokens();
+
+    const previewed = await preview(relay, "home");
+    const elsewhere = await confirm(relay, "office", previewed.preview_token);
+    const back = await confirm(relay, "home", previewed.preview_token);
+
+    expect(elsewhere).toMatchObject({ success: false, refused: "preview_required", mutation_applied: false });
+    expect(elsewhere.error).toContain("issued for a different request");
+    expect(back.error).toContain("unknown or was already used");
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses any token that is not the worker's", async () => {
+    const relay = relayWithServerTokens();
+    await preview(relay, "home");
+
+    const result = await confirm(relay, "home", "server-issued-loc-a");
+
+    expect(result).toMatchObject({ success: false, refused: "preview_required", mutation_applied: false });
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a server's token through as before with one console in view", async () => {
     const relay = createScopedRelay();
     const tool = networkTool("restart_device", "update", "reachability");
     (tool.inputSchema as any).properties.preview_token = { type: "string" };
     addNamedLocation(relay, "loc-a", "Home", "home", "0a", [tool]);
-    addNamedLocation(relay, "loc-b", "Office", "office", "0b");
-    relay.sendToolCall = vi.fn(async (_l: string, _t: string, args: Record<string, unknown>) =>
-      args.confirm === false
-        ? { success: true, requires_confirmation: true, preview_token: "server-issued" }
-        : { success: true, data: { applied: true } },
-    );
 
-    const previewed = await preview(relay, "home");
-    const applied = await confirm(relay, "home", "server-issued");
+    await relay.handleToolCall("restart_device", { mac: "aa", confirm: true, preview_token: "x" }, FULL_AGENT_SCOPE);
 
-    expect(previewed.preview_token).toBe("server-issued");
-    expect(previewed).not.toHaveProperty("preview_token_expires_in");
-    expect(applied).toMatchObject({ success: true });
-    expect(relay.sendToolCall.mock.calls[1][2]).toEqual({ mac: "aa", confirm: true, preview_token: "server-issued" });
+    expect(relay.sendToolCall.mock.calls[0][2]).toEqual({ mac: "aa", confirm: true, preview_token: "x" });
   });
 
   it("refuses a change that cannot be previewed", async () => {

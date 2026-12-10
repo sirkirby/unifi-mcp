@@ -58,8 +58,10 @@ import {
   WORKER_PREVIEW_TTL_SECONDS,
   base64Url,
   isWorkerPreviewToken,
+  openServerToken,
   previewDigest,
   sameText,
+  sealServerToken,
 } from "./preview";
 import LOCATION_TIMELINE_TOOL from "./location-timeline-tool.json";
 
@@ -360,7 +362,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         token_hash TEXT PRIMARY KEY,
         principal TEXT NOT NULL,
         digest TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
+        expires_at INTEGER NOT NULL,
+        server_token TEXT
       );
     `);
     this.ensureColumn("location_tools", "title");
@@ -370,9 +373,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     this.ensureColumn("location_tools", "permission_action");
     this.ensureColumn("location_tools", "risk");
     this.ensureColumn("locations", "servers");
+    this.ensureColumn("worker_preview_tokens", "server_token");
   }
 
-  private ensureColumn(table: "location_tools" | "locations", column: string): void {
+  private ensureColumn(table: "location_tools" | "locations" | "worker_preview_tokens", column: string): void {
     const columns = this.ctx.storage.sql.exec(`PRAGMA table_info(${table})`).toArray();
     if (!columns.some((existing) => existing.name === column)) {
       this.ctx.storage.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
@@ -1468,13 +1472,16 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   }
 
   /**
-   * A change in multi mode runs only after its own preview, on the console
-   * the preview showed. A server that enforces this itself (it issues its own
-   * preview_token) is left to do so. Where a server issues none, the worker
-   * issues one: single use, expiring, bound to the tool, the arguments, the
+   * A change in multi mode runs only after its own preview through the worker,
+   * on the console that preview showed. Every confirm needs a worker preview
+   * token (wpt_): single use, expiring, bound to the tool, the arguments, the
    * console it ran on and the caller, and redeemed here before the change is
-   * sent. A preview is sent with confirm=false, so a server in bypass mode
-   * previews rather than applies.
+   * sent. When the server issues a preview_token of its own, the worker keeps
+   * it sealed in the wpt record and hands the caller only the wpt; the confirm
+   * forwards the server's token, so the server checks it as well. A server
+   * token can therefore reach the server only after a real preview through the
+   * worker, whatever mode the server runs in. A preview is sent with
+   * confirm=false, so a server in bypass mode previews rather than applies.
    */
   private async dispatchPreviewedWrite(
     slot: ConsoleSlot,
@@ -1492,55 +1499,51 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         "write",
       );
     }
-    const serverIssuesTokens = takesArgument(record, PREVIEW_TOKEN_ARGUMENT);
     const presented = args[PREVIEW_TOKEN_ARGUMENT];
     const principal = scope.principal ?? STATIC_PRINCIPAL;
     const digest = await previewDigest(toolName, args, slot, principal);
+    const { [PREVIEW_TOKEN_ARGUMENT]: _presented, ...withoutToken } = args;
 
     if (args.confirm === true) {
-      if (isWorkerPreviewToken(presented)) {
-        const reason = await this.redeemPreviewToken(presented, digest);
-        if (reason !== null) {
-          return refusal(
-            toolName,
-            PREVIEW_REFUSAL,
-            `the preview_token was refused because ${reason}. Request a new preview with confirm=false.`,
-            "write",
-          );
-        }
-        const { [PREVIEW_TOKEN_ARGUMENT]: _spent, ...confirmed } = args;
-        return this.dispatch(slot, toolName, confirmed);
+      if (!isWorkerPreviewToken(presented)) {
+        return refusal(
+          toolName,
+          PREVIEW_REFUSAL,
+          "with more than one console in view, a change needs the preview_token the worker returned from its own " +
+            "preview. Call it with confirm=false first, then repeat the same arguments with confirm=true and the " +
+            "preview_token from that response.",
+          "write",
+        );
       }
-      if (typeof presented === "string" && presented.length > 0 && serverIssuesTokens) {
-        // The server's own token: the server redeems it.
-        return this.dispatch(slot, toolName, args);
+      const redeemed = await this.redeemPreviewToken(presented, digest);
+      if (typeof redeemed === "string") {
+        return refusal(
+          toolName,
+          PREVIEW_REFUSAL,
+          `the preview_token was refused because ${redeemed}. Request a new preview with confirm=false.`,
+          "write",
+        );
       }
-      return refusal(
-        toolName,
-        PREVIEW_REFUSAL,
-        "with more than one console in view, a change needs the preview_token from its own preview. Call it " +
-          "with confirm=false first, then repeat the same arguments with confirm=true and the preview_token from " +
-          "that response.",
-        "write",
-      );
+      const confirmed: Record<string, unknown> =
+        redeemed.serverToken === null ? withoutToken : { ...withoutToken, [PREVIEW_TOKEN_ARGUMENT]: redeemed.serverToken };
+      return this.dispatch(slot, toolName, confirmed);
     }
 
-    const previewArgs: Record<string, unknown> = { ...args, confirm: false };
-    if (isWorkerPreviewToken(presented)) delete previewArgs[PREVIEW_TOKEN_ARGUMENT];
-    const result = await this.dispatch(slot, toolName, previewArgs);
-    const serverToken = result[PREVIEW_TOKEN_ARGUMENT];
-    if (
-      result.success === true &&
-      result.requires_confirmation === true &&
-      !(typeof serverToken === "string" && serverToken.length > 0)
-    ) {
-      return {
-        ...result,
-        [PREVIEW_TOKEN_ARGUMENT]: await this.issuePreviewToken(digest, principal),
-        preview_token_expires_in: WORKER_PREVIEW_TTL_SECONDS,
-      };
+    const result = await this.dispatch(slot, toolName, { ...withoutToken, confirm: false });
+    if (result.success !== true || result.requires_confirmation !== true) {
+      return result;
     }
-    return result;
+    const serverToken = result[PREVIEW_TOKEN_ARGUMENT];
+    const { [PREVIEW_TOKEN_ARGUMENT]: _server, preview_token_expires_in: _serverTtl, ...preview } = result;
+    return {
+      ...preview,
+      [PREVIEW_TOKEN_ARGUMENT]: await this.issuePreviewToken(
+        digest,
+        principal,
+        typeof serverToken === "string" && serverToken.length > 0 ? serverToken : null,
+      ),
+      preview_token_expires_in: WORKER_PREVIEW_TTL_SECONDS,
+    };
   }
 
   /** The current time in milliseconds; a method so tests can move the clock */
@@ -1548,8 +1551,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return Date.now();
   }
 
-  /** Mint a worker preview token for a request digest, keeping the store bounded */
-  private async issuePreviewToken(digest: string, principal: string): Promise<string> {
+  /**
+   * Mint a worker preview token for a request digest, keeping the store
+   * bounded. A server's own token is stored sealed with a key derived from the
+   * worker token, which only the caller holds.
+   */
+  private async issuePreviewToken(digest: string, principal: string, serverToken: string | null): Promise<string> {
     const sql = this.ctx.storage.sql;
     const now = this.now();
     sql.exec(`DELETE FROM worker_preview_tokens WHERE expires_at <= ?`, now);
@@ -1569,25 +1576,27 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     crypto.getRandomValues(bytes);
     const token = WORKER_PREVIEW_TOKEN_PREFIX + base64Url(bytes);
     sql.exec(
-      `INSERT INTO worker_preview_tokens (token_hash, principal, digest, expires_at) VALUES (?, ?, ?, ?)`,
+      `INSERT INTO worker_preview_tokens (token_hash, principal, digest, expires_at, server_token)
+       VALUES (?, ?, ?, ?, ?)`,
       await hashToken(token),
       principal,
       digest,
       now + WORKER_PREVIEW_TTL_SECONDS * 1000,
+      serverToken === null ? null : await sealServerToken(token, serverToken),
     );
     return token;
   }
 
   /**
-   * Spend a worker preview token: null when it was issued for this request,
-   * else why not. It is spent whatever the outcome, so a refused confirm needs
-   * a fresh preview.
+   * Spend a worker preview token: the server token it holds (or null) when it
+   * was issued for this request, else why not. It is spent whatever the
+   * outcome, so a refused confirm needs a fresh preview.
    */
-  private async redeemPreviewToken(token: string, digest: string): Promise<string | null> {
+  private async redeemPreviewToken(token: string, digest: string): Promise<{ serverToken: string | null } | string> {
     const sql = this.ctx.storage.sql;
     const tokenHash = await hashToken(token);
     const rows = sql.exec(
-      `SELECT digest, expires_at FROM worker_preview_tokens WHERE token_hash = ?`,
+      `SELECT digest, expires_at, server_token FROM worker_preview_tokens WHERE token_hash = ?`,
       tokenHash,
     ).toArray();
     sql.exec(`DELETE FROM worker_preview_tokens WHERE token_hash = ?`, tokenHash);
@@ -1596,7 +1605,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (!sameText(rows[0].digest as string, digest)) {
       return "it was issued for a different request (tool, arguments, console or caller)";
     }
-    return null;
+    const sealed = rows[0].server_token;
+    if (typeof sealed !== "string") return { serverToken: null };
+    const serverToken = await openServerToken(token, sealed);
+    return serverToken === null ? "the server's preview token it held could not be read" : { serverToken };
   }
 
   /** One console in view and none named: run there, exactly as before console targeting */

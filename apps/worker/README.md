@@ -288,14 +288,16 @@ required, listing the consoles that serve the tool):
   tool index) takes exactly one console. A list or `"*"` is refused.
 - A change runs only after its own preview: call it with `confirm: false`,
   then repeat the same arguments with `confirm: true` and the `preview_token`
-  from that response. A server that issues its own preview token enforces
-  this itself, and its token passes through untouched. For a server that does
-  not, the worker issues the token (prefixed `wpt_`): single use, valid for 5
-  minutes, and bound to the tool, the arguments, the console it ran on and the
-  agent token that asked. A confirm without a token, or with one issued for a
-  different request, is refused (`preview_required`) before anything is sent,
-  and a presented worker token is spent either way. A change whose tool takes
-  no `confirm` cannot be previewed and is refused.
+  from that response. That token is always the worker's (prefixed `wpt_`):
+  single use, valid for 5 minutes, and bound to the tool, the arguments, the
+  console it ran on and the agent token that asked. When the server issues a
+  preview token of its own, the worker keeps it sealed with the worker token,
+  never returns it, and forwards it to the server with the confirm, so the
+  server checks it too. A confirm without a worker token (a server's own token
+  included), or with one issued for a different request, is refused
+  (`preview_required`) before anything is sent, and a presented worker token is
+  spent either way. A change whose tool takes no `confirm` cannot be previewed
+  and is refused.
 - A tool whose server declares no action is refused (`unclassified_tool`):
   upgrade the server and the relay.
 - Each console name must be unique across everything a token sees (a name at
@@ -305,9 +307,10 @@ required, listing the consoles that serve the tool):
   until upgraded. A configuration problem refuses the calls that could reach
   it (`refused: "console_configuration"`) with the fix, and the location list
   reports it. Nothing is guessed.
-- `console`, `confirm` and the server's own `preview_token` pass through
-  unchanged; a server that serves more than one console receives `console`,
-  any other server does not.
+- `confirm` passes through unchanged, and `preview_token` reaches the server
+  only as the server's own token on a confirmed change. A server that serves
+  more than one console receives `console`, any other server does not. With
+  one console in view, every argument passes through as before.
 
 A refusal is `{ "success": false, "error": "...", "refused": "<code>" }` with
 the targeting contract's code (`target_required`, `unknown_console`,

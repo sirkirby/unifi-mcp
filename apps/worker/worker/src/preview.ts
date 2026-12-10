@@ -1,9 +1,10 @@
 // src/preview.ts
 // Preview tokens the worker issues itself. With more than one console in a
 // token's view, every change runs after its own preview on the console that
-// preview showed. A server that issues its own preview_token enforces that
-// itself; for one that does not, the worker issues a token bound to the exact
-// request and redeems it before sending the change. The binding mirrors Core's
+// preview showed. The worker issues a token bound to the exact request and
+// redeems it before sending the change; a server's own preview_token is kept
+// sealed under that token and forwarded only with the confirm, since a server
+// in bypass mode would accept one it never checks. The binding mirrors Core's
 // request digest: tool, arguments (without confirm, preview_token and
 // console, which the target carries), target and caller.
 
@@ -50,7 +51,9 @@ export async function previewDigest(
   slot: Pick<ConsoleSlot, "locationId" | "server" | "console">,
   principal: string,
 ): Promise<string> {
-  const payload: Record<string, unknown> = {};
+  // A null-prototype object, so an argument named "__proto__" is an own key
+  // and is hashed like any other, not swallowed as the object's prototype.
+  const payload: Record<string, unknown> = Object.create(null);
   for (const [key, value] of Object.entries(args)) {
     if (!DIGEST_EXCLUDED_ARGUMENTS.has(key)) payload[key] = value;
   }
@@ -63,6 +66,44 @@ export async function previewDigest(
   });
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** An AES-GCM key derived from a worker token, which only its holder can present */
+async function sealingKey(workerToken: string): Promise<CryptoKey> {
+  const material = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`wpt-seal:${workerToken}`));
+  return crypto.subtle.importKey("raw", material, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+
+/**
+ * Seal a server's preview token under its worker token, so the stored record
+ * alone does not reveal it: base64url of a 12-byte IV and the ciphertext.
+ */
+export async function sealServerToken(workerToken: string, serverToken: string): Promise<string> {
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(iv);
+  const sealed = new Uint8Array(
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await sealingKey(workerToken), new TextEncoder().encode(serverToken)),
+  );
+  const combined = new Uint8Array(iv.length + sealed.length);
+  combined.set(iv);
+  combined.set(sealed, iv.length);
+  return base64Url(combined);
+}
+
+/** The server token sealed under a worker token, or null when it cannot be opened */
+export async function openServerToken(workerToken: string, sealed: string): Promise<string | null> {
+  try {
+    const padded = sealed.replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(padded + "=".repeat((4 - (padded.length % 4)) % 4)), (c) => c.charCodeAt(0));
+    const plain = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: bytes.slice(0, 12) },
+      await sealingKey(workerToken),
+      bytes.slice(12),
+    );
+    return new TextDecoder().decode(plain);
+  } catch {
+    return null;
+  }
 }
 
 export function base64Url(bytes: Uint8Array): string {
