@@ -982,6 +982,8 @@ def test_drive_bundle_connects_to_the_nas_with_its_own_settings_only() -> None:
         "UNIFI_DRIVE_PORT",
         "UNIFI_DRIVE_VERIFY_SSL",
         "UNIFI_DRIVE_SSL_FINGERPRINT",
+        "UNIFI_DRIVE_CONSOLE_NAME",
+        "UNIFI_DRIVE_CONSOLE_IDENTITY",
         "UNIFI_DRIVE_TOOL_PERMISSION_MODE",
     }
     assert set(env) - {v for v in env if v.startswith(("UNIFI_DRIVE_", "UNIFI_POLICY_DRIVE_"))} == {
@@ -1044,7 +1046,7 @@ def test_drive_claude_options_never_fall_back_to_shared_console_settings(
     assert checker.check("file_services", "update") and not checker.check("nfs_connections", "delete")
 
 
-# Claude Code option -> server variable: the console login, TLS and the registration mode only.
+# Claude Code option -> server variable: the console login, TLS, the console's name and the registration mode only.
 INNERSPACE_OPTIONS = {
     option: "UNIFI_INNERSPACE_" + option.upper()
     for option in (
@@ -1056,6 +1058,8 @@ INNERSPACE_OPTIONS = {
         "port",
         "verify_ssl",
         "ssl_fingerprint",
+        "console_name",
+        "console_identity",
     )
 } | {
     # The server-level write gates and permission mode, as in the Access bundle.

@@ -35,17 +35,16 @@ if [ -n "$masked" ]; then
 fi
 # Other consoles in console files need this console named, with the identity setup
 # records; without both the server refuses to start. Names the directory only.
-if [ "$upper" = NETWORK ]; then
-  consoles="${UNIFI_NETWORK_CONSOLES_DIR:-$HOME/.config/unifi-mcp/network.d}"
-  for console_file in "$consoles"/*.env; do
-    [ -e "$console_file" ] || continue
-    if [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_NAME:-}" ] || [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_IDENTITY:-}" ]; then
-      pin_sys="$pin_sys $(printf 'Other consoles are configured in %s, but this console has no name, so the %s server will not start. Ask Claude to name it with the %s-setup skill, then run /reload-plugins.' "$consoles" "$label" "$plugin")"
-      pin_ctx="$pin_ctx $(printf 'Console files exist in %s, but the %s plugin options give this console no name or no recorded identity, so the server refuses to start. Offer to name it with the %s-setup skill (scripts/set-env.sh --target claude UNIFI_NETWORK_CONSOLE_NAME=<name>), which records its identity; never set the identity by hand.' "$consoles" "$plugin" "$plugin")"
-    fi
-    break
-  done
-fi
+eval "consoles=\${UNIFI_${upper}_CONSOLES_DIR:-}"
+[ -n "$consoles" ] || consoles="$HOME/.config/unifi-mcp/$1.d"
+for console_file in "$consoles"/*.env; do
+  [ -e "$console_file" ] || continue
+  if [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_NAME:-}" ] || [ -z "${CLAUDE_PLUGIN_OPTION_CONSOLE_IDENTITY:-}" ]; then
+    pin_sys="$pin_sys $(printf 'Other consoles are configured in %s, but this console has no name, so the %s server will not start. Ask Claude to name it with the %s-setup skill, then run /reload-plugins.' "$consoles" "$label" "$plugin")"
+    pin_ctx="$pin_ctx $(printf 'Console files exist in %s, but the %s plugin options give this console no name or no recorded identity, so the server refuses to start. Offer to name it with the %s-setup skill (scripts/set-env.sh --target claude UNIFI_%s_CONSOLE_NAME=<name>), which records its identity; never set the identity by hand.' "$consoles" "$plugin" "$plugin" "$upper")"
+  fi
+  break
+done
 # Print the pin notice alone and stop, when there is nothing else to report.
 pin_only() {
   if [ -n "$pin_sys" ]; then

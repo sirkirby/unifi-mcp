@@ -104,3 +104,33 @@ in chat, and never put one in a command argument, tool call or output.
 On a validation or write failure the previous settings stay in place. After a
 forced termination, remove adjacent `.setup-lock` and `.unifi-setup-*` staging
 entries only once no setup is running, without displaying their contents.
+
+## More than one NAS
+
+Only when the user asks to reach another NAS from this server, or a gateway
+such as the cloud worker asks them to name this NAS (naming alone changes
+nothing else). With more than one NAS, every tool call must name its console
+(`console`), so do not add a NAS for a single-NAS user.
+
+- **Name this NAS** (lower-case letters, digits, inner hyphens, for example
+  `home`). Setup reads and records its identity itself; never set
+  `UNIFI_DRIVE_CONSOLE_IDENTITY`:
+  `set-env.sh --target <target> UNIFI_DRIVE_CONSOLE_NAME=<name>`
+- **Add each other NAS** from JSON on stdin, which holds only its connection
+  settings and password: `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
+  `UNIFI_PASSWORD` or its `_FILE`/`_COMMAND` provider, `UNIFI_VERIFY_SSL`,
+  `UNIFI_SSL_FINGERPRINT` (in a console file the names carry no `DRIVE_`
+  part). Drive has no sites and no API key, so setup refuses `UNIFI_SITE` and
+  `UNIFI_API_KEY`. Have the user supply it from a private file, as for any raw
+  password:
+  `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
+  (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the NAS's
+  identity and writes `~/.config/unifi-mcp/drive.d/<name>.env`, readable by
+  the user only. Policy and permission settings stay server-wide.
+- **List or remove** them with `--console-list` and `--console-remove <name>`
+  (PowerShell: `-ConsoleList`, `-ConsoleRemove <name>`).
+
+Every change takes effect when the server restarts. If the server later
+refuses to log in because a NAS reports a different identity, the address now
+reaches another NAS: confirm the user meant to replace it, then name or add
+that NAS again to record the new identity.
