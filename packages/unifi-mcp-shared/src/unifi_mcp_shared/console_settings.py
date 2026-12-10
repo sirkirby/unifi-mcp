@@ -145,8 +145,16 @@ def load_console_files(
     file here, so a credential or setting is never silently dropped.
     """
     log = logger or logging.getLogger(__name__)
-    if not os.path.lexists(directory):
+    # Only a directory that is really absent means none: lexists() also answers
+    # False when a parent cannot be searched, which would drop every console.
+    try:
+        directory.lstat()
+    except FileNotFoundError:
         return []
+    except OSError as error:
+        raise ConsoleSettingsError(
+            f"The console directory {directory} cannot be checked ({error.strerror or type(error).__name__})."
+        ) from None
     if not directory.is_dir():
         raise ConsoleSettingsError(f"The console directory {directory} is not a directory.")
     _check_directory(directory, os_name)

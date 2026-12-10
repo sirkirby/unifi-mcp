@@ -154,6 +154,22 @@ def test_an_unreadable_directory_refuses_instead_of_dropping_consoles(tmp_path):
         directory.chmod(0o700)
 
 
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX modes; root reads anything")
+def test_a_parent_that_cannot_be_searched_refuses_instead_of_dropping_consoles(tmp_path):
+    directory = tmp_path / "parent" / "network.d"
+    _write(directory, "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    directory.parent.chmod(0)
+    try:
+        with pytest.raises(ConsoleSettingsError, match="cannot be checked"):
+            load_console_files(directory)
+    finally:
+        directory.parent.chmod(0o700)
+
+
+def test_a_missing_directory_means_no_consoles(tmp_path):
+    assert load_console_files(tmp_path / "absent" / "network.d") == []
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
 def test_a_directory_others_can_write_is_refused(tmp_path):
     directory = tmp_path / "network.d"

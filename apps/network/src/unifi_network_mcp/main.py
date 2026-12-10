@@ -230,13 +230,19 @@ async def main_async():
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
-        # Every console is cleaned up even when another's shutdown fails.
+        # Every console is cleaned up even when another's shutdown fails or the
+        # shutdown is cancelled; a cancellation is re-raised once all steps ran.
+        cancelled: asyncio.CancelledError | None = None
         for handle in console_handles():
             for name, step in (("event_manager", "stop_listening"), ("connection_manager", "cleanup")):
                 try:
                     await getattr(for_console(handle, name), step)()
+                except asyncio.CancelledError as error:
+                    cancelled = cancelled or error
                 except Exception as error:
                     logger.error("Shutdown step %s.%s failed: %s", name, step, type(error).__name__)
+        if cancelled is not None:
+            raise cancelled
 
 
 def main():
