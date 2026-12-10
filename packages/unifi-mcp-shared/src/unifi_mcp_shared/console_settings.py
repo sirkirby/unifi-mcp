@@ -296,8 +296,9 @@ def _record_lone_console(
     """Publish a lone console's handle and identity when setup has recorded both; otherwise publish nothing.
 
     A gateway that routes to several servers needs a name and an identity for
-    every console it reaches, a lone one included. Nothing else about the
-    server changes: it still runs exactly as a single-console server.
+    every console it reaches, a lone one included. The server still runs as a
+    single-console server, and confirms that recorded identity before every
+    login, since gateways route by it.
     """
     set_lone_console(None)
     if not name or not identity_text:

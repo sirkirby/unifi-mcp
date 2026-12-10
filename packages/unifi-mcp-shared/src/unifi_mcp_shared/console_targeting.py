@@ -74,7 +74,8 @@ _targeted_tools: dict[str, Operation] = {}
 _registry: ConsoleRegistry | None = None
 
 # A single-console server's own console, when setup named it and recorded its
-# identity. Published for gateways only; it changes nothing about how the server runs.
+# identity. Published for gateways, and confirmed before every login by the server's
+# connection manager; otherwise the server runs as a single-console one.
 _lone_console: dict[str, str | None] | None = None
 
 
