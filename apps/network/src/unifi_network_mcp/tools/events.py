@@ -30,11 +30,11 @@ _NOT_ATTACHED_HINT = (
 
 
 def _get_event_manager():
-    """The runtime's EventManager singleton (the one main_async starts); resolved
-    lazily so importing this module does not import the runtime's managers."""
-    from unifi_network_mcp.runtime import get_event_manager
+    """The EventManager of the console this call targets (the one main_async starts);
+    resolved lazily so importing this module does not import the runtime's managers."""
+    from unifi_network_mcp.runtime import for_current_console
 
-    return get_event_manager()
+    return for_current_console("event_manager")
 
 
 def _listener_state(mgr) -> Dict[str, Any]:

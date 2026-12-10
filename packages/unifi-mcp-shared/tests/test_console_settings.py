@@ -1,0 +1,142 @@
+"""Extra consoles come from one owner-only settings file each, and a bad one stops the server."""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+
+import pytest
+from unifi_mcp_shared.console_settings import (
+    ConsoleSettingsError,
+    console_directory,
+    load_console_files,
+    load_console_registry,
+)
+
+ID_A = "mac:02:00:00:00:00:0a"
+ID_B = "mac:02:00:00:00:00:0b"
+
+
+def _write(directory: Path, name: str, body: str, mode: int = 0o600) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    path.write_text(body)
+    os.chmod(path, mode)
+    return path
+
+
+def _env(tmp_path: Path, **extra: str) -> dict[str, str]:
+    return {"UNIFI_NETWORK_CONSOLES_DIR": str(tmp_path / "network.d"), **extra}
+
+
+def test_default_directory_is_per_product(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert console_directory("network", {}) == tmp_path / ".config" / "unifi-mcp" / "network.d"
+
+
+def test_directory_override_must_be_absolute():
+    with pytest.raises(ConsoleSettingsError, match="absolute"):
+        console_directory("network", {"UNIFI_NETWORK_CONSOLES_DIR": "relative/dir"})
+
+
+def test_no_console_files_leaves_the_one_console_untouched(tmp_path):
+    # Not even the host is parsed: a host the old path accepted keeps working.
+    registry, extras = load_console_registry("network", host="https://odd", port=443, site=None, environ=_env(tmp_path))
+    assert registry is None and extras == []
+
+
+def test_console_files_make_a_multi_console_registry(tmp_path):
+    _write(
+        tmp_path / "network.d", "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\nUNIFI_SITE=cabin\n"
+    )
+    environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home", UNIFI_NETWORK_CONSOLE_IDENTITY=ID_A)
+    registry, extras = load_console_registry("network", host="10.0.0.1", port="443", site="default", environ=environ)
+    assert registry.mode == "multi"
+    assert sorted(registry.handles()) == ["home", "lake"]
+    assert registry.get("lake").default_site == "cabin"
+    assert extras[0].get("UNIFI_HOST") == "10.0.0.2"
+
+
+def test_own_console_needs_a_name_once_others_exist(tmp_path):
+    _write(tmp_path / "network.d", "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    with pytest.raises(ConsoleSettingsError, match="UNIFI_NETWORK_CONSOLE_NAME"):
+        load_console_registry("network", host="10.0.0.1", port=443, site=None, environ=_env(tmp_path))
+
+
+def test_own_console_needs_an_identity_once_others_exist(tmp_path):
+    _write(tmp_path / "network.d", "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home")
+    with pytest.raises(ConsoleSettingsError, match="cannot be used together"):
+        load_console_registry("network", host="10.0.0.1", port=443, site=None, environ=environ)
+
+
+def test_two_files_for_one_console_are_refused(tmp_path):
+    _write(tmp_path / "network.d", "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home", UNIFI_NETWORK_CONSOLE_IDENTITY=ID_B)
+    with pytest.raises(ConsoleSettingsError, match="cannot be used together"):
+        load_console_registry("network", host="10.0.0.1", port=443, site=None, environ=environ)
+
+
+@pytest.mark.parametrize("name", ["Lake.env", "all.env", "-lake.env", "lake_house.env"])
+def test_file_must_be_named_after_a_handle(tmp_path, name):
+    _write(tmp_path, name, f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    with pytest.raises(ConsoleSettingsError, match="console handle"):
+        load_console_files(tmp_path)
+
+
+def test_server_wide_settings_cannot_be_set_per_console(tmp_path):
+    _write(
+        tmp_path, "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\nUNIFI_POLICY_NETWORK_DELETE=true\n"
+    )
+    with pytest.raises(ConsoleSettingsError, match="UNIFI_POLICY_NETWORK_DELETE"):
+        load_console_files(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("body", "match"),
+    [
+        (f"UNIFI_CONSOLE_IDENTITY={ID_B}\n", "no UNIFI_HOST"),
+        ("UNIFI_HOST=10.0.0.2\n", "no UNIFI_CONSOLE_IDENTITY"),
+        (f"UNIFI_HOST=10.0.0.2\nUNIFI_PORT=http\nUNIFI_CONSOLE_IDENTITY={ID_B}\n", "invalid"),
+        ("UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY=serial:abc\n", "invalid"),
+    ],
+)
+def test_incomplete_files_are_refused(tmp_path, body, match):
+    _write(tmp_path, "lake.env", body)
+    with pytest.raises(ConsoleSettingsError, match=match):
+        load_console_files(tmp_path)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_a_file_others_can_write_is_refused(tmp_path):
+    _write(tmp_path, "lake.env", f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n", mode=0o622)
+    with pytest.raises(ConsoleSettingsError, match="chmod 600"):
+        load_console_files(tmp_path)
+
+
+def test_errors_never_quote_a_secret(tmp_path):
+    _write(
+        tmp_path,
+        "lake.env",
+        f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\nUNIFI_PASSWORD=hunter2\nUNIFI_PASSWORD_FILE=/x\n",
+    )
+    (console,) = load_console_files(tmp_path)
+    with pytest.raises(ConsoleSettingsError) as caught:
+        console.secret("UNIFI_PASSWORD", logging.getLogger("test"))
+    assert "hunter2" not in str(caught.value)
+
+
+def test_secrets_are_read_only_through_secret(tmp_path):
+    secret_file = _write(tmp_path / "secrets", "lake-key", "key-value\n")
+    _write(
+        tmp_path / "d",
+        "lake.env",
+        f"UNIFI_HOST=10.0.0.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\nUNIFI_API_KEY_FILE={secret_file}\nUNIFI_USERNAME=admin\n",
+    )
+    (console,) = load_console_files(tmp_path / "d")
+    assert console.get("UNIFI_USERNAME") == "admin"
+    with pytest.raises(KeyError):
+        console.get("UNIFI_API_KEY_FILE")
+    assert console.secret("UNIFI_API_KEY", logging.getLogger("test")) == "key-value"
+    assert console.secret("UNIFI_PASSWORD", logging.getLogger("test")) is None

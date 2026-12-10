@@ -9,7 +9,7 @@ import pytest
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failure", [None, "initialize", "registration", "transport"])
 async def test_server_always_closes_its_connection(monkeypatch, failure):
-    from unifi_network_mcp import main
+    from unifi_network_mcp import main, runtime
 
     initialize = AsyncMock(return_value=False)
     registration = AsyncMock()
@@ -27,7 +27,7 @@ async def test_server_always_closes_its_connection(monkeypatch, failure):
         stages[failure].side_effect = RuntimeError("startup failure")
     monkeypatch.setattr(main.connection_manager, "initialize", initialize)
     monkeypatch.setattr(main.connection_manager, "cleanup", close)
-    monkeypatch.setattr(main.event_manager, "stop_listening", AsyncMock())
+    monkeypatch.setattr(runtime.event_manager, "stop_listening", AsyncMock())
     monkeypatch.setattr("unifi_mcp_shared.setup_required.controller_host_configured", lambda *a, **kw: True)
     monkeypatch.setattr("unifi_mcp_shared.tool_registration.register_tools_for_mode", registration)
     monkeypatch.setattr("unifi_mcp_shared.transport.run_transports", transport)

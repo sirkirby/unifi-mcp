@@ -1,0 +1,213 @@
+"""Extra consoles for an MCP server, one settings file each.
+
+The console a server has always used keeps its settings where they are (the
+process environment, ``UNIFI_SETTINGS_FILE``, ``CONFIG_PATH``). Each further
+console is a file named ``<console>.env`` in the product's console directory,
+``~/.config/unifi-mcp/<product>.d/`` unless ``UNIFI_<PRODUCT>_CONSOLES_DIR``
+names another. Setup writes these files; the file name is the console handle.
+
+A console file holds only what differs between consoles: where it is, how to
+reach it, its credentials and the identity recorded when it was added. Policy,
+permission mode and every other server setting stay server-wide, so a console
+file that sets anything else is refused rather than half-applied.
+
+When any console file exists, the server's own console needs a handle
+(``UNIFI_<PRODUCT>_CONSOLE_NAME``) and its recorded identity
+(``UNIFI_<PRODUCT>_CONSOLE_IDENTITY``). A file that cannot be used stops the
+server: with more than one console, silently dropping one would leave a caller
+unable to reach a console it names, or reaching it with the wrong settings.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from unifi_core.targeting import ConsoleIdentity, ConsoleProfile, ConsoleRegistry, is_console_handle
+
+from unifi_mcp_shared.settings_file import SettingsFileReport, _read, parse_settings
+
+__all__ = [
+    "CONSOLE_FILE_KEYS",
+    "ConsoleSettings",
+    "ConsoleSettingsError",
+    "console_directory",
+    "load_console_files",
+    "load_console_registry",
+]
+
+_SECRET_KEYS = ("UNIFI_PASSWORD", "UNIFI_API_KEY")
+CONSOLE_FILE_KEYS = frozenset(
+    {
+        "UNIFI_HOST",
+        "UNIFI_PORT",
+        "UNIFI_USERNAME",
+        "UNIFI_VERIFY_SSL",
+        "UNIFI_SSL_FINGERPRINT",
+        "UNIFI_SITE",
+        "UNIFI_CONSOLE_IDENTITY",
+        *(f"{key}{suffix}" for key in _SECRET_KEYS for suffix in ("", "_FILE", "_COMMAND")),
+    }
+)
+
+
+class ConsoleSettingsError(ValueError):
+    """A console file, or the server's own console, cannot be used as configured. Never quotes a value."""
+
+
+@dataclass(frozen=True)
+class ConsoleSettings:
+    """One extra console: its profile, plus the file's values for the connection to read."""
+
+    profile: ConsoleProfile
+    values: Mapping[str, str]
+    path: Path
+
+    def get(self, key: str) -> str | None:
+        """A non-secret setting from the file (``UNIFI_HOST``, ``UNIFI_VERIFY_SSL``, ...)."""
+        if key.startswith(_SECRET_KEYS):
+            raise KeyError("read credentials with secret()")
+        value = self.values.get(key)
+        return value or None
+
+    def secret(self, key: str, logger: logging.Logger) -> str | None:
+        """``UNIFI_PASSWORD`` or ``UNIFI_API_KEY``, resolving its ``_FILE``/``_COMMAND`` spelling."""
+        from unifi_mcp_shared.bootstrap import _read_secret_file, _run_secret_command
+
+        if key not in _SECRET_KEYS:
+            raise KeyError(key)
+        given = [name for name in (key, f"{key}_FILE", f"{key}_COMMAND") if self.values.get(name)]
+        if len(given) > 1:
+            raise ConsoleSettingsError(
+                f"Console {self.profile.console!r} ({self.path.name}) sets {' and '.join(given)}; keep one."
+            )
+        if not given:
+            return None
+        name = given[0]
+        raw = self.values[name]
+        if name == key:
+            return raw
+        reader = _read_secret_file if name.endswith("_FILE") else _run_secret_command
+        value = reader(name, raw, logger).rstrip("\r\n")
+        if not value or "\n" in value:
+            raise ConsoleSettingsError(
+                f"Console {self.profile.console!r} ({self.path.name}): {name} must resolve to exactly one line."
+            )
+        return value
+
+
+def console_directory(product: str, environ: Mapping[str, str] = os.environ) -> Path:
+    """Where *product*'s extra console files live."""
+    override = environ.get(f"UNIFI_{product.upper()}_CONSOLES_DIR", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            raise ConsoleSettingsError(f"UNIFI_{product.upper()}_CONSOLES_DIR must be an absolute path.")
+        return path
+    return Path.home() / ".config" / "unifi-mcp" / f"{product.lower()}.d"
+
+
+def load_console_files(directory: Path, *, os_name: str = os.name) -> list[ConsoleSettings]:
+    """Every ``<console>.env`` in *directory*, in name order. A missing directory means none."""
+    if not directory.is_dir():
+        return []
+    consoles = []
+    for path in sorted(directory.glob("*.env")):
+        handle = path.stem
+        if not is_console_handle(handle):
+            raise ConsoleSettingsError(
+                f"{path.name} in {directory} is not named after a console handle (lower-case letters, digits and "
+                "inner hyphens, starting with a letter)."
+            )
+        report = SettingsFileReport(path=str(path))
+        text = _read(path, report, os_name)
+        if text is None:
+            raise ConsoleSettingsError(
+                f"Console {handle!r} ({path}) could not be used: it must be a regular file owned by you that "
+                "other users cannot write (chmod 600)."
+            )
+        values = parse_settings(text, report)
+        unknown = sorted(set(values) - CONSOLE_FILE_KEYS)
+        if unknown:
+            raise ConsoleSettingsError(
+                f"Console {handle!r} ({path.name}) sets {', '.join(unknown)}, which a console file cannot set; "
+                "server settings such as policy and permission mode apply to every console and belong in the "
+                "server's own settings."
+            )
+        consoles.append(ConsoleSettings(profile=_profile(handle, values, path), values=values, path=path))
+    return consoles
+
+
+def _profile(handle: str, values: Mapping[str, str], path: Path) -> ConsoleProfile:
+    host = values.get("UNIFI_HOST", "")
+    identity_text = values.get("UNIFI_CONSOLE_IDENTITY", "")
+    port_text = values.get("UNIFI_PORT", "") or "443"
+    if not host:
+        raise ConsoleSettingsError(f"Console {handle!r} ({path.name}) has no UNIFI_HOST.")
+    if not identity_text:
+        raise ConsoleSettingsError(
+            f"Console {handle!r} ({path.name}) has no UNIFI_CONSOLE_IDENTITY; re-run setup for it to record one."
+        )
+    try:
+        port = int(port_text)
+        identity = ConsoleIdentity.parse(identity_text)
+        return ConsoleProfile(
+            console=handle, host=host, port=port, identity=identity, default_site=values.get("UNIFI_SITE") or None
+        )
+    except ValueError:
+        raise ConsoleSettingsError(
+            f"Console {handle!r} ({path.name}) has an invalid UNIFI_HOST, UNIFI_PORT, UNIFI_SITE or "
+            "UNIFI_CONSOLE_IDENTITY; re-run setup for it."
+        ) from None
+
+
+def load_console_registry(
+    product: str,
+    *,
+    host: str,
+    port: int | str | None,
+    site: str | None,
+    environ: Mapping[str, str] = os.environ,
+    os_name: str = os.name,
+) -> tuple[ConsoleRegistry | None, list[ConsoleSettings]]:
+    """The server's own console plus every console file, as a registry.
+
+    With no console files there is no registry: the server keeps the one
+    console it has always had, configured and validated exactly as before.
+
+    Raises:
+        ConsoleSettingsError: A console file, or the server's own console in a
+            multi-console setup, is not usable. Nothing is quoted.
+    """
+    prefix = f"UNIFI_{product.upper()}"
+    extras = load_console_files(console_directory(product, environ), os_name=os_name)
+    if not extras:
+        return None, []
+    name = environ.get(f"{prefix}_CONSOLE_NAME", "").strip()
+    identity_text = environ.get(f"{prefix}_CONSOLE_IDENTITY", "").strip()
+    if not name:
+        raise ConsoleSettingsError(
+            f"Console files exist for {', '.join(c.profile.console for c in extras)}, so this server's own console "
+            f"needs a name too: set {prefix}_CONSOLE_NAME (setup does this when it adds a console)."
+        )
+    try:
+        own = ConsoleProfile(
+            console=name,
+            host=host,
+            port=int(port or 443),
+            identity=ConsoleIdentity.parse(identity_text) if identity_text else None,
+            default_site=site or None,
+        )
+    except ValueError:
+        raise ConsoleSettingsError(
+            f"This server's own console has an invalid {prefix}_CONSOLE_NAME, {prefix}_CONSOLE_IDENTITY, host, "
+            "port or site."
+        ) from None
+    try:
+        registry = ConsoleRegistry([own, *(c.profile for c in extras)])
+    except ValueError as error:
+        raise ConsoleSettingsError(f"The configured consoles cannot be used together: {error}") from None
+    return registry, extras
