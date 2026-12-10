@@ -1,6 +1,6 @@
 {
   "name": "unifi-innerspace",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "description": "UniFi InnerSpace MCP server \u2014 read floor plans, placed devices and walls, and edit a plan's layout with previews",
   "author": {
     "name": "sirkirby",
@@ -20,7 +20,7 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-innerspace-mcp==0.2.4"
+        "unifi-innerspace-mcp==0.3.0"
       ],
       "env": {
         "UNIFI_INNERSPACE_HOST": "${user_config.host}",
