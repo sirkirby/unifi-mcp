@@ -35,6 +35,7 @@ from unifi_core.network.models.firewall import (
     validate_policy_selectors,
     validate_zone_targeting,
 )
+from unifi_core.network.models.firewall_snapshot import FirewallSnapshot, firewall_snapshot_from_controller
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.request_paths import check_request_path, object_id
 from unifi_core.tls import CertificateVerificationError, certificate_failure, is_certificate_error
@@ -406,19 +407,23 @@ class FirewallManager:
         )
         return str(translated["id"]) if translated and translated.get("id") else candidate
 
-    async def get_firewall_policies(self, include_predefined: bool = False) -> List[FirewallPolicy]:
-        """Get firewall policies.
+    async def get_firewall_policies(
+        self, include_predefined: bool = False, fresh: bool = False
+    ) -> List[FirewallPolicy]:
+        """Get firewall policies, optionally bypassing the cached inventory.
 
         Args:
             include_predefined: Whether to include predefined policies.
+            fresh: Read the controller instead of using cached policies.
 
         Returns:
             List of FirewallPolicy objects.
         """
         cache_key = f"{CACHE_PREFIX_FIREWALL_POLICIES}_{include_predefined}_{self._connection.site}"
-        cached_data: Optional[List[FirewallPolicy]] = self._connection.get_cached(cache_key)
-        if cached_data is not None:
-            return cached_data
+        if not fresh:
+            cached_data: Optional[List[FirewallPolicy]] = self._connection.get_cached(cache_key)
+            if cached_data is not None:
+                return cached_data
 
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
@@ -441,6 +446,27 @@ class FirewallManager:
         except Exception as e:
             logger.error("Error getting firewall policies: %s", e)
             raise
+
+    async def get_firewall_snapshot(self) -> FirewallSnapshot:
+        """Return a complete, fresh firewall configuration snapshot.
+
+        The four required reads run concurrently and any failure aborts the
+        snapshot. Collection is not atomic: another client can change controller
+        state between reads. No local files or controller backups are created.
+        """
+        policies, zones, groups, legacy_rules = await asyncio.gather(
+            self.get_firewall_policies(include_predefined=True, fresh=True),
+            self.get_firewall_zones(fresh=True),
+            self.get_firewall_groups(fresh=True),
+            self.get_legacy_firewall_rules(fresh=True),
+        )
+        return firewall_snapshot_from_controller(
+            site=self._connection.site,
+            policies=policies,
+            zones=zones,
+            firewall_groups=groups,
+            legacy_rules=legacy_rules,
+        )
 
     async def toggle_firewall_policy(self, policy_id: str) -> bool:
         """Toggle a firewall policy on/off.
@@ -1289,12 +1315,13 @@ class FirewallManager:
             logger.error("Error deleting firewall policy %s: %s", policy_id, e, exc_info=True)
             raise
 
-    async def get_firewall_zones(self) -> List[Dict[str, Any]]:
-        """Return list of firewall zones via V2 API."""
+    async def get_firewall_zones(self, fresh: bool = False) -> List[Dict[str, Any]]:
+        """Return firewall zones via the V2 API, optionally bypassing the cache."""
         cache_key = f"{CACHE_PREFIX_FIREWALL_ZONES}_{self._connection.site}"
-        cached = self._connection.get_cached(cache_key)
-        if cached is not None:
-            return cached
+        if not fresh:
+            cached = self._connection.get_cached(cache_key)
+            if cached is not None:
+                return cached
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
         try:
@@ -1592,12 +1619,13 @@ class FirewallManager:
 
     # ---- Legacy Firewall Rules and Groups (v1 REST) ----
 
-    async def get_legacy_firewall_rules(self) -> List[Dict[str, Any]]:
-        """Get legacy pre-zone-based firewall rules for the current UniFi site."""
+    async def get_legacy_firewall_rules(self, fresh: bool = False) -> List[Dict[str, Any]]:
+        """Get legacy firewall rules, optionally bypassing the cache."""
         cache_key = f"{CACHE_PREFIX_LEGACY_FIREWALL_RULES}_{self._connection.site}"
-        cached = self._connection.get_cached(cache_key)
-        if cached is not None:
-            return cached
+        if not fresh:
+            cached = self._connection.get_cached(cache_key)
+            if cached is not None:
+                return cached
 
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
@@ -1614,8 +1642,8 @@ class FirewallManager:
             logger.error("Error getting legacy firewall rules: %s", e)
             raise
 
-    async def get_firewall_groups(self) -> List[Dict[str, Any]]:
-        """Get all firewall groups (address and port groups).
+    async def get_firewall_groups(self, fresh: bool = False) -> List[Dict[str, Any]]:
+        """Get all firewall groups, optionally bypassing the cache.
 
         These are reusable objects referenced by firewall policies via
         ip_group_id and port_group_id fields.
@@ -1624,9 +1652,10 @@ class FirewallManager:
             List of firewall group dictionaries.
         """
         cache_key = f"{CACHE_PREFIX_FIREWALL_GROUPS}_{self._connection.site}"
-        cached = self._connection.get_cached(cache_key)
-        if cached is not None:
-            return cached
+        if not fresh:
+            cached = self._connection.get_cached(cache_key)
+            if cached is not None:
+                return cached
 
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
