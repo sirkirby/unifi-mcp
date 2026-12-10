@@ -25,7 +25,7 @@ The Relay sidecar connects to each configured local MCP server using MCP over HT
 
 The Durable Object persists location registrations in SQLite and maintains live WebSocket connections to one or more relay clients. When a tool call arrives from a cloud agent, the worker routes it to the appropriate relay client and streams the result back.
 
-**Multi-location support:** Multiple relay clients can connect simultaneously, each representing a different physical location (home lab, branch office, customer site). Read-only tool calls are automatically fanned out to all connected locations and results are aggregated. Write operations require an explicit `__location` argument to target a specific site — useful for MSP workflows.
+**Multi-location support:** Multiple relay clients can connect simultaneously, each representing a different physical location (home lab, branch office, customer site). Every call runs on a console. With one console in view a call runs there as before; with more, every call names its console in `console`, reads may fan out on request, and a change runs on exactly one console. See [Console Targeting](#console-targeting).
 
 ---
 
@@ -140,7 +140,7 @@ The relay always exposes these meta-tools regardless of registration mode:
 | Tool | Purpose |
 |------|---------|
 | `unifi_tool_index` | List all available UniFi tools with optional category or search filter |
-| `unifi_execute` | Execute any UniFi tool by name; use `__location` to target a specific site |
+| `unifi_execute` | Execute any UniFi tool by name; name the console in `arguments.console` when the token reaches more than one |
 | `unifi_batch` | Execute multiple UniFi tools in a single request |
 | `unifi_location_timeline` | Collect bounded Network and Protect incident evidence with explicit per-source failures |
 
@@ -155,7 +155,11 @@ and `camera_ids`, explicit `mappings`, and `max_window_seconds`, `max_events`,
 requested Access collection is unsupported. `location_id` selects one location by
 its UUID (from the location list, not its name) and an unknown one is refused before any read;
 a call reads at most 7 sources (locations × products, one Protect source per
-camera ID) and refuses a larger selection before any read.
+camera ID) and refuses a larger selection before any read. When the token
+reaches more than one console, `location_id` is required (`refused:
+"target_required"` without it), and a source whose server serves more than one
+console, or whose console is not configured for routing, is reported
+`unsupported`: collect from it with that server's own evidence tool and `console`.
 It returns `data` as the [client view](../../docs/incident-evidence.md#client-view) of one combined
 [incident evidence document](../../docs/incident-evidence.md#relay-and-worker-consumers), or the whole
 document with `detail: "full"`; `max_records_returned` (1 to 50, default 25) sets the citations in the view,
@@ -203,7 +207,7 @@ curl https://your-worker.workers.dev/api/locations \
   -H "Authorization: Bearer <admin-token>"
 ```
 
-Response includes `connected: true/false` indicating whether the relay client WebSocket is currently active.
+Response includes `connected: true/false` indicating whether the relay client WebSocket is currently active, the `consoles` each location serves (name, server, and whether its identity is recorded), and `configuration_problems`: why calls to a location's consoles are refused and the setup command that fixes it. `console_mode` is `single` or `multi` for a token that sees every location.
 
 ### Scoped Agent Tokens
 
@@ -232,8 +236,8 @@ Response:
 
 The Worker enforces the scope itself, before a call reaches a relay client:
 
-- **Read-only:** only tools a location registers with `readOnlyHint: true` run. Any other tool, including through `unifi_execute` and `unifi_batch`, returns an error, as does a read fan-out where one location annotates the same tool as a write. `unifi_tool_index` and the `eager` tool list show only read-only tools.
-- **Locations:** the token sees and calls only its locations. Tools registered elsewhere read as not found, a `__location` outside the scope is refused, read fan-out stays inside the scope, and `unifi_location_timeline` reads only those locations. A token scoped to one location routes like a single-location deployment, so writes need no `__location`.
+- **Read-only:** only tools a location registers with `readOnlyHint: true`, and that no location declares a write (`permission_action` create, update or delete), run. Any other tool, including through `unifi_execute` and `unifi_batch`, returns an error, as does a read fan-out where one target annotates the same tool as a write. `unifi_tool_index` and the `eager` tool list show only read-only tools.
+- **Locations:** the token sees and calls only its locations and their consoles. Tools registered elsewhere read as not found, a `__location` outside the scope is refused, a console outside the scope is unknown, `"*"` fans out only within the scope, and `unifi_location_timeline` reads only those locations. A token that reaches one console routes like a single-location deployment, so calls need no `console`.
 
 Read-only depends on the tool annotations each relay client registers, so keep the LAN servers' own permission settings as the second layer.
 
@@ -251,24 +255,72 @@ Configure the bearer header explicitly in your client. MCP support alone does no
 
 ChatGPT cannot connect to this authenticated relay as currently implemented: it requires OAuth for authenticated MCP servers and cannot send a custom API key. The Worker currently uses a static bearer token and does not implement OAuth. See [OpenAI's authentication requirements](https://developers.openai.com/plugins/build/auth) and [the relay OAuth tracking issue](https://github.com/sirkirby/unifi-mcp/issues/256).
 
-### Multi-Location Writes
+### Console Targeting
 
-When multiple relay clients are connected, write operations require a `__location` argument passed to `unifi_execute`:
+Every call runs on a console. A relay registers each local server with the
+consoles it serves, as the server publishes them in its tool index: a
+multi-console server lists each console's name and recorded identity, a server
+whose own console is named (`UNIFI_<PRODUCT>_CONSOLE_NAME`) lists that one, and
+a server that names none is one console named after its location.
+
+**One console in view** (one location, or a token scoped to one): nothing
+changes. Calls name no console and run there; a `__location` naming that
+location's ID is still accepted. Every result now carries `target` with the
+`console`, `location_id` and `location_name` it ran on.
+
+**More than one console in view:** every call names its console in the tool's
+arguments, as `unifi_tool_index` and the `eager` tool list show (`console`,
+required, listing the consoles that serve the tool):
 
 ```json
-{
-  "tool": "block_client",
-  "arguments": { "mac": "aa:bb:cc:dd:ee:ff" },
-  "__location": "a1b2c3d4-..."
-}
+{ "tool": "block_client", "arguments": { "console": "home", "mac": "aa:bb:cc:dd:ee:ff" } }
 ```
 
-`__location` takes a location ID, not a name. Whenever it is supplied, with one
-location or several, it must name a location that has the tool; anything else,
-an empty value included, is refused with the ID and name of each location that
-does. Leave it out, or send `null`, to name no location.
+- A read takes one console, a list (`["home", "lake"]`), or `"*"` for every
+  console with the tool; a list or `"*"` returns one entry per console in
+  `results`, each with its `location_id`, `location_name` and `console`.
+- A change (`permission_action` create, update or delete, from the server's
+  tool index) takes exactly one console. A list or `"*"` is refused.
+- A tool whose server declares no action is refused (`unclassified_tool`):
+  upgrade the server and the relay.
+- Each console name must be unique across everything a token sees, and each
+  console needs a recorded identity. A name used twice, or a console without an
+  identity, is a configuration problem: calls that could reach it are refused
+  (`refused: "console_configuration"`) with the fix, and the location list
+  reports it. Nothing is guessed.
+- `console`, `confirm` and `preview_token` pass through unchanged; a server
+  that serves more than one console receives `console`, any other server does
+  not. The servers enforce their own preview and confirm rules.
 
-Read-only operations (tools with `readOnlyHint: true`) are automatically fanned out to all connected locations and results are returned as an aggregated response.
+A refusal is `{ "success": false, "error": "...", "refused": "<code>" }` with
+the targeting contract's code (`target_required`, `unknown_console`,
+`fan_out_write`, `invalid_target`, `unclassified_tool`) or
+`console_configuration`; a refused change also carries `mutation_applied: false`.
+Nothing is sent until the whole call resolves.
+
+#### Breaking change for multi-location tokens
+
+Before console targeting, a token that saw several locations fanned reads out
+to all of them implicitly and sent a write wherever `__location` pointed. Both
+are gone: a call without `console` is refused (`target_required`), and
+`__location` is refused with the console names to use instead.
+
+Each console a multi-location token sees also needs a name and a recorded
+identity. A relay or server from before console targeting registers each
+location as one unnamed console, so its calls are refused until it is named.
+Upgrade the relay sidecar and the servers, then, on each location's server, run
+its setup once:
+
+```bash
+set-env.sh --target <target> UNIFI_NETWORK_CONSOLE_NAME=<name>
+```
+
+(`UNIFI_PROTECT_CONSOLE_NAME` and so on for the other products.) Setup reads
+and records the console's identity; restart the server and the relay registers
+the name at its next catalog refresh. A server configured only by environment
+sets `UNIFI_<PRODUCT>_CONSOLE_NAME` and `UNIFI_<PRODUCT>_CONSOLE_IDENTITY`, read
+with `python -m unifi_core.targeting.read_identity --host <console>`.
+`GET /api/locations` lists what is still missing per location.
 
 ---
 
