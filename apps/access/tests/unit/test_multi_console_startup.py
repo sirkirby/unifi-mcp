@@ -237,3 +237,32 @@ def test_a_conflicting_password_setting_is_named_as_the_problem(tmp_path):
     assert result.returncode == 2
     assert "sets UNIFI_PASSWORD and UNIFI_PASSWORD_FILE; keep one" in result.stderr
     assert "SENTINEL" not in result.stderr
+
+
+_IPV6_PROBE = (
+    _GUARD
+    + """
+from unifi_access_mcp import runtime
+
+v6 = runtime.for_console("v6", "connection_manager")
+assert v6.host == "2001:db8::12", v6.host
+assert v6._origin(v6.port) == "https://[2001:db8::12]:443"
+assert v6._origin(v6._api_port) == "https://[2001:db8::12]:12445"
+print("ipv6-probe-ok")
+"""
+)
+
+
+def test_a_console_file_at_an_ipv6_address_builds_valid_urls(tmp_path):
+    result = _run(
+        tmp_path,
+        _IPV6_PROBE,
+        {
+            "v6": "UNIFI_HOST=[2001:db8::12]\nUNIFI_USERNAME=v6-user\nUNIFI_PASSWORD=SENTINEL-v6-password\n"
+            "UNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0c\n"
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert "ipv6-probe-ok" in result.stdout
+    assert "SENTINEL" not in result.stderr
+    assert "2001:db8" not in result.stderr

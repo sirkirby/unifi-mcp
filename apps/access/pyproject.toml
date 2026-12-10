@@ -14,7 +14,7 @@ dependencies = [
     # Auto-confirming a write in bypass mode when the caller omits confirm requires Shared 0.6.48.
     # Reporting a write cut off at its hold budget requires Shared 0.6.49.
     # Serving more than one console (console targeting, per-console support bundle) requires Shared 0.6.55.
-    "unifi-mcp-shared>=0.6.55,<0.7",
+    "unifi-mcp-shared>=0.6.56,<0.7",
     # Access managers in unifi-core import unifi_access_api (PyPI name
     # py-unifi-access); pull it in via the [access] extra rather than
     # declaring py-unifi-access here directly. Access system-log event
@@ -33,7 +33,7 @@ dependencies = [
     # The shared operation gate it runs on requires Core 0.4.103.
     # Reporting a write cut off at its hold budget requires Core 0.4.107.
     # Checking a console's identity before every login and naming consoles in logs requires Core 0.4.122.
-    "unifi-core[access]>=0.4.122,<0.5",
+    "unifi-core[access]>=0.4.123,<0.5",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
     # floors explicit so upgrades cannot retain vulnerable installed versions.
