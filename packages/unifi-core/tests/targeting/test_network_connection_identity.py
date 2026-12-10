@@ -118,3 +118,18 @@ class TestAskingAgain:
         with patch(VERIFY, new=AsyncMock(side_effect=error)) as verify:
             assert await manager._confirm_console_identity() is False
         assert verify.await_count == 1
+
+
+async def test_every_login_attempt_confirms_the_console_again():
+    """A console confirmed for the first attempt is confirmed again before the next: the address can move between."""
+    import aiohttp
+
+    manager = ConnectionManager(
+        "10.0.0.1", "user", "secret-password", console_identity=RECORDED, max_retries=3, retry_delay=0
+    )
+    sessions = MagicMock(side_effect=[aiohttp.ClientConnectionError("transient"), AssertionError("credentials sent")])
+    manager._new_session = sessions
+    with patch(VERIFY, new=AsyncMock(side_effect=[None, ConsoleIdentityMismatch("Console 'console' differs")])) as v:
+        assert await manager._initialize_session() is False
+    assert v.await_count == 2
+    assert sessions.call_count == 1  # the second attempt never opened a session

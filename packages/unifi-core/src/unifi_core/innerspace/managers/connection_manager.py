@@ -76,6 +76,8 @@ from unifi_core.exceptions import (
 from unifi_core.innerspace.models.status import app_status_from_api
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.support_bundle import failure_label
+from unifi_core.targeting.identity import confirm_console_identity
+from unifi_core.targeting.model import ConsoleIdentity
 from unifi_core.tls import (
     CertificateVerificationError,
     certificate_error_hint,
@@ -391,6 +393,14 @@ class InnerSpaceConnectionManager:
         Fixed text appended to the connection failure when no credentials are
         configured or the console rejected the login, and to no other failure. It
         is shown to callers verbatim and never logged, so it must not carry a secret.
+    console_identity:
+        The identity recorded when this console was set up. When given, every
+        login, the first and every re-login, first reads the console's identity
+        (no credentials sent) and stops if it differs or cannot be read; see
+        :mod:`unifi_core.targeting.identity`.
+    console_name:
+        The console's handle when a server reaches several; logs name the
+        console by it and never by its address.
     """
 
     # How a write's read-back waits between reads; ``readback_sleep=`` replaces it per manager.
@@ -409,16 +419,22 @@ class InnerSpaceConnectionManager:
         base_url: str | None = None,
         auth_failure_hint: str | None = None,
         readback_sleep: Callable[[float], Awaitable[Any]] | None = None,
+        console_identity: ConsoleIdentity | None = None,
+        console_name: str | None = None,
     ) -> None:
         host = host.strip() if isinstance(host, str) else host
         self.host = host
         self.port = port
         self.tls_env_prefix = tls_env_prefix
         self.auth_failure_hint = auth_failure_hint
+        self.console_identity = console_identity
+        self.console_name = console_name
         self._username = username
         self._password = password
         # A malformed pin or address fails here, not on the first request.
         self._tls = ssl_setting(verify_ssl, ssl_fingerprint)
+        self._verify_ssl = verify_ssl
+        self._ssl_fingerprint = ssl_fingerprint
         self._origin = _console_origin(host, port, base_url) if (host.strip() or base_url) else None
         self._timeout = aiohttp.ClientTimeout(total=_REQUEST_TIMEOUT_SECONDS)
         self._clock: Callable[[], float] = time.monotonic
@@ -535,12 +551,14 @@ class InnerSpaceConnectionManager:
     async def _reconnect_once(self) -> bool:
         if not self.reconnect_due:
             return self.is_connected
-        logger.info("[innerspace-cm] Attempting automatic reconnect to the UniFi OS console")
+        logger.info("[innerspace-cm] Attempting automatic reconnect to %s", self._console_label())
         return await self._connect_attempt()
 
     async def _connect_attempt(self) -> bool:
         if not self._credentials_configured():
             self._last_connection_error = self._with_auth_failure_hint(_NOT_CONFIGURED)
+            return False
+        if not await self._confirm_console_identity():
             return False
         try:
             await self._connect_once()
@@ -552,8 +570,38 @@ class InnerSpaceConnectionManager:
         self._last_connection_error = None
         self._reconnect_block_until = 0.0
         self._reconnect_block_count = 0
-        logger.info("[innerspace-cm] Logged in to the UniFi OS console")
+        logger.info("[innerspace-cm] Logged in to %s", self._console_label())
         return True
+
+    def _console_label(self) -> str:
+        """How logs name this console: its handle when it has one, never its address."""
+        return f"console {self.console_name!r}" if self.console_name else "the UniFi OS console"
+
+    async def _check_console_identity(self) -> str | None:
+        """``None`` when the console is confirmed (or has no recorded identity), else the fixed failure text."""
+        return await confirm_console_identity(
+            self.host,
+            self.port,
+            self.console_identity,
+            verify_ssl=self._verify_ssl,
+            ssl_fingerprint=self._ssl_fingerprint,
+            product="innerspace",
+            console_name=self.console_name,
+        )
+
+    async def _confirm_console_identity(self) -> bool:
+        """Whether a login may go ahead: the console is still the one recorded for it. Sends no credentials.
+
+        A failure is recorded as the connection error, without the cool-down
+        (no login was refused), and spaces the next automatic reconnect like
+        any failed attempt.
+        """
+        failure = await self._check_console_identity()
+        if failure is None:
+            return True
+        self._last_connection_error = failure
+        self._last_attempt_at = self._clock()
+        return False
 
     async def _connect_once(self) -> None:
         await self._discard_session()
@@ -797,6 +845,10 @@ class InnerSpaceConnectionManager:
             else:
                 replaced = self._auth
                 logger.info("[innerspace-cm] %s: session refused; logging in again", operation)
+                if not await self._confirm_console_identity():
+                    # Not logged out either: the session cookie goes to no unconfirmed console.
+                    await self._discard_session()
+                    raise self._unavailable(operation)
                 failure: Exception | None = None
                 try:
                     self._auth = await self._login(session)

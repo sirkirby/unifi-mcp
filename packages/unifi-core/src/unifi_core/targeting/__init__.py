@@ -10,9 +10,12 @@ profiles and registry, :mod:`unifi_core.targeting.rules` for the rules,
 
 from unifi_core.targeting.contract import TARGETING_CONTRACT_VERSION, load_targeting_contract
 from unifi_core.targeting.identity import (
+    IDENTITY_ATTEMPTS,
+    IDENTITY_RETRY_DELAY_SECONDS,
     ConsoleIdentityMismatch,
     ConsoleIdentityUnavailable,
     ConsoleIdentityUnreachable,
+    confirm_console_identity,
     identity_from_status,
     identity_from_system,
     read_console_identity,
@@ -46,6 +49,8 @@ from unifi_core.targeting.rules import (
 __all__ = [
     "CONSOLE_HANDLE_PATTERN",
     "FAN_OUT",
+    "IDENTITY_ATTEMPTS",
+    "IDENTITY_RETRY_DELAY_SECONDS",
     "READ_ACTION",
     "RESERVED_CONSOLE_HANDLES",
     "TARGETING_CONTRACT_VERSION",
@@ -62,6 +67,7 @@ __all__ = [
     "TargetRefused",
     "TargetingMode",
     "ConsoleConfigurationError",
+    "confirm_console_identity",
     "identity_from_status",
     "identity_from_system",
     "is_console_handle",

@@ -15,7 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any
+from typing import Any, Awaitable, Callable
 
 import aiohttp
 
@@ -27,8 +27,12 @@ from unifi_core.tls import CertificateVerificationError, certificate_safe_middle
 logger = logging.getLogger(__name__)
 
 __all__ = [
+    "IDENTITY_ATTEMPTS",
+    "IDENTITY_RETRY_DELAY_SECONDS",
     "ConsoleIdentityMismatch",
     "ConsoleIdentityUnavailable",
+    "ConsoleIdentityUnreachable",
+    "confirm_console_identity",
     "identity_from_status",
     "identity_from_system",
     "read_console_identity",
@@ -39,6 +43,14 @@ SYSTEM_PATH = "/api/system"
 STATUS_PATH = "/status"
 # Both answers are small; a larger body is not one of these endpoints.
 _MAX_BODY_BYTES = 256 * 1024
+
+# How often a console that did not answer is asked again before a login, for a
+# connection manager without a retry schedule of its own. Some consoles stall
+# briefly on an unauthenticated request; a stall is not a refusal.
+IDENTITY_ATTEMPTS = 3
+IDENTITY_RETRY_DELAY_SECONDS = 1.0
+
+_INVALID_HOST = "The console's host is not a hostname or IP address, so its identity cannot be checked."
 
 
 class ConsoleIdentityUnavailable(UniFiConnectionError):
@@ -153,6 +165,69 @@ async def verify_console_identity(
             "added. Its address may have moved to another device. Check the console, then re-run setup for it "
             "to record the new identity if the change is expected."
         )
+
+
+async def confirm_console_identity(
+    host: str,
+    port: int,
+    expected: ConsoleIdentity | None,
+    *,
+    verify_ssl: bool = False,
+    ssl_fingerprint: str | None = None,
+    attempts: int | None = None,
+    retry_delay: float | None = None,
+    product: str,
+    console_name: str | None = None,
+    verify: Callable[..., Awaitable[None]] | None = None,
+) -> str | None:
+    """Confirm, before a login, that *host* still answers as the console recorded for it. Sends no credentials.
+
+    Returns ``None`` when the console is confirmed, or when no identity is
+    recorded (nothing to check, and no request is made). Otherwise returns a
+    fixed failure text with no address in it, for the caller to record as its
+    connection error before refusing the login, and logs it under *product*.
+
+    A console that could not be reached is asked again, up to *attempts* times
+    *retry_delay* seconds apart (by default :data:`IDENTITY_ATTEMPTS` and
+    :data:`IDENTITY_RETRY_DELAY_SECONDS`). Every other answer is final: another
+    identity, no identity, a failed TLS check, or a host that is not one.
+
+    *verify* replaces :func:`verify_console_identity`, for a caller that resolves
+    it from its own module.
+    """
+    if expected is None:
+        return None
+    check = verify or verify_console_identity
+    failure: str | None = None
+    attempts = max(1, IDENTITY_ATTEMPTS if attempts is None else attempts)
+    retry_delay = IDENTITY_RETRY_DELAY_SECONDS if retry_delay is None else retry_delay
+    for attempt in range(attempts):
+        failure = None
+        try:
+            await check(
+                ConsoleProfile(console="console", host=host, port=port, identity=expected),
+                verify_ssl=verify_ssl,
+                ssl_fingerprint=ssl_fingerprint,
+            )
+        except ConsoleIdentityUnreachable as error:
+            failure = str(error)
+            if attempt < attempts - 1:
+                logger.warning("[%s] Identity check did not get an answer; asking again.", product)
+                await asyncio.sleep(retry_delay)
+                continue
+        except (ConsoleIdentityMismatch, ConsoleIdentityUnavailable, CertificateVerificationError) as error:
+            # The handle is a placeholder; the caller's log names the console.
+            failure = str(error).replace("Console 'console'", "The console")
+        except ValueError:
+            failure = _INVALID_HOST
+        break
+    if failure is None:
+        return None
+    if console_name:
+        logger.error("[%s] Not logging in to console %r: %s", product, console_name, failure)
+    else:
+        logger.error("[%s] Not logging in: %s", product, failure)
+    return failure
 
 
 class _ProbeFailed(Exception):
