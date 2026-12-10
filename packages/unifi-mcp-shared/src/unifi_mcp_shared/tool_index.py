@@ -22,7 +22,12 @@ from typing import Any, Dict
 from unifi_core.policy_gate import DESTRUCTIVE_GATE_ACTION, RISK_ERASES_DATA
 from unifi_core.targeting import TargetRefused, operation_for
 
-from unifi_mcp_shared.console_targeting import active_console_registry, add_console_property, multi_console
+from unifi_mcp_shared.console_targeting import (
+    active_console_registry,
+    add_console_property,
+    multi_console,
+    targeted_operation,
+)
 from unifi_mcp_shared.preview_token import add_preview_token_property, preview_token_mode_enabled, takes_preview_token
 
 logger = logging.getLogger(__name__)
@@ -396,7 +401,8 @@ def _with_console(tool: Any) -> Any:
     The committed manifest is generated for one console. With more than one,
     every classified tool takes ``console``, and every write also takes the
     ``preview_token`` its confirmed call needs. Tools with no declared action
-    (the meta-tools) are dispatchers and take no console of their own.
+    (the meta-tools) are dispatchers and take no console of their own, except
+    one registered to report on a console, such as the support bundle.
     """
     registry = active_console_registry()
     if registry is None or not isinstance(tool, dict) or not isinstance(tool.get("schema"), dict):
@@ -405,10 +411,14 @@ def _with_console(tool: Any) -> Any:
     properties = input_schema.get("properties") if isinstance(input_schema, dict) else None
     if not isinstance(properties, dict):
         return tool
-    try:
-        operation = operation_for(tool.get("permission_action"), tool.get("risk"))
-    except TargetRefused:
-        return tool
+    # A meta-tool that reports on one console (the support bundle) is registered
+    # as targeted with its own operation; domain tools carry theirs in the manifest.
+    operation = targeted_operation(str(tool.get("name")))
+    if operation is None:
+        try:
+            operation = operation_for(tool.get("permission_action"), tool.get("risk"))
+        except TargetRefused:
+            return tool
     if operation == "write" and "confirm" in properties:
         input_schema = add_preview_token_property(input_schema)
     return {**tool, "schema": {**tool["schema"], "input": add_console_property(input_schema, registry, operation)}}

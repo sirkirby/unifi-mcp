@@ -200,3 +200,38 @@ def test_a_file_others_can_read_loads_with_a_warning(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         assert load_console_files(tmp_path, logger=logging.getLogger("t"))
     assert "chmod 600" in caplog.text and "lake" in caplog.text
+
+
+def test_a_console_that_names_no_site_gets_the_product_default(tmp_path):
+    _write(tmp_path / "network.d", "lake.env", f"UNIFI_HOST=192.0.2.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    _write(
+        tmp_path / "network.d",
+        "cabin.env",
+        "UNIFI_HOST=192.0.2.3\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0c\nUNIFI_SITE=woods\n",
+    )
+    environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home", UNIFI_NETWORK_CONSOLE_IDENTITY=ID_A)
+    registry, _ = load_console_registry(
+        "network", host="192.0.2.1", port=443, site=None, environ=environ, default_site="default"
+    )
+    assert registry.get("lake").default_site == "default"
+    assert registry.get("cabin").default_site == "woods"
+    assert registry.get("home").default_site == "default"
+
+
+def test_without_a_product_default_a_console_has_no_site(tmp_path):
+    _write(tmp_path / "network.d", "lake.env", f"UNIFI_HOST=192.0.2.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\n")
+    environ = _env(tmp_path, UNIFI_NETWORK_CONSOLE_NAME="home", UNIFI_NETWORK_CONSOLE_IDENTITY=ID_A)
+    registry, _ = load_console_registry("network", host="192.0.2.1", port=443, site=None, environ=environ)
+    assert registry.get("lake").default_site is None
+
+
+def test_a_product_key_is_accepted_only_by_a_server_that_applies_it(tmp_path):
+    _write(
+        tmp_path / "network.d",
+        "lake.env",
+        f"UNIFI_HOST=192.0.2.2\nUNIFI_CONSOLE_IDENTITY={ID_B}\nUNIFI_CONTROLLER_TYPE=proxy\n",
+    )
+    with pytest.raises(ConsoleSettingsError, match="UNIFI_CONTROLLER_TYPE"):
+        load_console_files(tmp_path / "network.d")
+    (lake,) = load_console_files(tmp_path / "network.d", extra_keys=frozenset({"UNIFI_CONTROLLER_TYPE"}))
+    assert lake.get("UNIFI_CONTROLLER_TYPE") == "proxy"

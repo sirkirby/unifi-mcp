@@ -30,6 +30,8 @@ from unifi_core.support_bundle import (
     support_bundle_size,
 )
 
+from unifi_mcp_shared.console_targeting import current_target
+
 ProbeName = Literal["summary", "connectivity", "resource_shape"]
 
 LIVE_PROBE_COOLDOWN_SECONDS = 30.0
@@ -116,11 +118,14 @@ class LiveProbeGate:
     cooldown_seconds: float = LIVE_PROBE_COOLDOWN_SECONDS
     monotonic: Callable[[], float] = time.monotonic
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
-    _last_started: dict[tuple[Product, ProbeName, str | None], float] = field(default_factory=dict, init=False)
+    # Keyed by product, probe, resource and the console probed (None with one console).
+    _last_started: dict[tuple[Product, ProbeName, str | None, str | None], float] = field(
+        default_factory=dict, init=False
+    )
 
     async def run(
         self,
-        key: tuple[Product, ProbeName, str | None],
+        key: tuple[Product, ProbeName, str | None, str | None],
         operation: Callable[[], Awaitable[SupportBundleEvidence]],
     ) -> SupportBundleEvidence:
         if self._lock.locked():
@@ -226,7 +231,8 @@ class SupportBundleService:
             if typed_probe == "summary":
                 evidence = await self._adapter.collect(typed_probe, None)
             else:
-                key = (self._adapter.product, typed_probe, resource)
+                target = current_target()
+                key = (self._adapter.product, typed_probe, resource, target.console if target else None)
                 evidence = await self._live_probe_gate.run(
                     key,
                     lambda: self._adapter.collect(typed_probe, resource),

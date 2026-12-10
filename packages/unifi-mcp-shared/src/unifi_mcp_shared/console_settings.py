@@ -136,13 +136,22 @@ def _check_directory(directory: Path, os_name: str) -> None:
 
 
 def load_console_files(
-    directory: Path, *, os_name: str = os.name, logger: logging.Logger | None = None
+    directory: Path,
+    *,
+    os_name: str = os.name,
+    logger: logging.Logger | None = None,
+    default_site: str | None = None,
+    extra_keys: frozenset[str] = frozenset(),
 ) -> list[ConsoleSettings]:
     """Every ``<console>.env`` in *directory*, in name order. A missing directory means none.
 
     Anything that would be skipped in the server's own settings file (a line
     that is not ``UNIFI_KEY=VALUE``, an unclosed quote) refuses the console
     file here, so a credential or setting is never silently dropped.
+    *default_site* is the site of a console whose file names none.
+    *extra_keys* are product settings a console file may also hold, such as
+    Network's ``UNIFI_CONTROLLER_TYPE``; a server that would not apply a key
+    must not list it, so the file is refused rather than half-applied.
     """
     log = logger or logging.getLogger(__name__)
     # Only a directory that is really absent means none: lexists() also answers
@@ -179,18 +188,19 @@ def load_console_files(
             raise ConsoleSettingsError(skipped[0].replace("; ignored.", "; fix the file or re-run setup for it."))
         for level, message, args in report.messages[:before]:
             log.log(level, "[%s] " + message.removeprefix("[settings] "), "console-settings", *args)
-        unknown = sorted(set(values) - CONSOLE_FILE_KEYS)
+        unknown = sorted(set(values) - CONSOLE_FILE_KEYS - extra_keys)
         if unknown:
             raise ConsoleSettingsError(
                 f"Console {handle!r} ({path.name}) sets {', '.join(unknown)}, which a console file cannot set; "
                 "server settings such as policy and permission mode apply to every console and belong in the "
                 "server's own settings."
             )
-        consoles.append(ConsoleSettings(profile=_profile(handle, values, path), values=values, path=path))
+        profile = _profile(handle, values, path, default_site)
+        consoles.append(ConsoleSettings(profile=profile, values=values, path=path))
     return consoles
 
 
-def _profile(handle: str, values: Mapping[str, str], path: Path) -> ConsoleProfile:
+def _profile(handle: str, values: Mapping[str, str], path: Path, default_site: str | None) -> ConsoleProfile:
     host = values.get("UNIFI_HOST", "")
     identity_text = values.get("UNIFI_CONSOLE_IDENTITY", "")
     port_text = values.get("UNIFI_PORT", "") or "443"
@@ -204,7 +214,11 @@ def _profile(handle: str, values: Mapping[str, str], path: Path) -> ConsoleProfi
         port = int(port_text)
         identity = ConsoleIdentity.parse(identity_text)
         return ConsoleProfile(
-            console=handle, host=host, port=port, identity=identity, default_site=values.get("UNIFI_SITE") or None
+            console=handle,
+            host=host,
+            port=port,
+            identity=identity,
+            default_site=values.get("UNIFI_SITE") or default_site,
         )
     except ValueError:
         raise ConsoleSettingsError(
@@ -222,18 +236,28 @@ def load_console_registry(
     environ: Mapping[str, str] = os.environ,
     os_name: str = os.name,
     logger: logging.Logger | None = None,
+    default_site: str | None = None,
+    extra_keys: frozenset[str] = frozenset(),
 ) -> tuple[ConsoleRegistry | None, list[ConsoleSettings]]:
     """The server's own console plus every console file, as a registry.
 
     With no console files there is no registry: the server keeps the one
     console it has always had, configured and validated exactly as before.
+    *default_site* is the site of any console, this server's own included,
+    whose settings name none; *extra_keys* as in :func:`load_console_files`.
 
     Raises:
         ConsoleSettingsError: A console file, or the server's own console in a
             multi-console setup, is not usable. Nothing is quoted.
     """
     prefix = f"UNIFI_{product.upper()}"
-    extras = load_console_files(console_directory(product, environ), os_name=os_name, logger=logger)
+    extras = load_console_files(
+        console_directory(product, environ),
+        os_name=os_name,
+        logger=logger,
+        default_site=default_site,
+        extra_keys=extra_keys,
+    )
     if not extras:
         return None, []
     name = environ.get(f"{prefix}_CONSOLE_NAME", "").strip()
@@ -249,7 +273,7 @@ def load_console_registry(
             host=host,
             port=int(port or 443),
             identity=ConsoleIdentity.parse(identity_text) if identity_text else None,
-            default_site=site or None,
+            default_site=site or default_site,
         )
     except ValueError:
         raise ConsoleSettingsError(
