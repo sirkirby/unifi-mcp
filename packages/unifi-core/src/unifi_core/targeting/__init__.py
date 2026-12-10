@@ -2,7 +2,8 @@
 
 One model for every surface. See :mod:`unifi_core.targeting.model` for the
 profiles and registry, :mod:`unifi_core.targeting.rules` for the rules,
-:mod:`unifi_core.targeting.identity` for the identity check on connect,
+:mod:`unifi_core.targeting.identity` for the identity check on connect
+(:mod:`unifi_core.targeting.read_identity` prints it for setup),
 :mod:`unifi_core.targeting.preview` for target-bound preview tokens, and
 :mod:`unifi_core.targeting.contract` for the contract other runtimes implement.
 """

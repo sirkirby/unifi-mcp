@@ -250,21 +250,21 @@ class TestCommandLine:
     """Setup records an identity by running this module; the output is the token alone."""
 
     def test_prints_the_token(self, capsys, monkeypatch):
-        from unifi_core.targeting import identity as module
+        from unifi_core.targeting import read_identity as module
 
         async def fake(host, port, **kwargs):
             assert (host, port, kwargs["verify_ssl"], kwargs["ssl_fingerprint"]) == ("console.lan", 8443, True, None)
-            return module.ConsoleIdentity(kind="mac", value="02:00:00:00:00:01")
+            return ConsoleIdentity(kind="mac", value="02:00:00:00:00:01")
 
         monkeypatch.setattr(module, "read_console_identity", fake)
         assert module.main(["--host", "console.lan", "--port", "8443", "--verify-ssl"]) == 0
         assert capsys.readouterr().out == "mac:02:00:00:00:00:01\n"
 
     def test_failure_names_no_address(self, capsys, monkeypatch):
-        from unifi_core.targeting import identity as module
+        from unifi_core.targeting import read_identity as module
 
         async def fake(host, port, **kwargs):
-            raise module.ConsoleIdentityUnavailable("The console did not answer in time to read its identity.")
+            raise ConsoleIdentityUnavailable("The console did not answer in time to read its identity.")
 
         monkeypatch.setattr(module, "read_console_identity", fake)
         assert module.main(["--host", "198.51.100.7"]) == 1
@@ -272,7 +272,22 @@ class TestCommandLine:
         assert captured.out == "" and "198.51.100.7" not in captured.err
 
     def test_invalid_host_exits_2(self, capsys):
-        from unifi_core.targeting import identity as module
+        from unifi_core.targeting import read_identity as module
 
         assert module.main(["--host", "https://x/"]) == 2
         assert "https://x/" not in capsys.readouterr().err
+
+    def test_runs_as_a_module_without_warnings(self):
+        # Setup shows the command's stderr to the user; a module the package
+        # already imported would make Python print a RuntimeWarning there.
+        import subprocess
+        import sys
+
+        result = subprocess.run(
+            [sys.executable, "-W", "error", "-m", "unifi_core.targeting.read_identity", "--host", "https://x/"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert result.returncode == 2
+        assert result.stderr == "The host is not a hostname or IP address, or the fingerprint is malformed.\n"
