@@ -242,6 +242,16 @@ All tools MUST remain visible and discoverable regardless of policy gates. Autho
 - A description that says the tool erases or wipes data, or can leave a device unreachable, MUST declare the matching class.
 - **Anchor:** `packages/unifi-mcp-shared/src/unifi_mcp_shared/risk_classes.py`
 
+## Console Targeting
+
+- Every surface (MCP servers, API server, cloud worker; the relay is a gateway, not a second model) MUST route to a console only through `unifi_core.targeting`: a `ConsoleRegistry` of `ConsoleProfile`s, and `resolve_targets` before any I/O. Never add a surface-local default console, "only one visible" shortcut, or free-text location lookup.
+- One console configured: no console parameter is exposed and behaviour is unchanged.
+- More than one: every request, read or write, names its console; a missing or unknown one is refused. Fan-out (`"*"` or a list of handles) is an explicit read-only form, each result row labelled with its target. A write names exactly one console.
+- Read vs write comes from the declared `permission_action` and risk class (`operation_for`), never `readOnlyHint`. A tool without a declared action cannot be targeted.
+- With more than one console, every profile carries the identity recorded at setup, checked before login on every connection (`verify_console_identity`), and every write goes through a preview whose token is bound to its target (`targeting.preview.request_digest`).
+- The rules and `contract_v1.json` change together. A change to an existing case's outcome is a new contract version, which the worker implements against the same cases.
+- **Anchor:** `packages/unifi-core/src/unifi_core/targeting/rules.py`
+
 ## Golden Paths
 
 All changes MUST follow a golden path. If no path applies, ask before inventing a new pattern.
