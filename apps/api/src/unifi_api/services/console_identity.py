@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from unifi_core.exceptions import UniFiConnectionError
@@ -28,6 +28,11 @@ from unifi_core.targeting import ConsoleIdentity, confirm_console_identity, read
 from unifi_api.db.models import Controller
 
 logger = logging.getLogger(__name__)
+
+
+def _same(column, value):
+    """SQL equality that treats two NULLs as equal."""
+    return column.is_(None) if value is None else column == value
 
 
 class ConsoleIdentityRefused(ConnectionError):
@@ -106,18 +111,41 @@ async def console_identity_for(
             raise ConsoleIdentityRefused(
                 f"This console is already configured as controller {duplicate!r}; remove one of the two records."
             )
-        row = await session.get(Controller, controller.id)
-        if row is not None and not row.console_identity:
-            row.console_identity = identity.token
-            try:
-                await session.commit()
-            except IntegrityError:
-                # Another record took this identity between the check and the write.
+        # Recorded only if nothing was recorded meanwhile and the record still
+        # has the address and certificate settings that were probed: one
+        # statement, so two first connections, or an edit during the probe,
+        # cannot leave an identity read from another configuration.
+        try:
+            result = await session.execute(
+                update(Controller)
+                .where(
+                    Controller.id == controller.id,
+                    Controller.console_identity.is_(None),
+                    Controller.base_url == controller.base_url,
+                    Controller.verify_tls == controller.verify_tls,
+                    _same(Controller.tls_fingerprint, controller.tls_fingerprint),
+                )
+                .values(console_identity=identity.token)
+            )
+            await session.commit()
+        except IntegrityError:
+            # Another record took this identity between the check and the write.
+            raise ConsoleIdentityRefused(
+                "This console is already configured as another controller; remove one of the two records."
+            ) from None
+        if result.rowcount != 1:
+            row = await session.get(Controller, controller.id, populate_existing=True)
+            if (
+                row is None
+                or row.base_url != controller.base_url
+                or row.verify_tls != controller.verify_tls
+                or row.tls_fingerprint != controller.tls_fingerprint
+            ):
                 raise ConsoleIdentityRefused(
-                    "This console is already configured as another controller; remove one of the two records."
-                ) from None
-        elif row is not None and row.console_identity != identity.token:
-            # Another connection recorded a different answer first; that record stands.
-            return ConsoleIdentity.parse(row.console_identity)
+                    "The controller's settings changed while its console was being identified; send the request again."
+                )
+            if row.console_identity and row.console_identity != identity.token:
+                # Another connection recorded a different answer first; that record stands.
+                return ConsoleIdentity.parse(row.console_identity)
     logger.info("Controller %r: recorded its console's identity.", controller.name)
     return identity

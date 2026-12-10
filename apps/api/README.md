@@ -765,7 +765,9 @@ controller, a console whose identity can't be read isn't connected to, and two
 records for the same console are refused. With one controller, an unreadable
 identity leaves the record unchecked, as before.
 A request refused this way gets `409` with `detail.kind`
-`console_not_confirmed`, and nothing is sent to the console.
+`console_not_confirmed` (actions too, and the action is audited), or a GraphQL
+error whose `extensions.code` is `CONSOLE_NOT_CONFIRMED`. Nothing is sent to
+the console.
 
 `GET /v1/controllers` reports `identity_recorded` and `tls_pinned`, never the
 values themselves. Changing a record's `base_url` clears its identity, and so

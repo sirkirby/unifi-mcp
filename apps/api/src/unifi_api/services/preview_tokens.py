@@ -23,7 +23,7 @@ a person read it.
 from __future__ import annotations
 
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -69,15 +69,20 @@ class PreviewTokenStore:
         self._max_keys = max_keys
         self._clock = clock
         self._stores: OrderedDict[str, _CoreStore] = OrderedDict()
-        # Which key's set each token was issued in. Bounded like the sets; an
-        # entry whose token was already dropped just finds nothing there.
-        self._owners: OrderedDict[str, str] = OrderedDict()
+        # Which key's set each token was issued in, and each key's tokens in
+        # issue order. A key keeps at most as many entries as its set keeps
+        # tokens and drops them with its set, so every token a set still holds
+        # has its owner here: no key's issuing can push out another's.
+        self._owners: dict[str, str] = {}
+        self._issued: dict[str, deque[str]] = {}
 
     def _store(self, key_id: str) -> _CoreStore:
         store = self._stores.get(key_id)
         if store is None:
             while len(self._stores) >= self._max_keys:
-                self._stores.popitem(last=False)
+                evicted, _ = self._stores.popitem(last=False)
+                for token in self._issued.pop(evicted, ()):
+                    self._owners.pop(token, None)
             store = _CoreStore(self.ttl_seconds, max_tokens=self._max_tokens_per_key, clock=self._clock)
             self._stores[key_id] = store
         self._stores.move_to_end(key_id)
@@ -86,9 +91,12 @@ class PreviewTokenStore:
     def issue(self, digest: str, *, key_id: str = "") -> str:
         """Mint a token for *digest* in *key_id*'s set."""
         token = self._store(key_id).issue(digest)
+        issued = self._issued.setdefault(key_id, deque())
+        issued.append(token)
         self._owners[token] = key_id
-        while len(self._owners) > self._max_keys * self._max_tokens_per_key:
-            self._owners.popitem(last=False)
+        # The set drops its oldest token past its bound; drop the same entry here.
+        while len(issued) > self._max_tokens_per_key:
+            self._owners.pop(issued.popleft(), None)
         return token
 
     def redeem(self, token: str | None, digest: str, *, key_id: str = "") -> None:
@@ -101,6 +109,8 @@ class PreviewTokenStore:
         # The token is spent in whichever key's set holds it: presented by another
         # key it is refused (the digest names the key) and still spent, as always.
         owner = self._owners.pop(token, None)
+        if owner is not None and token in self._issued.get(owner, ()):
+            self._issued[owner].remove(token)
         holder = self._stores.get(owner) if owner is not None else None
         reason = (holder or self._store(key_id)).redeem(token, digest)
         if reason is not None:

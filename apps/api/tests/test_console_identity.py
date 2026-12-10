@@ -191,3 +191,81 @@ async def test_a_recorded_identity_that_no_longer_matches_is_refused_before_any_
     assert "192.0.2" not in str(refused.value)
     assert (await _row(sm, cid)).console_identity == HOME.token  # never re-pinned silently
     await engine.dispose()
+
+
+async def _during_probe(monkeypatch, sm, cid, answer, change):
+    """The identity probe answers *answer* after *change* commits to the record."""
+
+    async def _read(host, port=443, **_):
+        async with sm() as session:
+            row = await session.get(Controller, cid)
+            change(row)
+            await session.commit()
+        return answer
+
+    monkeypatch.setattr(identity_module, "read_console_identity", _read)
+
+
+@pytest.mark.asyncio
+async def test_an_address_change_during_the_probe_records_nothing(tmp_path, monkeypatch) -> None:
+    engine, sm, _, (cid,) = await _db(tmp_path, "home")
+    probed = await _row(sm, cid)
+    await _during_probe(monkeypatch, sm, cid, HOME, lambda row: setattr(row, "base_url", "https://192.0.2.9"))
+    with pytest.raises(ConsoleIdentityRefused, match="settings changed"):
+        await console_identity_for(sm, probed, host="192.0.2.1", port=443)
+    assert (await _row(sm, cid)).console_identity is None
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_the_first_recorded_identity_stands_against_a_concurrent_one(tmp_path, monkeypatch) -> None:
+    engine, sm, _, (cid,) = await _db(tmp_path, "home")
+    probed = await _row(sm, cid)
+    await _during_probe(monkeypatch, sm, cid, LAKE, lambda row: setattr(row, "console_identity", HOME.token))
+    assert await console_identity_for(sm, probed, host="192.0.2.1", port=443) == HOME
+    assert (await _row(sm, cid)).console_identity == HOME.token
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_managers_built_unchecked_are_rebuilt_once_a_second_controller_exists(tmp_path, monkeypatch) -> None:
+    from unifi_core.network.managers import connection_manager as cm_module
+
+    built: list[_FakeCM] = []
+
+    def _build(**kwargs):
+        built.append(_FakeCM(**kwargs))
+        return built[-1]
+
+    monkeypatch.setattr(cm_module, "ConnectionManager", _build)
+    engine, sm, cipher, (home,) = await _db(tmp_path, "home")
+    _answers(monkeypatch, {"192.0.2.1": ConsoleIdentityUnreachable("no answer")})
+    factory = ManagerFactory(sm, cipher)
+    async with sm() as session:
+        await factory.get_connection_manager(session, home, "network")
+        await factory.get_domain_manager(session, home, "network", "client_manager")
+        assert built[0].kwargs["console_identity"] is None  # one controller: unchecked, as before
+    async with sm() as session:
+        session.add(
+            Controller(
+                id="second",
+                name="lake",
+                base_url="https://192.0.2.2",
+                product_kinds="network",
+                credentials_blob=(await _row(sm, home)).credentials_blob,
+                verify_tls=False,
+                is_default=False,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        await session.commit()
+    async with sm() as session:
+        for call in (
+            factory.get_connection_manager(session, home, "network"),
+            factory.get_domain_manager(session, home, "network", "client_manager"),
+        ):
+            with pytest.raises(ControllerInitializationFailed, match="identity could not be read"):
+                await call
+    assert len(built) == 1
+    await engine.dispose()

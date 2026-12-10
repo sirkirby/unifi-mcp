@@ -331,3 +331,60 @@ async def test_a_console_that_moved_is_a_409_and_nothing_is_sent(tmp_path, monke
         assert r.json()["detail"]["kind"] == "console_not_confirmed"
         assert "different console" in r.json()["detail"]["message"]
         assert "192.0.2" not in r.text
+
+
+async def _moved_console(app, c, headers, monkeypatch, products):
+    from unifi_core.targeting import ConsoleIdentityMismatch
+
+    cid = (await c.post("/v1/controllers", headers=headers, json={**BODY, "product_kinds": products})).json()["id"]
+    await _set_identity(app, cid, "mac:02:00:00:00:00:01")
+
+    async def _moved(profile, **_):
+        raise ConsoleIdentityMismatch("Console 'console' now answers as a different console.")
+
+    monkeypatch.setattr("unifi_core.targeting.identity.verify_console_identity", _moved)
+    return cid
+
+
+@pytest.mark.asyncio
+async def test_a_moved_console_is_a_409_for_actions_and_is_audited(tmp_path, monkeypatch) -> None:
+    from sqlalchemy import select
+    from unifi_api.db.models import AuditLog
+
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key = await _bootstrap_app(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        cid = await _moved_console(app, c, headers, monkeypatch, ["network"])
+        body = {"site": "default", "controller": cid, "args": {"wlan_id": "w-1"}, "confirm": True}
+        r = await c.post("/v1/actions/unifi_toggle_wlan", headers=headers, json=body)
+        assert r.status_code == 409
+        assert r.json()["detail"]["kind"] == "console_not_confirmed"
+    async with app.state.sessionmaker() as session:
+        kinds = (await session.execute(select(AuditLog.error_kind))).scalars().all()
+    assert "console_not_confirmed" in kinds
+
+
+@pytest.mark.asyncio
+async def test_a_moved_console_is_a_409_for_drive_reads(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key = await _bootstrap_app(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        cid = await _moved_console(app, c, headers, monkeypatch, ["drive"])
+        r = await c.get(f"/v1/sites/default/drive/storage-pools?controller={cid}", headers=headers)
+        assert r.status_code == 409
+        assert r.json()["detail"]["kind"] == "console_not_confirmed"
+        assert "192.0.2" not in r.text
+
+
+def test_graphql_names_a_console_refusal() -> None:
+    from graphql import GraphQLError
+    from unifi_api.graphql.errors import format_graphql_error
+    from unifi_api.services.managers import ControllerConsoleRefused
+
+    refused = ControllerConsoleRefused("Failed to initialize network controller connection: The console moved.")
+    error = GraphQLError(refused.args[0], path=["network"], original_error=refused)
+    formatted = format_graphql_error(error)
+    assert formatted["extensions"]["code"] == "CONSOLE_NOT_CONFIRMED"
+    assert "The console moved." in formatted["message"]

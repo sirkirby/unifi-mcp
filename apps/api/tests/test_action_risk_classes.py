@@ -576,6 +576,18 @@ def test_one_key_cannot_push_out_another_keys_tokens() -> None:
     store.redeem(kept, "mine", key_id="careful")
 
 
+def test_a_flood_from_one_key_never_lets_another_keys_token_survive_a_wrong_key_attempt() -> None:
+    store = PreviewTokenStore(max_tokens_per_key=2, max_keys=4)
+    token = store.issue("mine", key_id="owner")
+    for n in range(50):
+        store.issue(f"flood-{n}", key_id="noisy")
+    with pytest.raises(PreviewTokenRejected, match="different request"):
+        store.redeem(token, "theirs", key_id="noisy")
+    with pytest.raises(PreviewTokenRejected, match="unknown or was already used"):
+        store.redeem(token, "mine", key_id="owner")
+    assert len(store._owners) <= 4  # entries track live sets only
+
+
 def test_another_keys_attempt_is_refused_and_spends_the_token() -> None:
     store = PreviewTokenStore()
     token = store.issue("mine", key_id="owner")

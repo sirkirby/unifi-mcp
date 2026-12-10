@@ -34,7 +34,7 @@ from unifi_core.request_budget import create_uncharged_task
 
 from unifi_api.db.crypto import ColumnCipher
 from unifi_api.db.models import Controller
-from unifi_api.services.console_identity import ConsoleIdentityRefused, console_identity_for
+from unifi_api.services.console_identity import ConsoleIdentityRefused, console_identity_for, controller_count
 from unifi_api.services.controllers import get_controller
 from unifi_api.services.operation_gate import gate_for, in_read_scope, take_read_slot
 
@@ -286,6 +286,10 @@ class ManagerFactory:
         self._sm = sessionmaker
         self._cipher = cipher
         self._connection_cache: dict[tuple[str, str, str | None], Any] = {}
+        # Controllers whose managers were built without a recorded identity (one
+        # controller, identity unreadable). Once a second controller exists they
+        # are rebuilt, so cached managers never outlive the rule that requires one.
+        self._unchecked: set[str] = set()
         self._domain_cache: dict[tuple[str, str, str, str | None], Any] = {}
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
         self._builder_cache: dict[str, dict[str, Callable[..., Any]]] = {}
@@ -478,6 +482,7 @@ class ManagerFactory:
         await self._take_read_slot(controller_id, product)
         site_scope = self._site_scope(product, site)
         key = (controller_id, product, site_scope)
+        await self._drop_if_unchecked(session, controller_id)
         cm = self._connection_cache.get(key)
         if cm is not None:
             return cm
@@ -527,6 +532,8 @@ class ManagerFactory:
             identity = await console_identity_for(self._sm, controller, host=host, port=port)
         except ConsoleIdentityRefused as refused:
             raise ControllerConsoleRefused(f"Failed to initialize {product} controller connection: {refused}") from None
+        if identity is None:
+            self._unchecked.add(controller_id)
         console = {
             "console_identity": identity,
             "console_name": controller.name,
@@ -682,6 +689,7 @@ class ManagerFactory:
         await self._take_read_slot(controller_id, product)
         site_scope = self._site_scope(product, site)
         key = (controller_id, product, attr_name, site_scope)
+        await self._drop_if_unchecked(session, controller_id)
         cached = self._domain_cache.get(key)
         if cached is not None:
             return cached
@@ -901,9 +909,15 @@ class ManagerFactory:
                 controller_id,
             )
 
+    async def _drop_if_unchecked(self, session: AsyncSession, controller_id: str) -> None:
+        """Rebuild an unchecked controller's managers once more than one controller exists."""
+        if controller_id in self._unchecked and await controller_count(session) > 1:
+            await self.invalidate_controller(controller_id)
+
     async def invalidate_controller(self, controller_id: str) -> None:
         """Drop all cached managers for a controller and dispose their sessions."""
         async with self._locks[controller_id]:
+            self._unchecked.discard(controller_id)
             # Sweep both caches synchronously (no awaits between the sweeps) so
             # the lock-free read paths can never observe a half-invalidated
             # state: a domain-cache miss followed by a connection-cache hit on

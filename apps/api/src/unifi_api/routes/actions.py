@@ -21,6 +21,7 @@ from unifi_api.services.action_results import ShapedReadResult
 from unifi_api.services.audit import write_audit
 from unifi_api.services.console_identity import controller_count
 from unifi_api.services.controllers import ControllerNotFound, get_controller
+from unifi_api.services.managers import ControllerConsoleRefused
 from unifi_api.services.manifest import ToolNotFound
 from unifi_api.services.preview_tokens import PreviewTokenRejected
 
@@ -351,6 +352,17 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             detail=_audit_detail(e, body.args),
         )
         raise HTTPException(status_code=409, detail={"kind": "core_refusal", "message": str(e)})
+    except ControllerConsoleRefused as e:
+        # Nothing was sent: the console is not the one recorded for this controller.
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="error",
+            error_kind="console_not_confirmed",
+        )
+        raise HTTPException(status_code=409, detail={"kind": "console_not_confirmed", "message": str(e)})
     except ControllerBusyError as e:
         await _write_audit_row(
             sm,
