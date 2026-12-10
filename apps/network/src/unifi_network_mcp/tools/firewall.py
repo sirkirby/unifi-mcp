@@ -38,6 +38,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_firewall_policies",
+    permission_action="read",
     auth="either",
     description=(
         "List firewall policies configured on the Unifi Network controller. "
@@ -107,6 +108,7 @@ async def list_firewall_policies(
 
 @server.tool(
     name="unifi_get_firewall_policy_details",
+    permission_action="read",
     auth="either",
     description="Get detailed configuration for a specific firewall policy by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -693,6 +695,7 @@ async def update_firewall_policy(
 
 @server.tool(
     name="unifi_get_firewall_policy_ordering",
+    permission_action="read",
     auth="both",
     description=(
         "Get user-defined firewall policy ordering for a source/destination firewall zone pair. "
@@ -866,6 +869,7 @@ _V2_ZONE_ID = "V2 firewall zone ID from unifi_list_firewall_zones"
 
 @server.tool(
     name="unifi_get_firewall_policy_order",
+    permission_action="read",
     auth="local_only",
     description=(
         "Get the order of the user-defined firewall policies between two zones through the V2 API, "
@@ -962,6 +966,7 @@ async def set_firewall_policy_order(
 
 @server.tool(
     name="unifi_list_firewall_zones",
+    permission_action="read",
     auth="either",
     description="List controller firewall zones (V2 API) with the network IDs assigned to each "
     "(networks; resolve them with unifi_list_networks). Returned IDs are V2 controller "
@@ -1155,6 +1160,7 @@ async def delete_firewall_zone(
 
 @server.tool(
     name="unifi_list_legacy_firewall_rules",
+    permission_action="read",
     description=(
         "List legacy pre-zone-based firewall rules from the UniFi controller. "
         "Use this on sites that still use the legacy firewall engine and return no "
@@ -1195,6 +1201,7 @@ async def list_legacy_firewall_rules() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_list_firewall_groups",
+    permission_action="read",
     description="List firewall groups (address and port groups) used as reusable objects in firewall policies. "
     "Address groups contain IP addresses/CIDRs, port groups contain port numbers/ranges. "
     "These are referenced by firewall policies via ip_group_id and port_group_id fields.",
@@ -1218,6 +1225,7 @@ async def list_firewall_groups() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_firewall_group_details",
+    permission_action="read",
     description="Get detailed configuration for a specific firewall group by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )

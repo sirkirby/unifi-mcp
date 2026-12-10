@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_content_filters",
+    permission_action="read",
     auth="either",
     description="List content filtering profiles. "
     "Profiles control DNS-based category blocking, safe search enforcement "
@@ -73,6 +74,7 @@ async def list_content_filters() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_content_filter_details",
+    permission_action="read",
     auth="either",
     description="Get detailed configuration for a specific content filtering profile by ID. "
     "Returns the full profile including categories, client MACs, network IDs, "

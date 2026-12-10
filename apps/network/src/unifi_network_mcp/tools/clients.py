@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_lookup_by_ip",
+    permission_action="read",
     auth="either",
     description="Quick IP-to-client lookup. Returns essential fields (hostname, name, mac, is_online, last_seen) to minimize token usage.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -73,6 +74,7 @@ async def lookup_by_ip(
 
 @server.tool(
     name="unifi_list_clients",
+    permission_action="read",
     auth="either",
     description=(
         "Returns connected clients with mac, name, hostname, ip, status (online/offline), "
@@ -158,6 +160,7 @@ async def list_clients(
 
 @server.tool(
     name="unifi_get_client_details",
+    permission_action="read",
     description=(
         "Returns client data for one client by MAC address. By default (summary=false) "
         "returns the full raw client object — all controller-reported fields, with the "
@@ -208,6 +211,7 @@ async def get_client_details(
 
 @server.tool(
     name="unifi_list_blocked_clients",
+    permission_action="read",
     auth="either",
     description=(
         "Lists clients/devices currently blocked from the network. Each entry includes "

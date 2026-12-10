@@ -24,6 +24,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_routes",
+    permission_action="read",
     auth="either",
     description="""List all user-defined static routes for the current site.
 
@@ -49,6 +50,7 @@ async def list_routes() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_list_active_routes",
+    permission_action="read",
     description="""List all active routes from the device routing table.
 
 Includes both user-defined and system routes currently in effect.
@@ -80,6 +82,7 @@ async def list_active_routes() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_route_details",
+    permission_action="read",
     auth="either",
     description="Get detailed information about a specific static route by its ID",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),

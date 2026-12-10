@@ -100,7 +100,7 @@ def test_tools_are_declared_read_only_in_the_manifest():
     tools = {t["name"]: t for t in manifest["tools"]}
     for name in ("protect_list_ai_devices", "protect_get_ai_settings"):
         assert tools[name]["annotations"]["readOnlyHint"] is True
-        assert "permission_action" not in tools[name]
+        assert tools[name]["permission_action"] == "read"
 
 
 # ---------------------------------------------------------------------------

@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_vouchers",
+    permission_action="read",
     auth="either",
     description="""List hotspot vouchers for the current site.
 
@@ -124,6 +125,7 @@ async def list_vouchers(
 
 @server.tool(
     name="unifi_get_voucher_details",
+    permission_action="read",
     auth="either",
     description="Get detailed information about a specific voucher by its ID",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
