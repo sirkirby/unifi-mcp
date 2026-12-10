@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from unifi_core.network.managers.connection_manager import ConnectionManager
-from unifi_core.targeting import ConsoleIdentity, ConsoleIdentityMismatch, ConsoleIdentityUnavailable
+from unifi_core.targeting import (
+    ConsoleIdentity,
+    ConsoleIdentityMismatch,
+    ConsoleIdentityUnavailable,
+    ConsoleIdentityUnreachable,
+)
 
 RECORDED = ConsoleIdentity(kind="mac", value="02:00:00:00:00:01")
 VERIFY = "unifi_core.network.managers.connection_manager.verify_console_identity"
@@ -75,3 +80,41 @@ async def test_failure_text_names_no_address():
         await manager._confirm_console_identity()
     assert "10.0.0.1" not in manager._last_connection_error
     assert manager._last_connection_error.startswith("The console")
+
+
+class TestAskingAgain:
+    """A console that did not answer is asked again on the login's schedule; any other answer is final."""
+
+    @staticmethod
+    def _retrying(**kwargs) -> ConnectionManager:
+        return ConnectionManager(
+            "10.0.0.1", "user", "pw", console_identity=RECORDED, max_retries=3, retry_delay=0, **kwargs
+        )
+
+    async def test_a_console_that_stalls_once_is_confirmed(self):
+        manager = self._retrying()
+        stall = ConsoleIdentityUnreachable("The console did not answer in time to read its identity.")
+        with patch(VERIFY, new=AsyncMock(side_effect=[stall, None])) as verify:
+            assert await manager._confirm_console_identity() is True
+        assert verify.await_count == 2
+
+    async def test_a_console_that_never_answers_is_refused_after_every_attempt(self):
+        manager = self._retrying()
+        stall = ConsoleIdentityUnreachable("The console did not answer in time to read its identity.")
+        with patch(VERIFY, new=AsyncMock(side_effect=stall)) as verify:
+            assert await manager._confirm_console_identity() is False
+        assert verify.await_count == 3
+        assert manager._last_connection_error == "The console did not answer in time to read its identity."
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ConsoleIdentityMismatch("Console 'console' now answers as a different console"),
+            ConsoleIdentityUnavailable("The console did not report an identity"),
+        ],
+    )
+    async def test_a_final_answer_is_not_asked_again(self, error):
+        manager = self._retrying()
+        with patch(VERIFY, new=AsyncMock(side_effect=error)) as verify:
+            assert await manager._confirm_console_identity() is False
+        assert verify.await_count == 1

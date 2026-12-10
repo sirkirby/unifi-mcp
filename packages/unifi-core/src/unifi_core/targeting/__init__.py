@@ -12,6 +12,7 @@ from unifi_core.targeting.contract import TARGETING_CONTRACT_VERSION, load_targe
 from unifi_core.targeting.identity import (
     ConsoleIdentityMismatch,
     ConsoleIdentityUnavailable,
+    ConsoleIdentityUnreachable,
     identity_from_status,
     identity_from_system,
     read_console_identity,
@@ -52,6 +53,7 @@ __all__ = [
     "ConsoleIdentity",
     "ConsoleIdentityMismatch",
     "ConsoleIdentityUnavailable",
+    "ConsoleIdentityUnreachable",
     "ConsoleProfile",
     "ConsoleRegistry",
     "Operation",

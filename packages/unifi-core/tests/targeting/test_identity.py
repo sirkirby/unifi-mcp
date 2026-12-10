@@ -258,6 +258,22 @@ class TestVerifyConsoleIdentity:
         await verify_console_identity(ConsoleProfile(console="home", host="127.0.0.1", port=1))
 
 
+class TestWhichFailuresAreWorthRetrying:
+    async def test_unreachable_console_is_retryable(self, unused_tcp_port):
+        from unifi_core.targeting import ConsoleIdentityUnreachable
+
+        with pytest.raises(ConsoleIdentityUnreachable):
+            await read_console_identity("127.0.0.1", unused_tcp_port, timeout=2)
+
+    async def test_console_without_an_identity_is_final(self, console_server):
+        from unifi_core.targeting import ConsoleIdentityUnreachable
+
+        port = await console_server({"/api/system": {"name": "console"}})
+        with pytest.raises(ConsoleIdentityUnavailable) as error:
+            await read_console_identity("127.0.0.1", port)
+        assert not isinstance(error.value, ConsoleIdentityUnreachable)
+
+
 class TestCommandLine:
     """Setup records an identity by running this module; the output is the token alone."""
 
@@ -282,6 +298,35 @@ class TestCommandLine:
         assert module.main(["--host", "198.51.100.7"]) == 1
         captured = capsys.readouterr()
         assert captured.out == "" and "198.51.100.7" not in captured.err
+
+    def test_asks_again_after_a_stall(self, capsys, monkeypatch):
+        from unifi_core.targeting import ConsoleIdentityUnreachable
+        from unifi_core.targeting import read_identity as module
+
+        answers = [ConsoleIdentityUnreachable("The console did not answer in time to read its identity.")]
+
+        async def fake(host, port, **kwargs):
+            if answers:
+                raise answers.pop()
+            return ConsoleIdentity(kind="mac", value="02:00:00:00:00:01")
+
+        monkeypatch.setattr(module, "read_console_identity", fake)
+        monkeypatch.setattr(module, "_RETRY_SECONDS", 0)
+        assert module.main(["--host", "console.lan"]) == 0
+        assert capsys.readouterr().out == "mac:02:00:00:00:00:01\n"
+
+    def test_a_console_without_an_identity_is_not_asked_again(self, capsys, monkeypatch):
+        from unifi_core.targeting import read_identity as module
+
+        calls = []
+
+        async def fake(host, port, **kwargs):
+            calls.append(host)
+            raise ConsoleIdentityUnavailable("The console did not report an identity.")
+
+        monkeypatch.setattr(module, "read_console_identity", fake)
+        assert module.main(["--host", "console.lan"]) == 1
+        assert len(calls) == 1
 
     def test_invalid_host_exits_2(self, capsys):
         from unifi_core.targeting import read_identity as module
