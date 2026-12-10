@@ -173,6 +173,7 @@ INNERSPACE_KEYS = frozenset(
     + ["UNIFI_INNERSPACE_" + name for name in ("HOST", "USERNAME", "PORT", "VERIFY_SSL", "SSL_FINGERPRINT")]
     + ["UNIFI_TOOL_REGISTRATION_MODE", INNERSPACE_PERMISSION_MODE, *INNERSPACE_SWITCHES, *INNERSPACE_SECONDS]
     + [INNERSPACE_READ_CONCURRENCY, INNERSPACE_CONTENT_MODE]
+    + ["UNIFI_INNERSPACE_CONSOLE_NAME", "UNIFI_INNERSPACE_CONSOLE_IDENTITY"]
 )
 
 
@@ -183,8 +184,8 @@ def validate_innerspace_keys(settings):
     if unknown:
         # Names only: a key is not a value.
         refuse(
-            "InnerSpace setup does not take " + ", ".join(unknown) + ". It takes its console login and TLS "
-            "settings, the tool registration mode, its write gates, permission mode and switches, the "
+            "InnerSpace setup does not take " + ", ".join(unknown) + ". It takes its console login, TLS "
+            "settings and name, the tool registration mode, its write gates, permission mode and switches, the "
             "operation-gate budgets and the MCP content mode; settings unchanged."
         )
 
@@ -457,18 +458,40 @@ def settings_path(product):
 # Products whose server can reach more than one console. The server's own console
 # keeps its settings where they are and gets a name; each further console is one
 # owner-only file, <handle>.env, in the product's console directory.
-CONSOLE_PRODUCTS = ("NETWORK",)
+CONSOLE_PRODUCTS = ("NETWORK", "PROTECT", "ACCESS", "DRIVE", "INNERSPACE")
 CONSOLE_HANDLE = re.compile(r"[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?")
 RESERVED_CONSOLE_HANDLES = frozenset({"all", "any", "default", "none"})
-CONSOLE_SECRETS = ("UNIFI_PASSWORD", "UNIFI_API_KEY")
-# What a console file may hold; the server refuses any other key in one.
-CONSOLE_FILE_KEYS = frozenset(
-    {"UNIFI_HOST", "UNIFI_PORT", "UNIFI_USERNAME", "UNIFI_VERIFY_SSL", "UNIFI_SSL_FINGERPRINT", "UNIFI_SITE"}
-    | {"UNIFI_CONTROLLER_TYPE"}
-    | {base + suffix for base in CONSOLE_SECRETS for suffix in ("", "_FILE", "_COMMAND")}
-)
+CONSOLE_CONNECTION_KEYS = ("UNIFI_HOST", "UNIFI_PORT", "UNIFI_USERNAME", "UNIFI_VERIFY_SSL", "UNIFI_SSL_FINGERPRINT")
+# Each product's console credentials and what else its server takes in a console file. The
+# Drive and InnerSpace servers log in with a password only and have no sites; Network also
+# takes a console's controller type, Access the pin of its developer API port.
+CONSOLE_SECRETS = {"DRIVE": ("UNIFI_PASSWORD",), "INNERSPACE": ("UNIFI_PASSWORD",)}
+CONSOLE_EXTRA_KEYS = {
+    "NETWORK": ("UNIFI_SITE", "UNIFI_CONTROLLER_TYPE"),
+    "PROTECT": ("UNIFI_SITE",),
+    "ACCESS": ("UNIFI_SITE", "UNIFI_API_SSL_FINGERPRINT"),
+}
+CONSOLE_PINS = ("UNIFI_SSL_FINGERPRINT", "UNIFI_API_SSL_FINGERPRINT")
 IDENTITY_TOKEN = re.compile(r"(?:mac|controller):[0-9a-z:.-]{1,64}")
 IDENTITY_SECONDS = 300  # The first run of a server version installs it.
+
+
+def console_secrets(product):
+    return CONSOLE_SECRETS.get(product, ("UNIFI_PASSWORD", "UNIFI_API_KEY"))
+
+
+def console_file_keys(product):
+    """What a console file of *product* may hold; its server refuses any other key in one."""
+    secrets = {base + suffix for base in console_secrets(product) for suffix in ("", "_FILE", "_COMMAND")}
+    return frozenset(CONSOLE_CONNECTION_KEYS + CONSOLE_EXTRA_KEYS.get(product, ())) | secrets
+
+
+def valid_fingerprint(value):
+    """Whether *value* is a SHA-256 certificate fingerprint, read as the servers read one."""
+    text = value.strip()
+    if "=" in text:
+        text = text.split("=", 1)[1]
+    return bool(re.fullmatch(r"[0-9a-f]{64}", re.sub(r"[\s:]", "", text).lower()))
 
 
 def console_handle(value):
@@ -565,7 +588,7 @@ def with_console_identity(before, patch, product, root, name, *, dry_run):
         refuse("Setup records " + identity_key + " itself; set " + name_key + " to name this console.")
     if product not in CONSOLE_PRODUCTS:
         if name_key in patch:
-            refuse("This plugin's server reaches one console; it has no console name.")
+            refuse("This plugin's server reaches the UniFi cloud, not a console, so it has no console name.")
         return patch
     after = {**before, **{k: v for k, v in patch.items() if v is not None}}
     for key, value in patch.items():
@@ -579,8 +602,10 @@ def with_console_identity(before, patch, product, root, name, *, dry_run):
     console_handle(handle)
     if handle in console_files(product):
         refuse("Another console is already named " + handle + "; choose another name.")
+    # Setting the name, even to the same value, reads the identity again: that is
+    # how a replaced console is re-pinned. Other changes keep the recorded one.
     if own_connection(after, product) == own_connection(before, product) and before.get(identity_key):
-        if name_key not in patch or before.get(name_key) == handle:
+        if name_key not in patch:
             return patch
     if dry_run:
         return patch
@@ -591,7 +616,7 @@ def with_console_identity(before, patch, product, root, name, *, dry_run):
 def console_main(args, root, name, product, own):
     """--console-list, --console-add and --console-remove. *own* is the client's saved settings."""
     if product not in CONSOLE_PRODUCTS:
-        refuse("This plugin's server reaches one console; it has no other consoles to manage.")
+        refuse("This plugin's server reaches the UniFi cloud, not a console, so it has no consoles to manage.")
     name_key, identity_key = "UNIFI_" + product + "_CONSOLE_NAME", "UNIFI_" + product + "_CONSOLE_IDENTITY"
     directory = consoles_dir(product)
     consoles = console_files(product)
@@ -623,7 +648,14 @@ def console_main(args, root, name, product, own):
         refuse("This server's own console is already named " + handle + "; choose another name.")
     patch = json_object(sys.stdin.buffer.read().decode("utf-8-sig"))
     existing = consoles.get(handle, {})
-    unknown = sorted(set(patch) - CONSOLE_FILE_KEYS)
+    unknown = sorted(set(patch) - console_file_keys(product))
+    # Names only, never a value. A key another product's console takes gets its own reason.
+    unused = [key for key in unknown if any(key in console_file_keys(other) for other in CONSOLE_PRODUCTS)]
+    if unused:
+        refuse(
+            "This plugin's server does not use " + ", ".join(unused) + " for a console and would refuse a console "
+            "file that sets it; leave it out."
+        )
     if unknown:
         refuse(
             "A console file holds only connection settings and credentials; not " + ", ".join(unknown) + ". Policy "
@@ -637,7 +669,8 @@ def console_main(args, root, name, product, own):
             settings.pop(key, None)
         if value is not None:
             settings[key] = value
-    for base in CONSOLE_SECRETS:
+    secrets = console_secrets(product)
+    for base in secrets:
         given = [k for k in (base, base + "_FILE", base + "_COMMAND") if patch.get(k)]
         if len(given) > 1:
             refuse("Select exactly one spelling of each credential.")
@@ -646,11 +679,16 @@ def console_main(args, root, name, product, own):
                 if key != given[0]:
                     settings.pop(key, None)
             validate_provider(given[0].replace("UNIFI_", "UNIFI_" + product + "_", 1), patch[given[0]], product)
-    if not any(settings.get(base + suffix) for base in CONSOLE_SECRETS for suffix in ("", "_FILE", "_COMMAND")):
-        refuse("The console needs a password or an API key (or a _FILE / _COMMAND provider for one).")
+    if not any(settings.get(base + suffix) for base in secrets for suffix in ("", "_FILE", "_COMMAND")):
+        if "UNIFI_API_KEY" in secrets:
+            refuse("The console needs a password or an API key (or a _FILE / _COMMAND provider for one).")
+        refuse("The console needs a password (or a _FILE / _COMMAND provider for it); this server takes no API key.")
     host, port = settings.get("UNIFI_HOST", ""), settings.get("UNIFI_PORT", "") or "443"
     if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
         refuse("UNIFI_PORT must be a port number.")
+    for key in CONSOLE_PINS:
+        if settings.get(key) and not valid_fingerprint(settings[key]):
+            refuse(key + " must be the certificate's SHA-256 fingerprint: 64 hex digits, optionally colon-separated.")
     if "UNIFI_CONTROLLER_TYPE" in settings:
         # The server refuses to start on any other value; it reads them case-insensitively.
         controller_type = settings["UNIFI_CONTROLLER_TYPE"].strip().lower()

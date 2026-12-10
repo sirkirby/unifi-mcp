@@ -367,9 +367,10 @@ them.
 
 ### More than one console
 
-Only when the user asks to reach another console from this server. With more
-than one console, every tool call must name its console (`console`), so do not
-offer this to a single-console user.
+Only when the user asks to reach another console from this server, or a gateway
+such as the cloud worker asks them to name this console (step 1 alone changes
+nothing else). With more than one console, every tool call must name its console
+(`console`), so do not offer step 2 to a single-console user.
 
 1. Name this server's own console (lower-case letters, digits, inner hyphens,
    for example `home`). Setup reads and records the console's identity itself;
@@ -392,7 +393,11 @@ offer this to a single-console user.
 Every change takes effect when the server restarts (a new session). If the
 server later refuses to log in because a console reports a different identity,
 the address now reaches another console: confirm the user meant to replace it,
-then rerun step 1 or 2 for that console to record the new identity.
+then record the new identity. For this server's own console, set its name
+again (the same name is fine): setting the name always reads the identity
+afresh. For another console, `--console-remove` it and `--console-add` it
+again with its settings; adding over an unchanged address keeps the old
+identity.
 
 ### Recovery
 

@@ -24,8 +24,8 @@ class Product:
 # Only products with a support-bundle tool belong here; Site Manager has none.
 PRODUCTS = (
     Product("network", "Network", "unifi_get_support_bundle", "unifi-network-setup", consoles=True),
-    Product("protect", "Protect", "protect_get_support_bundle", "unifi-protect-setup"),
-    Product("access", "Access", "access_get_support_bundle", "unifi-access-setup"),
+    Product("protect", "Protect", "protect_get_support_bundle", "unifi-protect-setup", consoles=True),
+    Product("access", "Access", "access_get_support_bundle", "unifi-access-setup", consoles=True),
 )
 
 

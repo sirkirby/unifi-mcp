@@ -1,6 +1,6 @@
 {
   "name": "unifi-innerspace",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "UniFi InnerSpace MCP server \u2014 read floor plans, placed devices and walls, and edit a plan's layout with previews",
   "author": {
     "name": "sirkirby",
@@ -31,6 +31,8 @@
         "UNIFI_INNERSPACE_PORT": "${user_config.port}",
         "UNIFI_INNERSPACE_VERIFY_SSL": "${user_config.verify_ssl}",
         "UNIFI_INNERSPACE_SSL_FINGERPRINT": "${user_config.ssl_fingerprint}",
+        "UNIFI_INNERSPACE_CONSOLE_NAME": "${user_config.console_name}",
+        "UNIFI_INNERSPACE_CONSOLE_IDENTITY": "${user_config.console_identity}",
         "UNIFI_POLICY_INNERSPACE_CREATE": "${user_config.policy_create}",
         "UNIFI_POLICY_INNERSPACE_UPDATE": "${user_config.policy_update}",
         "UNIFI_POLICY_INNERSPACE_DELETE": "${user_config.policy_delete}",
@@ -84,6 +86,16 @@
       "type": "string",
       "title": "Certificate fingerprint",
       "description": "SHA-256 fingerprint of the console's certificate on the HTTPS port, as openssl prints it. When set, only that certificate is accepted, whatever Verify SSL says"
+    },
+    "console_name": {
+      "type": "string",
+      "title": "Console name",
+      "description": "This console's name, needed only once other consoles are added. Set it through the plugin's setup, which also records the console's identity"
+    },
+    "console_identity": {
+      "type": "string",
+      "title": "Console identity",
+      "description": "Recorded by setup when the console is named; the server refuses to log in to a console that reports another. Do not edit"
     },
     "policy_create": {
       "type": "boolean",

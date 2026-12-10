@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from unifi_mcp_shared.console_settings import load_console_registry
+from unifi_mcp_shared.console_settings import CONSOLE_FILE_KEYS, load_console_registry
 
 PLUGINS = Path(__file__).resolve().parents[1] / "plugins"
 OWN = {
@@ -83,6 +83,14 @@ class TestOwnConsole:
         assert patch["UNIFI_NETWORK_CONSOLE_IDENTITY"].startswith("controller:")
         assert setup.reads == [("192.0.2.99", "443", "", "")]
 
+    def test_setting_the_same_name_again_reads_the_identity_again(self, setup):
+        # How a replaced console at the same address is re-pinned.
+        patch = setup.with_console_identity(
+            OWN, {"UNIFI_NETWORK_CONSOLE_NAME": "home"}, "NETWORK", None, "x", dry_run=False
+        )
+        assert setup.reads == [("192.0.2.11", "443", "", "")]
+        assert patch["UNIFI_NETWORK_CONSOLE_IDENTITY"]
+
     def test_unrelated_changes_read_nothing(self, setup):
         patch = {"UNIFI_POLICY_NETWORK_DELETE": "true"}
         assert setup.with_console_identity(OWN, patch, "NETWORK", None, "x", dry_run=False) == patch
@@ -93,13 +101,6 @@ class TestOwnConsole:
             OWN, {"UNIFI_NETWORK_CONSOLE_NAME": None}, "NETWORK", None, "x", dry_run=False
         )
         assert patch == {"UNIFI_NETWORK_CONSOLE_NAME": None, "UNIFI_NETWORK_CONSOLE_IDENTITY": None}
-
-    def test_one_console_products_have_no_console_name(self):
-        module = load("protect")
-        with pytest.raises(module.SetupError, match="one console"):
-            module.with_console_identity(
-                {}, {"UNIFI_PROTECT_CONSOLE_NAME": "home"}, "PROTECT", None, "x", dry_run=False
-            )
 
 
 class TestOtherConsoles:
@@ -240,3 +241,251 @@ class TestIdentityCommand:
         )
         with pytest.raises(module.SetupError, match="did not answer in time"):
             module.read_console_identity(PLUGINS / "unifi-network", "unifi-network", "192.0.2.12", "443", "", "")
+
+
+# Every product whose server reaches more than one console, and what each server
+# takes in a console file besides the shared connection settings. Drive and
+# InnerSpace log in with a password only and have no sites.
+CONSOLE_PRODUCTS = ("NETWORK", "PROTECT", "ACCESS", "DRIVE", "INNERSPACE")
+_API_KEYS = {"UNIFI_API_KEY" + suffix for suffix in ("", "_FILE", "_COMMAND")}
+_BASE_KEYS = CONSOLE_FILE_KEYS - {"UNIFI_CONSOLE_IDENTITY"}
+SERVER_KEYS = {
+    "NETWORK": _BASE_KEYS | {"UNIFI_CONTROLLER_TYPE"},
+    "PROTECT": _BASE_KEYS,
+    "ACCESS": _BASE_KEYS | {"UNIFI_API_SSL_FINGERPRINT"},
+    "DRIVE": _BASE_KEYS - {"UNIFI_SITE"} - _API_KEYS,
+    "INNERSPACE": _BASE_KEYS - {"UNIFI_SITE"} - _API_KEYS,
+}
+EXTRA_KEYS = {
+    "NETWORK": frozenset({"UNIFI_CONTROLLER_TYPE"}),
+    "ACCESS": frozenset({"UNIFI_API_SSL_FINGERPRINT"}),
+}
+PIN = "AB:" * 31 + "AB"
+# Beyond the connection settings and a password: what each server also takes.
+EXTRA_SETTINGS = {
+    "NETWORK": {"UNIFI_API_KEY": "k", "UNIFI_SITE": "cabin", "UNIFI_CONTROLLER_TYPE": "direct"},
+    "PROTECT": {"UNIFI_API_KEY": "k", "UNIFI_SITE": "cabin"},
+    "ACCESS": {"UNIFI_API_KEY": "k", "UNIFI_SITE": "cabin", "UNIFI_API_SSL_FINGERPRINT": PIN},
+    "DRIVE": {},
+    "INNERSPACE": {},
+}
+
+
+def _own(product):
+    return {
+        f"UNIFI_{product}_HOST": "192.0.2.11",
+        f"UNIFI_{product}_CONSOLE_NAME": "home",
+        f"UNIFI_{product}_CONSOLE_IDENTITY": "mac:02:00:00:00:00:0a",
+    }
+
+
+def _console_setup(product, directory, monkeypatch):
+    """The plugin's setup module with a private console directory and a stub identity reader."""
+    module = load(product.lower())
+    monkeypatch.setenv(f"UNIFI_{product}_CONSOLES_DIR", str(directory))
+    reads = []
+
+    def identity(root, plugin, host, port, verify_ssl, fingerprint):
+        reads.append(host)
+        return {"192.0.2.11": "mac:02:00:00:00:00:0a"}.get(host, "mac:02:00:00:00:00:0b")
+
+    monkeypatch.setattr(module, "read_console_identity", identity)
+    module.reads = reads
+    return module
+
+
+@pytest.fixture(params=CONSOLE_PRODUCTS)
+def product(request, tmp_path, monkeypatch):
+    name = request.param
+    return name, _console_setup(name, tmp_path / f"{name.lower()}.d", monkeypatch)
+
+
+def _add_to(product, module, monkeypatch, handle, settings):
+    import json
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(settings).encode())))
+    plugin = "unifi-" + product.lower()
+    module.console_main(_args(console_add=handle), PLUGINS / plugin, plugin, product, _own(product))
+
+
+class TestEveryConsoleProduct:
+    def test_naming_the_own_console_records_its_identity(self, product):
+        name, module = product
+        before = {f"UNIFI_{name}_HOST": "192.0.2.11"}
+        patch = module.with_console_identity(
+            before, {f"UNIFI_{name}_CONSOLE_NAME": "home"}, name, None, "x", dry_run=False
+        )
+        assert patch[f"UNIFI_{name}_CONSOLE_IDENTITY"] == "mac:02:00:00:00:00:0a"
+        assert module.reads == ["192.0.2.11"]
+        # The product's own setting checks take the name and the recorded identity.
+        merged = module.merge_env(before, patch, name, inherited={})
+        assert merged[f"UNIFI_{name}_CONSOLE_NAME"] == "home"
+
+    def test_claude_code_options_carry_the_name_and_identity(self, product):
+        name, module = product
+        mapping, _schema = module.claude_options(PLUGINS / f"unifi-{name.lower()}")
+        assert mapping[f"UNIFI_{name}_CONSOLE_NAME"] == "console_name"
+        assert mapping[f"UNIFI_{name}_CONSOLE_IDENTITY"] == "console_identity"
+
+    def test_console_file_keys_match_the_server(self, product):
+        name, module = product
+        assert module.console_file_keys(name) == SERVER_KEYS[name]
+
+    def test_every_key_the_server_takes_is_read_back_by_it(self, product, monkeypatch, tmp_path):
+        name, module = product
+        settings = {
+            "UNIFI_HOST": "192.0.2.12",
+            "UNIFI_PORT": "8443",
+            "UNIFI_USERNAME": "admin",
+            "UNIFI_PASSWORD": "hunter2",
+            "UNIFI_VERIFY_SSL": "false",
+            "UNIFI_SSL_FINGERPRINT": PIN,
+            **EXTRA_SETTINGS[name],
+        }
+        _add_to(name, module, monkeypatch, "lake", settings)
+        directory = tmp_path / f"{name.lower()}.d"
+        environ = {**_own(name), f"UNIFI_{name}_CONSOLES_DIR": str(directory)}
+        registry, extras = load_console_registry(
+            name.lower(),
+            host="192.0.2.11",
+            port=443,
+            site=None,
+            environ=environ,
+            extra_keys=EXTRA_KEYS.get(name, frozenset()),
+        )
+        assert sorted(registry.handles()) == ["home", "lake"]
+        assert set(extras[0].values) == set(settings) | {"UNIFI_CONSOLE_IDENTITY"}
+        assert extras[0].secret("UNIFI_PASSWORD", logging.getLogger("t")) == "hunter2"
+
+    def test_a_console_needs_the_credential_its_server_takes(self, product, monkeypatch):
+        name, module = product
+        reason = "password or an API key" if "UNIFI_API_KEY" in SERVER_KEYS[name] else "password .*no API key"
+        with pytest.raises(module.SetupError, match=reason):
+            _add_to(name, module, monkeypatch, "lake", {"UNIFI_HOST": "192.0.2.12", "UNIFI_USERNAME": "admin"})
+
+    def test_a_malformed_certificate_pin_is_refused_without_quoting_it(self, product, monkeypatch):
+        name, module = product
+        settings = {"UNIFI_HOST": "192.0.2.12", "UNIFI_PASSWORD": "x", "UNIFI_SSL_FINGERPRINT": "FAKE-SENTINEL"}
+        with pytest.raises(module.SetupError, match="UNIFI_SSL_FINGERPRINT must be") as refused:
+            _add_to(name, module, monkeypatch, "lake", settings)
+        assert "FAKE-SENTINEL" not in str(refused.value)
+        assert module.reads == []
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        ("PROTECT", "UNIFI_CONTROLLER_TYPE"),
+        ("ACCESS", "UNIFI_CONTROLLER_TYPE"),
+        ("NETWORK", "UNIFI_API_SSL_FINGERPRINT"),
+        ("PROTECT", "UNIFI_API_SSL_FINGERPRINT"),
+        ("DRIVE", "UNIFI_SITE"),
+        ("DRIVE", "UNIFI_API_KEY"),
+        ("DRIVE", "UNIFI_API_KEY_FILE"),
+        ("DRIVE", "UNIFI_CONTROLLER_TYPE"),
+        ("INNERSPACE", "UNIFI_SITE"),
+        ("INNERSPACE", "UNIFI_API_KEY_COMMAND"),
+        ("INNERSPACE", "UNIFI_API_SSL_FINGERPRINT"),
+    ],
+)
+def test_a_key_the_server_refuses_is_refused(name, key, tmp_path, monkeypatch):
+    module = _console_setup(name, tmp_path / "consoles.d", monkeypatch)
+    settings = {"UNIFI_HOST": "192.0.2.12", "UNIFI_PASSWORD": "x", key: "FAKE-SENTINEL-value"}
+    with pytest.raises(module.SetupError, match="does not use " + key) as refused:
+        _add_to(name, module, monkeypatch, "lake", settings)
+    assert "FAKE-SENTINEL" not in str(refused.value)
+    assert not (tmp_path / "consoles.d").exists()
+
+
+class TestAccessApiPin:
+    @pytest.mark.parametrize("pin", [PIN, PIN.replace(":", "").lower(), "sha256 Fingerprint=" + PIN])
+    def test_the_api_port_pin_is_saved_in_every_form_the_server_reads(self, monkeypatch, tmp_path, pin):
+        module = _console_setup("ACCESS", tmp_path / "access.d", monkeypatch)
+        settings = {"UNIFI_HOST": "192.0.2.12", "UNIFI_API_KEY": "k", "UNIFI_API_SSL_FINGERPRINT": pin}
+        _add_to("ACCESS", module, monkeypatch, "lake", settings)
+        assert "UNIFI_API_SSL_FINGERPRINT=" in (tmp_path / "access.d" / "lake.env").read_text()
+
+    @pytest.mark.parametrize("pin", ["FAKE-SENTINEL", "AB:CD", PIN + ":AB"])
+    def test_a_malformed_api_port_pin_is_refused(self, monkeypatch, tmp_path, pin):
+        module = _console_setup("ACCESS", tmp_path / "access.d", monkeypatch)
+        settings = {"UNIFI_HOST": "192.0.2.12", "UNIFI_API_KEY": "k", "UNIFI_API_SSL_FINGERPRINT": pin}
+        with pytest.raises(module.SetupError, match="UNIFI_API_SSL_FINGERPRINT must be") as refused:
+            _add_to("ACCESS", module, monkeypatch, "lake", settings)
+        assert pin not in str(refused.value)
+        assert not (tmp_path / "access.d").exists()
+
+
+class TestSiteManager:
+    def test_has_no_console_name(self):
+        module = load("sitemanager")
+        with pytest.raises(module.SetupError, match="UniFi cloud, not a console"):
+            module.with_console_identity(
+                {}, {"UNIFI_SITEMANAGER_CONSOLE_NAME": "home"}, "SITEMANAGER", None, "x", dry_run=False
+            )
+
+    @pytest.mark.parametrize("command", [{"console_list": True}, {"console_add": "lake"}, {"console_remove": "lake"}])
+    def test_has_no_consoles_to_manage(self, command):
+        module = load("sitemanager")
+        with pytest.raises(module.SetupError, match="no consoles to manage"):
+            module.console_main(_args(**command), None, "unifi-sitemanager", "SITEMANAGER", {})
+
+
+@pytest.mark.parametrize("name", CONSOLE_PRODUCTS)
+@pytest.mark.parametrize("named", [False, True])
+def test_session_start_warns_when_other_consoles_need_this_one_named(tmp_path, name, named):
+    import json
+    import subprocess
+
+    lower = name.lower()
+    directory = tmp_path / "consoles"
+    directory.mkdir()
+    (directory / "lake.env").write_text('UNIFI_HOST="192.0.2.12"\n')
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "CLAUDE_PROJECT_DIR": str(tmp_path),
+        f"UNIFI_{name}_CONSOLES_DIR": str(directory),
+        "CLAUDE_PLUGIN_OPTION_HOST": "192.0.2.11",
+    }
+    if named:
+        env["CLAUDE_PLUGIN_OPTION_CONSOLE_NAME"] = "home"
+        env["CLAUDE_PLUGIN_OPTION_CONSOLE_IDENTITY"] = "mac:02:00:00:00:00:0a"
+    hook = PLUGINS / f"unifi-{lower}" / "scripts" / "claude-session-check.sh"
+    result = subprocess.run(
+        ["sh", str(hook), lower], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0 and result.stderr == ""
+    if named:
+        assert result.stdout == ""
+        return
+    notice = json.loads(result.stdout)
+    assert str(directory) in notice["systemMessage"] and "will not start" in notice["systemMessage"]
+    assert f"UNIFI_{name}_CONSOLE_NAME=<name>" in notice["hookSpecificOutput"]["additionalContext"]
+    assert "192.0.2.12" not in result.stdout
+
+
+@pytest.mark.parametrize("name", CONSOLE_PRODUCTS)
+@pytest.mark.parametrize("odd", ['con"soles', "con\\soles", "con\nsoles", "con\tsoles"])
+def test_session_start_notice_is_valid_json_for_any_console_directory(tmp_path, name, odd):
+    import json
+    import subprocess
+
+    lower = name.lower()
+    directory = tmp_path / odd
+    directory.mkdir()
+    (directory / "lake.env").write_text('UNIFI_HOST="192.0.2.12"\n')
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(tmp_path),
+        "CLAUDE_PROJECT_DIR": str(tmp_path),
+        f"UNIFI_{name}_CONSOLES_DIR": str(directory),
+        "CLAUDE_PLUGIN_OPTION_HOST": "192.0.2.11",
+    }
+    hook = PLUGINS / f"unifi-{lower}" / "scripts" / "claude-session-check.sh"
+    result = subprocess.run(
+        ["sh", str(hook), lower], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10
+    )
+    assert result.returncode == 0 and result.stderr == ""
+    notice = json.loads(result.stdout)
+    assert "will not start" in notice["systemMessage"]
+    assert "".join(ch for ch in str(directory) if ord(ch) >= 32) in notice["systemMessage"]

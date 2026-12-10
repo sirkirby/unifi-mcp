@@ -230,6 +230,40 @@ validates without changing anything and omits values. After a forced
 termination, remove adjacent `.setup-lock` and `.unifi-setup-*` staging
 entries only after confirming no setup is running, without displaying them.
 
+### More than one console
+
+Only when the user asks to reach another console from this server, or a gateway
+such as the cloud worker asks them to name this console (step 1 alone changes
+nothing else). With more than one console, every tool call must name its console
+(`console`), so do not offer step 2 to a single-console user.
+
+1. Name this server's own console (lower-case letters, digits, inner hyphens,
+   for example `home`). Setup reads and records its identity itself; never set
+   `UNIFI_INNERSPACE_CONSOLE_IDENTITY`:
+   `set-env.sh --target <target> UNIFI_INNERSPACE_CONSOLE_NAME=<name>`
+2. Add each other console from JSON on stdin, which holds only its connection
+   settings and credentials (`UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
+   `UNIFI_PASSWORD` or its `_FILE`/`_COMMAND` provider, `UNIFI_VERIFY_SSL`,
+   `UNIFI_SSL_FINGERPRINT`; in a console file the names carry no
+   `INNERSPACE_` part). InnerSpace logs in with a password only and has no
+   sites, so setup refuses `UNIFI_SITE` and `UNIFI_API_KEY`. Have the user
+   supply it from a private file, as for any raw secret:
+   `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
+   (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the console's
+   identity and writes `~/.config/unifi-mcp/innerspace.d/<name>.env`, readable
+   by the user only. Policy and permission settings stay server-wide.
+3. List or remove consoles with `--console-list` and `--console-remove <name>`
+   (PowerShell: `-ConsoleList`, `-ConsoleRemove <name>`).
+
+Every change takes effect when the server restarts (a new session). If the
+server later refuses to log in because a console reports a different identity,
+the address now reaches another console: confirm the user meant to replace it,
+then record the new identity. For this server's own console, set its name
+again (the same name is fine): setting the name always reads the identity
+afresh. For another console, `--console-remove` it and `--console-add` it
+again with its settings; adding over an unchanged address keeps the old
+identity.
+
 ## Step 7: Final Message
 
 For Claude Code, tell the user:
