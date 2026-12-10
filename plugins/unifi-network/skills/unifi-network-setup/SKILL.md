@@ -378,7 +378,9 @@ offer this to a single-console user.
 2. Add each other console from JSON on stdin, which holds only its connection
    settings and credentials (`UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
    `UNIFI_PASSWORD` or `UNIFI_API_KEY` or their `_FILE`/`_COMMAND` provider,
-   `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`). Have the user
+   `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`, and
+   `UNIFI_CONTROLLER_TYPE` (`auto`, `proxy` or `direct`) when that console's
+   type differs from the server-wide setting). Have the user
    supply it from a private file, as for any raw secret:
    `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
    (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the console's

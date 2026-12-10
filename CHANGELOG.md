@@ -11,6 +11,12 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-10 — unifi-network 1.23.0, unifi-protect 1.10.6, unifi-access 1.6.5, unifi-sitemanager 1.1.8, unifi-innerspace 1.0.6, unifi-drive 1.2.5
+
+- Network: a console added with `--console-add` can set its own `UNIFI_CONTROLLER_TYPE` (`auto`, `proxy` or `direct`), for a server that reaches both a UniFi OS console and a self-hosted controller. Setup refuses any other value, since the server would not start with it.
+- Network: the support skill passes the console a problem concerns to `unifi_get_support_bundle`, and checks every console only when asked.
+- All other plugins: setup shares the updated script. Nothing changes for them.
+
 ## 2026-12-10 — unifi-network 1.22.0
 
 - Pins `unifi-network-mcp` [0.57.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.0).
