@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-11 — unifi-network 1.23.4, unifi-protect 1.12.1, unifi-access 1.8.1, unifi-innerspace 1.2.1, unifi-drive 1.4.1
+
+- Pins `unifi-network-mcp` [0.57.3](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.3), `unifi-protect-mcp` [0.18.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.1), `unifi-access-mcp` [0.12.1](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.1), `unifi-innerspace-mcp` [0.3.2](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.2) and `unifi-drive-mcp` [0.4.2](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.2).
+
+
 ## 2026-12-10 — unifi-protect 1.12.0, unifi-access 1.8.0, unifi-drive 1.4.0, unifi-innerspace 1.2.0, unifi-network 1.23.3, unifi-sitemanager 1.1.9
 
 - Protect, Access, Drive and InnerSpace: setup can now name this console and add more consoles to one server, as Network does. Name this console first (setup records its identity), then add each other console with `--console-add <name>`; `--console-list` and `--console-remove <name>` manage them. Nothing changes until you add one. Naming a lone console is enough for a gateway such as the cloud worker to reach it by name.
