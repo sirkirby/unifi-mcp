@@ -6,7 +6,7 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-drive-mcp==0.4.2"
+        "unifi-drive-mcp==0.4.3"
       ],
       "env": {
         "UNIFI_SETTINGS_FILE": "~/.config/unifi-mcp/drive.env"

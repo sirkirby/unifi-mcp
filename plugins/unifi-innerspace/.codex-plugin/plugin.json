@@ -1,6 +1,6 @@
 {
   "name": "unifi-innerspace",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "UniFi InnerSpace MCP server \u2014 read floor plans, placed devices and walls, and edit a plan's layout with previews",
   "author": {
     "name": "sirkirby",
