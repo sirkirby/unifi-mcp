@@ -306,7 +306,8 @@ def create_permissioned_tool(
             (``lambda d: reconnecting_tool_decorator(d, connection_manager)``).
             Pass it here instead of pre-applying it to
             ``original_tool_decorator``, so a call takes its gate turn before
-            it waits for the controller connection.
+            it waits for the controller connection. A tool with a policy check
+            connects only after that check and its preview-token check pass.
 
     Returns:
         A ``permissioned_tool`` decorator function that acts like ``@server.tool``.
@@ -350,7 +351,9 @@ def create_permissioned_tool(
                 "that only reads)"
             ) from None
 
-    def registrar(tool_name: str, classify: Callable[[dict[str, Any]], Any], operation: str) -> Callable:
+    def registrar(
+        tool_name: str, classify: Callable[[dict[str, Any]], Any], operation: str, *, connect: bool = True
+    ) -> Callable:
         """The ``tool(...)`` decorator one tool registers through: target, gate, connection, then MCP.
 
         With no gate provider the tool still signals batch admission, or a
@@ -372,9 +375,29 @@ def create_permissioned_tool(
             )
         else:
             tool_decorator = admission_tool_decorator(tool_decorator, tool_name=tool_name)
-        if connection_decorator is not None:
+        if connect and connection_decorator is not None:
             tool_decorator = connection_decorator(tool_decorator)
         return tool_decorator
+
+    def connected(func: Callable, d_args: tuple, d_kwargs: dict) -> Callable:
+        """*func* behind the connection transformer, for a gated tool to call once its own checks pass.
+
+        A policy, batch or preview-token refusal then never waits for, or
+        opens, a connection to the console.
+        """
+        if connection_decorator is None:
+            return func
+        wrapped: list[Callable] = []
+
+        def capture(*_args: Any, **_kwargs: Any) -> Callable:
+            def register(target: Callable) -> Callable:
+                wrapped.append(target)
+                return target
+
+            return register
+
+        connection_decorator(capture)(*d_args, **d_kwargs)(func)
+        return wrapped[0]
 
     def permissioned_tool(*d_args, **d_kwargs):
         """Decorator that registers the tool and checks policy gates at call time."""
@@ -443,6 +466,7 @@ def create_permissioned_tool(
 
             func_sig = inspect.signature(func)
             validate_risk_declaration(str(tool_name), risk, action, annotations, func_sig.parameters)
+            run = connected(func, d_args, d_kwargs)
             gated_inputs = validate_destructive_inputs(str(tool_name), destructive_inputs, risk)
             operation = tool_operation(str(tool_name), action, risk)
             if multi_console and operation == "write" and "confirm" not in func_sig.parameters:
@@ -529,7 +553,7 @@ def create_permissioned_tool(
                 if uses_preview_token and (mode != "bypass" or forced_preview):
                     return await _call_with_preview_token(args, kwargs, token)
 
-                return await func(*args, **kwargs)
+                return await run(*args, **kwargs)
 
             async def _call_with_preview_token(args: tuple, kwargs: dict, token: Any) -> Any:
                 try:
@@ -573,9 +597,9 @@ def create_permissioned_tool(
                             "refused": PREVIEW_REFUSAL_CODE,
                             "mutation_applied": False,
                         }
-                    return await func(*args, **kwargs)
+                    return await run(*args, **kwargs)
 
-                result = await func(*args, **kwargs)
+                result = await run(*args, **kwargs)
                 if isinstance(result, dict) and result.get("success") is True and result.get("requires_confirmation"):
                     result = {
                         **result,
@@ -604,7 +628,7 @@ def create_permissioned_tool(
             )
 
             # ALWAYS register with MCP
-            return registrar(str(tool_name), classify, operation)(*d_args, **d_kwargs)(wrapped)
+            return registrar(str(tool_name), classify, operation, connect=False)(*d_args, **d_kwargs)(wrapped)
 
         return decorator
 
