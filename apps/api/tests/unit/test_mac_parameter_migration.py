@@ -76,7 +76,7 @@ def _registry(tool: str, method: str, *, mutation: bool = False) -> ManifestRegi
                 manager="switch_manager",
                 method=method,
                 read_only_hint=not mutation,
-                permission_action="update" if mutation else "",
+                permission_action="update" if mutation else "read",
                 input_schema={
                     "type": "object",
                     "properties": {"mac_address": {"type": "string"}, "led_state": {"type": "string"}},

@@ -163,7 +163,8 @@ including when the confirm is refused, expires after
 restart or any change to its controller (`PATCH` or `DELETE /v1/controllers/{id}`, or
 the admin page's update and delete), even one made while the confirm waits for
 its turn.
-A confirm without a valid token answers `428`. A `reachability`
+A confirm without a valid token answers `428` with `detail.refused`
+`preview_required` and `detail.mutation_applied` `false`: nothing was sent. A `reachability`
 preview reads the controller and carries core's `reachability` block: what the
 change could cut off and the checks it passed. Actions with a
 `destructive_gate` and risk `none` run core's input check in the preview. When
@@ -751,7 +752,7 @@ they always have.
 Once a second controller is stored, every request names its target:
 
 - A REST resource or stream request without `?controller=<id>` gets `400` with
-  `detail.kind` `target_required`. There is no implicit fan-out. To read every
+  `detail.refused` (and `detail.kind`) `target_required`. There is no implicit fan-out. To read every
   console, list `GET /v1/controllers` and send one request per id. GraphQL
   queries already take the controller id as an argument.
 - Every confirmed action, not only the risky ones, needs the `preview_token`

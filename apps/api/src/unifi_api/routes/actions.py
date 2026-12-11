@@ -11,6 +11,7 @@ from unifi_core.core_model import CoreModel, describe_validation_failure
 from unifi_core.drive.managers.connection_manager import DriveWriteNotSent, DriveWriteOutcomeUnknown
 from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout
 from unifi_core.redaction import collect_secret_values, redact_sensitive_fields, scrub_secret_values
+from unifi_core.targeting import PREVIEW_REFUSAL_CODE
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -340,7 +341,16 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             outcome="denied",
             error_kind="preview_token",
         )
-        raise HTTPException(status_code=428, detail={"kind": "preview_required", "message": str(e)})
+        # The targeting contract's refusal: nothing was sent, so nothing changed.
+        raise HTTPException(
+            status_code=428,
+            detail={
+                "kind": PREVIEW_REFUSAL_CODE,
+                "refused": PREVIEW_REFUSAL_CODE,
+                "mutation_applied": False,
+                "message": str(e),
+            },
+        )
     except actions_svc.CoreRefusal as e:
         await _write_audit_row(
             sm,
