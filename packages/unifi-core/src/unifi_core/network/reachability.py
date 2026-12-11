@@ -75,6 +75,7 @@ class Topology:
     clients: Optional[List[Dict[str, Any]]] = None  # None: could not be read
     source: Optional[IPAddress] = None  # this host's address toward the controller
     controller: Optional[IPAddress] = None  # the controller's address, when known
+    port_profiles: Optional[List[Dict[str, Any]]] = None  # None: not read or could not be read
 
     # --- devices --------------------------------------------------------------
 
@@ -143,6 +144,9 @@ class Topology:
             if isinstance(port, int):
                 ports.setdefault(port, f"uplink of {self.label(child)}")
         return ports
+
+    def port_profile(self, profile_id: Any) -> Optional[Dict[str, Any]]:
+        return next((p for p in self.port_profiles or [] if p.get("_id") == profile_id), None)
 
     # --- hosts ----------------------------------------------------------------
 
@@ -328,6 +332,149 @@ def assess_device_ip(topology: Topology, device: Dict[str, Any], change: Dict[st
         recovery=(
             f"Set {name} back to DHCP while it still reports in; if it stops reporting, reset it to defaults on "
             "site (it then takes a DHCP address) and adopt it again."
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Device management networks
+# ---------------------------------------------------------------------------
+
+
+def _forwarding_delivery(port: Dict[str, Any], target_id: Any) -> tuple[str, str]:
+    """Whether one port or resolved port profile carries the target network."""
+    if port.get("forward") == "disabled":
+        return "blocked", "The upstream switch port is disabled."
+    if port.get("forward") == "all" or port.get("tagged_vlan_mgmt") == "auto":
+        return "verified", "The upstream switch port forwards all networks."
+    if port.get("forward") == "native" or port.get("tagged_vlan_mgmt") == "block_all":
+        native_id = port.get("native_networkconf_id")
+        if not native_id:
+            return UNKNOWN, "The native-only uplink does not report its native network."
+        if native_id == target_id:
+            return "verified", "The target network is the upstream port's native network."
+        return "blocked", "The native-only upstream switch port does not carry the target network."
+    if port.get("forward") == "customize" or port.get("tagged_vlan_mgmt") == "custom":
+        native_id = port.get("native_networkconf_id")
+        if native_id == target_id:
+            return "verified", "The target network is the custom upstream port's native network."
+        if "excluded_networkconf_ids" in port:
+            excluded = port["excluded_networkconf_ids"]
+            if not isinstance(excluded, list):
+                return UNKNOWN, "The custom upstream switch port's excluded-network list is unreadable."
+            if target_id in excluded:
+                return "blocked", "The custom upstream switch port excludes the target network."
+            return "verified", "The target network is not excluded on the custom upstream switch port."
+        included = port.get("tagged_networkconf_ids")
+        if not isinstance(included, list):
+            return UNKNOWN, "The custom upstream switch port does not report its tagged networks."
+        if target_id not in included:
+            return "blocked", "The custom upstream switch port does not include the target network."
+        return "verified", "The target network is tagged on the custom upstream switch port."
+    return UNKNOWN, "The upstream switch port's forwarding mode is unrecognized; verify VLAN delivery."
+
+
+def _management_uplink_delivery(
+    topology: Topology, device: Dict[str, Any], target_network: Optional[Dict[str, Any]]
+) -> Dict[str, Any]:
+    """Best-effort delivery check using only the topology's resolved uplink and parent."""
+    target_id = target_network.get("_id") if target_network else None
+    result: Dict[str, Any] = {"target_network_id": target_id}
+
+    def finish(status: str, detail: str, **context: Any) -> Dict[str, Any]:
+        return {**result, "status": status, "detail": detail, **context}
+
+    if not isinstance(target_id, str) or not target_id:
+        return finish(UNKNOWN, "The target network has no usable ID; target network delivery cannot be verified.")
+    uplink = topology.uplink(device)
+    if not uplink:
+        return finish(UNKNOWN, "The device reports no uplink; target network delivery cannot be verified.")
+    if uplink.get("type") != "wire":
+        return finish(
+            UNKNOWN,
+            "The device's mesh or non-wired uplink cannot be checked for target network delivery.",
+        )
+    parent = topology.parent(device)
+    if parent is None:
+        return finish(UNKNOWN, "The upstream switch could not be read; target network delivery is unverified.")
+    port_idx = uplink.get("uplink_remote_port")
+    ports = parent.get("port_table")
+    port = None
+    if port_idx is not None and isinstance(ports, list):
+        port = next(
+            (item for item in ports if isinstance(item, dict) and str(item.get("port_idx")) == str(port_idx)),
+            None,
+        )
+    if port is None:
+        return finish(UNKNOWN, "The upstream switch port was not found; target network delivery is unverified.")
+    context = {"source": "switch_port", "port_idx": port.get("port_idx")}
+    if port.get("disabled") is True or port.get("forward") == "disabled":
+        return finish("blocked", "The upstream switch port is disabled.", **context)
+    profile_id = port.get("portconf_id")
+    if profile_id:
+        context["port_profile_id"] = profile_id
+        profile = topology.port_profile(profile_id)
+        if profile is None:
+            reason = "could not be read" if topology.port_profiles is None else "was not found"
+            return finish(
+                UNKNOWN,
+                f"The upstream switch port's profile {reason}; target network delivery is unverified.",
+                **context,
+            )
+        context["port_profile_name"] = profile.get("name") or UNKNOWN
+        status, detail = _forwarding_delivery(profile, target_id)
+        return finish(status, detail, **context)
+    status, detail = _forwarding_delivery(port, target_id)
+    return finish(status, detail, **context)
+
+
+def assess_management_network(topology: Topology, device: Dict[str, Any], change: Dict[str, Any]) -> Dict[str, Any]:
+    """Assess target-network delivery over a device's current wired uplink.
+
+    ``change`` is :func:`management_network_change`'s result. Unknown delivery
+    remains confirmable with a warning; an explicitly blocked uplink is refused.
+    """
+    name = Topology.label(device)
+    requested = change.get("requested") or {}
+    current_view = change.get("current") or {}
+    current_network = topology.management_network(device)
+    target_network = topology.network(requested.get("mgmt_network_id"))
+    current_name = (current_network or {}).get("name") or current_view.get("name") or UNKNOWN
+    target_name = (target_network or {}).get("name") or requested.get("name") or UNKNOWN
+    delivery = _management_uplink_delivery(topology, device, target_network)
+    if delivery["status"] == "blocked":
+        raise ReachabilityRefusal(
+            f"Refusing to move {name} to management network '{target_name}': {delivery['detail']}"
+        )
+
+    checks = [delivery["detail"]] if delivery["status"] == "verified" else []
+    warnings = [
+        f"If {name} cannot obtain an address and reach the controller on '{target_name}', it and every device "
+        "behind it lose contact with the controller."
+    ]
+    if delivery["status"] == UNKNOWN:
+        warnings.append(delivery["detail"])
+    if target_network and target_network.get("purpose") == "vlan-only":
+        warnings.extend(
+            [
+                "External DHCP on the target VLAN was acknowledged, but Core cannot verify it.",
+                "The route from the target VLAN back to the controller is unverified.",
+            ]
+        )
+    descendants = topology.descendants([device.get("mac")])
+    affected = [device, *descendants]
+    return block(
+        target=f"management network of {name}",
+        management_address={"current": current_name, "new": target_name},
+        affected_devices=_names(affected),
+        affected_clients=topology.clients_on(d.get("mac") for d in affected),
+        operator_path=_path_state(topology, [device.get("mac")]),
+        uplink={**_uplink_view(topology, device), "delivery": delivery},
+        checks_passed=checks,
+        warning=" ".join(warnings),
+        recovery=(
+            f"Move {name} back to its previous management network '{current_name}' while it still reports in; "
+            "otherwise reset it on site and re-adopt it."
         ),
     )
 
@@ -646,11 +793,14 @@ async def controller_address(connection: Any) -> Optional[IPAddress]:
     return next((a for a in (parse_address(info[4][0]) for info in infos) if a is not None), None)
 
 
-async def read_topology(connection: Any, *, clients: bool = True, networks: bool = True) -> Topology:
-    """Read devices (required), and clients and networks (``None`` when unreadable), for one assessment."""
+async def read_topology(
+    connection: Any, *, clients: bool = True, networks: bool = True, port_profiles: bool = False
+) -> Topology:
+    """Read one assessment's topology; optional collections are ``None`` when unread or unreadable."""
     devices = _rows(await connection.request(ApiRequest(method="get", path="/stat/device")))
     client_rows: Optional[List[Dict[str, Any]]] = None
     network_rows: Optional[List[Dict[str, Any]]] = None
+    profile_rows: Optional[List[Dict[str, Any]]] = None
     if clients:
         try:
             client_rows = _rows(await connection.request(ApiRequest(method="get", path="/stat/sta")))
@@ -661,10 +811,16 @@ async def read_topology(connection: Any, *, clients: bool = True, networks: bool
             network_rows = _rows(await connection.request(ApiRequest(method="get", path="/rest/networkconf")))
         except Exception as e:
             logger.debug("Network list unavailable for reachability (%s)", type(e).__name__)
+    if port_profiles:
+        try:
+            profile_rows = _rows(await connection.request(ApiRequest(method="get", path="/rest/portconf")))
+        except Exception as e:
+            logger.debug("Port profile list unavailable for reachability (%s)", type(e).__name__)
     return Topology(
         devices=devices,
         networks=network_rows,
         clients=client_rows,
+        port_profiles=profile_rows,
         source=await connection_source_address(connection),
         controller=await controller_address(connection),
     )
@@ -675,6 +831,7 @@ __all__ = [
     "ReachabilityRefusal",
     "Topology",
     "assess_device_ip",
+    "assess_management_network",
     "assess_network",
     "assess_outlet",
     "assess_port_overrides",
