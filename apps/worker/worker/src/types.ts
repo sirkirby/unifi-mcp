@@ -235,6 +235,8 @@ export interface FanOutResult {
   location_name: string;
   /** The console the entry ran on */
   console?: string;
+  /** Whether the console's own call succeeded: it answered, and not with success false */
+  success?: boolean;
   data?: unknown;
   error?: string;
 }
@@ -245,6 +247,9 @@ export interface AggregatedResponse {
   partial: boolean;
   locations_total: number;
   locations_responded: number;
+  /** The consoles called, and how many of them succeeded; the MCP servers report the same two counts */
+  consoles_total?: number;
+  consoles_succeeded?: number;
 }
 
 export interface EvidenceTarget {

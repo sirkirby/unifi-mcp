@@ -1723,12 +1723,13 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       slots.map(async (slot): Promise<FanOutResult> => {
         const where = { location_id: slot.locationId, location_name: slot.locationName, console: slot.console };
         if (!this.findWebSocketForLocation(slot.locationId)) {
-          return { ...where, error: "Not connected" };
+          return { ...where, success: false, error: "Not connected" };
         }
         try {
-          return { ...where, data: await this.sendToConsole(slot, toolName, args) };
+          const data = await this.sendToConsole(slot, toolName, args);
+          return { ...where, success: (data as { success?: unknown }).success !== false, data };
         } catch (err) {
-          return { ...where, error: err instanceof Error ? err.message : "Unknown error" };
+          return { ...where, success: false, error: err instanceof Error ? err.message : "Unknown error" };
         }
       }),
     );
@@ -1739,6 +1740,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       partial: responded > 0 && responded < slots.length,
       locations_total: slots.length,
       locations_responded: responded,
+      consoles_total: slots.length,
+      consoles_succeeded: results.filter((entry) => entry.success).length,
     };
   }
 

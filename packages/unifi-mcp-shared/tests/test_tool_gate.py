@@ -996,3 +996,42 @@ async def test_execute_in_a_batch_is_admitted_by_its_inner_tool():
     await holder
     await settle()
     assert [event.split(":")[1] for event in harness.events] == ["a", "b"]
+
+
+async def test_a_refused_call_never_connects(monkeypatch):
+    # A tokenless confirm and a policy denial are refused before any connection
+    # to the console is opened or awaited; a preview still connects.
+    monkeypatch.setenv("UNIFI_REQUIRE_PREVIEW_TOKEN", "true")
+    connects: list[str] = []
+
+    def reconnecting(tool_decorator):
+        def tool(*d_args, **d_kwargs):
+            register = tool_decorator(*d_args, **d_kwargs)
+
+            def decorator(func):
+                @wraps(func)
+                async def connected(*args, **kwargs):
+                    connects.append(func.__name__)
+                    return await func(*args, **kwargs)
+
+                register(connected)
+                return func
+
+            return decorator
+
+        return tool
+
+    harness = Harness(connection_decorator=reconnecting)
+    refused = _payload(await harness.server.call_tool("unifi_update_thing", {"name": "a", "confirm": True}))
+    assert refused["refused"] == "preview_required" and refused["mutation_applied"] is False
+    assert connects == [] and harness.events == []
+
+    monkeypatch.setenv("UNIFI_POLICY_TEST_UPDATE", "false")
+    denied = _payload(await harness.server.call_tool("unifi_update_thing", {"name": "a"}))
+    assert denied["success"] is False
+    assert connects == []
+
+    monkeypatch.delenv("UNIFI_POLICY_TEST_UPDATE")
+    preview = _payload(await harness.server.call_tool("unifi_update_thing", {"name": "a"}))
+    assert preview["success"] is True
+    assert connects == ["update_thing"]

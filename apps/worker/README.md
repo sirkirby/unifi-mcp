@@ -286,7 +286,10 @@ required, listing the consoles that serve the tool):
 
 - A read takes one console, a list (`["home", "lake"]`), or `"*"` for every
   console with the tool; a list or `"*"` returns one entry per console in
-  `results`, each with its `location_id`, `location_name` and `console`.
+  `results`, each with its `location_id`, `location_name`, `console` and
+  `success` (false when the console could not be reached or its own call
+  failed). `consoles_total` and `consoles_succeeded` count them, as the MCP
+  servers do for their own fan-out.
 - A change (`permission_action` create, update or delete, from the server's
   tool index) takes exactly one console. A list or `"*"` is refused.
 - A change runs only after its own preview: call it with `confirm: false`,

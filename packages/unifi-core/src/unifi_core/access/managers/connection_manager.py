@@ -700,6 +700,9 @@ class AccessConnectionManager:
                 # connector applies the fingerprint (aiohttp checks a connector
                 # pin even when the request asks for no verification).
                 verify_ssl=not isinstance(context, ssl.SSLContext),
+                # Unchecked: hand the SDK this unverified context. Building its own,
+                # it logs a warning naming the host; startup has already warned without it.
+                ssl_context=context if isinstance(context, ssl.SSLContext) else None,
             )
             # Tools return the SDK's error text to callers; keep the controller's
             # address out of it and keep the class.

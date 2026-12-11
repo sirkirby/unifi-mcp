@@ -151,7 +151,10 @@ describe("configurationProblem", () => {
     // The unnamed Protect console comes first in the tool's group; the conflict still wins.
     const group = view.filter((slot) => slot.server === PROTECT || slot.console === "lake");
 
-    expect(configurationProblem(group, "multi", view)?.message).toContain("are the same console");
+    const message = configurationProblem(group, "multi", view)?.message ?? "";
+    expect(message).toContain("are the same console");
+    // Callers see the names only: an identity is derived from the console's MAC.
+    expect(message).not.toMatch(/mac:|02:00:00/);
   });
 
   it("suggests the name another product already uses at the location", () => {

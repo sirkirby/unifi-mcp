@@ -251,6 +251,7 @@ All tools MUST remain visible and discoverable regardless of policy gates. Autho
 - A console whose identity setup recorded is confirmed before login on every connection (`confirm_console_identity`), a lone named console included: gateways route by that identity. With more than one console every profile must carry one, and every write goes through a preview whose token is bound to its target (`targeting.preview.request_digest`).
 - MCP servers: tool modules reach a console only through the runtime's console-routed managers, resolved inside the call. Never capture a per-console object at import or in a background task outside a targeted call, and never key a cache by anything but the console.
 - A console's settings file holds only its connection, credentials and recorded identity. Policy, permission mode and every other server setting stay server-wide; only setup records an identity.
+- A refusal carries `refused` with the contract's code (`refusal_codes`, or `preview_refusal_code` for a confirm without an accepted preview token) and, for a write, `mutation_applied: false`. Text a caller sees names a console by its handle, never by its host or identity value.
 - The rules and `contract_v1.json` change together. A change to an existing case's outcome is a new contract version, which the worker implements against the same cases.
 - **Anchor:** `packages/unifi-core/src/unifi_core/targeting/rules.py`
 

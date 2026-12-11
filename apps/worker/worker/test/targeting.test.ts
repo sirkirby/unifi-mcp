@@ -17,6 +17,7 @@ import {
   operationFor,
   resolveTargets,
 } from "../src/targeting";
+import { PREVIEW_REFUSAL } from "../src/preview";
 
 type Expect = Record<string, unknown>;
 
@@ -51,6 +52,7 @@ describe("targeting contract v1", () => {
     expect([...contract.reserved_handles].sort()).toEqual([...RESERVED_CONSOLE_HANDLES].sort());
     expect([...contract.refusal_codes].sort()).toEqual([...REFUSAL_CODES].sort());
     expect([...contract.configuration_codes].sort()).toEqual([...CONFIGURATION_CODES].sort());
+    expect(contract.preview_refusal_code).toBe(PREVIEW_REFUSAL);
   });
 
   describe.each(contract.handle_cases)("handle %j", (testCase) => {

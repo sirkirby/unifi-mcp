@@ -9,12 +9,14 @@
     "Checks run in this order and the first failure is the refusal: (1) operation is read or write; (2) site, when given, is valid; (3) the console form: missing (refused when more than one console is configured), a string, the fan-out marker, or a list; a fan-out form on a write is refused before the list itself is examined, then an empty list, a non-string element, the marker inside a list, and a repeated name; (4) each named console is configured, in request order.",
     "A valid site is 1-128 Unicode code points (not UTF-16 units), none of them a control character (U+0000-U+001F, U+007F-U+009F), and it neither starts nor ends with U+0020. A console's default site follows the same rule.",
     "A handle matches handle_pattern over the whole string (no trailing newline) and is not a reserved handle.",
-    "registry_cases describe a set of consoles being configured; a refused one carries the configuration code. An endpoint is an opaque label for a canonical host and port: canonicalizing hosts is the configuring surface's job, not the router's. Consoles are checked one at a time in order (empty set first; then for each console: its handle is new, its endpoint is new, its identity is new), and only after all of them, that every console has an identity when there is more than one."
+    "registry_cases describe a set of consoles being configured; a refused one carries the configuration code. An endpoint is an opaque label for a canonical host and port: canonicalizing hosts is the configuring surface's job, not the router's. Consoles are checked one at a time in order (empty set first; then for each console: its handle is new, its endpoint is new, its identity is new), and only after all of them, that every console has an identity when there is more than one.",
+    "A write that needs a preview and was confirmed without a valid preview_token is refused on every surface with refused set to preview_refusal_code and mutation_applied false, before any request leaves the surface."
   ],
   "fan_out": "*",
   "handle_pattern": "^[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?$",
   "reserved_handles": ["all", "any", "default", "none"],
   "refusal_codes": ["target_required", "unknown_console", "fan_out_write", "invalid_target", "unclassified_tool"],
+  "preview_refusal_code": "preview_required",
   "configuration_codes": ["no_consoles", "duplicate_console", "duplicate_endpoint", "duplicate_identity", "identity_required"],
   "handle_cases": [
     {"value": "home", "valid": true},
