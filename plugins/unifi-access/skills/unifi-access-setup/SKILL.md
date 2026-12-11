@@ -373,8 +373,9 @@ them.
 ### More than one console
 
 Only when the user asks to reach another console from this server, or a gateway
-such as the cloud worker asks them to name this console (step 1 alone changes
-nothing else). With more than one console, every tool call must name its console
+such as the cloud worker asks them to name this console (after step 1 the
+server also refuses to log in if that address later answers as a different
+console; nothing else changes). With more than one console, every tool call must name its console
 (`console`), so do not offer step 2 to a single-console user.
 
 1. Name this server's own console (lower-case letters, digits, inner hyphens,
