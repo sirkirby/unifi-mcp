@@ -141,6 +141,9 @@ async def get_endpoint(request: Request, cid: str) -> ControllerOut:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> ControllerOut:
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     async with sm() as session:
@@ -162,6 +165,9 @@ async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> C
     dependencies=[Depends(require_scope(Scope.ADMIN))],
 )
 async def delete_endpoint(request: Request, cid: str) -> None:
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     async with sm() as session:
         try:
