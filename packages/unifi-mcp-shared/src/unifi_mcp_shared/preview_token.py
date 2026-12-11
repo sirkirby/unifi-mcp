@@ -33,6 +33,9 @@ from typing import Any, Callable, Mapping
 logger = logging.getLogger(__name__)
 
 PREVIEW_TOKEN_ARGUMENT = "preview_token"
+# The ``refused`` code of a confirmed write without an accepted preview_token. It is
+# the targeting contract's preview_refusal_code, which every surface returns.
+PREVIEW_REFUSAL_CODE = "preview_required"
 DEFAULT_TTL_SECONDS = 300
 MIN_TTL_SECONDS = 10
 MAX_TTL_SECONDS = 3600

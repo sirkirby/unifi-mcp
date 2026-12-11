@@ -9,6 +9,7 @@ from unifi_core.policy_gate import RISK_CLASSES
 from unifi_core.targeting import (
     CONSOLE_HANDLE_PATTERN,
     FAN_OUT,
+    PREVIEW_REFUSAL_CODE,
     RESERVED_CONSOLE_HANDLES,
     TARGETING_CONTRACT_VERSION,
     ConsoleConfigurationError,
@@ -49,6 +50,7 @@ def test_contract_constants_match_the_rules():
     assert CONTRACT["handle_pattern"] == CONSOLE_HANDLE_PATTERN
     assert set(CONTRACT["reserved_handles"]) == RESERVED_CONSOLE_HANDLES
     assert set(CONTRACT["refusal_codes"]) == set(RefusalCode.__args__)
+    assert CONTRACT["preview_refusal_code"] == PREVIEW_REFUSAL_CODE
 
 
 def test_every_configuration_code_is_exercised():

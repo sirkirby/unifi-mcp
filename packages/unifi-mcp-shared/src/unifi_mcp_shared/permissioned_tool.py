@@ -34,6 +34,7 @@ from unifi_mcp_shared.console_targeting import (
 from unifi_mcp_shared.metadata import tool_title_from_name
 from unifi_mcp_shared.output_schema import apply_unifi_tool_response_signature, get_unifi_tool_response_output_schema
 from unifi_mcp_shared.preview_token import (
+    PREVIEW_REFUSAL_CODE,
     PREVIEW_TOKEN_ARGUMENT,
     PREVIEW_TOKEN_DESCRIPTION,
     PreviewTokenStore,
@@ -558,6 +559,8 @@ def create_permissioned_tool(
                                 "Call it with confirm=false first, then repeat the same arguments with "
                                 "confirm=true and the preview_token from that response."
                             ),
+                            "refused": PREVIEW_REFUSAL_CODE,
+                            "mutation_applied": False,
                         }
                     reason = token_store.redeem(token, digest)
                     if reason is not None:
@@ -567,6 +570,8 @@ def create_permissioned_tool(
                                 f"Failed to execute {tool_name}: the preview_token was refused because {reason}. "
                                 "Request a new preview with confirm=false."
                             ),
+                            "refused": PREVIEW_REFUSAL_CODE,
+                            "mutation_applied": False,
                         }
                     return await func(*args, **kwargs)
 

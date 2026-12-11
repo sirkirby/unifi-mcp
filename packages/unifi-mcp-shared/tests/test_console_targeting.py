@@ -90,6 +90,7 @@ def _server(tmp_path, calls: list, gates: list | None = None) -> StrictKwargFast
     async def read_tool(name: str) -> dict:
         target = current_target()
         calls.append(("read", target))
+        logging.getLogger("unifi_core.example").warning("login took %d ms", 5)
         if name == "boom" and target.console == "office":
             raise OSError("connect to 198.51.100.9:443 failed")
         return {"success": True, "data": {"name": name, "seen": target.console}}
@@ -145,6 +146,7 @@ class TestReads:
             ("home", "home"),
             ("office", "office"),
         ]
+        assert (result["data"]["consoles_total"], result["data"]["consoles_succeeded"]) == (2, 2)
 
     async def test_list_of_consoles_keeps_the_list_shape(self, tmp_path, two_consoles):
         calls: list = []
@@ -234,6 +236,18 @@ class TestFanOutFailures:
             "error": "Failed to run read_tool: OSError",
         }
         assert "198.51.100.9" not in str(out)
+        # The same counts the cloud worker reports for a fan-out.
+        assert (out["data"]["consoles_total"], out["data"]["consoles_succeeded"]) == (2, 1)
+
+
+class TestConsoleInLogs:
+    async def test_lines_logged_during_a_call_name_its_console(self, tmp_path, two_consoles, caplog):
+        server = _server(tmp_path, [])
+        with caplog.at_level(logging.WARNING, logger="unifi_core.example"):
+            await _call(server, "read_tool", {"name": "x", "console": "*"})
+            logging.getLogger("unifi_core.example").warning("outside any call")
+        lines = [record.getMessage() for record in caplog.records if record.name == "unifi_core.example"]
+        assert lines == ["[console home] login took 5 ms", "[console office] login took 5 ms", "outside any call"]
 
 
 class TestRegistration:

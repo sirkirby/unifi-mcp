@@ -43,6 +43,9 @@ WRITE_ACTIONS = frozenset({"create", "update", "delete"})
 
 Operation = Literal["read", "write"]
 
+PREVIEW_REFUSAL_CODE = "preview_required"
+"""The ``refused`` code of a confirmed write whose preview_token is missing or not accepted."""
+
 RefusalCode = Literal[
     "target_required",
     "unknown_console",

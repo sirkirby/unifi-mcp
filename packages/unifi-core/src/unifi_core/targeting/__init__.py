@@ -38,6 +38,7 @@ from unifi_core.targeting.model import (
 from unifi_core.targeting.preview import PreviewTokenStore, request_digest
 from unifi_core.targeting.rules import (
     FAN_OUT,
+    PREVIEW_REFUSAL_CODE,
     READ_ACTION,
     WRITE_ACTIONS,
     Operation,
@@ -51,6 +52,7 @@ __all__ = [
     "FAN_OUT",
     "IDENTITY_ATTEMPTS",
     "IDENTITY_RETRY_DELAY_SECONDS",
+    "PREVIEW_REFUSAL_CODE",
     "READ_ACTION",
     "RESERVED_CONSOLE_HANDLES",
     "TARGETING_CONTRACT_VERSION",

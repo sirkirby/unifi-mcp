@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 from unifi_drive_mcp import runtime
 from unifi_drive_mcp.bootstrap import load_config
@@ -110,3 +112,16 @@ def test_no_tool_erases_or_deletes_storage():
 def test_titles_spell_acronyms():
     titles = {tool["name"]: tool["title"] for tool in MANIFEST["tools"]}
     assert titles["drive_list_nfs_connections"] == "List NFS Connections"
+
+
+def test_unverified_nas_warning_names_only_drives_own_pin(monkeypatch, caplog):
+    # UNIFI_SSL_FINGERPRINT pins the gateway; telling the operator to set it for the NAS would not work.
+    cfg = SimpleNamespace(unifi={"host": "192.0.2.10", "verify_ssl": False, "username": "u", "password": "p"})
+    monkeypatch.setattr(runtime, "get_config", lambda: cfg)
+    monkeypatch.setattr(runtime, "_ssl_fingerprint", lambda _cfg: None)
+
+    with caplog.at_level(logging.WARNING):
+        runtime.get_connection_manager.__wrapped__()
+
+    assert "UNIFI_DRIVE_SSL_FINGERPRINT" in caplog.text
+    assert "UNIFI_SSL_FINGERPRINT" not in caplog.text.replace("UNIFI_DRIVE_SSL_FINGERPRINT", "")

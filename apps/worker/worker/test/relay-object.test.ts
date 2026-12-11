@@ -1740,9 +1740,10 @@ describe("console targeting", () => {
         ["barn", NETWORK],
       ]);
       expect(result.results).toEqual([
-        { location_id: "loc-l", location_name: "lake-house", console: "lake", data: { success: true, data: ["lake-client"] } },
-        { location_id: "loc-l", location_name: "lake-house", console: "barn", data: { success: true, data: ["barn-client"] } },
+        { location_id: "loc-l", location_name: "lake-house", console: "lake", success: true, data: { success: true, data: ["lake-client"] } },
+        { location_id: "loc-l", location_name: "lake-house", console: "barn", success: true, data: { success: true, data: ["barn-client"] } },
       ]);
+      expect(result).toMatchObject({ consoles_total: 2, consoles_succeeded: 2 });
     });
 
     it("strips console for a single-console server at the same location", async () => {
@@ -2309,5 +2310,37 @@ describe("RelayObject /mcp authentication", () => {
     expect(res.status).toBe(200);
     expect(JSON.parse(rpc.result.content[0].text)).toEqual({ success: false, error: expect.stringContaining("read-only") });
     expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+});
+
+describe("fan-out summary", () => {
+  it("counts the consoles whose own call succeeded, as the MCP servers do", async () => {
+    const relay = createScopedRelay();
+    relay.fanOutToolCall = RelayObject.prototype["fanOutToolCall" as keyof RelayObject];
+    relay.findWebSocketForLocation = (locationId: string) => (locationId === "gone" ? undefined : {});
+    relay.sendToConsole = vi.fn(async (slot: any) =>
+      slot.console === "lake" ? { success: false, error: "Failed to list clients: refused" } : { success: true, data: [] },
+    );
+    const slots = [
+      { locationId: "loc-a", locationName: "home", console: "home" },
+      { locationId: "loc-a", locationName: "home", console: "lake" },
+      { locationId: "gone", locationName: "cabin", console: "cabin" },
+    ];
+
+    const result = await relay.fanOutToolCall("unifi_list_clients", {}, slots);
+
+    expect(result.results.map((entry: any) => [entry.console, entry.success])).toEqual([
+      ["home", true],
+      ["lake", false],
+      ["cabin", false],
+    ]);
+    expect(result).toMatchObject({
+      success: true,
+      partial: true,
+      locations_total: 3,
+      locations_responded: 2,
+      consoles_total: 3,
+      consoles_succeeded: 1,
+    });
   });
 });

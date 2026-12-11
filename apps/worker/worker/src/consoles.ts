@@ -280,12 +280,12 @@ export function viewConflicts(view: readonly ConsoleSlot[]): Map<string, Console
     const identity = canonicalIdentity(slot.identity);
     if (identity !== null) byIdentity.set(identity, [...(byIdentity.get(identity) ?? []), slot]);
   }
-  for (const [identity, same] of byIdentity) {
+  for (const same of byIdentity.values()) {
     const names = [...new Set(same.map((slot) => slot.console))];
     if (names.length > 1) {
       mark(
         same,
-        `consoles ${names.map((name) => `'${name}'`).join(" and ")} are the same console (identity ${identity}) ` +
+        `consoles ${names.map((name) => `'${name}'`).join(" and ")} are the same console ` +
           "under different names; give them one name with each server's setup, or remove one",
       );
     }

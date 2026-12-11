@@ -31,6 +31,7 @@ from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.reachability import ReachabilityRefusal
 from unifi_core.policy_gate import FORCED_PREVIEW_RISKS, RISK_ERASES_DATA, RISK_NONE, RISK_REACHABILITY
 from unifi_core.protect.models.ai import AiPolicy
+from unifi_core.targeting import load_targeting_contract
 
 from tests.risk_helpers import CORE_CHECK_RESULTS, stub_core_checks
 from tests.test_action_catalog_invocation_contract import PRODUCT_PACKAGES, REPO_ROOT, _manager_types
@@ -298,7 +299,8 @@ async def test_forced_preview_issues_a_token_that_confirms_once(tmp_path, monkey
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         refused = await _post(client, key, cid, name, args, confirm=True)
         assert refused.status_code == 428
-        assert refused.json()["detail"]["kind"] == "preview_required"
+        # The targeting contract's code: every surface refuses a missing preview the same way.
+        assert refused.json()["detail"]["kind"] == load_targeting_contract()["preview_refusal_code"]
         _write(manager, name).assert_not_awaited()
 
         preview = await _post(client, key, cid, name, args)

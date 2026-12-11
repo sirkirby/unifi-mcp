@@ -137,7 +137,8 @@ def get_connection_manager() -> DriveConnectionManager:
     host = str(cfg.get("host", "") or "")
     if host:
         # Warns once when nothing checks the NAS certificate; exits on a malformed pin.
-        server_ssl_setting(logger, verify_ssl, fingerprint, product="Drive", env_prefix="DRIVE")
+        # UNIFI_SSL_FINGERPRINT pins the gateway, so the warning names only Drive's own pin.
+        server_ssl_setting(logger, verify_ssl, fingerprint, product="Drive", env_prefix="DRIVE", shared_pin=False)
     return DriveConnectionManager(
         host=host,
         username=str(cfg.get("username", "") or ""),
