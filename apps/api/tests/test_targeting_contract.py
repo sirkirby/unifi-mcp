@@ -114,6 +114,7 @@ def test_the_catalog_never_serves_a_contract_case_another_way(case) -> None:
 
 def test_every_packaged_action_reads_or_writes_as_core_says() -> None:
     registry = ManifestRegistry.load()
+    assert len(registry) > 0
     for name in registry.all_tools():
         entry = registry.resolve(name)
         assert _classify_action(entry) == API_KIND[operation_for(entry.permission_action, entry.risk)], name
