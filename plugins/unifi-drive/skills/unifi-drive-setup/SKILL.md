@@ -108,8 +108,9 @@ entries only once no setup is running, without displaying their contents.
 ## More than one NAS
 
 Only when the user asks to reach another NAS from this server, or a gateway
-such as the cloud worker asks them to name this NAS (naming alone changes
-nothing else). With more than one NAS, every tool call must name its console
+such as the cloud worker asks them to name this NAS (once named, the
+server also refuses to log in if that address later answers as a different
+NAS; nothing else changes). With more than one NAS, every tool call must name its console
 (`console`), so do not add a NAS for a single-NAS user.
 
 - **Name this NAS** (lower-case letters, digits, inner hyphens, for example
