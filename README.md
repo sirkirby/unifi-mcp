@@ -46,6 +46,7 @@ Install these from the Claude Code, Codex or OpenClaw marketplace; [Quick Start]
 | `unifi-access` | The Access MCP server, its agent skills and guided setup |
 | `unifi-sitemanager` | The Site Manager MCP server for a whole UI account, its agent skills and guided key setup |
 | `unifi-drive` | The Drive MCP server for a UniFi NAS, its agent skills and guided setup |
+| `unifi-innerspace` | The InnerSpace MCP server for a console's floor plans and walls, its agent skills and guided setup |
 | `unifi-intelligence` | Cross-product investigations that use Network and Protect together, with every claim cited. Incident Investigation runs locally; Security Patrol and Visitor Audit need the [cloud worker](#cloud-relay). It requires the Network and Protect plugins |
 
 The [Agent Skills](#agent-skills) table lists every skill each plugin ships.
@@ -203,7 +204,7 @@ Register the UniFi MCP marketplace, then install the plugins from Codex's `/plug
 codex plugin marketplace add sirkirby/unifi-mcp
 ```
 
-Launch `codex`, run `/plugins`, open the UniFi MCP marketplace, and install `unifi-network`, `unifi-protect`, `unifi-access`, `unifi-sitemanager`, or `unifi-drive`. `unifi-intelligence` adds the cross-product skills; Codex does not install plugin dependencies, so install and set up `unifi-network` and `unifi-protect` before it. After installing, ask Codex to run the plugin's setup skill, for example:
+Launch `codex`, run `/plugins`, open the UniFi MCP marketplace, and install `unifi-network`, `unifi-protect`, `unifi-access`, `unifi-sitemanager`, `unifi-drive`, or `unifi-innerspace`. `unifi-intelligence` adds the cross-product skills; Codex does not install plugin dependencies, so install and set up `unifi-network` and `unifi-protect` before it. After installing, ask Codex to run the plugin's setup skill, for example:
 
 > Use the `unifi-network-setup` skill to configure this for Codex.
 
