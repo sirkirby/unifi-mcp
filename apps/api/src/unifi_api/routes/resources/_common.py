@@ -39,6 +39,7 @@ async def resolve_controller(
                 status_code=400,
                 detail={
                     "kind": "target_required",
+                    "refused": "target_required",
                     "message": "more than one controller is configured; name one with ?controller=<id>",
                 },
             )

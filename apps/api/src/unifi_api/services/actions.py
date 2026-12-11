@@ -18,6 +18,7 @@ from unifi_core.operation_gate import write_request_bound
 from unifi_core.policy import PolicyGateChecker, resolve_read_only
 from unifi_core.policy_gate import RISK_ERASES_DATA
 from unifi_core.redaction import redaction_marker_paths
+from unifi_core.targeting import TargetRefused, operation_for
 
 from unifi_api.services.dispatch_overrides import (
     DISPATCH_ARG_TRANSLATORS,
@@ -31,8 +32,6 @@ from unifi_api.services.operation_gate import gate_for
 from unifi_api.services.preview_tokens import PreviewTokenStore, request_digest
 from unifi_api.services.risk_assessments import CORE_REFUSALS, RISK_ASSESSORS, value_free_reason
 
-_MUTATING_PERMISSION_ACTIONS = frozenset({"create", "update", "delete"})
-_READ_PERMISSION_ACTIONS = frozenset({"", "read"})
 INCLUDE_SENSITIVE_UNSUPPORTED_ERROR = (
     "include_sensitive is not supported; set UNIFI_API_REDACT_SENSITIVE_FIELDS=false or "
     "policy.response.redact_sensitive_fields=false to allow raw sensitive fields for this API surface."
@@ -105,10 +104,18 @@ def build_dispatch_table(
 
 
 def _classify_action(entry: ToolEntry) -> str:
-    """Return ``read`` or ``mutation`` only when both safety signals agree."""
-    if entry.permission_action in _MUTATING_PERMISSION_ACTIONS and entry.read_only_hint is False:
+    """Return ``read`` or ``mutation`` by core's targeting rule, only when the read-only hint agrees.
+
+    The declared action and risk class decide (:func:`unifi_core.targeting.operation_for`);
+    a hint that says otherwise means the catalog is wrong, and the action is refused.
+    """
+    try:
+        operation = operation_for(entry.permission_action, entry.risk)
+    except TargetRefused:
+        operation = None
+    if operation == "write" and entry.read_only_hint is False:
         return "mutation"
-    if entry.permission_action in _READ_PERMISSION_ACTIONS and entry.read_only_hint is True:
+    if operation == "read" and entry.read_only_hint is True:
         return "read"
     raise ValueError(
         f"tool '{entry.name}' has invalid safety metadata "
