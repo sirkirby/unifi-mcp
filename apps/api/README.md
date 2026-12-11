@@ -160,7 +160,9 @@ preview returns `preview_token`; send it in the confirming body with the same
 `controller`, `site` and `args`, using the same API key. A token is single use,
 including when the confirm is refused, expires after
 `preview_token_expires_in_seconds` (five minutes) and does not survive a
-restart or any change to its controller (`PATCH` or `DELETE /v1/controllers/{id}`).
+restart or any change to its controller (`PATCH` or `DELETE /v1/controllers/{id}`, or
+the admin page's update and delete), even one made while the confirm waits for
+its turn.
 A confirm without a valid token answers `428`. A `reachability`
 preview reads the controller and carries core's `reachability` block: what the
 change could cut off and the checks it passed. Actions with a

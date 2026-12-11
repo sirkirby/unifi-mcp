@@ -141,6 +141,9 @@ async def get_endpoint(request: Request, cid: str) -> ControllerOut:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> ControllerOut:
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     async with sm() as session:
@@ -149,9 +152,6 @@ async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> C
             await session.commit()
             await request.app.state.manager_factory.invalidate_controller(cid)
             request.app.state.capability_cache.invalidate(cid)
-            # A preview made before the change may describe another console than the
-            # controller now reaches, so none of its outstanding tokens is honored.
-            request.app.state.preview_tokens.revoke_controller(cid)
             return _row_to_out(row)
         except ControllerNotFound:
             raise HTTPException(status_code=404, detail="controller not found")
@@ -165,6 +165,9 @@ async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> C
     dependencies=[Depends(require_scope(Scope.ADMIN))],
 )
 async def delete_endpoint(request: Request, cid: str) -> None:
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     async with sm() as session:
         try:
@@ -172,7 +175,6 @@ async def delete_endpoint(request: Request, cid: str) -> None:
             await session.commit()
             await request.app.state.manager_factory.invalidate_controller(cid)
             request.app.state.capability_cache.invalidate(cid)
-            request.app.state.preview_tokens.revoke_controller(cid)
         except ControllerNotFound:
             raise HTTPException(status_code=404, detail="controller not found")
 

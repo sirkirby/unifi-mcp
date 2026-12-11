@@ -447,9 +447,10 @@ async def dispatch_action(
             preview.confirmation["preview_token_expires_in_seconds"] = preview_tokens.ttl_seconds
         return preview
 
+    bound = None
     if forced_preview:
         # Spent whatever happens next, so a refused or failed confirm needs a fresh preview.
-        preview_tokens.redeem(preview_token, digest, key_id=key_id)
+        bound = preview_tokens.redeem(preview_token, digest, key_id=key_id)
 
     direct_adapter = DISPATCH_DIRECT_RESULT_ADAPTERS.get(tool_name)
     if direct_adapter is not None:
@@ -468,6 +469,10 @@ async def dispatch_action(
         # the write's hold budget; a no-op for reads.
         async with write_request_bound():
             manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
+            # The controller may have changed while this confirm waited for its turn;
+            # a manager resolved after that change could reach another console.
+            if bound is not None:
+                preview_tokens.confirm_unchanged(bound)
 
             method = getattr(manager, binding.method, None)
             if method is None or not callable(method):

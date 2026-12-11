@@ -602,13 +602,26 @@ def test_revoking_a_controller_refuses_only_its_outstanding_tokens() -> None:
     home = store.issue("home-change", key_id="k", controller_id="home")
     lake = store.issue("lake-change", key_id="k", controller_id="lake")
     store.revoke_controller("home")
+    later = store.issue("home-change", key_id="k", controller_id="home")
     with pytest.raises(PreviewTokenRejected, match="controller was changed after the preview"):
         store.redeem(home, "home-change", key_id="k")
     # Refused once and spent: presenting it again finds nothing.
     with pytest.raises(PreviewTokenRejected, match="unknown or was already used"):
         store.redeem(home, "home-change", key_id="k")
-    store.redeem(lake, "lake-change", key_id="k")
-    assert not store._controllers and not store._revoked
+    store.confirm_unchanged(store.redeem(lake, "lake-change", key_id="k"))
+    # A preview made after the change confirms as usual.
+    store.confirm_unchanged(store.redeem(later, "home-change", key_id="k"))
+    assert not store._controllers
+
+
+def test_a_spent_token_is_refused_when_its_controller_changes_before_the_write() -> None:
+    store = PreviewTokenStore()
+    bound = store.redeem(store.issue("change", key_id="k", controller_id="home"), "change", key_id="k")
+    store.confirm_unchanged(bound)
+    store.revoke_controller("home")
+    with pytest.raises(PreviewTokenRejected, match="controller was changed after the preview"):
+        store.confirm_unchanged(bound)
+    store.confirm_unchanged(None)  # a confirm that needed no token has nothing to check
 
 
 def test_revocation_bookkeeping_stays_bounded() -> None:
@@ -616,21 +629,62 @@ def test_revocation_bookkeeping_stays_bounded() -> None:
     for n in range(20):
         store.issue(f"d-{n}", key_id=f"key-{n % 3}", controller_id="home")
         store.revoke_controller("home")
-    assert len(store._revoked) <= 4 and len(store._controllers) <= 4
+    assert len(store._controllers) <= 4
+
+
+async def _grant_admin(app) -> None:
+    async with app.state.sessionmaker() as session:
+        for row in (await session.execute(select(ApiKey))).scalars():
+            row.scopes = "read,write,admin"
+        await session.commit()
 
 
 @pytest.mark.asyncio
-async def test_changing_a_controller_after_its_preview_refuses_the_confirm(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("route", ["rest", "admin"])
+async def test_changing_a_controller_after_its_preview_refuses_the_confirm(tmp_path, monkeypatch, route) -> None:
     name = "unifi_forget_client"
     _open_gate(monkeypatch, name)
     app, (key,), cid, manager = await _bootstrap(tmp_path)
     app.state.manager_factory.invalidate_controller = AsyncMock()
+    await _grant_admin(app)
     args = SAMPLE_ARGS[name]
     headers = {"Authorization": f"Bearer {key}"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         token = (await _post(client, key, cid, name, args)).json()["preview_token"]
-        patched = await client.patch(f"/v1/controllers/{cid}", headers=headers, json={"name": "renamed"})
-        assert patched.status_code == 200, patched.text
+        if route == "rest":
+            changed = await client.patch(f"/v1/controllers/{cid}", headers=headers, json={"name": "renamed"})
+        else:
+            changed = await client.post(
+                f"/admin/controllers/{cid}/update",
+                headers=headers,
+                data={"name": "N", "base_url": "https://192.0.2.9", "product_kinds": ["network", "protect"]},
+            )
+        assert changed.status_code == 200, changed.text
+        confirmed = await _post(client, key, cid, name, args, confirm=True, token=token)
+    assert confirmed.status_code == 428
+    assert "controller was changed after the preview" in confirmed.json()["detail"]["message"]
+    _write(manager, name).assert_not_awaited()
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_confirm_waiting_for_its_turn_is_refused_when_its_controller_changes(tmp_path, monkeypatch) -> None:
+    from unifi_api.services import actions as actions_module
+
+    name = "unifi_forget_client"
+    _open_gate(monkeypatch, name)
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    resolve = actions_module._manager_for
+
+    async def changed_while_waiting(*a, **kw):
+        # The controller is re-pointed after the token was spent, before the write.
+        app.state.preview_tokens.revoke_controller(cid)
+        return await resolve(*a, **kw)
+
+    args = SAMPLE_ARGS[name]
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = (await _post(client, key, cid, name, args)).json()["preview_token"]
+        monkeypatch.setattr(actions_module, "_manager_for", changed_while_waiting)
         confirmed = await _post(client, key, cid, name, args, confirm=True, token=token)
     assert confirmed.status_code == 428
     assert "controller was changed after the preview" in confirmed.json()["detail"]["message"]
