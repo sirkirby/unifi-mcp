@@ -164,14 +164,16 @@ reach). `location_id` is refused (`invalid_target`) with the console names to us
 instead. Each named console's Network and Protect evidence is read from the
 server that serves that console for that product, so a server that serves more
 than one console is collected from too; a product a console does not serve is
-reported as an `unsupported` source, never left out. The 7-source limit counts
-consoles × products. Every source then carries its console in
+reported as an `unsupported` source, never left out. Only the requested
+products' servers have to route, so an unnamed Protect server never blocks a
+Network-only timeline. The 7-source limit counts consoles × products. Every source then carries its console in
 `scope.controller_id`, and its source ID ends with `.<console>`
 (`network.events.home`): each server names its sources the same way, so
 evidence from different consoles combines only once it is labelled. Core
 defines the labelling (`evidence_from_console`); the worker applies it to each
 console's evidence and changes nothing else a server reported. One console in
-view: nothing is labelled and nothing changes.
+view: nothing is labelled, and a `console` the caller names is still resolved
+as for any read, so a name that is not that console reads nothing.
 It returns `data` as the [client view](../../docs/incident-evidence.md#client-view) of one combined
 [incident evidence document](../../docs/incident-evidence.md#relay-and-worker-consumers), or the whole
 document with `detail: "full"`; `max_records_returned` (1 to 50, default 25) sets the citations in the view,

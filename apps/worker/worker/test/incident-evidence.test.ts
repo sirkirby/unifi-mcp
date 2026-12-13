@@ -516,6 +516,12 @@ describe("location evidence collection", () => {
       [expect.stringMatching(/^protect\.incident_evidence\.[0-9a-f]+\.lake$/), "lake", "unsupported"],
     ]);
   });
+  it("takes no console argument: the relay resolves consoles before collection", async () => {
+    const call = vi.fn();
+    expect(await collectIncidentEvidence({ ...request, console: "attic" }, targets, call)).toEqual({
+      success: false, error: "Failed to collect location evidence: unsupported argument" });
+    expect(call).not.toHaveBeenCalled();
+  });
   it("counts the source limit in consoles when consoles are named", async () => {
     const many = ["a", "b", "c", "d"].flatMap((console) => targets.map((target) => ({ ...target, console })));
     const call = vi.fn();

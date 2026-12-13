@@ -35,7 +35,7 @@ def fixtures():
             (network, "home"),
             (protect, "home"),
             (network, "lake"),
-            (failure(protect, "unsupported"), "lake"),
+            (failure(protect, "unsupported", "protect"), "lake"),
         ],
     }
     refused = {

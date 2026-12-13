@@ -641,7 +641,7 @@ export async function incidentEvidenceView(
 
 const evidenceTools = { network: "unifi_get_incident_evidence", protect: "protect_get_incident_evidence" } as const;
 const requestLimits = { max_window_seconds: 30 * 24 * 3600, max_events: 10_000, max_calls: 100, max_elapsed_ms: 120_000 };
-const requestFields = new Set(["start", "end", "location_id", "console", "products", "device_macs", "camera_ids", "mappings",
+const requestFields = new Set(["start", "end", "location_id", "products", "device_macs", "camera_ids", "mappings",
   "detail", "max_records_returned", "resume_after", ...Object.keys(requestLimits)]);
 const MAX_FILTER_IDS = 50, MAX_CAMERA_IDS = 5, MAX_MAPPINGS = 20, MAX_LABEL_LENGTH = 128, MAX_MAPPING_ID_LENGTH = 64;
 /**

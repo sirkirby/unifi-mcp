@@ -34,7 +34,7 @@ import {
   PROTOCOL_VERSION,
   TOOL_CALL_TIMEOUT_MS,
 } from "./types";
-import { ConsoleRegistry, FAN_OUT, TargetRefused, resolveTargets, type Operation } from "./targeting";
+import { ConsoleRegistry, FAN_OUT, isConsoleHandle, TargetRefused, resolveTargets, type Operation } from "./targeting";
 import {
   configurationProblem,
   configurationProblems,
@@ -1308,6 +1308,14 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     // With more than one console in view nothing fans out implicitly: the
     // caller names the consoles to collect from, as for any read.
     if (view.mode === "multi") return this.collectFromConsoles(args, scope, view);
+    // With one console in view a console the caller names is still resolved,
+    // as for any read, so a name that is not this console reads nothing.
+    if (requestedConsole(args) !== null) {
+      const routing = this.timelineRouting(args, view);
+      if ("refused" in routing) return routing.refused;
+    }
+    const { [CONSOLE_ARGUMENT]: _console, ...rest } = args;
+    args = rest;
     const targets: EvidenceTarget[] = [];
     const servers = new Map<string, string | null>();
     const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations`).toArray();
@@ -1358,45 +1366,20 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     scope: AgentScope,
     view: { slots: ConsoleSlot[]; mode: "single" | "multi" },
   ): Promise<Record<string, unknown>> {
-    const name = META_TOOL_LOCATION_TIMELINE.name;
-    const candidates = view.slots.filter(hasEvidenceTool);
     if (args.location_id !== undefined && args.location_id !== null) {
+      const handles = [...new Set(view.slots.filter(hasEvidenceTool).map((slot) => slot.console))].sort();
       return refusal(
-        name,
+        META_TOOL_LOCATION_TIMELINE.name,
         "invalid_target",
         "location_id is not accepted with more than one console in view; name the console instead (console: one of " +
-          `${[...new Set(candidates.map((slot) => slot.console))].sort().join(", ")}, or "${FAN_OUT}")`,
+          `${handles.join(", ")}, or "${FAN_OUT}")`,
         "read",
       );
     }
-    if (candidates.length === 0) {
-      return { success: false, error: "Failed to collect location evidence: no console in view serves incident evidence" };
-    }
-    const legacy = candidates.find((slot) => slot.legacy !== null);
-    if (legacy) return configurationRefused(name, upgradeFix(legacy), "read");
-    // Each product's evidence tool is routed as a call to it would be. One
-    // console may be served by a different server per product.
-    const perProduct = new Map<"network" | "protect", ConsoleRegistry<ConsoleSlot>>();
-    for (const product of ["network", "protect"] as const) {
-      const serving = candidates.filter((slot) => slot.tools.has(EVIDENCE_TOOLS[product]));
-      if (serving.length === 0) continue;
-      const registry = routingRegistry(serving, view.mode, view.slots);
-      if (!("handles" in registry)) return configurationRefused(name, registry.message, "read");
-      perProduct.set(product, registry);
-    }
-    // The request names consoles, whichever products they serve.
-    const named = new Map<string, ConsoleSlot>();
-    for (const registry of perProduct.values()) {
-      for (const handle of registry.handles()) if (!named.has(handle)) named.set(handle, registry.get(handle)!);
-    }
-    let consoles: string[];
-    try {
-      const registry = new ConsoleRegistry([...named.values()], { mode: view.mode });
-      consoles = resolveTargets(registry, requestedConsole(args), "read").map((target) => target.console);
-    } catch (error) {
-      if (!(error instanceof TargetRefused)) throw error;
-      return refusal(name, error.code, error.message, "read");
-    }
+    const routing = this.timelineRouting(args, view);
+    if ("refused" in routing) return routing.refused;
+    const { consoles, perProduct, named } = routing;
+    const { [CONSOLE_ARGUMENT]: _console, ...collected } = args;
     const route = new Map<string, ConsoleSlot>();
     const targets: EvidenceTarget[] = consoles.flatMap((console) =>
       (["network", "protect"] as const).map((product) => {
@@ -1405,7 +1388,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         return { location_id: (slot ?? named.get(console)!).locationId, product, available: slot !== undefined, console };
       }),
     );
-    return collectIncidentEvidence(args, targets, async (target, tool, parameters) => {
+    return collectIncidentEvidence(collected, targets, async (target, tool, parameters) => {
       const slot = route.get(`${target.console}\n${target.product}`)!;
       if (scope.readOnly && !this.isReadOnlyAt(slot.locationId, tool)) {
         throw Object.assign(new Error(readOnlyDenied(tool).error as string), { status: 403 });
@@ -1413,6 +1396,50 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       const response = await this.sendToConsole(slot, tool, parameters, parameters.max_elapsed_ms as number);
       return response.success === true && response.data === null ? null : response;
     });
+  }
+
+  /**
+   * The consoles a timeline request names, resolved as any read is. Consoles are
+   * discovered from every server with an evidence tool, so a console whose
+   * requested product is unsupported can still be named; only the requested
+   * products' servers must route, so an unrelated product's configuration never
+   * blocks a read. One console may be served by a different server per product.
+   */
+  private timelineRouting(
+    args: Record<string, unknown>,
+    view: { slots: ConsoleSlot[]; mode: "single" | "multi" },
+  ):
+    | { consoles: string[]; perProduct: Map<"network" | "protect", ConsoleRegistry<ConsoleSlot>>; named: Map<string, ConsoleSlot> }
+    | { refused: Record<string, unknown> } {
+    const name = META_TOOL_LOCATION_TIMELINE.name;
+    const candidates = view.slots.filter(hasEvidenceTool);
+    if (candidates.length === 0) {
+      return { refused: { success: false, error: "Failed to collect location evidence: no console in view serves incident evidence" } };
+    }
+    const listed = args.products === undefined ? ["network", "protect"] : Array.isArray(args.products) ? args.products : [];
+    const requested = (["network", "protect"] as const).filter((product) => listed.includes(product));
+    const perProduct = new Map<"network" | "protect", ConsoleRegistry<ConsoleSlot>>();
+    for (const product of requested) {
+      const serving = candidates.filter((slot) => slot.tools.has(EVIDENCE_TOOLS[product]));
+      if (serving.length === 0) continue;
+      const legacy = serving.find((slot) => slot.legacy !== null);
+      if (legacy) return { refused: configurationRefused(name, upgradeFix(legacy), "read") };
+      const registry = routingRegistry(serving, view.mode, view.slots);
+      if (!("handles" in registry)) return { refused: configurationRefused(name, registry.message, "read") };
+      perProduct.set(product, registry);
+    }
+    // A server not yet named carries its location's name, which is no handle; a requested product
+    // served that way is refused above with its fix, and any other product's never blocks a read.
+    const named = new Map<string, ConsoleSlot>();
+    for (const slot of candidates) if (isConsoleHandle(slot.console) && !named.has(slot.console)) named.set(slot.console, slot);
+    try {
+      const registry = new ConsoleRegistry([...named.values()], { mode: view.mode });
+      const consoles = resolveTargets(registry, requestedConsole(args), "read").map((target) => target.console);
+      return { consoles, perProduct, named };
+    } catch (error) {
+      if (!(error instanceof TargetRefused)) throw error;
+      return { refused: refusal(name, error.code, error.message, "read") };
+    }
   }
 
   // -------------------------------------------------------------------------

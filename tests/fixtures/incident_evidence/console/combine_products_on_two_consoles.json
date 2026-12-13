@@ -603,15 +603,15 @@
         },
         "outcome": "unsupported",
         "partial_reasons": [],
-        "product": "network",
+        "product": "protect",
         "query": {},
         "scope": {
           "controller_id": "lake",
           "location_id": null,
           "site": null
         },
-        "source_id": "fixture.failure.unsupported.lake",
-        "source_tool": "unifi_get_incident_evidence"
+        "source_id": "fixture.failure.protect.unsupported.lake",
+        "source_tool": "protect_get_incident_evidence"
       },
       {
         "api_family": "network_v2_controller",
@@ -1706,15 +1706,15 @@
           },
           "outcome": "unsupported",
           "partial_reasons": [],
-          "product": "network",
+          "product": "protect",
           "query": {},
           "scope": {
             "controller_id": null,
             "location_id": null,
             "site": null
           },
-          "source_id": "fixture.failure.unsupported",
-          "source_tool": "unifi_get_incident_evidence"
+          "source_id": "fixture.failure.protect.unsupported",
+          "source_tool": "protect_get_incident_evidence"
         }
       ]
     }
