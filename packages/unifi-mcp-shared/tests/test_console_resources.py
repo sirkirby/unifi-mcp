@@ -117,12 +117,30 @@ async def test_a_refused_read_names_its_code_and_sends_nothing(uri: str, refused
     assert calls == []
 
 
-async def test_a_uri_naming_no_console_is_not_served_with_several():
+@pytest.mark.parametrize("uri", ["protect://events/stream", "protect://cameras/cam-1/snapshot"])
+async def test_a_uri_naming_no_console_is_refused_with_several(uri: str):
     calls: list[str] = []
     async with Client(_server(_registry("barn", "lake"), calls)) as client:
-        with pytest.raises(MCPError):
-            await client.read_resource("protect://events/stream")
+        with pytest.raises(MCPError) as error:
+            await client.read_resource(uri)
+    assert "(refused: target_required)" in str(error.value)
+    assert "configured consoles: barn, lake" in str(error.value)
     assert calls == []
+
+
+async def test_a_resource_missing_on_a_named_console_is_not_found_not_refused():
+    async with Client(_server(_registry("barn", "lake"), [])) as client:
+        with pytest.raises(MCPError) as error:
+            await client.read_resource("protect://consoles/lake/nothing/here")
+    assert "refused" not in str(error.value)
+    assert "Unknown resource" in str(error.value)
+
+
+async def test_with_one_console_an_unknown_uri_is_not_found():
+    async with Client(_server(_registry("barn"), [])) as client:
+        with pytest.raises(MCPError) as error:
+            await client.read_resource("protect://nothing/here")
+    assert "refused" not in str(error.value)
 
 
 def test_a_tool_result_hands_out_the_uri_for_its_own_console():
@@ -138,11 +156,34 @@ def test_with_one_console_a_tool_result_uri_is_unchanged():
         assert resource_uri_for_call("protect://events/stream") == "protect://events/stream"
 
 
-def test_a_resource_cannot_claim_the_console_variable_itself():
-    set_console_registry(_registry("barn", "lake"))
+@pytest.mark.parametrize("handles", [("barn",), ("barn", "lake")])
+@pytest.mark.parametrize("uri", ["protect://{console}/x", "protect://consoles/barn/x", "not a uri"])
+def test_a_resource_cannot_claim_the_console_variable_or_segment(handles: tuple[str, ...], uri: str):
+    set_console_registry(_registry(*handles))
     server = UniFiMCPServer("resources-test", version="0")
     with pytest.raises(ValueError):
-        console_resource(server, "protect://{console}/x", name="x")
+        console_resource(server, uri, name="x")
+
+
+@pytest.mark.parametrize("handles", [("barn",), ("barn", "lake")])
+async def test_ordinary_path_text_and_similar_variable_names_are_allowed(handles: tuple[str, ...]):
+    set_console_registry(_registry(*handles))
+    server = UniFiMCPServer("resources-test", version="0")
+
+    @console_resource(server, "protect://console/status", name="Status")
+    async def status() -> str:
+        return "ok"
+
+    @console_resource(server, "protect://devices/{console_id}/state", name="State")
+    async def state(console_id: str) -> str:
+        return console_id
+
+    prefix = "" if len(handles) == 1 else "consoles/barn/"
+    async with Client(server) as client:
+        read_status = await client.read_resource(f"protect://{prefix}console/status")
+        read_state = await client.read_resource(f"protect://{prefix}devices/d1/state")
+    assert read_status.contents[0].text == "ok"
+    assert read_state.contents[0].text == "d1"
 
 
 def _target(handle: str) -> Target:
