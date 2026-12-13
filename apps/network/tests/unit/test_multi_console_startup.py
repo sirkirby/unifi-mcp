@@ -96,6 +96,7 @@ async def _registered_by_main(checks):
 
 
 async def _support_bundle_checks():
+    await _resource_checks()
     tools = {t.name: t for t in await m.server.list_tools()}
     assert "console" in tools["unifi_get_support_bundle"].input_schema["required"]
     try:
@@ -119,6 +120,42 @@ async def _support_bundle_checks():
     assert by_console["lake"]["data"]["connection"]["capabilities"]["controller_type"] == "proxy"
     assert by_console["home"]["data"]["connection"]["capabilities"]["controller_type"] == "unknown"
 
+
+
+async def _resource_checks():
+    import json
+    # Each resource URI names its console: the event resources are listed once per console.
+    listed = sorted(str(r.uri) for r in await m.server.list_resources())
+    assert listed == sorted(
+        f"network://consoles/{h}/{path}" for h in ("home", "barn", "lake") for path in ("events/stream", "events/stream/summary")
+    ), listed
+    runtime.for_console("lake", "event_manager")._buffer.add({"_id": "ev-lake", "key": "EVT_LAKE"})
+    runtime.for_console("home", "event_manager")._buffer.add({"_id": "ev-home", "key": "EVT_HOME"})
+    (lake_stream,) = await m.server.read_resource("network://consoles/lake/events/stream")
+    assert [e["id"] for e in json.loads(lake_stream.content)] == ["ev-lake"], lake_stream
+    (home_summary,) = await m.server.read_resource("network://consoles/home/events/stream/summary")
+    assert json.loads(home_summary.content)["by_key"] == {"EVT_HOME": 1}, home_summary
+    for refused, code in (
+        ("network://events/stream", "target_required"),
+        ("network://consoles/attic/events/stream", "unknown_console"),
+        ("network://consoles/*/events/stream", "invalid_target"),
+    ):
+        try:
+            await m.server.read_resource(refused)
+        except Exception as error:
+            assert f"(refused: {code})" in str(error), (refused, error)
+        else:
+            raise AssertionError(f"{refused} was read")
+    # The subscribe tool hands out the URIs of the console it ran on.
+    import unifi_network_mcp.tools.events  # noqa: F401
+
+    async def connected():
+        return True
+
+    lake.ensure_connected = connected  # The tool reads the buffer only; nothing leaves the probe.
+    subscribe = normalize_call_tool_result(await m.server.call_tool("unifi_subscribe_events", {"console": "lake"}))
+    assert subscribe.get("resource_uri") == "network://consoles/lake/events/stream", subscribe
+    assert subscribe["summary_uri"] == "network://consoles/lake/events/stream/summary", subscribe
 
 
 asyncio.run(main())

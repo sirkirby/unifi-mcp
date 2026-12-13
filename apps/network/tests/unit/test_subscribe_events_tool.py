@@ -135,7 +135,7 @@ class TestUnifiSubscribeEvents:
         mock_event_manager.buffer_size = 12
         result = await unifi_subscribe_events()
 
-        assert result["resource_uri"] == "unifi://network/events"
-        assert result["summary_uri"] == "unifi://network/events/recent"
+        assert result["resource_uri"] == "network://events/stream"
+        assert result["summary_uri"] == "network://events/stream/summary"
         assert result["buffer_size"] == 12
         assert "instructions" in result

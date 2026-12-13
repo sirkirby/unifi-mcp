@@ -259,7 +259,7 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_archive_all_alarms` — Archive all active alarms
 - `unifi_get_event_types` — Get exact event keys observed in the 1,000 most recent events within the last 7 days
 - `unifi_recent_events` — Events from the in-memory websocket buffer, with listener state (`listening`, `attached`, `buffer_capacity`)
-- `unifi_subscribe_events` — Handle for the live event resource plus listener state
+- `unifi_subscribe_events` — The event resource URIs (`network://events/stream` and `network://events/stream/summary`) plus listener state. The resources return the websocket buffer, newest first, and counts by event key; poll them every 5-10 seconds
 
 ## Incident Evidence (1 tool)
 

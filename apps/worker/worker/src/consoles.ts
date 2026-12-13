@@ -74,6 +74,12 @@ export function consoleSlots(locations: readonly LocationCatalog[]): ConsoleSlot
       toolsByServer.get(server)!.add(tool.name);
     }
     const registered = new Map((location.servers ?? []).map((server) => [server.server, server]));
+    // A server that registered resources but no tools still serves a console a caller can read.
+    for (const server of location.servers ?? []) {
+      if ((server.resources?.length ?? 0) > 0 && !toolsByServer.has(server.server)) {
+        toolsByServer.set(server.server, new Set());
+      }
+    }
     for (const [key, tools] of toolsByServer) {
       const server = registered.get(key);
       const legacy = location.servers === null ? "relay" : server?.legacy_console ? "server" : null;

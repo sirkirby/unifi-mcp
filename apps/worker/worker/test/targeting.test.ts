@@ -18,6 +18,14 @@ import {
   resolveTargets,
 } from "../src/targeting";
 import { PREVIEW_REFUSAL } from "../src/preview";
+import {
+  RESOURCE_CONSOLE_SEGMENT,
+  consoleResourceUri,
+  resourceUrisFromConsole,
+  resolveResourceTarget,
+  splitConsoleResourceUri,
+  templateMatches,
+} from "../src/resources";
 
 type Expect = Record<string, unknown>;
 
@@ -53,6 +61,45 @@ describe("targeting contract v1", () => {
     expect([...contract.refusal_codes].sort()).toEqual([...REFUSAL_CODES].sort());
     expect([...contract.configuration_codes].sort()).toEqual([...CONFIGURATION_CODES].sort());
     expect(contract.preview_refusal_code).toBe(PREVIEW_REFUSAL);
+    expect(contract.resource_console_segment).toBe(RESOURCE_CONSOLE_SEGMENT);
+  });
+
+  describe.each(contract.resource_uri_cases as Array<{ uri: string; console: string; expect: string | null }>)(
+    "resource URI $uri from $console",
+    (testCase) => {
+      it("is built or refused as the contract says", () => {
+        if (testCase.expect === null) {
+          expect(() => consoleResourceUri(testCase.uri, testCase.console)).toThrow();
+        } else {
+          expect(consoleResourceUri(testCase.uri, testCase.console)).toBe(testCase.expect);
+        }
+      });
+    },
+  );
+
+  describe.each(contract.resource_label_cases as Array<Record<string, any>>)("resource label: $name", (testCase) => {
+    it("labels or refuses as the contract says", () => {
+      if (testCase.expect === null) {
+        expect(() => resourceUrisFromConsole(testCase.value, testCase.console, testCase.resources)).toThrow();
+      } else {
+        const before = JSON.stringify(testCase.value);
+        expect(resourceUrisFromConsole(testCase.value, testCase.console, testCase.resources)).toEqual(testCase.expect);
+        expect(JSON.stringify(testCase.value)).toBe(before);
+      }
+    });
+  });
+
+  describe.each(contract.resource_cases as Array<Record<string, any>>)("resource: $name", (testCase) => {
+    it("reads or refuses as the contract says", () => {
+      const registry = registryFor(testCase.consoles);
+      if ("refused" in testCase.expect) {
+        expect(refusalOf(() => resolveResourceTarget(registry, testCase.uri))).toBe(testCase.expect.refused);
+      } else {
+        const resolved = resolveResourceTarget(registry, testCase.uri);
+        expect([resolved.target.console, resolved.target.site]).toEqual(testCase.expect.target);
+        expect(resolved.uri).toBe(testCase.expect.uri);
+      }
+    });
   });
 
   describe.each(contract.handle_cases)("handle %j", (testCase) => {
@@ -161,5 +208,24 @@ describe("identity whitespace and length, as Core counts them", () => {
     const astral = "\u{1F600}";
     expect(canonicalIdentity(`controller:${astral.repeat(64)}`)).toBe(`controller:${astral.repeat(64)}`);
     expect(canonicalIdentity(`controller:${astral.repeat(65)}`)).toBeNull();
+  });
+});
+
+describe("worker-side resource helpers", () => {
+  it("returns the console a URI names exactly as written", () => {
+    expect(splitConsoleResourceUri("protect://consoles/Not A Handle/x")).toEqual({ console: "Not A Handle", uri: "protect://x" });
+    expect(splitConsoleResourceUri("protect://events/stream")).toEqual({ console: null, uri: "protect://events/stream" });
+  });
+
+  it.each([
+    ["protect://cameras/{camera_id}/snapshot", "protect://cameras/cam-1/snapshot", true],
+    ["protect://cameras/{camera_id}/snapshot", "protect://cameras/a/b/snapshot", false],
+    ["protect://cameras/{camera_id}/snapshot", "protect://cameras//snapshot", false],
+    ["innerspace://plans/{plan_id}/image.jpg", "innerspace://plans/p1/image.jpg", true],
+    ["innerspace://plans/{plan_id}/image.jpg", "innerspace://plans/p1/imageXjpg", false],
+    ["protect://events{?limit}", "protect://events?limit=5", true],
+    ["protect://events{?limit}", "protect://events", true],
+  ])("matches %s against %s: %s", (template, uri, expected) => {
+    expect(templateMatches(template, uri)).toBe(expected);
   });
 });

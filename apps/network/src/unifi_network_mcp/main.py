@@ -189,6 +189,15 @@ async def main_async():
                 )
             )
 
+        # ---- Register MCP resources ----
+        # With more than one console each resource URI names its console.
+        try:
+            import unifi_network_mcp.resources.events  # noqa: F401
+
+            logger.info("MCP resources registered (events).")
+        except Exception as res_exc:
+            logger.error("Failed to register MCP resources: %s", res_exc, exc_info=True)
+
         # ---- Register tools ----
         await register_tools_for_mode(
             mode=UNIFI_TOOL_REGISTRATION_MODE,

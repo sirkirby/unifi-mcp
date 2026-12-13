@@ -76,7 +76,7 @@ A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_P
 
 Without setup, read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login the server checks that the console still reports the identity recorded for it.
 
-With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. `unifi_get_support_bundle` takes `console` the same way, so `"*"` gives one bundle per console.
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. `unifi_get_support_bundle` takes `console` the same way, so `"*"` gives one bundle per console. Each MCP resource URI names its console after the scheme (`network://consoles/<console>/events/stream`), and `unifi_subscribe_events` returns the URIs for the console it ran on. A resource is read from one console, so `"*"` and lists are refused.
 
 ## Server Settings
 

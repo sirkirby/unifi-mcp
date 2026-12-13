@@ -31,7 +31,6 @@ from unifi_innerspace_mcp.runtime import (
 )
 from unifi_innerspace_mcp.tool_index import register_tool, tool_index_handler
 from unifi_innerspace_mcp.utils.diagnostics import diagnostics_enabled, wrap_tool
-from unifi_mcp_shared.console_targeting import multi_console
 from unifi_mcp_shared.permissioned_tool import setup_permissioned_tool
 
 # --- Permission system setup (module-level, before any tool imports) ---
@@ -154,10 +153,8 @@ async def main_async():
         )
 
         # ---- Register MCP resources ----
-        if multi_console():
-            # A resource URI names no console, so with several there is no telling which one to read.
-            logger.info("Plan image resources not registered: more than one console is configured.")
-        elif await plan_image_resource_enabled():
+        # With more than one console each resource URI names its console.
+        if await plan_image_resource_enabled():
             from unifi_innerspace_mcp.resources.plan_image import register_plan_image_resource
 
             register_plan_image_resource()

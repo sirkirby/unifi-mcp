@@ -385,3 +385,15 @@ async def test_refresh_loop_retries_catalog_update_after_disconnect(config):
 
     assert sidecar._client.send_catalog_update.await_count == 2
     assert sidecar._advertised_catalog == _catalog_snapshot(updated_catalog)
+
+
+def test_a_change_in_a_servers_resources_changes_the_catalog_snapshot():
+    from unifi_mcp_relay.main import _catalog_snapshot
+    from unifi_mcp_relay.protocol import ResourceInfo, ServerConsoles
+
+    before = _catalog_snapshot([], [ServerConsoles(server="unifi-access-mcp")])
+    after = _catalog_snapshot(
+        [],
+        [ServerConsoles(server="unifi-access-mcp", resources=(ResourceInfo(uri="access://events/stream", name="E"),))],
+    )
+    assert before != after
