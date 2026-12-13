@@ -1,0 +1,1365 @@
+{
+  "console": "barn",
+  "expected": {
+    "budgets": {
+      "exhausted": [],
+      "limits": {
+        "calls": 10,
+        "elapsed_ms": 60000,
+        "events": 500,
+        "window_seconds": 7200
+      },
+      "usage": {
+        "calls": 2,
+        "elapsed_ms": 850,
+        "events": 0
+      }
+    },
+    "coverage_complete": false,
+    "mappings": null,
+    "overall": "partial",
+    "records": [
+      {
+        "attributes": {
+          "category": "SECURITY",
+          "severity": "HIGH"
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:02",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "THREAT_DETECTED_KNOWN_SOURCE_CLIENT",
+        "evidence_id": "network.events.barn|str|evt-net-0100",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "barn",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-0100",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.barn",
+        "summary": "A network intrusion attempt from fixture-laptop to 198.51.100.99 has been detected.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786190700000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:05:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "end": "2026-08-08T12:06:41+00:00",
+          "score": 80,
+          "smart_detect_types": [
+            "vehicle"
+          ]
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "cam-fixture-000b",
+            "id_kind": "protect_camera_id",
+            "kind": "camera",
+            "role": "camera"
+          }
+        ],
+        "event_type": "smartDetectZone",
+        "evidence_id": "protect.events.barn|str|evt-protect-0100",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "protect_private",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/proxy/protect/api/events",
+          "product": "protect",
+          "query": {
+            "camera_id": null,
+            "end": "2026-08-08T13:00:00Z",
+            "event_type": null,
+            "limit": 100,
+            "start": "2026-08-08T12:00:00Z"
+          },
+          "scope": {
+            "controller_id": "barn",
+            "location_id": null,
+            "site": null
+          },
+          "source_record_id": "evt-protect-0100",
+          "source_record_id_field": "id",
+          "source_tool": "protect_list_events"
+        },
+        "source_id": "protect.events.barn",
+        "summary": "smartDetectZone: vehicle",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "start",
+          "original_format": "iso8601",
+          "original_type": "string",
+          "original_value": "2026-08-08T12:06:30.125000+00:00",
+          "precision": "microsecond",
+          "status": "in_window",
+          "timezone_basis": "explicit_offset",
+          "utc": "2026-08-08T12:06:30.125000Z",
+          "utc_offset": "+00:00"
+        }
+      },
+      {
+        "attributes": {
+          "end": "2026-08-08T12:06:41+00:00",
+          "score": 80,
+          "smart_detect_types": [
+            "vehicle"
+          ]
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "cam-fixture-000b",
+            "id_kind": "protect_camera_id",
+            "kind": "camera",
+            "role": "camera"
+          }
+        ],
+        "event_type": "smartDetectZone",
+        "evidence_id": "protect.smart_detections.barn|str|evt-protect-0100",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "protect_private",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/proxy/protect/api/events",
+          "product": "protect",
+          "query": {
+            "camera_id": null,
+            "detection_type": "vehicle",
+            "end": "2026-08-08T13:00:00Z",
+            "limit": 30,
+            "min_confidence": null,
+            "start": "2026-08-08T12:00:00Z"
+          },
+          "scope": {
+            "controller_id": "barn",
+            "location_id": null,
+            "site": null
+          },
+          "source_record_id": "evt-protect-0100",
+          "source_record_id_field": "id",
+          "source_tool": "protect_list_smart_detections"
+        },
+        "source_id": "protect.smart_detections.barn",
+        "summary": "smartDetectZone: vehicle",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "start",
+          "original_format": "iso8601",
+          "original_type": "string",
+          "original_value": "2026-08-08T12:06:30.125000+00:00",
+          "precision": "microsecond",
+          "status": "in_window",
+          "timezone_basis": "explicit_offset",
+          "utc": "2026-08-08T12:06:30.125000Z",
+          "utc_offset": "+00:00"
+        }
+      },
+      {
+        "attributes": {
+          "category": "CLIENT_DEVICES",
+          "severity": "LOW"
+        },
+        "conflict_group": "network.events.barn|fields|66ebd38a7bef30e1a860165e",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:03",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "CLIENT_CONNECTED_WIRELESS_2",
+        "evidence_id": "network.events.barn|fields|66ebd38a7bef30e1a860165e|version|6a62c42109ca1760405d62fc",
+        "evidence_id_basis": "content_hash_without_summary",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "barn",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": null,
+          "source_record_id_field": null,
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.barn",
+        "summary": "fixture-tablet has connected to fixture-ap-renamed.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786192200000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:30:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "category": "CLIENT_DEVICES",
+          "severity": "LOW"
+        },
+        "conflict_group": "network.events.barn|fields|66ebd38a7bef30e1a860165e",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:03",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "CLIENT_CONNECTED_WIRELESS_2",
+        "evidence_id": "network.events.barn|fields|66ebd38a7bef30e1a860165e|version|c56666753f8543f8e93fdd98",
+        "evidence_id_basis": "content_hash_without_summary",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "barn",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": null,
+          "source_record_id_field": null,
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.barn",
+        "summary": "fixture-tablet has connected to fixture-ap-1.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786192200000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:30:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "category": "CLIENT_DEVICES",
+          "severity": "LOW"
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:01",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "CLIENT_DISCONNECTED_WIRELESS_2",
+        "evidence_id": "network.events.barn|str|evt-net-0101",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "barn",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-0101",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.barn",
+        "summary": "fixture-phone disconnected from fixture-ap-1.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786193400000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:50:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "end": "2026-08-08T12:52:05+00:00",
+          "score": 0,
+          "smart_detect_types": []
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "cam-fixture-000a",
+            "id_kind": "protect_camera_id",
+            "kind": "camera",
+            "role": "camera"
+          }
+        ],
+        "event_type": "ring",
+        "evidence_id": "protect.events.barn|str|evt-protect-0101",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "protect_private",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/proxy/protect/api/events",
+          "product": "protect",
+          "query": {
+            "camera_id": null,
+            "end": "2026-08-08T13:00:00Z",
+            "event_type": null,
+            "limit": 100,
+            "start": "2026-08-08T12:00:00Z"
+          },
+          "scope": {
+            "controller_id": "barn",
+            "location_id": null,
+            "site": null
+          },
+          "source_record_id": "evt-protect-0101",
+          "source_record_id_field": "id",
+          "source_tool": "protect_list_events"
+        },
+        "source_id": "protect.events.barn",
+        "summary": "ring",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "start",
+          "original_format": "iso8601",
+          "original_type": "string",
+          "original_value": "2026-08-08T12:52:00+00:00",
+          "precision": "second",
+          "status": "in_window",
+          "timezone_basis": "explicit_offset",
+          "utc": "2026-08-08T12:52:00.000000Z",
+          "utc_offset": "+00:00"
+        }
+      }
+    ],
+    "requested_window": {
+      "end": "2026-08-08T13:00:00.000000Z",
+      "end_inclusive": false,
+      "start": "2026-08-08T12:00:00.000000Z",
+      "start_inclusive": true
+    },
+    "schema": "unifi-incident-evidence",
+    "schema_version": 1,
+    "sources": [
+      {
+        "api_family": "network_v2_controller",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 4,
+            "boundary_uncertain": 0,
+            "conflicting": 2,
+            "duplicates_dropped": 0,
+            "in_window": 4,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 4,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": "2026-08-08T12:05:00.000000Z",
+          "observed_last_utc": "2026-08-08T12:50:00.000000Z",
+          "pagination": {
+            "cap": 100,
+            "has_more": null,
+            "interrupted": false,
+            "offset": 0,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 4,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:04:59.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T11:05:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "unknown",
+          "window_coverage": "covered"
+        },
+        "endpoint": null,
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "conflicting_records",
+          "truncation_unknown"
+        ],
+        "product": "network",
+        "query": {
+          "categories": null,
+          "event_type": null,
+          "limit": 100,
+          "severities": null,
+          "start": 0,
+          "within_hours": 2
+        },
+        "scope": {
+          "controller_id": "barn",
+          "location_id": null,
+          "site": "default"
+        },
+        "source_id": "network.events.barn",
+        "source_tool": "unifi_list_events"
+      },
+      {
+        "api_family": "protect_private",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 2,
+            "boundary_uncertain": 0,
+            "conflicting": 0,
+            "duplicates_dropped": 0,
+            "in_window": 2,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 2,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": "2026-08-08T12:06:30.125000Z",
+          "observed_last_utc": "2026-08-08T12:52:00.000000Z",
+          "pagination": {
+            "cap": 100,
+            "has_more": null,
+            "interrupted": false,
+            "offset": null,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 2,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "unknown",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/proxy/protect/api/events",
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "truncation_unknown"
+        ],
+        "product": "protect",
+        "query": {
+          "camera_id": null,
+          "end": "2026-08-08T13:00:00Z",
+          "event_type": null,
+          "limit": 100,
+          "start": "2026-08-08T12:00:00Z"
+        },
+        "scope": {
+          "controller_id": "barn",
+          "location_id": null,
+          "site": null
+        },
+        "source_id": "protect.events.barn",
+        "source_tool": "protect_list_events"
+      },
+      {
+        "api_family": "protect_private",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 1,
+            "boundary_uncertain": 0,
+            "conflicting": 0,
+            "duplicates_dropped": 0,
+            "in_window": 1,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 1,
+            "untimed": 0
+          },
+          "filters": {
+            "detection_type": "vehicle",
+            "min_confidence_effective": 50
+          },
+          "observed_first_utc": "2026-08-08T12:06:30.125000Z",
+          "observed_last_utc": "2026-08-08T12:06:30.125000Z",
+          "pagination": {
+            "cap": 30,
+            "has_more": null,
+            "interrupted": false,
+            "offset": null,
+            "post_filtered": true,
+            "requested_cap": 30,
+            "returned": 1,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "unknown",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/proxy/protect/api/events",
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "post_filtered",
+          "truncation_unknown"
+        ],
+        "product": "protect",
+        "query": {
+          "camera_id": null,
+          "detection_type": "vehicle",
+          "end": "2026-08-08T13:00:00Z",
+          "limit": 30,
+          "min_confidence": null,
+          "start": "2026-08-08T12:00:00Z"
+        },
+        "scope": {
+          "controller_id": "barn",
+          "location_id": null,
+          "site": null
+        },
+        "source_id": "protect.smart_detections.barn",
+        "source_tool": "protect_list_smart_detections"
+      }
+    ]
+  },
+  "input": {
+    "budgets": {
+      "exhausted": [],
+      "limits": {
+        "calls": 10,
+        "elapsed_ms": 60000,
+        "events": 500,
+        "window_seconds": 7200
+      },
+      "usage": {
+        "calls": 2,
+        "elapsed_ms": 850,
+        "events": 0
+      }
+    },
+    "coverage_complete": false,
+    "mappings": null,
+    "overall": "partial",
+    "records": [
+      {
+        "attributes": {
+          "category": "SECURITY",
+          "severity": "HIGH"
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:02",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "THREAT_DETECTED_KNOWN_SOURCE_CLIENT",
+        "evidence_id": "network.events|str|evt-net-0100",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-0100",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": "A network intrusion attempt from fixture-laptop to 198.51.100.99 has been detected.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786190700000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:05:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "end": "2026-08-08T12:06:41+00:00",
+          "score": 80,
+          "smart_detect_types": [
+            "vehicle"
+          ]
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "cam-fixture-000b",
+            "id_kind": "protect_camera_id",
+            "kind": "camera",
+            "role": "camera"
+          }
+        ],
+        "event_type": "smartDetectZone",
+        "evidence_id": "protect.events|str|evt-protect-0100",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "protect_private",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/proxy/protect/api/events",
+          "product": "protect",
+          "query": {
+            "camera_id": null,
+            "end": "2026-08-08T13:00:00Z",
+            "event_type": null,
+            "limit": 100,
+            "start": "2026-08-08T12:00:00Z"
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": null
+          },
+          "source_record_id": "evt-protect-0100",
+          "source_record_id_field": "id",
+          "source_tool": "protect_list_events"
+        },
+        "source_id": "protect.events",
+        "summary": "smartDetectZone: vehicle",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "start",
+          "original_format": "iso8601",
+          "original_type": "string",
+          "original_value": "2026-08-08T12:06:30.125000+00:00",
+          "precision": "microsecond",
+          "status": "in_window",
+          "timezone_basis": "explicit_offset",
+          "utc": "2026-08-08T12:06:30.125000Z",
+          "utc_offset": "+00:00"
+        }
+      },
+      {
+        "attributes": {
+          "end": "2026-08-08T12:06:41+00:00",
+          "score": 80,
+          "smart_detect_types": [
+            "vehicle"
+          ]
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "cam-fixture-000b",
+            "id_kind": "protect_camera_id",
+            "kind": "camera",
+            "role": "camera"
+          }
+        ],
+        "event_type": "smartDetectZone",
+        "evidence_id": "protect.smart_detections|str|evt-protect-0100",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "protect_private",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/proxy/protect/api/events",
+          "product": "protect",
+          "query": {
+            "camera_id": null,
+            "detection_type": "vehicle",
+            "end": "2026-08-08T13:00:00Z",
+            "limit": 30,
+            "min_confidence": null,
+            "start": "2026-08-08T12:00:00Z"
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": null
+          },
+          "source_record_id": "evt-protect-0100",
+          "source_record_id_field": "id",
+          "source_tool": "protect_list_smart_detections"
+        },
+        "source_id": "protect.smart_detections",
+        "summary": "smartDetectZone: vehicle",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "start",
+          "original_format": "iso8601",
+          "original_type": "string",
+          "original_value": "2026-08-08T12:06:30.125000+00:00",
+          "precision": "microsecond",
+          "status": "in_window",
+          "timezone_basis": "explicit_offset",
+          "utc": "2026-08-08T12:06:30.125000Z",
+          "utc_offset": "+00:00"
+        }
+      },
+      {
+        "attributes": {
+          "category": "CLIENT_DEVICES",
+          "severity": "LOW"
+        },
+        "conflict_group": "network.events|fields|66ebd38a7bef30e1a860165e",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:03",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "CLIENT_CONNECTED_WIRELESS_2",
+        "evidence_id": "network.events|fields|66ebd38a7bef30e1a860165e|version|6a62c42109ca1760405d62fc",
+        "evidence_id_basis": "content_hash_without_summary",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": null,
+          "source_record_id_field": null,
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": "fixture-tablet has connected to fixture-ap-renamed.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786192200000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:30:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "category": "CLIENT_DEVICES",
+          "severity": "LOW"
+        },
+        "conflict_group": "network.events|fields|66ebd38a7bef30e1a860165e",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:03",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "CLIENT_CONNECTED_WIRELESS_2",
+        "evidence_id": "network.events|fields|66ebd38a7bef30e1a860165e|version|c56666753f8543f8e93fdd98",
+        "evidence_id_basis": "content_hash_without_summary",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": null,
+          "source_record_id_field": null,
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": "fixture-tablet has connected to fixture-ap-1.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786192200000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:30:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "category": "CLIENT_DEVICES",
+          "severity": "LOW"
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:20:01",
+            "id_kind": "mac",
+            "kind": "network_station",
+            "role": "mac"
+          }
+        ],
+        "event_type": "CLIENT_DISCONNECTED_WIRELESS_2",
+        "evidence_id": "network.events|str|evt-net-0101",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": null,
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-0101",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": "fixture-phone disconnected from fixture-ap-1.",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786193400000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:50:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {
+          "end": "2026-08-08T12:52:05+00:00",
+          "score": 0,
+          "smart_detect_types": []
+        },
+        "conflict_group": null,
+        "entities": [
+          {
+            "id": "cam-fixture-000a",
+            "id_kind": "protect_camera_id",
+            "kind": "camera",
+            "role": "camera"
+          }
+        ],
+        "event_type": "ring",
+        "evidence_id": "protect.events|str|evt-protect-0101",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "protect_private",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/proxy/protect/api/events",
+          "product": "protect",
+          "query": {
+            "camera_id": null,
+            "end": "2026-08-08T13:00:00Z",
+            "event_type": null,
+            "limit": 100,
+            "start": "2026-08-08T12:00:00Z"
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": null
+          },
+          "source_record_id": "evt-protect-0101",
+          "source_record_id_field": "id",
+          "source_tool": "protect_list_events"
+        },
+        "source_id": "protect.events",
+        "summary": "ring",
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "start",
+          "original_format": "iso8601",
+          "original_type": "string",
+          "original_value": "2026-08-08T12:52:00+00:00",
+          "precision": "second",
+          "status": "in_window",
+          "timezone_basis": "explicit_offset",
+          "utc": "2026-08-08T12:52:00.000000Z",
+          "utc_offset": "+00:00"
+        }
+      }
+    ],
+    "requested_window": {
+      "end": "2026-08-08T13:00:00.000000Z",
+      "end_inclusive": false,
+      "start": "2026-08-08T12:00:00.000000Z",
+      "start_inclusive": true
+    },
+    "schema": "unifi-incident-evidence",
+    "schema_version": 1,
+    "sources": [
+      {
+        "api_family": "network_v2_controller",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 4,
+            "boundary_uncertain": 0,
+            "conflicting": 2,
+            "duplicates_dropped": 0,
+            "in_window": 4,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 4,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": "2026-08-08T12:05:00.000000Z",
+          "observed_last_utc": "2026-08-08T12:50:00.000000Z",
+          "pagination": {
+            "cap": 100,
+            "has_more": null,
+            "interrupted": false,
+            "offset": 0,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 4,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:04:59.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T11:05:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "unknown",
+          "window_coverage": "covered"
+        },
+        "endpoint": null,
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "conflicting_records",
+          "truncation_unknown"
+        ],
+        "product": "network",
+        "query": {
+          "categories": null,
+          "event_type": null,
+          "limit": 100,
+          "severities": null,
+          "start": 0,
+          "within_hours": 2
+        },
+        "scope": {
+          "controller_id": null,
+          "location_id": null,
+          "site": "default"
+        },
+        "source_id": "network.events",
+        "source_tool": "unifi_list_events"
+      },
+      {
+        "api_family": "protect_private",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 2,
+            "boundary_uncertain": 0,
+            "conflicting": 0,
+            "duplicates_dropped": 0,
+            "in_window": 2,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 2,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": "2026-08-08T12:06:30.125000Z",
+          "observed_last_utc": "2026-08-08T12:52:00.000000Z",
+          "pagination": {
+            "cap": 100,
+            "has_more": null,
+            "interrupted": false,
+            "offset": null,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 2,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "unknown",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/proxy/protect/api/events",
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "truncation_unknown"
+        ],
+        "product": "protect",
+        "query": {
+          "camera_id": null,
+          "end": "2026-08-08T13:00:00Z",
+          "event_type": null,
+          "limit": 100,
+          "start": "2026-08-08T12:00:00Z"
+        },
+        "scope": {
+          "controller_id": null,
+          "location_id": null,
+          "site": null
+        },
+        "source_id": "protect.events",
+        "source_tool": "protect_list_events"
+      },
+      {
+        "api_family": "protect_private",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 1,
+            "boundary_uncertain": 0,
+            "conflicting": 0,
+            "duplicates_dropped": 0,
+            "in_window": 1,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 1,
+            "untimed": 0
+          },
+          "filters": {
+            "detection_type": "vehicle",
+            "min_confidence_effective": 50
+          },
+          "observed_first_utc": "2026-08-08T12:06:30.125000Z",
+          "observed_last_utc": "2026-08-08T12:06:30.125000Z",
+          "pagination": {
+            "cap": 30,
+            "has_more": null,
+            "interrupted": false,
+            "offset": null,
+            "post_filtered": true,
+            "requested_cap": 30,
+            "returned": 1,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "unknown",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/proxy/protect/api/events",
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "post_filtered",
+          "truncation_unknown"
+        ],
+        "product": "protect",
+        "query": {
+          "camera_id": null,
+          "detection_type": "vehicle",
+          "end": "2026-08-08T13:00:00Z",
+          "limit": 30,
+          "min_confidence": null,
+          "start": "2026-08-08T12:00:00Z"
+        },
+        "scope": {
+          "controller_id": null,
+          "location_id": null,
+          "site": null
+        },
+        "source_id": "protect.smart_detections",
+        "source_tool": "protect_list_smart_detections"
+      }
+    ]
+  }
+}

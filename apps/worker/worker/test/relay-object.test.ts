@@ -1647,7 +1647,10 @@ describe("console targeting", () => {
   });
 
   it("refuses an implicit timeline across consoles", async () => {
-    const relay = twoConsoles();
+    const relay = createScopedRelay();
+    const tools = [...networkTools(), networkTool("unifi_get_incident_evidence", "read")];
+    addNamedLocation(relay, "loc-a", "Home", "home", "0a", tools);
+    addNamedLocation(relay, "loc-b", "Office", "office", "0b", tools);
 
     const result = await relay.handleToolCall(
       "unifi_location_timeline",
@@ -1656,7 +1659,7 @@ describe("console targeting", () => {
     );
 
     expect(result).toMatchObject({ success: false, refused: "target_required" });
-    expect(result.error).toContain("location_id");
+    expect(result.error).toContain("console");
     expect(relay.sendToolCall).not.toHaveBeenCalled();
   });
 
@@ -2342,5 +2345,155 @@ describe("fan-out summary", () => {
       consoles_total: 3,
       consoles_succeeded: 1,
     });
+  });
+});
+
+
+describe("the timeline with more than one console in view", () => {
+  // The relay fixture's Network server serves lake and barn; its Protect server serves lake only.
+  const evidenceFixture = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        String(new URL("../../../../tests/fixtures/incident_evidence/cases/network_protect_real_shapes.json", import.meta.url)),
+      ),
+      "utf8",
+    ),
+  ).expected;
+  const request = {
+    start: "2026-08-08T12:00:00Z",
+    end: "2026-08-08T13:00:00Z",
+    max_window_seconds: 7200,
+    max_events: 500,
+    max_calls: 10,
+    max_elapsed_ms: 60000,
+    detail: "full",
+  };
+
+  /** One product's share of the fixture, as a server at loc-l returns it */
+  function productEvidence(product: string): any {
+    const document = structuredClone(evidenceFixture);
+    document.sources = document.sources.filter((source: any) => source.product === product);
+    document.records = document.records.filter((record: any) => record.provenance.product === product);
+    for (const source of document.sources) source.scope.location_id = "loc-l";
+    for (const record of document.records) record.provenance.scope.location_id = "loc-l";
+    document.overall = "complete";
+    return document;
+  }
+
+  function evidenceTool(name: string, server: string, consoles: string[] | null): Record<string, any> {
+    const properties: Record<string, any> = { start: { type: "string" }, end: { type: "string" } };
+    if (consoles) properties.console = { type: "string", enum: consoles };
+    return {
+      name,
+      title: name,
+      description: name,
+      input_schema: { type: "object", properties, required: consoles ? ["console"] : [] },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      server_origin: server,
+      permission_action: "read",
+      risk: null,
+    };
+  }
+
+  async function registered(): Promise<{ relay: any; ws: FakeSocket }> {
+    const relay = createScopedRelay();
+    relay.sendToolCall = (RelayObject.prototype as any).sendToolCall;
+    const message = relayRegisterConsolesFixture();
+    message.tools.push(
+      evidenceTool("unifi_get_incident_evidence", "unifi-network-mcp", ["lake", "barn"]),
+      evidenceTool("protect_get_incident_evidence", "unifi-protect-mcp", null),
+    );
+    const ws = await registerLocation(relay, "loc-l", message);
+    relay.locationWebSockets.set("loc-l", ws);
+    return { relay, ws };
+  }
+
+  async function timeline(relay: any, ws: FakeSocket, args: Record<string, unknown>, scope = FULL_AGENT_SCOPE): Promise<any> {
+    const pending = relay.handleToolCall("unifi_location_timeline", { ...request, ...args }, scope);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answerCalls(relay, ws, (call) => ({
+      success: true,
+      data: productEvidence(call.tool_name === "unifi_get_incident_evidence" ? "network" : "protect"),
+    }));
+    return pending;
+  }
+
+  function sentCalls(ws: FakeSocket): any[] {
+    return ws.sent
+      .filter((message: any) => message.type === "tool_call")
+      .map((message: any) => [message.tool_name, message.server, message.arguments.console ?? null]);
+  }
+
+  it("lists the timeline with the consoles it can name", async () => {
+    const { relay } = await registered();
+
+    const tools: ToolInfo[] = await relay.getToolList("lazy", FULL_AGENT_SCOPE);
+    const schema = toolInputSchema(tools.find((tool) => tool.name === "unifi_location_timeline")!)!;
+
+    expect((schema.properties as any).console.anyOf[0].enum).toEqual(["barn", "lake", "*"]);
+    expect(schema.required).toContain("console");
+  });
+
+  it("collects every console into one document, each source labelled with its console", async () => {
+    const { relay, ws } = await registered();
+
+    const result = await timeline(relay, ws, { console: "*" });
+
+    expect(sentCalls(ws).sort()).toEqual([
+      ["protect_get_incident_evidence", "unifi-protect-mcp", null],
+      ["unifi_get_incident_evidence", "unifi-network-mcp", "barn"],
+      ["unifi_get_incident_evidence", "unifi-network-mcp", "lake"],
+    ]);
+    expect(result.success).toBe(true);
+    expect(result.data.sources.map((source: any) => [source.source_id, source.scope.controller_id, source.outcome])).toEqual([
+      ["network.events.barn", "barn", "complete"],
+      ["network.events.lake", "lake", "complete"],
+      ["protect.events.lake", "lake", "complete"],
+      // barn serves no Protect, so that share is reported, not silently dropped.
+      [expect.stringMatching(/^protect\.incident_evidence\.[0-9a-f]+\.barn$/), "barn", "unsupported"],
+    ]);
+    const network = productEvidence("network").records.length;
+    expect(result.data.records).toHaveLength(2 * network + productEvidence("protect").records.length);
+    expect(result.data.coverage_complete).toBe(false);
+  });
+
+  it("collects only the consoles a list names", async () => {
+    const { relay, ws } = await registered();
+
+    const result = await timeline(relay, ws, { console: ["lake"] });
+
+    expect(sentCalls(ws).sort()).toEqual([
+      ["protect_get_incident_evidence", "unifi-protect-mcp", null],
+      ["unifi_get_incident_evidence", "unifi-network-mcp", "lake"],
+    ]);
+    expect(result.data.sources.map((source: any) => source.source_id)).toEqual(["network.events.lake", "protect.events.lake"]);
+    expect(result.data.coverage_complete).toBe(true);
+  });
+
+  it("collects for a read-only token", async () => {
+    const { relay, ws } = await registered();
+
+    const result = await timeline(relay, ws, { console: "lake" }, { ...FULL_AGENT_SCOPE, readOnly: true });
+
+    expect(result.success).toBe(true);
+    expect(result.data.sources.map((source: any) => source.outcome)).toEqual(["complete", "complete"]);
+  });
+
+  it("refuses what the targeting contract refuses, and location_id, sending nothing", async () => {
+    const { relay, ws } = await registered();
+
+    for (const [args, code] of [
+      [{}, "target_required"],
+      [{ console: "attic" }, "unknown_console"],
+      [{ console: [] }, "invalid_target"],
+      [{ location_id: "loc-l" }, "invalid_target"],
+      [{ console: "*", location_id: "loc-l" }, "invalid_target"],
+    ] as const) {
+      const result = await relay.handleToolCall("unifi_location_timeline", { ...request, ...args }, FULL_AGENT_SCOPE);
+      expect(result).toMatchObject({ success: false, refused: code });
+    }
+    const named = await relay.handleToolCall("unifi_location_timeline", { ...request, location_id: "loc-l" }, FULL_AGENT_SCOPE);
+    expect(named.error).toContain('console: one of barn, lake, or "*"');
+    expect(sentCalls(ws)).toEqual([]);
   });
 });

@@ -155,18 +155,30 @@ and `camera_ids`, explicit `mappings`, and `max_window_seconds`, `max_events`,
 requested Access collection is unsupported. `location_id` selects one location by
 its UUID (from the location list, not its name) and an unknown one is refused before any read;
 a call reads at most 7 sources (locations × products, one Protect source per
-camera ID) and refuses a larger selection before any read. When the token
-reaches more than one console, `location_id` is required (`refused:
-"target_required"` without it), and a source whose server serves more than one
-console, or whose console is not configured for routing, is reported
-`unsupported`: collect from it with that server's own evidence tool and `console`.
+camera ID) and refuses a larger selection before any read.
+
+When the token reaches more than one console, the timeline names consoles like
+any other read: `console` takes one console, a list, or `"*"`, and is required
+(`refused: "target_required"` without it, `unknown_console` for a name it cannot
+reach). `location_id` is refused (`invalid_target`) with the console names to use
+instead. Each named console's Network and Protect evidence is read from the
+server that serves that console for that product, so a server that serves more
+than one console is collected from too; a product a console does not serve is
+reported as an `unsupported` source, never left out. The 7-source limit counts
+consoles × products. Every source then carries its console in
+`scope.controller_id`, and its source ID ends with `.<console>`
+(`network.events.home`): each server names its sources the same way, so
+evidence from different consoles combines only once it is labelled. Core
+defines the labelling (`evidence_from_console`); the worker applies it to each
+console's evidence and changes nothing else a server reported. One console in
+view: nothing is labelled and nothing changes.
 It returns `data` as the [client view](../../docs/incident-evidence.md#client-view) of one combined
 [incident evidence document](../../docs/incident-evidence.md#relay-and-worker-consumers), or the whole
 document with `detail: "full"`; `max_records_returned` (1 to 50, default 25) sets the citations in the view,
 which fits one tool result, and `resume_after` (the view's `record_selection.next_cursor`) reads the records after it.
 Check `overall`, `coverage_complete`, source outcomes and exhausted budgets;
-missing or failed sources are retained. Conflicting source IDs fail combination,
-including across locations. Legacy area/name filters and `start_time`/`end_time`
+missing or failed sources are retained. With one console in view, conflicting
+source IDs fail combination. Legacy area/name filters and `start_time`/`end_time`
 are no longer supported.
 
 ---
@@ -334,6 +346,11 @@ to all of them implicitly and sent a write wherever `__location` pointed. Both
 are gone: a call without `console` is refused (`target_required`),
 `__location` is refused with the console names to use instead, and a change
 needs its own preview first.
+
+From 1.9.0 the same holds for `unifi_location_timeline`. In 1.8 a token that
+reached more than one console collected the timeline from one location named in
+`location_id`; that is now refused (`invalid_target`). Name the consoles in
+`console` instead: one, a list, or `"*"`.
 
 Each console a multi-location token sees also needs a name and a recorded
 identity. Upgrade the relay sidecar and every server, then, on each location's

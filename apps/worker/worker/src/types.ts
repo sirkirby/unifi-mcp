@@ -256,6 +256,8 @@ export interface EvidenceTarget {
   location_id: string;
   product: "network" | "protect";
   available: boolean;
+  /** The console this source is read from, set when the caller names consoles (more than one in view) */
+  console?: string;
 }
 
 export type EvidenceDocument = Record<string, any>;

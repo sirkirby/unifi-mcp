@@ -6,7 +6,7 @@ import Ajv from "ajv";
 import schema from "../../../../tests/fixtures/incident_evidence/incident-evidence.v1.schema.json";
 import viewSchema from "../../../../tests/fixtures/incident_evidence/incident-evidence-view.v1.schema.json";
 import {
-  canonicalIncidentEvidence, collectIncidentEvidence, combineIncidentEvidence, estimatedTokens, EvidenceViewTooLargeError,
+  canonicalIncidentEvidence, collectIncidentEvidence, combineIncidentEvidence, estimatedTokens, evidenceFromConsole, EvidenceViewTooLargeError,
   incidentEvidenceView, MAX_TIMELINE_SOURCES, serializedBytes, validateIncidentEvidence, VIEW_BYTE_LIMIT, VIEW_TOKEN_BUDGET,
 } from "../src/incident-evidence";
 import { validateEvidenceSchema } from "../src/incident-evidence-schema.js";
@@ -17,6 +17,7 @@ const read = (group: string, name: string): any => JSON.parse(readFileSync(`${co
 const cases = readdirSync(`${corpus}/cases`).filter((name) => name.endsWith(".json"));
 const invalid = readdirSync(`${corpus}/invalid`).filter((name) => name.endsWith(".json"));
 const combine = readdirSync(`${corpus}/combine`).filter((name) => name.endsWith(".json"));
+const consoleLabels = readdirSync(`${corpus}/console`).filter((name) => name.endsWith(".json"));
 const views = readdirSync(`${corpus}/views`).filter((name) => name.endsWith(".json"));
 const bounded = readdirSync(`${corpus}/view-bounds`).filter((name) => name.endsWith(".json"));
 const schemaCheck = new Ajv({ strict: false }).compile(schema);
@@ -61,6 +62,17 @@ describe("incident evidence corpus", () => {
     if (fixture.error) await expect(combineIncidentEvidence(fixture.inputs)).rejects.toThrow();
     else {
       const actual = await combineIncidentEvidence(fixture.inputs);
+      expect(actual).toEqual(fixture.expected);
+      expect(await canonicalIncidentEvidence(actual)).toBe(expectedCanonical(fixture.expected));
+    }
+  });
+  it.each(consoleLabels)("labels %s exactly as Core does", async (name) => {
+    const fixture = read("console", name);
+    if (fixture.error) await expect(evidenceFromConsole(fixture.input, fixture.console)).rejects.toThrow("Invalid incident evidence");
+    else {
+      const actual = fixture.inputs
+        ? await combineIncidentEvidence(await Promise.all(fixture.inputs.map((doc: unknown, i: number) => evidenceFromConsole(doc, fixture.consoles[i]))))
+        : await evidenceFromConsole(fixture.input, fixture.console);
       expect(actual).toEqual(fixture.expected);
       expect(await canonicalIncidentEvidence(actual)).toBe(expectedCanonical(fixture.expected));
     }
@@ -475,6 +487,41 @@ describe("location evidence collection", () => {
     const three = await collectIncidentEvidence({ ...request, detail: "view" }, many.slice(0, 6), async () => null);
     expect(three.success).toBe(true);
     expect(estimatedTokens(three)).toBeLessThanOrEqual(VIEW_TOKEN_BUDGET);
+    expect(call).not.toHaveBeenCalled();
+  });
+  it("collects named consoles at one location, each labelled, where unlabelled sets would conflict", async () => {
+    const consoles: EvidenceTarget[] = ["home", "lake"].flatMap((console) => [
+      { location_id: "fixture-1", product: "network" as const, available: true, console },
+      { location_id: "fixture-1", product: "protect" as const, available: console === "home", console },
+    ]);
+    const call = vi.fn(async (target: EvidenceTarget) => ({ success: true, data: productDocument(target.product) }));
+    // Two locations without console names: each server names its sources alike, so the sets conflict.
+    const atLocation = (target: EvidenceTarget) => {
+      const document = productDocument(target.product);
+      for (const source of document.sources) source.scope.location_id = target.location_id;
+      return { success: true, data: document };
+    };
+    const twoLocations = targets.concat(targets.map((target) => ({ ...target, location_id: "fixture-2" })));
+    expect(await collectIncidentEvidence({ ...request, products: ["network"] }, twoLocations, async (target) => atLocation(target)))
+      .toEqual({ success: false, error: "Failed to combine location incident evidence: conflicting or invalid evidence" });
+
+    const result = await collectIncidentEvidence(request, consoles, call);
+
+    expect(call).toHaveBeenCalledTimes(3);
+    expect(result.success).toBe(true);
+    expect((result.data as any).sources.map((source: any) => [source.source_id, source.scope.controller_id, source.outcome])).toEqual([
+      ["network.events.home", "home", "empty"],
+      ["network.events.lake", "lake", "empty"],
+      ["protect.events.home", "home", "empty"],
+      [expect.stringMatching(/^protect\.incident_evidence\.[0-9a-f]+\.lake$/), "lake", "unsupported"],
+    ]);
+  });
+  it("counts the source limit in consoles when consoles are named", async () => {
+    const many = ["a", "b", "c", "d"].flatMap((console) => targets.map((target) => ({ ...target, console })));
+    const call = vi.fn();
+    expect(await collectIncidentEvidence(request, many, call)).toEqual({ success: false, error:
+      `Failed to collect location evidence: a call reads at most ${MAX_TIMELINE_SOURCES} sources, and 4 consoles × 2 sources ` +
+      "each is 8; name fewer consoles, or fewer products or camera_ids" });
     expect(call).not.toHaveBeenCalled();
   });
   it("rejects legacy filters, invalid exact IDs, and ambiguous time before reads", async () => {

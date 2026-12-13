@@ -34,7 +34,7 @@ import {
   PROTOCOL_VERSION,
   TOOL_CALL_TIMEOUT_MS,
 } from "./types";
-import { FAN_OUT, TargetRefused, resolveTargets, type Operation } from "./targeting";
+import { ConsoleRegistry, FAN_OUT, TargetRefused, resolveTargets, type Operation } from "./targeting";
 import {
   configurationProblem,
   configurationProblems,
@@ -282,6 +282,13 @@ function labelled(result: Record<string, unknown>, slot: ConsoleSlot): Record<st
     ...result,
     target: { ...existing, console: name, location_id: slot.locationId, location_name: slot.locationName },
   };
+}
+
+const EVIDENCE_TOOLS = { network: "unifi_get_incident_evidence", protect: "protect_get_incident_evidence" } as const;
+
+/** Whether a console serves Network or Protect incident evidence */
+function hasEvidenceTool(slot: ConsoleSlot): boolean {
+  return slot.tools.has(EVIDENCE_TOOLS.network) || slot.tools.has(EVIDENCE_TOOLS.protect);
 }
 
 /** The request's console, or null when it names none (absent and null alike) */
@@ -1174,14 +1181,25 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   // -------------------------------------------------------------------------
 
   async getToolList(mode: string, scope: AgentScope = FULL_AGENT_SCOPE): Promise<ToolInfo[]> {
+    const metaTools = this.metaTools(scope);
     if (mode === "lazy" || mode === "meta_only") {
-      return META_TOOLS;
+      return metaTools;
     }
 
     // eager mode: the worker's own meta-tools, then every deduplicated tool
     // the caller can reach. The catalog holds no tool with a worker-owned
     // name, so each meta-tool is listed once, with the worker's schema.
-    return [...META_TOOLS, ...this.getAggregatedTools(scope)];
+    return [...metaTools, ...this.getAggregatedTools(scope)];
+  }
+
+  /** The worker's meta-tools; with more than one console in view the timeline names its consoles. */
+  private metaTools(scope: AgentScope): ToolInfo[] {
+    const view = this.consoleView(scope);
+    if (view.mode !== "multi") return META_TOOLS;
+    const handles = [...new Set(view.slots.filter(hasEvidenceTool).map((slot) => slot.console))];
+    return META_TOOLS.map((tool) =>
+      tool === META_TOOL_LOCATION_TIMELINE ? withConsoleArgument(tool, handles, "read") : tool,
+    );
   }
 
   async handleToolCall(
@@ -1288,16 +1306,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const products = ["network", "protect"] as const;
     const view = this.consoleView(scope);
     // With more than one console in view nothing fans out implicitly: the
-    // caller names the one location to collect from.
-    if (view.mode === "multi" && (args.location_id === undefined || args.location_id === null)) {
-      return {
-        success: false,
-        error:
-          "Failed to collect location evidence: this token reaches more than one console, so name the location " +
-          "to collect from (location_id from the location list)",
-        refused: "target_required",
-      };
-    }
+    // caller names the consoles to collect from, as for any read.
+    if (view.mode === "multi") return this.collectFromConsoles(args, scope, view);
     const targets: EvidenceTarget[] = [];
     const servers = new Map<string, string | null>();
     const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations`).toArray();
@@ -1333,6 +1343,74 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       const response = await this.sendToolCall(
         target.location_id, tool, parameters, parameters.max_elapsed_ms as number, server ?? undefined,
       );
+      return response.success === true && response.data === null ? null : response;
+    });
+  }
+
+  /**
+   * The timeline with more than one console in view: `console` names one
+   * console, a list, or "*", resolved as any read is. Each console's Network
+   * and Protect evidence is read from its own server and labelled with the
+   * console, so evidence from several consoles combines into one document.
+   */
+  private async collectFromConsoles(
+    args: Record<string, unknown>,
+    scope: AgentScope,
+    view: { slots: ConsoleSlot[]; mode: "single" | "multi" },
+  ): Promise<Record<string, unknown>> {
+    const name = META_TOOL_LOCATION_TIMELINE.name;
+    const candidates = view.slots.filter(hasEvidenceTool);
+    if (args.location_id !== undefined && args.location_id !== null) {
+      return refusal(
+        name,
+        "invalid_target",
+        "location_id is not accepted with more than one console in view; name the console instead (console: one of " +
+          `${[...new Set(candidates.map((slot) => slot.console))].sort().join(", ")}, or "${FAN_OUT}")`,
+        "read",
+      );
+    }
+    if (candidates.length === 0) {
+      return { success: false, error: "Failed to collect location evidence: no console in view serves incident evidence" };
+    }
+    const legacy = candidates.find((slot) => slot.legacy !== null);
+    if (legacy) return configurationRefused(name, upgradeFix(legacy), "read");
+    // Each product's evidence tool is routed as a call to it would be. One
+    // console may be served by a different server per product.
+    const perProduct = new Map<"network" | "protect", ConsoleRegistry<ConsoleSlot>>();
+    for (const product of ["network", "protect"] as const) {
+      const serving = candidates.filter((slot) => slot.tools.has(EVIDENCE_TOOLS[product]));
+      if (serving.length === 0) continue;
+      const registry = routingRegistry(serving, view.mode, view.slots);
+      if (!("handles" in registry)) return configurationRefused(name, registry.message, "read");
+      perProduct.set(product, registry);
+    }
+    // The request names consoles, whichever products they serve.
+    const named = new Map<string, ConsoleSlot>();
+    for (const registry of perProduct.values()) {
+      for (const handle of registry.handles()) if (!named.has(handle)) named.set(handle, registry.get(handle)!);
+    }
+    let consoles: string[];
+    try {
+      const registry = new ConsoleRegistry([...named.values()], { mode: view.mode });
+      consoles = resolveTargets(registry, requestedConsole(args), "read").map((target) => target.console);
+    } catch (error) {
+      if (!(error instanceof TargetRefused)) throw error;
+      return refusal(name, error.code, error.message, "read");
+    }
+    const route = new Map<string, ConsoleSlot>();
+    const targets: EvidenceTarget[] = consoles.flatMap((console) =>
+      (["network", "protect"] as const).map((product) => {
+        const slot = perProduct.get(product)?.get(console);
+        if (slot) route.set(`${console}\n${product}`, slot);
+        return { location_id: (slot ?? named.get(console)!).locationId, product, available: slot !== undefined, console };
+      }),
+    );
+    return collectIncidentEvidence(args, targets, async (target, tool, parameters) => {
+      const slot = route.get(`${target.console}\n${target.product}`)!;
+      if (scope.readOnly && !this.isReadOnlyAt(slot.locationId, tool)) {
+        throw Object.assign(new Error(readOnlyDenied(tool).error as string), { status: 403 });
+      }
+      const response = await this.sendToConsole(slot, tool, parameters, parameters.max_elapsed_ms as number);
       return response.success === true && response.data === null ? null : response;
     });
   }
@@ -1654,6 +1732,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     slot: ConsoleSlot,
     toolName: string,
     args: Record<string, unknown>,
+    timeoutMs?: number,
   ): Promise<Record<string, unknown>> {
     const forwarded: Record<string, unknown> = { ...args };
     if (slot.legacy !== null) {
@@ -1664,9 +1743,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       delete forwarded[CONSOLE_ARGUMENT];
     }
     // A relay from before console targeting picks the server by tool name, as it always has.
-    return slot.server === null || slot.legacy === "relay"
-      ? this.sendToolCall(slot.locationId, toolName, forwarded)
-      : this.sendToolCall(slot.locationId, toolName, forwarded, TOOL_CALL_TIMEOUT_MS, slot.server);
+    if (slot.server === null || slot.legacy === "relay") {
+      return timeoutMs === undefined
+        ? this.sendToolCall(slot.locationId, toolName, forwarded)
+        : this.sendToolCall(slot.locationId, toolName, forwarded, timeoutMs);
+    }
+    return this.sendToolCall(slot.locationId, toolName, forwarded, timeoutMs ?? TOOL_CALL_TIMEOUT_MS, slot.server);
   }
 
   private async sendToolCall(
