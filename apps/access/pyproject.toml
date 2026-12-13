@@ -15,7 +15,8 @@ dependencies = [
     # Reporting a write cut off at its hold budget requires Shared 0.6.49.
     # Serving more than one console (console targeting, per-console support bundle) requires Shared 0.6.55.
     # One refusal code and fan-out counts on every surface, console-named log lines, and refusals that never connect require Shared 0.6.58.
-    "unifi-mcp-shared>=0.6.58,<0.7",
+    # Resources read from the console their URI names (console_resource) require Shared 0.6.59.
+    "unifi-mcp-shared>=0.6.59,<0.7",
     # Access managers in unifi-core import unifi_access_api (PyPI name
     # py-unifi-access); pull it in via the [access] extra rather than
     # declaring py-unifi-access here directly. Access system-log event
@@ -34,7 +35,8 @@ dependencies = [
     # The shared operation gate it runs on requires Core 0.4.103.
     # Reporting a write cut off at its hold budget requires Core 0.4.107.
     # Checking a console's identity before every login and naming consoles in logs requires Core 0.4.122.
-    "unifi-core[access]>=0.4.123,<0.5",
+    # Shared 0.6.59 (resources read from the console their URI names) requires Core 0.4.126.
+    "unifi-core[access]>=0.4.126,<0.5",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
     # floors explicit so upgrades cannot retain vulnerable installed versions.

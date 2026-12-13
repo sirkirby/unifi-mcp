@@ -33,6 +33,7 @@
   ],
   "capabilities": [
     "fan_out_v1",
-    "console_targeting_v1"
+    "console_targeting_v1",
+    "resources_v1"
   ]
 }

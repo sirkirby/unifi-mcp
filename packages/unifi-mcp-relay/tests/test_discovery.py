@@ -138,7 +138,8 @@ async def test_discover_tools_uses_current_initialize_flow_before_tools_list(moc
 
     assert result is not None
     assert result.name == "unifi-network-mcp"
-    assert calls == ["initialize", "notifications/initialized", "tools/list"]
+    # Resources are listed last; this server lists none (the mock refuses the method).
+    assert calls == ["initialize", "notifications/initialized", "tools/list", "resources/list"]
     mock_instance.close.assert_awaited_once()
 
 
@@ -483,6 +484,7 @@ async def test_discover_tools_warmed_lazy_mode_still_uses_full_index(mock_mcp_cl
         "initialize",
         "tools/list",
         "tools/call",
+        "resources/list",
     ]
     assert {tool.name for tool in result.tools} == {"unifi_list_clients", "unifi_list_devices"}
     assert all(tool.annotations == {"readOnlyHint": True, "openWorldHint": False} for tool in result.tools)
@@ -605,6 +607,7 @@ async def test_discover_tools_meta_only_mode_calls_index_without_load_tools(mock
         "initialize",
         "tools/list",
         "tools/call",
+        "resources/list",
     ]
     assert result.tools[0].annotations == {"readOnlyHint": True, "openWorldHint": False}
 
@@ -806,3 +809,100 @@ async def test_concurrent_expired_requests_share_one_recovery():
             assert await asyncio.gather(first, second, third) == [{"n": 1}, {"n": 2}, {"n": 3}]
     assert initialized == 1
     notify.assert_awaited_once_with("notifications/initialized")
+
+
+def test_a_multi_console_server_collapses_to_one_entry_per_resource():
+    from unifi_mcp_relay.discovery import resources_by_own_uri
+
+    listed = [
+        {"uri": "protect://consoles/barn/events/stream", "name": "Event Stream (barn)", "mimeType": "application/json"},
+        {"uri": "protect://consoles/lake/events/stream", "name": "Event Stream (lake)", "mimeType": "application/json"},
+    ]
+    templates = [
+        {"uriTemplate": "protect://consoles/{console}/events/stream", "name": "Event Stream", "title": "Events"},
+        {"uriTemplate": "protect://consoles/{console}/cameras/{camera_id}/snapshot", "name": "Snapshot"},
+    ]
+
+    resources = resources_by_own_uri(listed, templates)
+
+    assert [(r.uri, r.name, r.template) for r in resources] == [
+        ("protect://cameras/{camera_id}/snapshot", "Snapshot", True),
+        ("protect://events/stream", "Event Stream", False),
+    ]
+    assert resources[1].title == "Events"
+
+
+def test_a_single_console_server_keeps_its_resources_as_listed():
+    from unifi_mcp_relay.discovery import resources_by_own_uri
+
+    resources = resources_by_own_uri(
+        [{"uri": "access://events/stream", "name": "Access Events", "_meta": {"k": "v"}, "annotations": "bad"}],
+        [{"uriTemplate": "innerspace://plans/{plan_id}/image", "name": "Plan Image", "mimeType": "image/png"}],
+    )
+
+    assert [(r.uri, r.template, r.mime_type, r.meta, r.annotations) for r in resources] == [
+        ("access://events/stream", False, None, {"k": "v"}, None),
+        ("innerspace://plans/{plan_id}/image", True, "image/png", None, None),
+    ]
+
+
+def test_an_entry_the_worker_could_not_serve_is_left_out():
+    from unifi_mcp_relay.discovery import resources_by_own_uri
+
+    resources = resources_by_own_uri(
+        [
+            {"uri": "Not A URI", "name": "x"},
+            {"uri": "protect://consoles/barn", "name": "no resource after the console"},
+            {"uri": "protect://events/stream"},
+            {"uri": "protect://events/stream", "name": ""},
+        ],
+        [],
+    )
+
+    assert resources == ()
+
+
+@pytest.mark.asyncio
+async def test_discover_resources_follows_cursors_and_never_fails_discovery():
+    from unifi_mcp_relay.discovery import discover_resources
+
+    pages = {
+        None: {"resources": [{"uri": "access://events/stream", "name": "Events"}], "nextCursor": "2"},
+        "2": {"resources": [{"uri": "access://events/stream/summary", "name": "Summary"}]},
+    }
+
+    async def request(method, params=None):
+        if method == "resources/list":
+            return pages[(params or {}).get("cursor")]
+        return {"resourceTemplates": []}
+
+    client = MagicMock()
+    client.request = AsyncMock(side_effect=request)
+    found = await discover_resources(client, "unifi-access-mcp")
+    assert [r.uri for r in found] == ["access://events/stream", "access://events/stream/summary"]
+
+    client.request = AsyncMock(side_effect=RuntimeError("MCP error: Method not found"))
+    assert await discover_resources(client, "unifi-access-mcp") == ()
+
+
+@pytest.mark.asyncio
+async def test_discover_tools_registers_the_servers_resources(mock_mcp_client):
+    def route_request(method, params=None):
+        if method == "initialize":
+            return {"protocolVersion": DEFAULT_MCP_PROTOCOL_REVISION, "serverInfo": {"name": "unifi-access-mcp"}}
+        if method == "tools/list":
+            return {"tools": [{"name": "access_list_doors", "inputSchema": {}}]}
+        if method == "resources/list":
+            return {"resources": [{"uri": "access://events/stream", "name": "Events"}]}
+        if method == "resources/templates/list":
+            return {"resourceTemplates": []}
+        raise ValueError(method)
+
+    mock_cls, _ = mock_mcp_client(route_request)
+    with patch("unifi_mcp_relay.discovery.McpHttpClient", mock_cls):
+        from unifi_mcp_relay.discovery import discover_tools
+
+        info = await discover_tools("http://localhost:3002")
+
+    assert [r.uri for r in info.resources] == ["access://events/stream"]
+    assert [r.uri for r in info.registration().resources] == ["access://events/stream"]

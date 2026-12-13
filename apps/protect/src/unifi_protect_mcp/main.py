@@ -35,7 +35,6 @@ from unifi_protect_mcp.runtime import (
     get_operation_gate,
     get_support_bundle_handler,
     server,
-    serves_several_consoles,
 )
 from unifi_protect_mcp.tool_index import register_tool, tool_index_handler
 from unifi_protect_mcp.utils.config_helpers import parse_config_bool
@@ -180,21 +179,14 @@ async def main_async():
             )
 
         # ---- Register MCP resources ----
-        if serves_several_consoles():
-            # A resource read names no console, so it could only serve one of
-            # them; the tools that read the same data take ``console``.
-            logger.info(
-                "MCP resources are not offered with more than one console; use protect_recent_events and "
-                "protect_get_snapshot with include_image=true."
-            )
-        else:
-            try:
-                import unifi_protect_mcp.resources.events  # noqa: F401
-                import unifi_protect_mcp.resources.snapshots  # noqa: F401
+        # With more than one console each resource URI names its console.
+        try:
+            import unifi_protect_mcp.resources.events  # noqa: F401
+            import unifi_protect_mcp.resources.snapshots  # noqa: F401
 
-                logger.info("MCP resources registered (events, snapshots).")
-            except Exception as res_exc:
-                logger.error("Failed to register MCP resources: %s", res_exc, exc_info=True)
+            logger.info("MCP resources registered (events, snapshots).")
+        except Exception as res_exc:
+            logger.error("Failed to register MCP resources: %s", res_exc, exc_info=True)
 
         # ---- Register tools ----
         await register_tools_for_mode(

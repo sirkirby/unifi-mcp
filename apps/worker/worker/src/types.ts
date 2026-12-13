@@ -16,6 +16,12 @@ export const PROJECT_WEBSITE_URL = "https://github.com/sirkirby/unifi-mcp";
  * server. A relay without it is routed as one unnamed console per server.
  */
 export const CONSOLE_TARGETING_CAPABILITY = "console_targeting_v1";
+/**
+ * Relay capability: each registered server lists the MCP resources it serves,
+ * by their own URI, and the relay answers resource_read for one server. A
+ * relay without it contributes no resources.
+ */
+export const RESOURCES_CAPABILITY = "resources_v1";
 /** The argument a caller names its target console with, as the MCP servers take it */
 export const CONSOLE_ARGUMENT = "console";
 
@@ -104,6 +110,21 @@ export interface PublishedConsole {
 }
 
 /**
+ * One MCP resource a local server serves, by the resource's own URI (never
+ * one naming a console). template: uri is an RFC 6570 template.
+ */
+export interface RelayResource {
+  uri: string;
+  name: string;
+  template: boolean;
+  title?: string;
+  description?: string;
+  mimeType?: string;
+  annotations?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
+}
+
+/**
  * One local server behind a relay. consoles is null for a server that publishes
  * none: a single console the worker names after the location. error says why
  * its consoles cannot be used.
@@ -114,6 +135,8 @@ export interface RelayServer {
   error?: string;
   /** Its tools take `console` but it publishes none: a server older than console publishing */
   legacy_console?: boolean;
+  /** The MCP resources it serves (resources_v1 relays only) */
+  resources?: RelayResource[];
 }
 
 // ---------------------------------------------------------------------------
@@ -137,6 +160,14 @@ export interface ToolCallResponse {
   error?: string;
 }
 
+/** A relay's answer to a resource_read: the server's resources/read result, or why it failed */
+export interface ResourceResultMessage {
+  type: "resource_result";
+  call_id: string;
+  result?: unknown;
+  error?: string;
+}
+
 export interface CatalogUpdateMessage {
   type: "catalog_update";
   tools: ToolInfo[];
@@ -151,6 +182,7 @@ export interface HeartbeatMessage {
 export type InboundMessage =
   | RegisterMessage
   | ToolCallResponse
+  | ResourceResultMessage
   | CatalogUpdateMessage
   | HeartbeatMessage;
 
@@ -174,6 +206,15 @@ export interface ToolCallRequest {
   server?: string;
 }
 
+/** Read one resource from one local server, with the URI that server serves */
+export interface ResourceReadRequest {
+  type: "resource_read";
+  call_id: string;
+  uri: string;
+  server: string;
+  timeout_ms: number;
+}
+
 export interface HeartbeatAckMessage {
   type: "heartbeat_ack";
 }
@@ -187,6 +228,7 @@ export interface ErrorMessage {
 export type OutboundMessage =
   | RegisteredMessage
   | ToolCallRequest
+  | ResourceReadRequest
   | HeartbeatAckMessage
   | ErrorMessage;
 

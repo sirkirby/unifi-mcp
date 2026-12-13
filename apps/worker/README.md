@@ -375,6 +375,41 @@ name at its next catalog refresh. A server configured only by environment sets
 The same applies to one location where one product names its console and
 another does not: that is two consoles until both carry the same name.
 
+### MCP Resources
+
+From 1.10.0 the worker serves the MCP resources its locations' servers offer
+(Protect events and camera snapshots, Access events, InnerSpace plan images):
+`resources/list`, `resources/templates/list` and `resources/read`. It needs a
+relay sidecar that registers resources; an older relay's servers offer none.
+Nothing changes for tools.
+
+With one console in view a resource keeps the URI its server gives it, such as
+`protect://events/stream`. With more than one, a resource URI names its
+console right after the scheme, the same way a local MCP server with several
+consoles names them:
+
+```text
+protect://consoles/barn/events/stream
+protect://consoles/{console}/cameras/{camera_id}/snapshot
+```
+
+`resources/list` gives each fixed resource once per console that serves it,
+and `resources/templates/list` gives each resource once with `{console}`. A
+resource is one document from one console: it never fans out, so `*` is
+refused. A read that names no console, an unknown console or a malformed URI
+is refused before anything is sent, with a JSON-RPC error whose message ends in
+`(refused: <code>)` (`target_required`, `unknown_console`, `invalid_target` or
+`console_configuration`); a resource no console in view serves answers
+`-32002`. Resources are reads, so a read-only token may read them; a token
+scoped to some locations sees only theirs.
+
+A server that serves one console hands out its resources' own URIs, in tool
+results and in resources such as the camera snapshot index. With more than one
+console in view the worker puts the console into each of them
+(`protect://events/stream` becomes `protect://consoles/barn/events/stream`), so
+every URI a caller is given reads back as written. Only a value that is exactly
+a URI the server registered changes; prose that mentions one is left as sent.
+
 ---
 
 ## Security

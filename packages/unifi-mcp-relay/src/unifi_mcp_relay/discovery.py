@@ -20,12 +20,20 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 
 import aiohttp
-from unifi_core.targeting import FAN_OUT, ConsoleIdentity, is_console_handle, is_valid_site
+from unifi_core.targeting import (
+    CONSOLE_URI_VARIABLE,
+    FAN_OUT,
+    ConsoleIdentity,
+    TargetRefused,
+    is_console_handle,
+    is_valid_site,
+    split_console_resource_uri,
+)
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, mcp_icons_for_server
 from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
 
 from unifi_mcp_relay.policy import filter_relay_tools
-from unifi_mcp_relay.protocol import ServerConsoles, ToolInfo
+from unifi_mcp_relay.protocol import ResourceInfo, ServerConsoles, ToolInfo
 
 logger = logging.getLogger("unifi-mcp-relay")
 
@@ -59,6 +67,7 @@ class ServerInfo:
     console_error: str | None = None
     legacy_console: bool = False
     key: str | None = None
+    resources: tuple[ResourceInfo, ...] = ()
 
     @property
     def server_key(self) -> str:
@@ -71,6 +80,7 @@ class ServerInfo:
             consoles=self.consoles,
             error=self.console_error,
             legacy_console=self.legacy_console,
+            resources=self.resources,
         )
 
 
@@ -459,6 +469,100 @@ def legacy_console_server(published: object, tools: list[ToolInfo]) -> bool:
 # ---------------------------------------------------------------------------
 
 
+# Enough pages for any server's resources; a server that keeps answering a
+# cursor past this is listed as far as it got.
+_MAX_LIST_PAGES = 20
+
+
+async def _list_pages(client: McpHttpClient, method: str, key: str) -> list[dict]:
+    """Every entry a paginated MCP list method returns, following nextCursor."""
+    entries: list[dict] = []
+    cursor: str | None = None
+    for _ in range(_MAX_LIST_PAGES):
+        result = await client.request(method, {"cursor": cursor} if cursor else None)
+        page = result.get(key) if isinstance(result, dict) else None
+        if isinstance(page, list):
+            entries.extend(entry for entry in page if isinstance(entry, dict))
+        cursor = result.get("nextCursor") if isinstance(result, dict) else None
+        if not isinstance(cursor, str) or not cursor:
+            break
+    return entries
+
+
+def _resource_entry(entry: dict, uri_key: str) -> tuple[str | None, ResourceInfo] | None:
+    """An entry by its own URI, and the console it named; None for one the worker could not serve."""
+    raw = entry.get(uri_key)
+    name = entry.get("name")
+    if not isinstance(raw, str) or not isinstance(name, str) or not name:
+        return None
+    try:
+        console, uri = split_console_resource_uri(raw)
+    except TargetRefused:
+        return None
+    if console is not None and console != CONSOLE_URI_VARIABLE:
+        # A concrete per-console entry carries its console after the name.
+        name = name.removesuffix(f" ({console})")
+
+    def text(key: str) -> str | None:
+        value = entry.get(key)
+        return value if isinstance(value, str) else None
+
+    def mapping(key: str) -> dict | None:
+        value = entry.get(key)
+        return value if isinstance(value, dict) else None
+
+    return console, ResourceInfo(
+        uri=uri,
+        name=name,
+        template="{" in uri,
+        title=text("title"),
+        description=text("description"),
+        mime_type=text("mimeType"),
+        annotations=mapping("annotations"),
+        meta=mapping("_meta"),
+    )
+
+
+def resources_by_own_uri(listed: list[dict], templates: list[dict]) -> tuple[ResourceInfo, ...]:
+    """A server's resources, one entry per resource by its own URI, in URI order.
+
+    A server with several consoles lists each fixed resource once per console
+    and every resource as a ``{console}`` template; they collapse to one entry.
+    An entry that names no console, or the template, describes the resource
+    best (its name carries no console), so it is preferred.
+    """
+    chosen: dict[str, tuple[bool, ResourceInfo]] = {}
+    entries = [_resource_entry(entry, "uri") for entry in listed]
+    entries += [_resource_entry(entry, "uriTemplate") for entry in templates]
+    for found in entries:
+        if found is None:
+            continue
+        console, resource = found
+        general = console is None or console == CONSOLE_URI_VARIABLE
+        current = chosen.get(resource.uri)
+        if current is None or (general and not current[0]):
+            chosen[resource.uri] = (general, resource)
+    return tuple(resource for _, resource in sorted(chosen.values(), key=lambda item: item[1].uri))
+
+
+async def discover_resources(client: McpHttpClient, server_name: str) -> tuple[ResourceInfo, ...]:
+    """The resources a server serves, or none when it serves none or cannot list them.
+
+    Never fails discovery: a server's tools are registered whatever its
+    resources do. URIs are not logged: some carry identifiers.
+    """
+    try:
+        listed = await _list_pages(client, "resources/list", "resources")
+        templates = await _list_pages(client, "resources/templates/list", "resourceTemplates")
+    except Exception as exc:
+        logger.info("[discovery] %s lists no resources (%s)", server_name, type(exc).__name__)
+        return ()
+    resources = resources_by_own_uri(listed, templates)
+    if resources:
+        logger.info("[discovery] Discovered %d resource(s) from %s", len(resources), server_name)
+    return resources
+
+
 async def discover_tools(server_url: str) -> ServerInfo | None:
     """Discover tools from a single MCP server using the MCP protocol.
 
@@ -541,6 +645,8 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
             logger.info("[discovery] No tool index found on %s, using tools/list directly", server_name)
             tools = _build_tools_from_list(listed_tools, server_name)
 
+        resources = await discover_resources(client, server_name)
+
         published = index_data.get("consoles") if index_data is not None else None
         consoles, console_error = server_consoles(published, tools)
         legacy_console = legacy_console_server(published, tools)
@@ -562,6 +668,7 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
             consoles=consoles,
             console_error=console_error,
             legacy_console=legacy_console,
+            resources=resources,
         )
         logger.info("[discovery] Discovered %d tools from %s (%s)", len(tools), server_name, server_url)
         return info
