@@ -48,12 +48,13 @@ def split(document, product, *, mappings=None, use_document_mappings=True):
     )
 
 
-def failure(reference, kind):
+def failure(reference, kind, product="network"):
+    """A set whose one source failed with ``kind``; ``reference`` supplies the window and budgets."""
     context = SourceContext(
-        source_id=f"fixture.failure.{kind}",
-        product="network",
+        source_id=f"fixture.failure.{kind}" if product == "network" else f"fixture.failure.{product}.{kind}",
+        product=product,
         api_family=None,
-        source_tool="unifi_get_incident_evidence",
+        source_tool=f"{'unifi' if product == 'network' else product}_get_incident_evidence",
         collected_at="2026-08-08T13:05:00.000000Z",
         requested_window=reference.requested_window,
     )

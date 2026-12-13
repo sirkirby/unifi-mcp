@@ -4,7 +4,9 @@ Product collectors (``unifi_core.network.incident_collection`` and
 ``unifi_core.protect.incident_collection``) plan their sources and read each
 one through :func:`read_source_pages`, which checks the evidence set's
 budgets before every read. :func:`combine_incident_evidence` merges evidence
-sets for one window into one set and keeps every source's own outcome.
+sets for one window into one set and keeps every source's own outcome, and
+:func:`evidence_from_console` labels a set with the console it was read from
+so that sets from different consoles combine.
 
 Nothing here performs controller I/O: collectors pass page readers bound to
 manager read methods. Budgets (see ``docs/incident-evidence.md``):
@@ -54,11 +56,14 @@ from unifi_core.incident_evidence import (
     TimeWindow,
     assemble_incident_evidence,
     canonical_json,
+    content_identity,
     failure_from_exception,
     validate_incident_evidence,
+    version_identity,
 )
 from unifi_core.request_budget import RequestBudgetSpent, charging_requests
 from unifi_core.source_page import SourcePage
+from unifi_core.targeting.model import is_console_handle
 
 MAX_WINDOW_SECONDS = 30 * 24 * 3600
 MAX_EVENTS = 10_000
@@ -574,6 +579,70 @@ def _combined_budgets(documents: list[IncidentEvidence], window: TimeWindow) -> 
         if used > limit:
             exhausted.add(kind)
     return Budgets(limits=limits, usage=usage, exhausted=tuple(sorted(exhausted, key=lambda kind: kind.value)))
+
+
+def evidence_from_console(document: IncidentEvidence | Mapping[str, Any], console: str) -> IncidentEvidence:
+    """Label an evidence set with the console it was read from, so sets from different consoles combine.
+
+    A product names its sources the same on every console (``network.events``), so two consoles'
+    sets for one window disagree about one source ID and cannot be combined as they are. A consumer
+    that sent the request to ``console`` (a console handle) labels the set first: every source and
+    record gets ``console`` as its scope's ``controller_id``, and every source ID gains it as a final
+    ``.<console>`` segment. Record evidence IDs and conflict groups follow from the new source ID by
+    the usual identity rules; their digests cover no scope, so nothing else changes.
+
+    The label is the only addition and nothing a source reported is altered: a set whose scope
+    already names a controller is refused, as is a name that is not a console handle or a source ID
+    that would grow past the contract's length.
+    """
+    if not is_console_handle(console):
+        raise ValueError("evidence is labelled with a console handle")
+    doc = validate_incident_evidence(document)
+    renamed: dict[str, str] = {}
+    sources = []
+    for source in doc.sources:
+        if source.scope.controller_id is not None:
+            raise ValueError(f"source {source.source_id} already names its controller")
+        renamed[source.source_id] = f"{source.source_id}.{console}"
+        sources.append(
+            source.model_copy(
+                update={
+                    "source_id": renamed[source.source_id],
+                    "scope": source.scope.model_copy(update={"controller_id": console}),
+                }
+            )
+        )
+    records: dict[str, list[EvidenceRecord]] = {source.source_id: [] for source in sources}
+    for record in doc.records:
+        moved = record.model_copy(
+            update={
+                "source_id": renamed[record.source_id],
+                "provenance": record.provenance.model_copy(
+                    update={"scope": record.provenance.scope.model_copy(update={"controller_id": console})}
+                ),
+                "mapping": _NOT_EVALUATED,
+            }
+        )
+        base = moved.identity_base()
+        if base is None:
+            identity = {"evidence_id": content_identity(moved.source_id, moved.digest()), "conflict_group": None}
+        elif record.conflict_group is None:
+            identity = {"evidence_id": base, "conflict_group": None}
+        else:
+            identity = {"evidence_id": version_identity(base, moved.digest()), "conflict_group": base}
+        records[moved.source_id].append(moved.model_copy(update=identity))
+    try:
+        sources = [type(source).model_validate(source.model_dump(mode="python", round_trip=True)) for source in sources]
+    except ValidationError:
+        raise ValueError(f"a source ID labelled with console {console} is too long") from None
+    labelled = assemble_incident_evidence(
+        requested_window=doc.requested_window,
+        budgets=doc.budgets,
+        sources=[SourceEvidence(source=source, records=tuple(records[source.source_id])) for source in sources],
+        mappings=doc.mappings,
+    )
+    # Every record is checked again against its new source and identity.
+    return validate_incident_evidence(labelled)
 
 
 def combine_incident_evidence(documents: Iterable[IncidentEvidence | Mapping[str, Any]]) -> IncidentEvidence:
