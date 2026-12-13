@@ -232,7 +232,6 @@ class ToolForwarder:
             result = await client.request("resources/read", {"uri": uri})
         except Exception as e:
             logger.warning("[forwarder] Resource read on %s failed: %s", server, type(e).__name__)
-            logger.debug("[forwarder] Resource read on %s failed", server, exc_info=True)
             return str(e) or type(e).__name__
         if not isinstance(result, dict) or not isinstance(result.get("contents"), list):
             return "The server answered a resource read without contents."

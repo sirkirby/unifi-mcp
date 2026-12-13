@@ -2821,6 +2821,19 @@ describe("MCP resources through the worker", () => {
     });
   });
 
+  it("serves the resources of a server that registered no tools", async () => {
+    const message = relayRegisterResourcesFixture();
+    message.tools = message.tools.filter((tool: any) => tool.server_origin !== ACCESS);
+    const { relay, ws } = await registered(message);
+
+    const listed = (await relay.listResources(FULL_AGENT_SCOPE)).map((r: any) => r.uri);
+    const { response, sent } = await read(relay, ws, "access://consoles/lake/events/stream");
+
+    expect(listed).toContain("access://consoles/lake/events/stream");
+    expect(sent.map((m) => [m.server, m.uri])).toEqual([[ACCESS, "access://events/stream"]]);
+    expect(response.result).toBeDefined();
+  });
+
   it("serves no resources from a relay that did not announce them", async () => {
     const message = relayRegisterResourcesFixture();
     message.capabilities = message.capabilities.filter((capability: string) => capability !== "resources_v1");

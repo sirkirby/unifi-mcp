@@ -545,18 +545,25 @@ def resources_by_own_uri(listed: list[dict], templates: list[dict]) -> tuple[Res
     return tuple(resource for _, resource in sorted(chosen.values(), key=lambda item: item[1].uri))
 
 
+async def _list_or_nothing(client: McpHttpClient, method: str, key: str, server_name: str) -> list[dict]:
+    """One list method's entries, or none when it fails: the other list still counts."""
+    try:
+        return await _list_pages(client, method, key)
+    except Exception as exc:
+        logger.info("[discovery] %s answered no %s (%s)", server_name, method, type(exc).__name__)
+        return []
+
+
 async def discover_resources(client: McpHttpClient, server_name: str) -> tuple[ResourceInfo, ...]:
     """The resources a server serves, or none when it serves none or cannot list them.
 
     Never fails discovery: a server's tools are registered whatever its
-    resources do. URIs are not logged: some carry identifiers.
+    resources do. Fixed resources and templates are listed independently, so
+    one list failing keeps the other. URIs are not logged: some carry
+    identifiers.
     """
-    try:
-        listed = await _list_pages(client, "resources/list", "resources")
-        templates = await _list_pages(client, "resources/templates/list", "resourceTemplates")
-    except Exception as exc:
-        logger.info("[discovery] %s lists no resources (%s)", server_name, type(exc).__name__)
-        return ()
+    listed = await _list_or_nothing(client, "resources/list", "resources", server_name)
+    templates = await _list_or_nothing(client, "resources/templates/list", "resourceTemplates", server_name)
     resources = resources_by_own_uri(listed, templates)
     if resources:
         logger.info("[discovery] Discovered %d resource(s) from %s", len(resources), server_name)

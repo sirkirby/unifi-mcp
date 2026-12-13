@@ -139,7 +139,13 @@ async def test_discover_tools_uses_current_initialize_flow_before_tools_list(moc
     assert result is not None
     assert result.name == "unifi-network-mcp"
     # Resources are listed last; this server lists none (the mock refuses the method).
-    assert calls == ["initialize", "notifications/initialized", "tools/list", "resources/list"]
+    assert calls == [
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "resources/list",
+        "resources/templates/list",
+    ]
     mock_instance.close.assert_awaited_once()
 
 
@@ -485,6 +491,7 @@ async def test_discover_tools_warmed_lazy_mode_still_uses_full_index(mock_mcp_cl
         "tools/list",
         "tools/call",
         "resources/list",
+        "resources/templates/list",
     ]
     assert {tool.name for tool in result.tools} == {"unifi_list_clients", "unifi_list_devices"}
     assert all(tool.annotations == {"readOnlyHint": True, "openWorldHint": False} for tool in result.tools)
@@ -608,6 +615,7 @@ async def test_discover_tools_meta_only_mode_calls_index_without_load_tools(mock
         "tools/list",
         "tools/call",
         "resources/list",
+        "resources/templates/list",
     ]
     assert result.tools[0].annotations == {"readOnlyHint": True, "openWorldHint": False}
 
@@ -883,6 +891,34 @@ async def test_discover_resources_follows_cursors_and_never_fails_discovery():
 
     client.request = AsyncMock(side_effect=RuntimeError("MCP error: Method not found"))
     assert await discover_resources(client, "unifi-access-mcp") == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing", ["resources/list", "resources/templates/list"])
+async def test_one_resource_list_failing_keeps_the_other(failing):
+    from unifi_mcp_relay.discovery import discover_resources
+
+    answers = {
+        "resources/list": {"resources": [{"uri": "protect://events/stream", "name": "Events"}]},
+        "resources/templates/list": {
+            "resourceTemplates": [{"uriTemplate": "protect://cameras/{camera_id}/snapshot", "name": "Snapshot"}]
+        },
+    }
+
+    async def request(method, params=None):
+        if method == failing:
+            raise RuntimeError("MCP error: Method not found")
+        return answers[method]
+
+    client = MagicMock()
+    client.request = AsyncMock(side_effect=request)
+    found = await discover_resources(client, "unifi-protect-mcp")
+
+    kept = {
+        "resources/list": "protect://cameras/{camera_id}/snapshot",
+        "resources/templates/list": "protect://events/stream",
+    }
+    assert [r.uri for r in found] == [kept[failing]]
 
 
 @pytest.mark.asyncio
