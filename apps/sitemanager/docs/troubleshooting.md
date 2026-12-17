@@ -67,6 +67,10 @@ That is `period_limit`: each site returns its 12 most recent periods by default,
 
 The account cannot read some or all of the sites in the query, or their ids are wrong. Check the `host_id` and `site_id` values against `sitemanager_list_sites`.
 
+### The ISP metrics query fails with a 502
+
+Ubiquiti answers the query with a 502 when the account cannot access any of the requested sites, so a wrong or foreign `host_id`/`site_id` looks like an upstream failure. The error says so. Check the ids against `sitemanager_list_sites` before you retry; if they are right, the upstream may have failed.
+
 ### SD-WAN returns an empty list
 
 The account has no SD-WAN configurations. This is a normal result, not an error.

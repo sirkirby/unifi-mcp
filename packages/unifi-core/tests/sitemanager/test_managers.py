@@ -8,7 +8,7 @@ from unifi_core.exceptions import (
 )
 from unifi_core.sitemanager.managers.connection_manager import SiteManagerHttpError
 from unifi_core.sitemanager.managers.inventory_manager import InventoryManager
-from unifi_core.sitemanager.managers.isp_metrics_manager import IspMetricsManager
+from unifi_core.sitemanager.managers.isp_metrics_manager import IspMetricsManager, SiteManagerQueryNoSiteAccessError
 from unifi_core.sitemanager.managers.sdwan_manager import SdwanManager
 
 HOST_ID = "AAAA0000BBBB:1234567890"
@@ -351,6 +351,40 @@ async def test_metrics_query_reports_a_gateway_error_as_an_upstream_failure(metr
     with pytest.raises(SiteManagerHttpError) as raised:
         await metrics.query_metrics("1h", [{"host_id": "h", "site_id": "s"}])
 
+    assert raised.value.status == 502
+
+
+async def test_metrics_query_502_says_the_account_may_not_access_the_sites(metrics, api):
+    api.reply("POST", "/v1/isp-metrics/1h/query", {"code": "BAD_GATEWAY", "traceId": "tr-9"}, status=502)
+
+    with pytest.raises(SiteManagerQueryNoSiteAccessError) as raised:
+        await metrics.query_metrics("1h", [{"host_id": "h", "site_id": "s"}])
+
+    assert (raised.value.status, raised.value.code, raised.value.trace_id) == (502, "BAD_GATEWAY", "tr-9")
+    assert str(raised.value) == (
+        "Site Manager API error (502): the account may not have access to any of the requested sites, "
+        "or the upstream failed. Check host_id and site_id against sitemanager_list_sites (trace tr-9)."
+    )
+    assert raised.value.__cause__ is None and raised.value.__suppress_context__ is True
+
+
+async def test_metrics_query_keeps_other_upstream_errors_generic(metrics, api):
+    api.reply("POST", "/v1/isp-metrics/1h/query", {"code": "INTERNAL"}, status=500)
+
+    with pytest.raises(SiteManagerHttpError) as raised:
+        await metrics.query_metrics("1h", [{"host_id": "h", "site_id": "s"}])
+
+    assert type(raised.value) is SiteManagerHttpError
+    assert raised.value.status == 500
+
+
+async def test_metrics_get_502_keeps_the_generic_error(metrics, api):
+    api.reply("GET", "/v1/isp-metrics/1h", {"code": "BAD_GATEWAY"}, status=502)
+
+    with pytest.raises(SiteManagerHttpError) as raised:
+        await metrics.get_metrics("1h")
+
+    assert type(raised.value) is SiteManagerHttpError
     assert raised.value.status == 502
 
 

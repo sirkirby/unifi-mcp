@@ -14,6 +14,7 @@ from unifi_core.exceptions import (
     UniFiValidationError,
 )
 from unifi_core.sitemanager.managers.connection_manager import SiteManagerHttpError, SiteManagerNotConfiguredError
+from unifi_core.sitemanager.managers.isp_metrics_manager import SiteManagerQueryNoSiteAccessError
 
 from unifi_api.services.sitemanager_connections import (
     SiteManagerConfigurationError,
@@ -81,11 +82,7 @@ def map_error(exc: Exception, operation: str, *, management: bool = False) -> Si
             "sitemanager_upstream_error",
             "Check network connectivity and Site Manager API access.",
         )
-        if (
-            isinstance(exc, SiteManagerHttpError)
-            and exc.status == 502
-            and operation == "query isp metrics from Site Manager"
-        ):
+        if isinstance(exc, SiteManagerQueryNoSiteAccessError):
             guidance += " Check access to the requested sites."
     else:
         status, kind, guidance = 500, "sitemanager_internal_error", "Ask an administrator to check the API service."
