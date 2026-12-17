@@ -25,7 +25,7 @@ from unifi_core.mac import canonical_mac, normalize_mac
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
-from unifi_core.network.models.switch import LINK_FIELDS, check_link_pin
+from unifi_core.network.models.switch import LINK_FIELDS, LINK_SPEEDS_MBPS, check_link_pin
 from unifi_core.network.reachability import (
     Topology,
     assess_port_overrides,
@@ -382,6 +382,7 @@ class SwitchManager:
                 raise ValueError("Every port override needs an integer port_idx.")
             return port
 
+        stored = {entry.get("port_idx"): entry for entry in current if isinstance(entry, dict)}
         sent: Dict[int, Dict[str, Any]] = {}
         for entry in port_overrides:
             port = port_of(entry)
@@ -392,6 +393,14 @@ class SwitchManager:
                     raise ValueError(f"Port {port}: {key} must be true or false.")
             if "speed" in entry and (not isinstance(entry["speed"], int) or isinstance(entry["speed"], bool)):
                 raise ValueError(f"Port {port}: speed must be an integer (Mbps).")
+            # Only a link setting this write changes is judged, so a stored entry can always be sent back.
+            before = stored.get(port) or {}
+            if any(entry.get(key) != before.get(key) for key in LINK_FIELDS):
+                if entry.get("speed") is not None and entry["speed"] not in LINK_SPEEDS_MBPS:
+                    listed = ", ".join(map(str, sorted(LINK_SPEEDS_MBPS)))
+                    raise ValueError(f"Port {port}: speed must be one of {listed} Mbps.")
+                if entry.get("autoneg") is False and entry.get("speed") is None:
+                    raise ValueError(f"Port {port}: autoneg=false pins the link and needs a speed (Mbps).")
             sent[port] = entry
         removed = list(dict.fromkeys(remove_port_idxs or []))
         if any(not isinstance(port, int) or isinstance(port, bool) for port in removed):
@@ -576,7 +585,8 @@ class SwitchManager:
             unverifiable_fields=link_keys - after.keys(),
             metadata=metadata,
         )
-        if not result.success and not result.persisted_fields:
+        # Without a requested key in place the write may still have changed the port (a key it left out is gone).
+        if not result.success and not result.persisted_fields and earlier == after:
             result = replace(
                 result,
                 mutation_applied=False,

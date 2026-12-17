@@ -455,6 +455,57 @@ def test_an_online_device_past_an_offline_one_still_counts():
         assess_port_overrides(_leaf_topology(devices=devices), _device(SW), _pin(EXPANDED))
 
 
+STRAY = {"mac": "aa:bb:cc:00:00:0c", "name": "Desk switch", "type": "usw", "state": 1}
+UNLISTED = {"uplink_mac": "aa:bb:cc:00:00:ee", "uplink_remote_port": 1}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        [STRAY],
+        [{**STRAY, "uplink": UNLISTED}],
+        # Its own parent is listed, but offline and with no uplink of its own.
+        [
+            {**STRAY, "uplink": {"uplink_mac": "aa:bb:cc:00:00:0d"}},
+            {"mac": "aa:bb:cc:00:00:0d", "name": "Old switch", "type": "usw", "state": 0},
+        ],
+    ],
+    ids=["no-uplink", "unlisted-parent", "behind-an-offline-unplaced-device"],
+)
+def test_a_speed_pin_is_refused_while_an_online_device_cannot_be_placed(extra):
+    with pytest.raises(ReachabilityRefusal, match="Desk switch.*does not say where it connects"):
+        assess_port_overrides(_leaf_topology(devices=[*DEVICES, LEAF_AP, *extra]), _device(SW), _pin(EXPANDED))
+
+
+@pytest.mark.parametrize("extra", [{**STRAY, "state": 0}, {**STRAY, "name": "Modem", "type": "uci"}])
+def test_an_offline_device_or_a_modem_without_an_uplink_does_not_block_a_speed_pin(extra):
+    result = assess_port_overrides(_leaf_topology(devices=[*DEVICES, LEAF_AP, extra]), _device(SW), _pin(EXPANDED))
+
+    assert result["affected_devices"] == ["Porch AP"]
+
+
+def test_a_speed_pin_passes_on_the_top_switch_of_a_site_without_a_gateway():
+    switch = {k: v for k, v in _device(SW).items() if k not in ("uplink", "last_uplink")}
+    below = [d for d in DEVICES if d["mac"] not in (GW, SW)]
+    result = assess_port_overrides(_leaf_topology(devices=[switch, *below, LEAF_AP]), switch, _pin(EXPANDED))
+
+    assert result["affected_devices"] == ["Porch AP"]
+
+
+def test_an_unplaced_device_does_not_affect_an_ordinary_port():
+    topology = _leaf_topology(devices=[*DEVICES, LEAF_AP, STRAY])
+    result = assess_port_overrides(topology, _device(SW), _plan([], [{"port_idx": 3, "portconf_id": "x"}], added=[3]))
+
+    assert result["affected_ports"] == [3]
+
+
+def test_a_speed_pin_on_a_member_of_a_lag_already_set_on_another_port_is_refused():
+    lag = {"port_idx": 3, "op_mode": "aggregate", "aggregate_members": [3, 4]}
+
+    with pytest.raises(ReachabilityRefusal, match="port 4"):
+        assess_port_overrides(_leaf_topology(), _device(SW), _plan([lag, LEAF_PORT], [lag, EXPANDED], changed=[4]))
+
+
 def test_a_speed_pin_on_the_switchs_own_uplink_is_refused():
     current = {"port_idx": 1, "name": "to gateway", "portconf_id": "pp-ap"}
     entry = {**EXPANDED, "port_idx": 1, "name": "to gateway"}

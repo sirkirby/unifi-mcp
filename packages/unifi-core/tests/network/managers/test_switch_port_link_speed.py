@@ -278,6 +278,52 @@ async def test_a_link_setting_of_the_wrong_type_is_refused_before_any_write(bad)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("link", "reason"),
+    [
+        ({"autoneg": False, "speed": 0}, "speed must be one of"),
+        ({"autoneg": False, "speed": -5}, "speed must be one of"),
+        ({"autoneg": False, "speed": 3}, "speed must be one of"),
+        ({"autoneg": False}, "needs a speed"),
+    ],
+)
+async def test_a_pin_no_link_can_run_is_refused_in_preview_and_write(link, reason):
+    manager, puts, _, _ = _controller()
+    entry = {"port_idx": 2, "portconf_id": "trunk", **link}
+
+    with pytest.raises(ValueError, match=reason):
+        await manager.plan_port_overrides(SWITCH_MAC, [entry])
+    with pytest.raises(ValueError, match=reason):
+        await manager.set_port_overrides(SWITCH_MAC, [entry])
+    assert puts == []
+
+
+@pytest.mark.asyncio
+async def test_a_stored_link_setting_can_be_sent_back_whatever_it_says():
+    manager, _, device, _ = _controller()
+    odd = {"port_idx": 2, "name": "AP", "autoneg": False}
+    device["port_overrides"][1] = odd
+
+    plan = await manager.plan_port_overrides(SWITCH_MAC, [{**odd, "name": "Porch AP"}])
+
+    assert plan["merged"][1]["name"] == "Porch AP"
+
+
+@pytest.mark.asyncio
+async def test_a_write_that_only_clears_a_setting_is_not_reported_as_changing_nothing():
+    """The one key sent is dropped, but the setting left out of the entry is gone from the switch."""
+    manager, _, device, _ = _controller(stored_from=lambda e: {k: v for k, v in e.items() if k != "bogus"})
+    device["port_overrides"][1] = {"port_idx": 2, "poe_mode": "off"}
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "bogus": 1}])
+
+    assert result.success is False
+    assert "bogus" in result.error
+    assert "applied none of it" not in result.error
+    assert result.mutation_applied is not False
+
+
+@pytest.mark.asyncio
 async def test_a_removed_override_still_stored_is_reported():
     manager, _, _, _ = _controller(stored_from=lambda e: e)
     original_request = manager._connection.request.side_effect

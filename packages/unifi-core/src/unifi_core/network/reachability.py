@@ -46,6 +46,8 @@ logger = logging.getLogger(__name__)
 
 UNKNOWN = "unknown"
 _GATEWAY_TYPE_PREFIXES = ("ugw", "udm", "uxg")
+# Internet-side modems: online with no uplink to report, and nothing of the LAN is behind a switch port of theirs.
+_MODEM_TYPES = frozenset({"uci"})
 
 # Port-override keys that change nothing about forwarding.
 _COSMETIC_PORT_KEYS = frozenset({"name"})
@@ -147,6 +149,21 @@ class Topology:
             chain.append(parent)
             parent = self.parent(parent)
         return chain
+
+    def unplaced_devices(self, switch: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Online devices whose place in the tree is unknown, so any port of ``switch`` might lead to them.
+
+        A device is placed when its uplink chain ends at a gateway, a modem, or
+        ``switch`` or a device above it (the top of a site without a gateway).
+        """
+        above = {_mac(d.get("mac")) for d in (switch, *self.ancestors(switch))}
+
+        def placed(device: Dict[str, Any]) -> bool:
+            top = [device, *self.ancestors(device)][-1]
+            is_modem = str(top.get("type") or "").lower() in _MODEM_TYPES
+            return self.is_gateway(top) or is_modem or _mac(top.get("mac")) in above
+
+        return [d for d in self.devices if d.get("state") != 0 and not placed(d)]
 
     @staticmethod
     def is_gateway(device: Dict[str, Any]) -> bool:
@@ -496,7 +513,12 @@ def _protected_ports(topology: Topology, switch: Dict[str, Any]) -> Dict[int, st
 
 
 def _refuse_ports(
-    topology: Topology, switch: Dict[str, Any], touched: Iterable[int], what: str, allowed: Iterable[int] = ()
+    topology: Topology,
+    switch: Dict[str, Any],
+    touched: Iterable[int],
+    what: str,
+    allowed: Iterable[int] = (),
+    note: str = "",
 ) -> Dict[int, str]:
     protected = _protected_ports(topology, switch)
     exempt = set(allowed)
@@ -505,7 +527,7 @@ def _refuse_ports(
         listed = "; ".join(f"port {port} ({why})" for port, why in hits.items())
         raise ReachabilityRefusal(
             f"Refusing {what} on {Topology.label(switch)}: it changes {listed}, which would cut off what depends "
-            "on it, possibly including the controller and this server."
+            f"on it, possibly including the controller and this server.{note}"
         )
     return protected
 
@@ -655,14 +677,24 @@ def assess_port_overrides(topology: Topology, switch: Dict[str, Any], plan: Dict
     removed: Set[int] = set(plan.get("removed_ports") or [])
     touched: Set[int] = set(removed)
     linked: Set[int] = set(removed)
+    # A LAG or mirror already set on another port reconfigures with its members, sent or not.
+    for entry in [*current.values(), *merged.values()]:
+        linked |= _linked_ports(entry)
     entries: Dict[int, Dict[str, Any]] = {}
     for port in [*(plan.get("changed_ports") or []), *(plan.get("added_ports") or [])]:
         entry = merged.get(port) or {}
         touched |= _override_touches(entry, current.get(port))
-        linked |= _linked_ports(entry)
         entries[port] = entry
     link_only = _link_only_uplinks(topology, switch, entries, current, linked)
-    protected = _refuse_ports(topology, switch, touched, "this port change", allowed=link_only)
+    note = ""
+    unplaced = topology.unplaced_devices(switch) if link_only else []
+    if unplaced:
+        note = (
+            " A change to only the link is let through when nothing else depends on the port, but "
+            f"{', '.join(_names(unplaced))} (online) does not say where it connects, so it could be behind it."
+        )
+        link_only = {}
+    protected = _refuse_ports(topology, switch, touched, "this port change", allowed=link_only, note=note)
     return _port_block(topology, switch, touched, protected, "port overrides", link_only)
 
 

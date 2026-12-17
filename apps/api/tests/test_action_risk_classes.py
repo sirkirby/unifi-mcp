@@ -393,6 +393,19 @@ async def test_routine_actions_confirm_without_a_token(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("expanded", [{2: "AP trunk"}, {}])
+async def test_port_override_preview_names_the_profiles_the_write_replaces(tmp_path, expanded) -> None:
+    name = "unifi_set_switch_port_profile"
+    app, (key,), cid, manager = await _bootstrap(tmp_path)
+    plan = {"reachability": {"checks": []}, "profile_expanded_ports": expanded}
+    manager.plan_port_overrides = AsyncMock(return_value=plan)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await _post(client, key, cid, name, SAMPLE_ARGS[name])
+    assert response.json().get("profile_expanded_ports") == ({"2": "AP trunk"} if expanded else None)
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_reachability_preview_returns_cores_block_unchanged(tmp_path) -> None:
     name = "unifi_update_port_profile"
     block = {"verdict": "warn", "affected_ports": [{"switch": MAC, "port_idx": 2}], "recovery": "factory reset"}
