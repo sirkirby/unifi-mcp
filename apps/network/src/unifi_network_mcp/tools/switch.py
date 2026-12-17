@@ -16,6 +16,7 @@ from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
 from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
+from unifi_core.network.managers.connection_manager import controller_error_code
 from unifi_core.network.models._actions import (
     ConfigurePortAggregationInput,
     ConfigurePortMirrorInput,
@@ -554,8 +555,9 @@ def _override_failure(action: str, error: Exception) -> Dict[str, Any]:
         return {"success": False, "error": str(error)}
     if isinstance(error, ValueError):
         return {"success": False, "error": f"Failed to {action}: {error}"}
-    logger.error("Error with port overrides (%s): %s", action, type(error).__name__)
-    return {"success": False, "error": f"Failed to {action}: {type(error).__name__}"}
+    detail = controller_error_code(error) or type(error).__name__
+    logger.error("Error with port overrides (%s): %s", action, detail)
+    return {"success": False, "error": f"Failed to {action}: {detail}"}
 
 
 def _aggregation_warnings(plan: Dict[str, Any]) -> List[str]:

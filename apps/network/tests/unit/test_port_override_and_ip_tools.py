@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from aiounifi.errors import AiounifiException
 
 from unifi_core.write_verification import WriteVerificationResult
 
@@ -117,6 +118,24 @@ async def test_a_refused_change_says_why():
         result = await switch.set_switch_port_profile(mac_address=MAC, port_overrides=[], remove_port_idxs=[5])
 
     assert result == {"success": False, "error": "Failed to set port overrides: Port 5 has no override to remove."}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("function", ["set_switch_port_profile", "configure_port_mirror", "configure_port_aggregation"])
+async def test_a_write_the_controller_rejects_names_its_code_and_nothing_it_quotes(function: str):
+    switch = importlib.import_module("unifi_network_mcp.tools.switch")
+    body = {"meta": {"rc": "error", "msg": "api.err.InvalidPayload"}, "data": [{"x_password": "hunter2"}]}
+    manager = _switch_manager()
+    manager.set_port_overrides.side_effect = AiounifiException(body)
+
+    with patch.object(switch, "switch_manager", manager):
+        result = await getattr(switch, function)(
+            mac_address=MAC, port_overrides=[{"port_idx": 2, "speed": 1000}], confirm=True
+        )
+
+    assert result["success"] is False
+    assert result["error"].endswith(": api.err.InvalidPayload")
+    assert "hunter2" not in str(result)
 
 
 @pytest.mark.asyncio
