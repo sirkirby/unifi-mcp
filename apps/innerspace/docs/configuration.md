@@ -34,7 +34,7 @@ A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_P
 
 Read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login and re-login the server checks that the console still reports the identity recorded for it, and sends no credentials if it does not. Each console has its own session, reconnect pause and operation gate, and each is connected in the background at startup.
 
-With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. The plan image resources are not served, because a resource URI names no console, and `innerspace_get_plan_asset` returns no `resource_uri`.
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. Each plan image URI names its console after the scheme (`innerspace://consoles/<console>/plans/{plan_id}/image`), and `innerspace_get_plan_asset` returns the URI for the console it ran on. A resource is read from one console, so `"*"` and lists are refused.
 
 ## Settings
 

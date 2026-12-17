@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import pytest
@@ -11,16 +12,20 @@ from unifi_core.targeting import (
     FAN_OUT,
     PREVIEW_REFUSAL_CODE,
     RESERVED_CONSOLE_HANDLES,
+    RESOURCE_CONSOLE_SEGMENT,
     TARGETING_CONTRACT_VERSION,
     ConsoleConfigurationError,
     ConsoleIdentity,
     ConsoleProfile,
     ConsoleRegistry,
     TargetRefused,
+    console_resource_uri,
     is_console_handle,
     load_targeting_contract,
     operation_for,
+    resolve_resource_target,
     resolve_targets,
+    resource_uris_from_console,
 )
 from unifi_core.targeting.rules import RefusalCode
 
@@ -51,6 +56,7 @@ def test_contract_constants_match_the_rules():
     assert set(CONTRACT["reserved_handles"]) == RESERVED_CONSOLE_HANDLES
     assert set(CONTRACT["refusal_codes"]) == set(RefusalCode.__args__)
     assert CONTRACT["preview_refusal_code"] == PREVIEW_REFUSAL_CODE
+    assert CONTRACT["resource_console_segment"] == RESOURCE_CONSOLE_SEGMENT
 
 
 def test_every_configuration_code_is_exercised():
@@ -145,3 +151,44 @@ def test_identity_case(case):
 def test_case_names_are_unique():
     names = [case["name"] for case in CONTRACT["targeting_cases"] + CONTRACT["registry_cases"]]
     assert len(names) == len(set(names))
+
+
+@pytest.mark.parametrize(
+    "case", CONTRACT["resource_uri_cases"], ids=lambda case: f"{case['uri']!r}+{case['console']!r}"
+)
+def test_resource_uri_case(case):
+    if case["expect"] is None:
+        with pytest.raises(ValueError):
+            console_resource_uri(case["uri"], case["console"])
+    else:
+        assert console_resource_uri(case["uri"], case["console"]) == case["expect"]
+
+
+@pytest.mark.parametrize("case", CONTRACT["resource_label_cases"], ids=lambda case: case["name"])
+def test_resource_label_case(case):
+    if case["expect"] is None:
+        with pytest.raises(ValueError):
+            resource_uris_from_console(case["value"], case["console"], case["resources"])
+    else:
+        before = json.dumps(case["value"])
+        assert resource_uris_from_console(case["value"], case["console"], case["resources"]) == case["expect"]
+        assert json.dumps(case["value"]) == before
+
+
+@pytest.mark.parametrize("case", CONTRACT["resource_cases"], ids=lambda case: case["name"])
+def test_resource_case(case):
+    registry = _registry(case["consoles"])
+    expect = case["expect"]
+    if "refused" in expect:
+        with pytest.raises(TargetRefused) as refused:
+            resolve_resource_target(registry, case["uri"])
+        assert refused.value.code == expect["refused"]
+    else:
+        target, uri = resolve_resource_target(registry, case["uri"])
+        assert [target.console, target.site] == expect["target"]
+        assert uri == expect["uri"]
+
+
+def test_every_resource_refusal_but_writes_and_classification_is_exercised():
+    seen = {case["expect"]["refused"] for case in CONTRACT["resource_cases"] if "refused" in case["expect"]}
+    assert seen == set(CONTRACT["refusal_codes"]) - {"fan_out_write", "unclassified_tool"}

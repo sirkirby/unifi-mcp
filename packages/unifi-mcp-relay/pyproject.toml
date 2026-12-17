@@ -21,8 +21,9 @@ dependencies = [
     # 0.6.56: servers publish their consoles and classification in the tool index.
     "unifi-mcp-shared>=0.6.56,<0.7",
     # The relay validates console handles, sites and identities with Core's
-    # targeting rules (unifi_core.targeting, Core 0.4.119).
-    "unifi-core>=0.4.119,<0.5",
+    # targeting rules (unifi_core.targeting, Core 0.4.119), and reads the
+    # console a resource URI names with them (Core 0.4.126).
+    "unifi-core>=0.4.126,<0.5",
 ]
 
 [project.scripts]

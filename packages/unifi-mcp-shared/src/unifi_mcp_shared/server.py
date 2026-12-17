@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from mcp.server.transport_security import TransportSecuritySettings
 
+from unifi_mcp_shared.console_resources import unrouted_resource_refusal
 from unifi_mcp_shared.protocol import get_request_protocol_revision
 from unifi_mcp_shared.response_policy import MCPContentMode
 from unifi_mcp_shared.response_serialization import serialize_call_tool_result
@@ -28,6 +30,16 @@ class UniFiMCPServer(StrictKwargFastMCP):
         super().__init__(*args, **kwargs)
         self._mcp_content_mode = mcp_content_mode
         self.transport_security = _normalize_transport_security(transport_security)
+
+    async def read_resource(self, uri: Any, context: Context | None = None) -> Any:
+        """Read a resource; a miss with several consoles is refused with Core's code when it can be."""
+        try:
+            return await super().read_resource(uri, context)
+        except ResourceNotFoundError:
+            refusal = unrouted_resource_refusal(str(uri))
+            if refusal is None:
+                raise
+            raise refusal from None
 
     async def call_tool(
         self,

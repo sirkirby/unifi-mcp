@@ -155,18 +155,32 @@ and `camera_ids`, explicit `mappings`, and `max_window_seconds`, `max_events`,
 requested Access collection is unsupported. `location_id` selects one location by
 its UUID (from the location list, not its name) and an unknown one is refused before any read;
 a call reads at most 7 sources (locations × products, one Protect source per
-camera ID) and refuses a larger selection before any read. When the token
-reaches more than one console, `location_id` is required (`refused:
-"target_required"` without it), and a source whose server serves more than one
-console, or whose console is not configured for routing, is reported
-`unsupported`: collect from it with that server's own evidence tool and `console`.
+camera ID) and refuses a larger selection before any read.
+
+When the token reaches more than one console, the timeline names consoles like
+any other read: `console` takes one console, a list, or `"*"`, and is required
+(`refused: "target_required"` without it, `unknown_console` for a name it cannot
+reach). `location_id` is refused (`invalid_target`) with the console names to use
+instead. Each named console's Network and Protect evidence is read from the
+server that serves that console for that product, so a server that serves more
+than one console is collected from too; a product a console does not serve is
+reported as an `unsupported` source, never left out. Only the requested
+products' servers have to route, so an unnamed Protect server never blocks a
+Network-only timeline. The 7-source limit counts consoles × products. Every source then carries its console in
+`scope.controller_id`, and its source ID ends with `.<console>`
+(`network.events.home`): each server names its sources the same way, so
+evidence from different consoles combines only once it is labelled. Core
+defines the labelling (`evidence_from_console`); the worker applies it to each
+console's evidence and changes nothing else a server reported. One console in
+view: nothing is labelled, and a `console` the caller names is still resolved
+as for any read, so a name that is not that console reads nothing.
 It returns `data` as the [client view](../../docs/incident-evidence.md#client-view) of one combined
 [incident evidence document](../../docs/incident-evidence.md#relay-and-worker-consumers), or the whole
 document with `detail: "full"`; `max_records_returned` (1 to 50, default 25) sets the citations in the view,
 which fits one tool result, and `resume_after` (the view's `record_selection.next_cursor`) reads the records after it.
 Check `overall`, `coverage_complete`, source outcomes and exhausted budgets;
-missing or failed sources are retained. Conflicting source IDs fail combination,
-including across locations. Legacy area/name filters and `start_time`/`end_time`
+missing or failed sources are retained. With one console in view, conflicting
+source IDs fail combination. Legacy area/name filters and `start_time`/`end_time`
 are no longer supported.
 
 ---
@@ -335,6 +349,11 @@ are gone: a call without `console` is refused (`target_required`),
 `__location` is refused with the console names to use instead, and a change
 needs its own preview first.
 
+From 1.9.0 the same holds for `unifi_location_timeline`. In 1.8 a token that
+reached more than one console collected the timeline from one location named in
+`location_id`; that is now refused (`invalid_target`). Name the consoles in
+`console` instead: one, a list, or `"*"`.
+
 Each console a multi-location token sees also needs a name and a recorded
 identity. Upgrade the relay sidecar and every server, then, on each location's
 server, run its setup once for each product there:
@@ -355,6 +374,41 @@ name at its next catalog refresh. A server configured only by environment sets
 
 The same applies to one location where one product names its console and
 another does not: that is two consoles until both carry the same name.
+
+### MCP Resources
+
+From 1.10.0 the worker serves the MCP resources its locations' servers offer
+(Protect events and camera snapshots, Access events, InnerSpace plan images):
+`resources/list`, `resources/templates/list` and `resources/read`. It needs a
+relay sidecar that registers resources; an older relay's servers offer none.
+Nothing changes for tools.
+
+With one console in view a resource keeps the URI its server gives it, such as
+`protect://events/stream`. With more than one, a resource URI names its
+console right after the scheme, the same way a local MCP server with several
+consoles names them:
+
+```text
+protect://consoles/barn/events/stream
+protect://consoles/{console}/cameras/{camera_id}/snapshot
+```
+
+`resources/list` gives each fixed resource once per console that serves it,
+and `resources/templates/list` gives each resource once with `{console}`. A
+resource is one document from one console: it never fans out, so `*` is
+refused. A read that names no console, an unknown console or a malformed URI
+is refused before anything is sent, with a JSON-RPC error whose message ends in
+`(refused: <code>)` (`target_required`, `unknown_console`, `invalid_target` or
+`console_configuration`); a resource no console in view serves answers
+`-32002`. Resources are reads, so a read-only token may read them; a token
+scoped to some locations sees only theirs.
+
+A server that serves one console hands out its resources' own URIs, in tool
+results and in resources such as the camera snapshot index. With more than one
+console in view the worker puts the console into each of them
+(`protect://events/stream` becomes `protect://consoles/barn/events/stream`), so
+every URI a caller is given reads back as written. Only a value that is exactly
+a URI the server registered changes; prose that mentions one is left as sent.
 
 ---
 

@@ -253,6 +253,8 @@ All tools MUST remain visible and discoverable regardless of policy gates. Autho
 - A console's settings file holds only its connection, credentials and recorded identity. Policy, permission mode and every other server setting stay server-wide; only setup records an identity.
 - A refusal carries `refused` with the contract's code (`refusal_codes`, or `preview_refusal_code` for a confirm without an accepted preview token) and, for a write, `mutation_applied: false`. Text a caller sees names a console by its handle, never by its host or identity value.
 - The rules and `contract_v1.json` change together. A change to an existing case's outcome is a new contract version, which the worker implements against the same cases.
+- MCP resources name their console in the URI after the scheme (`scheme://consoles/<console>/...`), resolved by `targeting.resources`. Servers register resources only through `console_resource` and hand out URIs through `resource_uri_for_call`; a resource is read from one console, never fanned out, and no resource's own URI starts with `consoles`. A consumer routing for several consoles labels results from a one-console server with `resource_uris_from_console`, never by rewriting text itself.
+- Results merged across consoles are labelled with Core's rule first (incident evidence: `evidence_from_console`). The label is the only change a consumer makes; it never otherwise rewrites what a source reported.
 - **Anchor:** `packages/unifi-core/src/unifi_core/targeting/rules.py`
 
 ## Golden Paths
@@ -402,6 +404,7 @@ Branch coverage cannot see a weakened assertion; these rules guard what it misse
 - Before release tags, update downstream `pyproject.toml` dependency ranges when a downstream package requires newly tagged `unifi-core` or `unifi-mcp-shared` code; pip only installs versions allowed by the published wheel metadata.
 - Plugins carry independent semantic versions in their Claude/Codex manifests, never in marketplace entries. Every shipped-file change under `plugins/<name>/` MUST bump that plugin in the same PR; a plugin release is that bump merging to `main`. `make check-plugin-versions` and `make check-plugin-tool-refs` enforce versions, pins and tool references against the pinned release. Bump sizes, writebacks, client updates and release rules live in `monorepo-release-pipeline` (Procedure E).
 - Each app's `tools_manifest.json` MUST be regenerated (`make manifest`) and committed before release.
+- Logic the worker needs from Core (targeting rules, evidence validation, combination and console labelling) is defined in Core and mirrored in the worker, never invented there. The mirror is held to Core-generated cases or fixtures byte for byte; change Core first and regenerate them.
 - The Cloudflare worker lives in `apps/worker/` as a self-contained Node/TypeScript app. It is intentionally excluded from the uv workspace and released from `worker/v*` tags via npm; run `make worker-check` for focused worker changes and root `make check` before merging worker or relay protocol changes.
 
 ## Patterns

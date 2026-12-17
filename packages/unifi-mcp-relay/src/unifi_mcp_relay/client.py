@@ -17,6 +17,8 @@ from unifi_mcp_relay.protocol import (
     HeartbeatMessage,
     RegisteredMessage,
     RegisterMessage,
+    ResourceReadMessage,
+    ResourceResultMessage,
     ServerConsoles,
     ToolCallMessage,
     ToolInfo,
@@ -29,6 +31,8 @@ logger = logging.getLogger("unifi-mcp-relay")
 # Handler type: takes (tool_name, arguments) and, when the worker names one, server=<key>;
 # returns (result, None) or (None, error_string)
 ToolCallHandler = Callable[..., Awaitable[tuple[dict | None, str | None]]]
+# Handler type: takes (uri, server); returns (result, None) or (None, error_string)
+ResourceReadHandler = Callable[[str, str], Awaitable[tuple[dict | None, str | None]]]
 
 # Auth-related close codes that should stop reconnection
 _AUTH_FAILURE_CODES = {4001, 4003}
@@ -44,6 +48,7 @@ class RelayClient:
         self._ws: object | None = None
         self._location_id: str | None = None
         self._tool_call_handler: ToolCallHandler | None = None
+        self._resource_read_handler: ResourceReadHandler | None = None
         self._running: bool = False
         self._pending_tasks: set[asyncio.Task] = set()
 
@@ -113,6 +118,10 @@ class RelayClient:
             task = asyncio.create_task(self._handle_tool_call(msg, ws))
             self._pending_tasks.add(task)
             task.add_done_callback(self._pending_tasks.discard)
+        elif isinstance(msg, ResourceReadMessage):
+            task = asyncio.create_task(self._handle_resource_read(msg, ws))
+            self._pending_tasks.add(task)
+            task.add_done_callback(self._pending_tasks.discard)
         elif isinstance(msg, ErrorMessage):
             logger.warning("[client] Error from relay: %s (code=%s)", msg.message, msg.code)
         else:
@@ -150,6 +159,31 @@ class RelayClient:
         except Exception as exc:
             logger.error("[client] Failed to send tool result for call_id=%s: %s", msg.call_id, exc)
 
+    async def _handle_resource_read(self, msg: ResourceReadMessage, ws: object) -> None:
+        """Read one resource for the worker and send the result. The URI is never logged."""
+        if self._resource_read_handler is None:
+            response = ResourceResultMessage(call_id=msg.call_id, error="This relay serves no resources")
+        else:
+            try:
+                timeout = msg.timeout_ms / 1000 if msg.timeout_ms > 0 else None
+                result, error = await asyncio.wait_for(
+                    self._resource_read_handler(msg.uri, msg.server), timeout=timeout
+                )
+                response = ResourceResultMessage(call_id=msg.call_id, result=result, error=error)
+            except asyncio.TimeoutError:
+                logger.warning("[client] Resource read on %s timed out after %dms", msg.server, msg.timeout_ms)
+                response = ResourceResultMessage(
+                    call_id=msg.call_id, error=f"Resource read timed out after {msg.timeout_ms}ms"
+                )
+            except Exception as exc:
+                logger.error("[client] Resource read handler raised: %s", type(exc).__name__)
+                response = ResourceResultMessage(call_id=msg.call_id, error=type(exc).__name__)
+
+        try:
+            await ws.send(response.to_json())
+        except Exception as exc:
+            logger.error("[client] Failed to send resource result for call_id=%s: %s", msg.call_id, exc)
+
     async def _message_loop(self, ws: object) -> None:
         """Read and dispatch messages until the connection closes."""
         async for raw in ws:
@@ -163,6 +197,7 @@ class RelayClient:
         *,
         catalog_provider: Callable[[], list[ToolInfo]] | None = None,
         servers_provider: Callable[[], list[ServerConsoles]] | None = None,
+        resource_read_handler: ResourceReadHandler | None = None,
     ) -> None:
         """Main loop: connect, register, handle messages, reconnect on failure.
 
@@ -170,8 +205,10 @@ class RelayClient:
         or 'rejected'/'auth' in error messages). When provided, ``catalog_provider``
         supplies the latest discovered catalog for every reconnect registration, and
         ``servers_provider`` the local servers with the consoles each serves.
+        ``resource_read_handler`` reads a resource the worker routed to one server.
         """
         self._tool_call_handler = tool_call_handler
+        self._resource_read_handler = resource_read_handler
         self._running = True
         backoff = 1.0
 

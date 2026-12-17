@@ -1,7 +1,7 @@
 // src/relay-object.ts
 import { DurableObject } from "cloudflare:workers";
-import type { RelayStub } from "./mcp-handler";
-import { handleMcpRequest } from "./mcp-handler";
+import type { McpResource, McpResourceTemplate, RelayStub } from "./mcp-handler";
+import { handleMcpRequest, ResourceReadError } from "./mcp-handler";
 import { hashToken, generateToken, extractBearerToken, validateBearerToken } from "./auth";
 import { collectIncidentEvidence } from "./incident-evidence";
 import { buildToolIndexResponse, TOOL_INDEX_META_TOOL, toolInputSchema, toolServerOrigin } from "./tool-info";
@@ -23,7 +23,9 @@ import type {
   EvidenceTarget,
   AgentScope,
   JsonRpcRequest,
+  RelayResource,
   RelayServer,
+  ResourceReadRequest,
 } from "./types";
 import {
   CONSOLE_ARGUMENT,
@@ -32,9 +34,10 @@ import {
   STATIC_PRINCIPAL,
   MAX_AGENT_TOKEN_NAME_LENGTH,
   PROTOCOL_VERSION,
+  RESOURCES_CAPABILITY,
   TOOL_CALL_TIMEOUT_MS,
 } from "./types";
-import { FAN_OUT, TargetRefused, resolveTargets, type Operation } from "./targeting";
+import { ConsoleRegistry, FAN_OUT, isConsoleHandle, TargetRefused, resolveTargets, type Operation } from "./targeting";
 import {
   configurationProblem,
   configurationProblems,
@@ -63,6 +66,14 @@ import {
   sameText,
   sealServerToken,
 } from "./preview";
+import {
+  CONSOLE_URI_VARIABLE,
+  consoleResourceUri,
+  resolveResourceTarget,
+  resourceUrisFromConsole,
+  splitConsoleResourceUri,
+  templateMatches,
+} from "./resources";
 import LOCATION_TIMELINE_TOOL from "./location-timeline-tool.json";
 
 // ---------------------------------------------------------------------------
@@ -195,12 +206,76 @@ function boundedText(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_REGISTERED_TEXT;
 }
 
+const MAX_RESOURCES_PER_SERVER = 64;
+const MAX_RESOURCE_DESCRIPTION = 4096;
+const MAX_RESOURCE_OBJECT_JSON = 4096;
+
+function boundedObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  try {
+    return JSON.stringify(value).length <= MAX_RESOURCE_OBJECT_JSON;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A server's registered resources, each by its own URI. An entry naming a
+ * console, repeating a URI or not readable is dropped: the worker names the
+ * console itself. Whether a resource is a template is read from its URI.
+ */
+function sanitizeResources(value: unknown): RelayResource[] {
+  if (!Array.isArray(value)) return [];
+  const resources: RelayResource[] = [];
+  const seen = new Set<string>();
+  for (const entry of value.slice(0, MAX_RESOURCES_PER_SERVER)) {
+    if (!entry || typeof entry !== "object") continue;
+    const { uri, name, title, description, mimeType, annotations, _meta } = entry as Record<string, unknown>;
+    if (!boundedText(uri) || !boundedText(name) || seen.has(uri)) continue;
+    try {
+      if (splitConsoleResourceUri(uri).console !== null) continue;
+    } catch {
+      continue;
+    }
+    seen.add(uri);
+    const resource: RelayResource = { uri, name, template: uri.includes("{") };
+    if (boundedText(title)) resource.title = title;
+    if (typeof description === "string" && description.length <= MAX_RESOURCE_DESCRIPTION) {
+      resource.description = description;
+    }
+    if (boundedText(mimeType)) resource.mimeType = mimeType;
+    if (boundedObject(annotations)) resource.annotations = annotations;
+    if (boundedObject(_meta)) resource._meta = _meta;
+    resources.push(resource);
+  }
+  return resources;
+}
+
 /**
  * A relay's registered servers, kept only in the shape routing reads. A server
  * entry that cannot be read is kept as unusable rather than dropped, so its
  * tools are refused with a reason instead of routed as an unnamed console.
+ * Resources are kept only for a relay that announced them (`withResources`).
  */
-function sanitizeServers(value: unknown): RelayServer[] {
+function sanitizeServers(value: unknown, withResources = true): RelayServer[] {
+  const servers = sanitizeServerConsoles(value);
+  if (!withResources || !Array.isArray(value)) return servers;
+  const listed = new Map<string, unknown>();
+  for (const entry of value.slice(0, MAX_SERVERS)) {
+    if (entry && typeof entry === "object" && boundedText((entry as RelayServer).server)) {
+      const name = (entry as RelayServer).server;
+      if (!listed.has(name)) listed.set(name, (entry as RelayServer).resources);
+    }
+  }
+  for (const server of servers) {
+    if (server.error) continue;
+    const resources = sanitizeResources(listed.get(server.server));
+    if (resources.length > 0) server.resources = resources;
+  }
+  return servers;
+}
+
+function sanitizeServerConsoles(value: unknown): RelayServer[] {
   if (!Array.isArray(value)) return [];
   const servers: RelayServer[] = [];
   for (const entry of value.slice(0, MAX_SERVERS)) {
@@ -252,10 +327,35 @@ function sanitizeServers(value: unknown): RelayServer[] {
 function parseStoredServers(value: unknown): RelayServer[] | null {
   if (typeof value !== "string") return null;
   try {
+    // Stored only as a relay registered them: resources are there only if it announced them.
     return sanitizeServers(JSON.parse(value));
   } catch {
     return null;
   }
+}
+
+/** A resource read refused before anything is sent, with the code a caller can act on */
+function refusedRead(code: string, message: string): ResourceReadError {
+  return new ResourceReadError(-32602, `Failed to read the resource: ${message} (refused: ${code})`);
+}
+
+/** A resource as resources/list or resources/templates/list presents it */
+function presentResource(resource: RelayResource, uri: string, console: string | null): McpResource {
+  const presented: McpResource = {
+    uri,
+    name: console === null ? resource.name : `${resource.name} (${console})`,
+  };
+  if (resource.title !== undefined) presented.title = resource.title;
+  if (resource.description !== undefined) presented.description = resource.description;
+  if (resource.mimeType !== undefined) presented.mimeType = resource.mimeType;
+  if (resource.annotations !== undefined) presented.annotations = resource.annotations;
+  if (resource._meta !== undefined) presented._meta = resource._meta;
+  return presented;
+}
+
+/** Whether a registered resource is the one a URI (the resource's own) asks for */
+function servesResource(resource: RelayResource, uri: string): boolean {
+  return resource.template ? templateMatches(resource.uri, uri) : resource.uri === uri;
 }
 
 /** A refusal before anything is sent, with the contract code a caller can act on */
@@ -282,6 +382,13 @@ function labelled(result: Record<string, unknown>, slot: ConsoleSlot): Record<st
     ...result,
     target: { ...existing, console: name, location_id: slot.locationId, location_name: slot.locationName },
   };
+}
+
+const EVIDENCE_TOOLS = { network: "unifi_get_incident_evidence", protect: "protect_get_incident_evidence" } as const;
+
+/** Whether a console serves Network or Protect incident evidence */
+function hasEvidenceTool(slot: ConsoleSlot): boolean {
+  return slot.tools.has(EVIDENCE_TOOLS.network) || slot.tools.has(EVIDENCE_TOOLS.protect);
 }
 
 /** The request's console, or null when it names none (absent and null alike) */
@@ -915,6 +1022,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       case "tool_result":
         this.handleToolResult(ws, parsed as ToolCallResponse);
         break;
+      case "resource_result":
+        // Same shape and pending-call bookkeeping as a tool result.
+        this.handleToolResult(ws, parsed as unknown as ToolCallResponse);
+        break;
       case "catalog_update":
         this.handleCatalogUpdate(ws, parsed as CatalogUpdateMessage);
         break;
@@ -1082,7 +1193,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    */
   private storeCatalog(locationId: string, msg: RegisterMessage | CatalogUpdateMessage): void {
     const targeting = Array.isArray(msg.capabilities) && msg.capabilities.includes(CONSOLE_TARGETING_CAPABILITY);
-    const servers = targeting ? sanitizeServers(msg.servers) : null;
+    const resources = Array.isArray(msg.capabilities) && msg.capabilities.includes(RESOURCES_CAPABILITY);
+    const servers = targeting ? sanitizeServers(msg.servers, resources) : null;
     const tools = Array.isArray(msg.tools) ? msg.tools : [];
 
     this.ctx.storage.sql.exec(`DELETE FROM location_tools WHERE location_id = ?`, locationId);
@@ -1097,6 +1209,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
             `it serves ${tool.name}, which server ${owner || "(unnamed)"} at this location serves too; ` +
             "run one multi-console server for these consoles instead";
           clash.consoles = null;
+          delete clash.resources;
         }
         continue;
       }
@@ -1174,14 +1287,25 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   // -------------------------------------------------------------------------
 
   async getToolList(mode: string, scope: AgentScope = FULL_AGENT_SCOPE): Promise<ToolInfo[]> {
+    const metaTools = this.metaTools(scope);
     if (mode === "lazy" || mode === "meta_only") {
-      return META_TOOLS;
+      return metaTools;
     }
 
     // eager mode: the worker's own meta-tools, then every deduplicated tool
     // the caller can reach. The catalog holds no tool with a worker-owned
     // name, so each meta-tool is listed once, with the worker's schema.
-    return [...META_TOOLS, ...this.getAggregatedTools(scope)];
+    return [...metaTools, ...this.getAggregatedTools(scope)];
+  }
+
+  /** The worker's meta-tools; with more than one console in view the timeline names its consoles. */
+  private metaTools(scope: AgentScope): ToolInfo[] {
+    const view = this.consoleView(scope);
+    if (view.mode !== "multi") return META_TOOLS;
+    const handles = [...new Set(view.slots.filter(hasEvidenceTool).map((slot) => slot.console))];
+    return META_TOOLS.map((tool) =>
+      tool === META_TOOL_LOCATION_TIMELINE ? withConsoleArgument(tool, handles, "read") : tool,
+    );
   }
 
   async handleToolCall(
@@ -1205,6 +1329,163 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
 
     // Direct tool call (eager mode)
     return this.routeToolCall(toolName, args, scope);
+  }
+
+  /**
+   * The fixed resources the caller can read. With one console in view, each
+   * by its own URI, as its server lists it. With more than one, each once per
+   * console that serves it, under that console's URI (Core's rule).
+   */
+  async listResources(scope: AgentScope = FULL_AGENT_SCOPE): Promise<McpResource[]> {
+    const { view, entries } = this.resourceSlots(scope);
+    const listed = new Map<string, McpResource>();
+    for (const { slot, resources } of entries) {
+      if (configurationProblem([slot], view.mode, view.slots) !== null) continue;
+      for (const resource of resources) {
+        if (resource.template) continue;
+        const multi = view.mode === "multi";
+        const uri = multi ? consoleResourceUri(resource.uri, slot.console) : resource.uri;
+        if (!listed.has(uri)) listed.set(uri, presentResource(resource, uri, multi ? slot.console : null));
+      }
+    }
+    return [...listed.values()];
+  }
+
+  /**
+   * The resource templates the caller can read. With more than one console in
+   * view every resource, fixed or not, is one template naming {console}, as
+   * the MCP servers list theirs.
+   */
+  async listResourceTemplates(scope: AgentScope = FULL_AGENT_SCOPE): Promise<McpResourceTemplate[]> {
+    const { view, entries } = this.resourceSlots(scope);
+    const listed = new Map<string, McpResourceTemplate>();
+    for (const { slot, resources } of entries) {
+      if (configurationProblem([slot], view.mode, view.slots) !== null) continue;
+      for (const resource of resources) {
+        if (view.mode === "single" && !resource.template) continue;
+        const uriTemplate = view.mode === "multi" ? consoleResourceUri(resource.uri, CONSOLE_URI_VARIABLE) : resource.uri;
+        if (listed.has(uriTemplate)) continue;
+        const { uri: _uri, ...rest } = presentResource(resource, uriTemplate, null);
+        listed.set(uriTemplate, { uriTemplate, ...rest });
+      }
+    }
+    return [...listed.values()];
+  }
+
+  /**
+   * Read one resource from the console its URI names, resolved with Core's
+   * rule before anything is sent: with one console in view a URI may name it
+   * or not; with more than one it must name a console the caller can see that
+   * serves the resource. A resource is a read, so a read-only token may read
+   * it. The local server gets the URI it serves itself: naming the console
+   * when it serves several, its own URI otherwise.
+   */
+  async readResource(uri: unknown, scope: AgentScope = FULL_AGENT_SCOPE): Promise<{ contents: unknown[] }> {
+    let own: string;
+    let named: string | null;
+    try {
+      ({ uri: own, console: named } = splitConsoleResourceUri(uri));
+    } catch (error) {
+      if (error instanceof TargetRefused) throw refusedRead(error.code, error.message);
+      throw error;
+    }
+    const { view, entries } = this.resourceSlots(scope);
+    const candidates = entries
+      .filter(({ resources }) => resources.some((resource) => servesResource(resource, own)))
+      .map(({ slot }) => slot);
+    if (candidates.length === 0) {
+      throw new ResourceReadError(-32002, "Resource not found: no console this token can see serves it");
+    }
+    let slot: ConsoleSlot;
+    if (view.mode === "single" && named === null) {
+      const problem = configurationProblem(candidates, "single", view.slots);
+      if (problem !== null) throw refusedRead("console_configuration", problem.message);
+      [slot] = candidates;
+    } else {
+      const registry = routingRegistry(candidates, view.mode, view.slots);
+      if (!("handles" in registry)) throw refusedRead("console_configuration", registry.message);
+      try {
+        slot = registry.get(resolveResourceTarget(registry, uri).target.console)!;
+      } catch (error) {
+        if (error instanceof TargetRefused) throw refusedRead(error.code, error.message);
+        throw error;
+      }
+    }
+    const forwarded = slot.forwardConsole ? consoleResourceUri(own, slot.console) : own;
+    const result = await this.sendResourceRead(slot.locationId, slot.server!, forwarded);
+    // Each content names the URI the caller asked for, not the one the server was sent;
+    // with several consoles in view, a JSON text's resource URIs name the console too.
+    return {
+      contents: result.contents.map((content) => {
+        if (!content || typeof content !== "object") return content;
+        const labelledContent: Record<string, unknown> = { ...(content as Record<string, unknown>), uri };
+        if (view.mode === "multi" && typeof labelledContent.text === "string") {
+          labelledContent.text = this.labelResourceText(slot, labelledContent.text);
+        }
+        return labelledContent;
+      }),
+    };
+  }
+
+  /** A resource's text with its resource URIs labelled when it is a JSON document; any other text as it was */
+  private labelResourceText(slot: ConsoleSlot, text: string): string {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return text;
+    }
+    const labelledValue = this.labelResourceUris(slot, parsed);
+    return JSON.stringify(labelledValue) === JSON.stringify(parsed) ? text : JSON.stringify(labelledValue);
+  }
+
+  /** Each console in the caller's view whose server registered resources, with them */
+  private resourceSlots(scope: AgentScope): {
+    view: ReturnType<RelayObject["consoleView"]>;
+    entries: Array<{ slot: ConsoleSlot; resources: RelayResource[] }>;
+  } {
+    const view = this.consoleView(scope);
+    const entries: Array<{ slot: ConsoleSlot; resources: RelayResource[] }> = [];
+    for (const slot of view.slots) {
+      if (slot.server === null || slot.legacy !== null || slot.problem !== null) continue;
+      const resources = this.serversOf(slot.locationId)?.find((server) => server.server === slot.server)?.resources;
+      if (resources && resources.length > 0) entries.push({ slot, resources });
+    }
+    return { view, entries };
+  }
+
+  private async sendResourceRead(locationId: string, server: string, uri: string): Promise<{ contents: unknown[] }> {
+    const ws = this.findWebSocketForLocation(locationId);
+    if (!ws) throw new ResourceReadError(-32000, `Failed to read the resource: location ${locationId} is not connected`);
+    const callId = crypto.randomUUID();
+    let result: unknown;
+    try {
+      result = await new Promise<unknown>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          this.pending.delete(callId);
+          reject(new Error(`timed out after ${TOOL_CALL_TIMEOUT_MS}ms`));
+        }, TOOL_CALL_TIMEOUT_MS);
+        this.pending.set(callId, { resolve, reject, timeout, locationId });
+        const request: ResourceReadRequest = {
+          type: "resource_read",
+          call_id: callId,
+          uri,
+          server,
+          timeout_ms: TOOL_CALL_TIMEOUT_MS,
+        };
+        this.sendWs(ws, request);
+      });
+    } catch (error) {
+      throw new ResourceReadError(
+        -32000,
+        `Failed to read the resource: ${error instanceof Error ? error.message : "unknown error"}`,
+      );
+    }
+    const contents = (result as { contents?: unknown } | null)?.contents;
+    if (!Array.isArray(contents)) {
+      throw new ResourceReadError(-32000, "Failed to read the resource: the server answered without contents");
+    }
+    return { contents };
   }
 
   async isMultiLocation(scope: AgentScope = FULL_AGENT_SCOPE): Promise<boolean> {
@@ -1288,16 +1569,16 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const products = ["network", "protect"] as const;
     const view = this.consoleView(scope);
     // With more than one console in view nothing fans out implicitly: the
-    // caller names the one location to collect from.
-    if (view.mode === "multi" && (args.location_id === undefined || args.location_id === null)) {
-      return {
-        success: false,
-        error:
-          "Failed to collect location evidence: this token reaches more than one console, so name the location " +
-          "to collect from (location_id from the location list)",
-        refused: "target_required",
-      };
+    // caller names the consoles to collect from, as for any read.
+    if (view.mode === "multi") return this.collectFromConsoles(args, scope, view);
+    // With one console in view a console the caller names is still resolved,
+    // as for any read, so a name that is not this console reads nothing.
+    if (requestedConsole(args) !== null) {
+      const routing = this.timelineRouting(args, view);
+      if ("refused" in routing) return routing.refused;
     }
+    const { [CONSOLE_ARGUMENT]: _console, ...rest } = args;
+    args = rest;
     const targets: EvidenceTarget[] = [];
     const servers = new Map<string, string | null>();
     const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations`).toArray();
@@ -1335,6 +1616,93 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       );
       return response.success === true && response.data === null ? null : response;
     });
+  }
+
+  /**
+   * The timeline with more than one console in view: `console` names one
+   * console, a list, or "*", resolved as any read is. Each console's Network
+   * and Protect evidence is read from its own server and labelled with the
+   * console, so evidence from several consoles combines into one document.
+   */
+  private async collectFromConsoles(
+    args: Record<string, unknown>,
+    scope: AgentScope,
+    view: { slots: ConsoleSlot[]; mode: "single" | "multi" },
+  ): Promise<Record<string, unknown>> {
+    if (args.location_id !== undefined && args.location_id !== null) {
+      const handles = [...new Set(view.slots.filter(hasEvidenceTool).map((slot) => slot.console))].sort();
+      return refusal(
+        META_TOOL_LOCATION_TIMELINE.name,
+        "invalid_target",
+        "location_id is not accepted with more than one console in view; name the console instead (console: one of " +
+          `${handles.join(", ")}, or "${FAN_OUT}")`,
+        "read",
+      );
+    }
+    const routing = this.timelineRouting(args, view);
+    if ("refused" in routing) return routing.refused;
+    const { consoles, perProduct, named } = routing;
+    const { [CONSOLE_ARGUMENT]: _console, ...collected } = args;
+    const route = new Map<string, ConsoleSlot>();
+    const targets: EvidenceTarget[] = consoles.flatMap((console) =>
+      (["network", "protect"] as const).map((product) => {
+        const slot = perProduct.get(product)?.get(console);
+        if (slot) route.set(`${console}\n${product}`, slot);
+        return { location_id: (slot ?? named.get(console)!).locationId, product, available: slot !== undefined, console };
+      }),
+    );
+    return collectIncidentEvidence(collected, targets, async (target, tool, parameters) => {
+      const slot = route.get(`${target.console}\n${target.product}`)!;
+      if (scope.readOnly && !this.isReadOnlyAt(slot.locationId, tool)) {
+        throw Object.assign(new Error(readOnlyDenied(tool).error as string), { status: 403 });
+      }
+      const response = await this.sendToConsole(slot, tool, parameters, parameters.max_elapsed_ms as number);
+      return response.success === true && response.data === null ? null : response;
+    });
+  }
+
+  /**
+   * The consoles a timeline request names, resolved as any read is. Consoles are
+   * discovered from every server with an evidence tool, so a console whose
+   * requested product is unsupported can still be named; only the requested
+   * products' servers must route, so an unrelated product's configuration never
+   * blocks a read. One console may be served by a different server per product.
+   */
+  private timelineRouting(
+    args: Record<string, unknown>,
+    view: { slots: ConsoleSlot[]; mode: "single" | "multi" },
+  ):
+    | { consoles: string[]; perProduct: Map<"network" | "protect", ConsoleRegistry<ConsoleSlot>>; named: Map<string, ConsoleSlot> }
+    | { refused: Record<string, unknown> } {
+    const name = META_TOOL_LOCATION_TIMELINE.name;
+    const candidates = view.slots.filter(hasEvidenceTool);
+    if (candidates.length === 0) {
+      return { refused: { success: false, error: "Failed to collect location evidence: no console in view serves incident evidence" } };
+    }
+    const listed = args.products === undefined ? ["network", "protect"] : Array.isArray(args.products) ? args.products : [];
+    const requested = (["network", "protect"] as const).filter((product) => listed.includes(product));
+    const perProduct = new Map<"network" | "protect", ConsoleRegistry<ConsoleSlot>>();
+    for (const product of requested) {
+      const serving = candidates.filter((slot) => slot.tools.has(EVIDENCE_TOOLS[product]));
+      if (serving.length === 0) continue;
+      const legacy = serving.find((slot) => slot.legacy !== null);
+      if (legacy) return { refused: configurationRefused(name, upgradeFix(legacy), "read") };
+      const registry = routingRegistry(serving, view.mode, view.slots);
+      if (!("handles" in registry)) return { refused: configurationRefused(name, registry.message, "read") };
+      perProduct.set(product, registry);
+    }
+    // A server not yet named carries its location's name, which is no handle; a requested product
+    // served that way is refused above with its fix, and any other product's never blocks a read.
+    const named = new Map<string, ConsoleSlot>();
+    for (const slot of candidates) if (isConsoleHandle(slot.console) && !named.has(slot.console)) named.set(slot.console, slot);
+    try {
+      const registry = new ConsoleRegistry([...named.values()], { mode: view.mode });
+      const consoles = resolveTargets(registry, requestedConsole(args), "read").map((target) => target.console);
+      return { consoles, perProduct, named };
+    } catch (error) {
+      if (!(error instanceof TargetRefused)) throw error;
+      return { refused: refusal(name, error.code, error.message, "read") };
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -1468,12 +1836,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return readOnlyDenied(toolName);
     }
     if (requested === FAN_OUT || Array.isArray(requested)) {
-      return this.fanOutToolCall(toolName, cleanArgs, slots);
+      return this.fanOutToolCall(toolName, cleanArgs, slots, view.mode === "multi");
     }
     if (operation === "write" && view.mode === "multi") {
       return this.dispatchPreviewedWrite(slots[0], toolName, cleanArgs, scope);
     }
-    return this.dispatch(slots[0], toolName, cleanArgs);
+    return this.dispatch(slots[0], toolName, cleanArgs, view.mode === "multi");
   }
 
   /**
@@ -1531,10 +1899,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       }
       const confirmed: Record<string, unknown> =
         redeemed.serverToken === null ? withoutToken : { ...withoutToken, [PREVIEW_TOKEN_ARGUMENT]: redeemed.serverToken };
-      return this.dispatch(slot, toolName, confirmed);
+      return this.dispatch(slot, toolName, confirmed, true);
     }
 
-    const result = await this.dispatch(slot, toolName, { ...withoutToken, confirm: false });
+    const result = await this.dispatch(slot, toolName, { ...withoutToken, confirm: false }, true);
     if (result.success !== true || result.requires_confirmation !== true) {
       return result;
     }
@@ -1645,15 +2013,36 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * multi-console server gets `console` (the handle the caller named, or for
    * a fan-out the one entry it is running); any other server gets none.
    * preview_token, confirm and every other argument pass through unchanged.
+   * With more than one console in view, the result's resource URIs name the
+   * console too (labelResourceUris).
    */
-  private async dispatch(slot: ConsoleSlot, toolName: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    return labelled(await this.sendToConsole(slot, toolName, args), slot);
+  private async dispatch(
+    slot: ConsoleSlot,
+    toolName: string,
+    args: Record<string, unknown>,
+    severalConsoles = false,
+  ): Promise<Record<string, unknown>> {
+    const result = await this.sendToConsole(slot, toolName, args);
+    return labelled(severalConsoles ? this.labelResourceUris(slot, result) : result, slot);
+  }
+
+  /**
+   * `value` read from `slot`, with each resource URI its server hands out
+   * naming the slot's console (Core's resource_uris_from_console), so a caller
+   * with several consoles in view can read it back as written.
+   */
+  private labelResourceUris<T>(slot: ConsoleSlot, value: T): T {
+    if (slot.server === null || slot.legacy !== null || !isConsoleHandle(slot.console)) return value;
+    const resources = this.serversOf(slot.locationId)?.find((server) => server.server === slot.server)?.resources;
+    if (!resources || resources.length === 0) return value;
+    return resourceUrisFromConsole(value, slot.console, resources.map((resource) => resource.uri)) as T;
   }
 
   private async sendToConsole(
     slot: ConsoleSlot,
     toolName: string,
     args: Record<string, unknown>,
+    timeoutMs?: number,
   ): Promise<Record<string, unknown>> {
     const forwarded: Record<string, unknown> = { ...args };
     if (slot.legacy !== null) {
@@ -1664,9 +2053,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       delete forwarded[CONSOLE_ARGUMENT];
     }
     // A relay from before console targeting picks the server by tool name, as it always has.
-    return slot.server === null || slot.legacy === "relay"
-      ? this.sendToolCall(slot.locationId, toolName, forwarded)
-      : this.sendToolCall(slot.locationId, toolName, forwarded, TOOL_CALL_TIMEOUT_MS, slot.server);
+    if (slot.server === null || slot.legacy === "relay") {
+      return timeoutMs === undefined
+        ? this.sendToolCall(slot.locationId, toolName, forwarded)
+        : this.sendToolCall(slot.locationId, toolName, forwarded, timeoutMs);
+    }
+    return this.sendToolCall(slot.locationId, toolName, forwarded, timeoutMs ?? TOOL_CALL_TIMEOUT_MS, slot.server);
   }
 
   private async sendToolCall(
@@ -1718,6 +2110,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     toolName: string,
     args: Record<string, unknown>,
     slots: ConsoleSlot[],
+    severalConsoles: boolean,
   ): Promise<AggregatedResponse> {
     const results = await Promise.all(
       slots.map(async (slot): Promise<FanOutResult> => {
@@ -1726,7 +2119,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
           return { ...where, success: false, error: "Not connected" };
         }
         try {
-          const data = await this.sendToConsole(slot, toolName, args);
+          const sent = await this.sendToConsole(slot, toolName, args);
+          const data = severalConsoles ? this.labelResourceUris(slot, sent) : sent;
           return { ...where, success: (data as { success?: unknown }).success !== false, data };
         } catch (err) {
           return { ...where, success: false, error: err instanceof Error ? err.message : "Unknown error" };
@@ -1844,7 +2238,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
 
   private sendWs(
     ws: WebSocket,
-    msg: RegisteredMessage | ToolCallRequest | HeartbeatAckMessage | ErrorMessage,
+    msg: RegisteredMessage | ToolCallRequest | ResourceReadRequest | HeartbeatAckMessage | ErrorMessage,
   ): void {
     try {
       ws.send(JSON.stringify(msg));

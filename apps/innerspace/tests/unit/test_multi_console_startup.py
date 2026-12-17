@@ -77,8 +77,9 @@ async def home_status():
 runtime.for_console("home", "system_manager").get_status = home_status
 
 
-async def home_asset(plan_id, **_):
-    return {"plan_id": plan_id, "content_type": "image/png"}
+async def home_asset(plan_id, include_image=False, **_):
+    asset = {"plan_id": plan_id, "content_type": "image/png"}
+    return {**asset, "image_base64": "UE5HLWhvbWU="} if include_image else asset
 
 runtime.for_console("home", "floor_plan_manager").get_plan_asset = home_asset
 
@@ -95,8 +96,24 @@ async def checks():
     write_schema = tools["innerspace_create_wall_type"].input_schema
     assert "console" in write_schema["required"] and "preview_token" in write_schema["properties"], write_schema
     assert write_schema["properties"]["console"]["enum"] == ["home", "lake"], write_schema
-    # A resource URI names no console, so the plan image resources are not served.
-    assert await m.server.list_resource_templates() == []
+    # Each plan image URI names its console, and a read reaches that console only.
+    templates = sorted(t.uri_template for t in await m.server.list_resource_templates())
+    assert templates == [
+        "innerspace://consoles/{console}/plans/{plan_id}/image",
+        "innerspace://consoles/{console}/plans/{plan_id}/image.jpg",
+    ], templates
+    (image,) = await m.server.read_resource("innerspace://consoles/home/plans/plan-1/image")
+    assert image.content == b"PNG-home", image
+    for refused, code in (
+        ("innerspace://plans/plan-1/image", "target_required"),
+        ("innerspace://consoles/attic/plans/plan-1/image", "unknown_console"),
+    ):
+        try:
+            await m.server.read_resource(refused)
+        except Exception as error:
+            assert f"(refused: {code})" in str(error), (refused, error)
+        else:
+            raise AssertionError(f"{refused} was read")
     try:
         await m.server.call_tool("innerspace_get_status", {})
     except ToolError as error:
@@ -109,7 +126,7 @@ async def checks():
     asset = normalize_call_tool_result(
         await m.server.call_tool("innerspace_get_plan_asset", {"plan_id": "plan-1", "console": "home"})
     )
-    assert asset["success"] and "resource_uri" not in asset["data"], asset
+    assert asset["data"]["resource_uri"] == "innerspace://consoles/home/plans/plan-1/image", asset
 
     # The lake console reports another identity: refused, and no login is attempted.
     every = normalize_call_tool_result(await m.server.call_tool("innerspace_get_status", {"console": "*"}))

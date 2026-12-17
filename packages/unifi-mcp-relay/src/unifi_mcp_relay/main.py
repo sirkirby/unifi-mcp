@@ -148,6 +148,19 @@ class RelaySidecar:
             return None, outcome
         return outcome, None
 
+    async def _handle_resource_read(self, uri: str, server: str) -> tuple[dict | None, str | None]:
+        """Read a resource from the one server the worker named.
+
+        Returns:
+            ``(result, None)`` on success, ``(None, error_string)`` on failure.
+        """
+        if self._forwarder is None:
+            return None, "Forwarder not initialized"
+        outcome = await self._forwarder.read_resource(uri, server)
+        if isinstance(outcome, str):
+            return None, outcome
+        return outcome, None
+
     async def _refresh_loop(self) -> None:
         """Periodically re-discover the tool catalog and push updates to the worker."""
         while self._running:
@@ -199,6 +212,7 @@ class RelaySidecar:
                 tool_call_handler=self._handle_tool_call,
                 catalog_provider=lambda: self._catalog,
                 servers_provider=lambda: self._servers,
+                resource_read_handler=self._handle_resource_read,
             )
         finally:
             self._running = False

@@ -117,6 +117,18 @@ function createMockRelay(
     async isMultiLocation(): Promise<boolean> {
       return locationTools.size > 1;
     },
+
+    async listResources() {
+      return [];
+    },
+
+    async listResourceTemplates() {
+      return [];
+    },
+
+    async readResource() {
+      return { contents: [] };
+    },
   };
 
   return stub;
@@ -1647,7 +1659,10 @@ describe("console targeting", () => {
   });
 
   it("refuses an implicit timeline across consoles", async () => {
-    const relay = twoConsoles();
+    const relay = createScopedRelay();
+    const tools = [...networkTools(), networkTool("unifi_get_incident_evidence", "read")];
+    addNamedLocation(relay, "loc-a", "Home", "home", "0a", tools);
+    addNamedLocation(relay, "loc-b", "Office", "office", "0b", tools);
 
     const result = await relay.handleToolCall(
       "unifi_location_timeline",
@@ -1656,7 +1671,7 @@ describe("console targeting", () => {
     );
 
     expect(result).toMatchObject({ success: false, refused: "target_required" });
-    expect(result.error).toContain("location_id");
+    expect(result.error).toContain("console");
     expect(relay.sendToolCall).not.toHaveBeenCalled();
   });
 
@@ -2342,5 +2357,506 @@ describe("fan-out summary", () => {
       consoles_total: 3,
       consoles_succeeded: 1,
     });
+  });
+});
+
+
+describe("the timeline with more than one console in view", () => {
+  // The relay fixture's Network server serves lake and barn; its Protect server serves lake only.
+  const evidenceFixture = JSON.parse(
+    readFileSync(
+      fileURLToPath(
+        String(new URL("../../../../tests/fixtures/incident_evidence/cases/network_protect_real_shapes.json", import.meta.url)),
+      ),
+      "utf8",
+    ),
+  ).expected;
+  const request = {
+    start: "2026-08-08T12:00:00Z",
+    end: "2026-08-08T13:00:00Z",
+    max_window_seconds: 7200,
+    max_events: 500,
+    max_calls: 10,
+    max_elapsed_ms: 60000,
+    detail: "full",
+  };
+
+  /** One product's share of the fixture, as a server at that location returns it */
+  function productEvidence(product: string, location = "loc-l"): any {
+    const document = structuredClone(evidenceFixture);
+    document.sources = document.sources.filter((source: any) => source.product === product);
+    document.records = document.records.filter((record: any) => record.provenance.product === product);
+    for (const source of document.sources) source.scope.location_id = location;
+    for (const record of document.records) record.provenance.scope.location_id = location;
+    document.overall = "complete";
+    return document;
+  }
+
+  function evidenceTool(name: string, server: string, consoles: string[] | null): Record<string, any> {
+    const properties: Record<string, any> = { start: { type: "string" }, end: { type: "string" } };
+    if (consoles) properties.console = { type: "string", enum: consoles };
+    return {
+      name,
+      title: name,
+      description: name,
+      input_schema: { type: "object", properties, required: consoles ? ["console"] : [] },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      server_origin: server,
+      permission_action: "read",
+      risk: null,
+    };
+  }
+
+  async function registered(): Promise<{ relay: any; ws: FakeSocket }> {
+    const relay = createScopedRelay();
+    relay.sendToolCall = (RelayObject.prototype as any).sendToolCall;
+    const message = relayRegisterConsolesFixture();
+    message.tools.push(
+      evidenceTool("unifi_get_incident_evidence", "unifi-network-mcp", ["lake", "barn"]),
+      evidenceTool("protect_get_incident_evidence", "unifi-protect-mcp", null),
+    );
+    const ws = await registerLocation(relay, "loc-l", message);
+    relay.locationWebSockets.set("loc-l", ws);
+    return { relay, ws };
+  }
+
+  async function timeline(relay: any, ws: FakeSocket, args: Record<string, unknown>, scope = FULL_AGENT_SCOPE): Promise<any> {
+    const pending = relay.handleToolCall("unifi_location_timeline", { ...request, ...args }, scope);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    answerCalls(relay, ws, (call) => ({
+      success: true,
+      data: productEvidence(call.tool_name === "unifi_get_incident_evidence" ? "network" : "protect"),
+    }));
+    return pending;
+  }
+
+  function sentCalls(ws: FakeSocket): any[] {
+    return ws.sent
+      .filter((message: any) => message.type === "tool_call")
+      .map((message: any) => [message.tool_name, message.server, message.arguments.console ?? null]);
+  }
+
+  it("lists the timeline with the consoles it can name", async () => {
+    const { relay } = await registered();
+
+    const tools: ToolInfo[] = await relay.getToolList("lazy", FULL_AGENT_SCOPE);
+    const schema = toolInputSchema(tools.find((tool) => tool.name === "unifi_location_timeline")!)!;
+
+    expect((schema.properties as any).console.anyOf[0].enum).toEqual(["barn", "lake", "*"]);
+    expect(schema.required).toContain("console");
+  });
+
+  it("collects every console into one document, each source labelled with its console", async () => {
+    const { relay, ws } = await registered();
+
+    const result = await timeline(relay, ws, { console: "*" });
+
+    expect(sentCalls(ws).sort()).toEqual([
+      ["protect_get_incident_evidence", "unifi-protect-mcp", null],
+      ["unifi_get_incident_evidence", "unifi-network-mcp", "barn"],
+      ["unifi_get_incident_evidence", "unifi-network-mcp", "lake"],
+    ]);
+    expect(result.success).toBe(true);
+    expect(result.data.sources.map((source: any) => [source.source_id, source.scope.controller_id, source.outcome])).toEqual([
+      ["network.events.barn", "barn", "complete"],
+      ["network.events.lake", "lake", "complete"],
+      ["protect.events.lake", "lake", "complete"],
+      // barn serves no Protect, so that share is reported, not silently dropped.
+      [expect.stringMatching(/^protect\.incident_evidence\.[0-9a-f]+\.barn$/), "barn", "unsupported"],
+    ]);
+    const network = productEvidence("network").records.length;
+    expect(result.data.records).toHaveLength(2 * network + productEvidence("protect").records.length);
+    expect(result.data.coverage_complete).toBe(false);
+  });
+
+  it("collects only the consoles a list names", async () => {
+    const { relay, ws } = await registered();
+
+    const result = await timeline(relay, ws, { console: ["lake"] });
+
+    expect(sentCalls(ws).sort()).toEqual([
+      ["protect_get_incident_evidence", "unifi-protect-mcp", null],
+      ["unifi_get_incident_evidence", "unifi-network-mcp", "lake"],
+    ]);
+    expect(result.data.sources.map((source: any) => source.source_id)).toEqual(["network.events.lake", "protect.events.lake"]);
+    expect(result.data.coverage_complete).toBe(true);
+  });
+
+  it("collects for a read-only token", async () => {
+    const { relay, ws } = await registered();
+
+    const result = await timeline(relay, ws, { console: "lake" }, { ...FULL_AGENT_SCOPE, readOnly: true });
+
+    expect(result.success).toBe(true);
+    expect(result.data.sources.map((source: any) => source.outcome)).toEqual(["complete", "complete"]);
+  });
+
+  /** A relay stubbed to answer every evidence call with the fixture's share for its product */
+  function answering(relay: any): any {
+    relay.sendToolCall = vi.fn(async (location: string, tool: string) => ({
+      success: true,
+      data: productEvidence(tool === "unifi_get_incident_evidence" ? "network" : "protect", location),
+    }));
+    return relay;
+  }
+
+  it("resolves a console named with one console in view, and never forwards it", async () => {
+    const relay = answering(createScopedRelay());
+    addNamedLocation(relay, "loc-a", "Home", "home", "0a", [networkTool("unifi_get_incident_evidence", "read")]);
+
+    for (const [console, code] of [["attic", "unknown_console"], [[], "invalid_target"]] as const) {
+      const refused = await relay.handleToolCall("unifi_location_timeline", { ...request, console }, FULL_AGENT_SCOPE);
+      expect(refused).toMatchObject({ success: false, refused: code });
+    }
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+
+    const result = await relay.handleToolCall(
+      "unifi_location_timeline",
+      { ...request, products: ["network"], console: "home" },
+      FULL_AGENT_SCOPE,
+    );
+
+    expect(result.success).toBe(true);
+    // One console in view: nothing is labelled, and console is not sent on.
+    expect(result.data.sources.map((source: any) => source.source_id)).toEqual(["network.events"]);
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
+    expect(relay.sendToolCall.mock.calls[0][2]).not.toHaveProperty("console");
+  });
+
+  it("routes only the requested products, so an unnamed server for another product blocks nothing", async () => {
+    const relay = answering(createScopedRelay());
+    addLocation(
+      relay,
+      "loc-a",
+      "Home",
+      [networkTool("unifi_get_incident_evidence", "read"), protectTool("protect_get_incident_evidence")],
+      [
+        {
+          server: NETWORK,
+          consoles: [
+            { console: "home", identity: HOME_IDENTITY, default_site: "default" },
+            { console: "lake", identity: "mac:02:00:00:00:00:0c", default_site: "default" },
+          ],
+        },
+        { server: PROTECT, consoles: null },
+      ],
+    );
+
+    const network = await relay.handleToolCall(
+      "unifi_location_timeline",
+      { ...request, products: ["network"], console: "*" },
+      FULL_AGENT_SCOPE,
+    );
+    const both = await relay.handleToolCall("unifi_location_timeline", { ...request, console: "home" }, FULL_AGENT_SCOPE);
+
+    expect(network.success).toBe(true);
+    expect(network.data.sources.map((source: any) => source.source_id)).toEqual(["network.events.home", "network.events.lake"]);
+    expect(relay.sendToolCall.mock.calls.map((call: any[]) => [call[1], call[2].console])).toEqual([
+      ["unifi_get_incident_evidence", "home"],
+      ["unifi_get_incident_evidence", "lake"],
+    ]);
+    // Asking for Protect too reaches the unnamed Protect server, which is refused with its fix.
+    expect(both).toMatchObject({ success: false, refused: "console_configuration" });
+    expect(both.error).toContain("UNIFI_PROTECT_CONSOLE_NAME");
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses what the targeting contract refuses, and location_id, sending nothing", async () => {
+    const { relay, ws } = await registered();
+
+    for (const [args, code] of [
+      [{}, "target_required"],
+      [{ console: "attic" }, "unknown_console"],
+      [{ console: [] }, "invalid_target"],
+      [{ location_id: "loc-l" }, "invalid_target"],
+      [{ console: "*", location_id: "loc-l" }, "invalid_target"],
+    ] as const) {
+      const result = await relay.handleToolCall("unifi_location_timeline", { ...request, ...args }, FULL_AGENT_SCOPE);
+      expect(result).toMatchObject({ success: false, refused: code });
+    }
+    const named = await relay.handleToolCall("unifi_location_timeline", { ...request, location_id: "loc-l" }, FULL_AGENT_SCOPE);
+    expect(named.error).toContain('console: one of barn, lake, or "*"');
+    expect(sentCalls(ws)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// MCP resources through the worker
+// ---------------------------------------------------------------------------
+
+function relayRegisterResourcesFixture(): Record<string, any> {
+  const fixturePath = fileURLToPath(
+    String(new URL("../../../../tests/fixtures/relay_register_with_resources.json", import.meta.url)),
+  );
+  return JSON.parse(readFileSync(fixturePath, "utf8")) as Record<string, any>;
+}
+
+describe("MCP resources through the worker", () => {
+  const ACCESS = "unifi-access-mcp";
+
+  /** The resources fixture: Protect serving lake and barn, Access serving lake, at one location */
+  async function registered(message = relayRegisterResourcesFixture()): Promise<{ relay: any; ws: FakeSocket }> {
+    const relay = createScopedRelay();
+    const ws = await registerLocation(relay, "loc-l", message);
+    relay.locationWebSockets.set("loc-l", ws);
+    return { relay, ws };
+  }
+
+  function reads(ws: FakeSocket): any[] {
+    return ws.sent.filter((message: any) => message.type === "resource_read");
+  }
+
+  /** Read through the real handler, answering the relay's resource_read as a relay would */
+  async function read(relay: any, ws: FakeSocket, uri: string, scope = FULL_AGENT_SCOPE, answer?: Record<string, unknown>) {
+    const before = reads(ws).length;
+    const reading = handleMcpRequest({ jsonrpc: "2.0", id: 7, method: "resources/read", params: { uri } }, relay, "lazy", scope);
+    const sent = reads(ws).slice(before);
+    for (const request of sent) {
+      await relay.webSocketMessage(
+        ws,
+        JSON.stringify({
+          type: "resource_result",
+          call_id: request.call_id,
+          ...(answer ?? { result: { contents: [{ uri: request.uri, mimeType: "application/json", text: "[]" }] } }),
+        }),
+      );
+    }
+    return { response: (await reading)!, sent };
+  }
+
+  it("lists each fixed resource once per console that serves it, under that console's URI", async () => {
+    const { relay } = await registered();
+
+    const listed = await handleMcpRequest({ jsonrpc: "2.0", id: 1, method: "resources/list" }, relay, "lazy");
+    const templates = await handleMcpRequest({ jsonrpc: "2.0", id: 2, method: "resources/templates/list" }, relay, "lazy");
+
+    expect((listed!.result as any).resources.map((r: any) => [r.uri, r.name])).toEqual([
+      ["protect://consoles/lake/events/stream", "Protect Event Stream (lake)"],
+      ["protect://consoles/barn/events/stream", "Protect Event Stream (barn)"],
+      ["access://consoles/lake/events/stream", "Access Event Stream (lake)"],
+    ]);
+    expect((listed!.result as any).resources[0]).toMatchObject({
+      mimeType: "application/json",
+      _meta: { "io.unifi.resourceKind": "event-buffer", "io.unifi.updateMode": "poll" },
+    });
+    expect((templates!.result as any).resourceTemplates.map((t: any) => t.uriTemplate)).toEqual([
+      "protect://consoles/{console}/cameras/{camera_id}/snapshot",
+      "protect://consoles/{console}/events/stream",
+      "access://consoles/{console}/events/stream",
+    ]);
+  });
+
+  it("reads from the console the URI names, sending each server the URI it serves", async () => {
+    const { relay, ws } = await registered();
+
+    const protect = await read(relay, ws, "protect://consoles/barn/events/stream");
+    const snapshot = await read(relay, ws, "protect://consoles/lake/cameras/cam-1/snapshot");
+    const access = await read(relay, ws, "access://consoles/lake/events/stream");
+
+    expect(protect.sent.map((m) => [m.server, m.uri])).toEqual([[PROTECT, "protect://consoles/barn/events/stream"]]);
+    expect(snapshot.sent.map((m) => [m.server, m.uri])).toEqual([[PROTECT, "protect://consoles/lake/cameras/cam-1/snapshot"]]);
+    // Access serves one console, so it is sent the resource's own URI.
+    expect(access.sent.map((m) => [m.server, m.uri])).toEqual([[ACCESS, "access://events/stream"]]);
+    // Each content names the URI the caller asked for.
+    expect(access.response.result).toEqual({
+      contents: [{ uri: "access://consoles/lake/events/stream", mimeType: "application/json", text: "[]" }],
+    });
+  });
+
+  it.each([
+    ["protect://events/stream", "target_required"],
+    ["protect://consoles/*/events/stream", "invalid_target"],
+    ["protect://consoles/attic/events/stream", "unknown_console"],
+    ["access://consoles/barn/events/stream", "unknown_console"],
+    ["protect://consoles/barn", "invalid_target"],
+    ["Protect://consoles/barn/events/stream", "invalid_target"],
+  ])("refuses %s (%s) before anything is sent", async (uri, code) => {
+    const { relay, ws } = await registered();
+
+    const { response, sent } = await read(relay, ws, uri);
+
+    expect(sent).toEqual([]);
+    expect(response.error).toEqual({ code: -32602, message: expect.stringContaining(`(refused: ${code})`) });
+  });
+
+  it("answers a resource no console serves as not found, sending nothing", async () => {
+    const { relay, ws } = await registered();
+
+    const { response, sent } = await read(relay, ws, "network://consoles/lake/events/stream");
+
+    expect(sent).toEqual([]);
+    expect((response.error as any).code).toBe(-32002);
+  });
+
+  it("lets a read-only token read, and hides a location outside the token's scope", async () => {
+    const { relay, ws } = await registered();
+    const elsewhere = { readOnly: false, locations: ["loc-other"], principal: "t" };
+
+    const readOnly = await read(relay, ws, "protect://consoles/lake/events/stream", { readOnly: true, locations: null, principal: "r" });
+    const hidden = await read(relay, ws, "protect://consoles/lake/events/stream", elsewhere);
+
+    expect(readOnly.response.result).toBeDefined();
+    expect(hidden.sent).toEqual([]);
+    expect((hidden.response.error as any).code).toBe(-32002);
+    expect(await relay.listResources(elsewhere)).toEqual([]);
+    expect(await relay.listResourceTemplates(elsewhere)).toEqual([]);
+  });
+
+  it("reports a read the relay could not complete", async () => {
+    const { relay, ws } = await registered();
+
+    const { response } = await read(relay, ws, "protect://consoles/lake/events/stream", FULL_AGENT_SCOPE, {
+      error: "MCP error: Unknown resource",
+    });
+
+    expect(response.error).toEqual({ code: -32000, message: "Failed to read the resource: MCP error: Unknown resource" });
+  });
+
+  describe("labelling the resource URIs a one-console server hands out", () => {
+    const handedOut = {
+      success: true,
+      data: { resource_uri: "access://events/stream", note: "Read access://events/stream", other: "access://doors" },
+    };
+
+    /** Call Access's tool as a caller would, the server answering `answer` */
+    async function callAccess(relay: any, args: Record<string, unknown>, answer: unknown) {
+      relay.sendToolCall = vi.fn(async () => structuredClone(answer));
+      relay.fanOutToolCall = (RelayObject.prototype as any).fanOutToolCall;
+      return relay.handleToolCall("access_list_doors", args, FULL_AGENT_SCOPE);
+    }
+
+    it("puts the console into a tool result's resource URIs when several consoles are in view", async () => {
+      const { relay } = await registered();
+
+      const result = await callAccess(relay, { console: "lake" }, handedOut);
+
+      // Exactly the URI the server registered gains the console; prose and other URIs do not.
+      expect(result.data).toEqual({
+        resource_uri: "access://consoles/lake/events/stream",
+        note: "Read access://events/stream",
+        other: "access://doors",
+      });
+      expect(result.target).toMatchObject({ console: "lake" });
+    });
+
+    it("labels each entry of a fan-out with its own console", async () => {
+      const { relay } = await registered();
+
+      const result = await callAccess(relay, { console: ["lake"] }, handedOut);
+
+      expect(result.results.map((entry: any) => [entry.console, entry.data.data.resource_uri])).toEqual([
+        ["lake", "access://consoles/lake/events/stream"],
+      ]);
+    });
+
+    it("labels a JSON resource's URIs, and leaves other text as the server sent it", async () => {
+      const { relay, ws } = await registered();
+      const text = JSON.stringify([{ id: "e1", next: "access://events/stream" }]);
+
+      const json = await read(relay, ws, "access://consoles/lake/events/stream", FULL_AGENT_SCOPE, {
+        result: { contents: [{ uri: "access://events/stream", mimeType: "application/json", text }] },
+      });
+      const plain = await read(relay, ws, "access://consoles/lake/events/stream", FULL_AGENT_SCOPE, {
+        result: { contents: [{ uri: "access://events/stream", mimeType: "text/plain", text: "access://events/stream" }] },
+      });
+
+      expect(JSON.parse((json.response.result as any).contents[0].text)).toEqual([
+        { id: "e1", next: "access://consoles/lake/events/stream" },
+      ]);
+      // A JSON string document is labelled too; non-JSON text never is.
+      expect((plain.response.result as any).contents[0].text).toBe("access://events/stream");
+    });
+
+    it("leaves a JSON resource's text byte for byte when nothing in it is a resource URI", async () => {
+      const { relay, ws } = await registered();
+      const text = '{ "events": [ ],  "spacing": "kept" }';
+
+      const { response } = await read(relay, ws, "access://consoles/lake/events/stream", FULL_AGENT_SCOPE, {
+        result: { contents: [{ uri: "access://events/stream", mimeType: "application/json", text }] },
+      });
+
+      expect((response.result as any).contents[0].text).toBe(text);
+    });
+  });
+
+  describe("with one console in view", () => {
+    function accessOnly(): Record<string, any> {
+      const message = relayRegisterResourcesFixture();
+      message.tools = message.tools.filter((tool: any) => tool.server_origin === ACCESS);
+      message.servers = message.servers.filter((server: any) => server.server === ACCESS);
+      return message;
+    }
+
+    it("lists and reads resources by their own URIs, and accepts a URI naming the console", async () => {
+      const { relay, ws } = await registered(accessOnly());
+
+      expect((await relay.listResources(FULL_AGENT_SCOPE)).map((r: any) => [r.uri, r.name])).toEqual([
+        ["access://events/stream", "Access Event Stream"],
+      ]);
+      expect(await relay.listResourceTemplates(FULL_AGENT_SCOPE)).toEqual([]);
+
+      const plain = await read(relay, ws, "access://events/stream");
+      const named = await read(relay, ws, "access://consoles/lake/events/stream");
+      const other = await read(relay, ws, "access://consoles/barn/events/stream");
+
+      expect(plain.sent.map((m) => m.uri)).toEqual(["access://events/stream"]);
+      expect(named.sent.map((m) => m.uri)).toEqual(["access://events/stream"]);
+      expect((named.response.result as any).contents[0].uri).toBe("access://consoles/lake/events/stream");
+      expect(other.sent).toEqual([]);
+      expect(other.response.error).toEqual({ code: -32602, message: expect.stringContaining("(refused: unknown_console)") });
+    });
+
+    it("hands out the server's own URIs unchanged, since they read back as written", async () => {
+      const { relay, ws } = await registered(accessOnly());
+
+      relay.sendToolCall = vi.fn(async () => ({ success: true, data: { resource_uri: "access://events/stream" } }));
+      const calling = relay.handleToolCall("access_list_doors", {}, FULL_AGENT_SCOPE);
+      const text = JSON.stringify({ next: "access://events/stream" });
+      const resource = await read(relay, ws, "access://events/stream", FULL_AGENT_SCOPE, {
+        result: { contents: [{ uri: "access://events/stream", mimeType: "application/json", text }] },
+      });
+
+      expect((await calling).data).toEqual({ resource_uri: "access://events/stream" });
+      expect((resource.response.result as any).contents[0].text).toBe(text);
+    });
+  });
+
+  it("serves the resources of a server that registered no tools", async () => {
+    const message = relayRegisterResourcesFixture();
+    message.tools = message.tools.filter((tool: any) => tool.server_origin !== ACCESS);
+    const { relay, ws } = await registered(message);
+
+    const listed = (await relay.listResources(FULL_AGENT_SCOPE)).map((r: any) => r.uri);
+    const { response, sent } = await read(relay, ws, "access://consoles/lake/events/stream");
+
+    expect(listed).toContain("access://consoles/lake/events/stream");
+    expect(sent.map((m) => [m.server, m.uri])).toEqual([[ACCESS, "access://events/stream"]]);
+    expect(response.result).toBeDefined();
+  });
+
+  it("serves no resources from a relay that did not announce them", async () => {
+    const message = relayRegisterResourcesFixture();
+    message.capabilities = message.capabilities.filter((capability: string) => capability !== "resources_v1");
+    const { relay, ws } = await registered(message);
+
+    expect(await relay.listResources(FULL_AGENT_SCOPE)).toEqual([]);
+    const { response, sent } = await read(relay, ws, "protect://consoles/lake/events/stream");
+    expect(sent).toEqual([]);
+    expect((response.error as any).code).toBe(-32002);
+  });
+
+  it("keeps registered resources across a rebuild from storage, dropping entries that name a console", async () => {
+    const message = relayRegisterResourcesFixture();
+    message.servers[1].resources.push(
+      { uri: "access://consoles/lake/events/stream", name: "named", template: false },
+      { uri: "access://events/stream", name: "repeat", template: false },
+      { uri: "not a uri", name: "bad", template: false },
+    );
+    const { relay } = await registered(message);
+
+    relay.rebuildInMemoryState();
+
+    const access = relay.serversOf("loc-l").find((server: RelayServer) => server.server === ACCESS);
+    expect(access.resources.map((r: any) => [r.uri, r.name])).toEqual([["access://events/stream", "Access Event Stream"]]);
   });
 });

@@ -11,7 +11,9 @@ template that serves it, and its image is never downloaded. No tool returns the 
 
 The server registers the template with :func:`register_plan_image_resource`
 only when ``innerspace_get_plan_asset`` is enabled, since both read the same
-image.
+image. With more than one console the URI names the console after the scheme
+(``innerspace://consoles/<console>/plans/{plan_id}/image``), and the read runs
+on that console only.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from mcp.types import Annotations
 from unifi_core.operation_gate import ControllerBusyError
 from unifi_innerspace_mcp.resources.uris import PLAN_IMAGE_TYPES, PLAN_IMAGE_URI_TEMPLATE
 from unifi_innerspace_mcp.runtime import floor_plan_manager, get_operation_gate, server, tool_failure
+from unifi_mcp_shared.console_resources import console_resource
 
 PLAN_IMAGE_RESOURCE_META = {
     "io.unifi.resourceKind": "plan-image",
@@ -110,7 +113,8 @@ def register_plan_image_resource() -> None:
         if not any(isinstance(f, _PlanImageUriFilter) for f in sdk_logger.filters):
             sdk_logger.addFilter(_PlanImageUriFilter())
     for content_type, (kind, uri_template) in PLAN_IMAGE_TYPES.items():
-        server.resource(
+        console_resource(
+            server,
             uri_template,
             name=f"InnerSpace Plan Image ({kind})",
             title=f"InnerSpace Floor Plan Image ({kind})",

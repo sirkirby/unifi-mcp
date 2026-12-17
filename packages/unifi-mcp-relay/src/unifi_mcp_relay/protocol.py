@@ -12,8 +12,11 @@ PROTOCOL_VERSION = 1
 # Capabilities this relay announces. ``console_targeting_v1``: each tool carries
 # its declared permission_action and risk, registration lists every local
 # server with the consoles it serves, and a tool_call may name the server.
+# ``resources_v1``: each registered server lists the MCP resources it serves,
+# by their own URI, and the worker may send resource_read to one server.
 CONSOLE_TARGETING_CAPABILITY = "console_targeting_v1"
-RELAY_CAPABILITIES = ("fan_out_v1", CONSOLE_TARGETING_CAPABILITY)
+RESOURCES_CAPABILITY = "resources_v1"
+RELAY_CAPABILITIES = ("fan_out_v1", CONSOLE_TARGETING_CAPABILITY, RESOURCES_CAPABILITY)
 
 
 @dataclass
@@ -36,6 +39,39 @@ class ToolInfo:
 
 
 @dataclass(frozen=True)
+class ResourceInfo:
+    """One MCP resource a local server serves, by the resource's own URI.
+
+    ``uri`` never names a console: a server with several consoles serves it
+    under each one's ``consoles/<handle>/`` URI, and the worker names the
+    console itself (Core's rule, :mod:`unifi_core.targeting.resources`).
+    ``template`` is true when ``uri`` is an RFC 6570 template.
+    """
+
+    uri: str
+    name: str
+    template: bool = False
+    title: str | None = None
+    description: str | None = None
+    mime_type: str | None = None
+    annotations: dict | None = None
+    meta: dict | None = None
+
+    def to_wire(self) -> dict:
+        data: dict = {"uri": self.uri, "name": self.name, "template": self.template}
+        for key, value in (
+            ("title", self.title),
+            ("description", self.description),
+            ("mimeType", self.mime_type),
+            ("annotations", self.annotations),
+            ("_meta", self.meta),
+        ):
+            if value is not None:
+                data[key] = value
+        return data
+
+
+@dataclass(frozen=True)
 class ServerConsoles:
     """One local server and the consoles it serves, as registered with the worker.
 
@@ -46,13 +82,15 @@ class ServerConsoles:
     it and routes nothing to them. ``legacy_console`` marks a server whose
     tools take ``console`` but whose index lists none (one older than console
     publishing): the worker routes it as before while it is the only console in
-    view, and asks for the server to be upgraded otherwise.
+    view, and asks for the server to be upgraded otherwise. ``resources`` are
+    the MCP resources it serves, sent only when there are any.
     """
 
     server: str
     consoles: tuple[dict, ...] | None = None
     error: str | None = None
     legacy_console: bool = False
+    resources: tuple[ResourceInfo, ...] = ()
 
     def to_wire(self) -> dict:
         data: dict = {"server": self.server, "consoles": None if self.consoles is None else list(self.consoles)}
@@ -60,6 +98,8 @@ class ServerConsoles:
             data["error"] = self.error
         if self.legacy_console:
             data["legacy_console"] = True
+        if self.resources:
+            data["resources"] = [resource.to_wire() for resource in self.resources]
         return data
 
 
@@ -125,6 +165,23 @@ class CatalogUpdateMessage:
 
 
 @dataclass
+class ResourceResultMessage:
+    """Response to a resource_read: the server's resources/read result, or why it failed."""
+
+    call_id: str
+    result: dict | None = None
+    error: str | None = None
+
+    def to_json(self) -> str:
+        data: dict = {"type": "resource_result", "call_id": self.call_id}
+        if self.error is not None:
+            data["error"] = self.error
+        else:
+            data["result"] = self.result
+        return json.dumps(data)
+
+
+@dataclass
 class HeartbeatAckMessage:
     """Pong response to worker heartbeat."""
 
@@ -159,6 +216,16 @@ class ToolCallMessage:
 
 
 @dataclass
+class ResourceReadMessage:
+    """A resource read the worker routed to one local server, with the URI that server serves."""
+
+    call_id: str
+    uri: str
+    server: str
+    timeout_ms: int = 30000
+
+
+@dataclass
 class HeartbeatMessage:
     """Ping from worker."""
 
@@ -175,7 +242,7 @@ class ErrorMessage:
 
 def parse_message(
     raw: str,
-) -> RegisteredMessage | ToolCallMessage | HeartbeatMessage | ErrorMessage | None:
+) -> RegisteredMessage | ToolCallMessage | ResourceReadMessage | HeartbeatMessage | ErrorMessage | None:
     """Parse an inbound WebSocket message from the worker."""
     try:
         data = json.loads(raw)
@@ -194,6 +261,14 @@ def parse_message(
                 arguments=data.get("arguments", {}),
                 timeout_ms=data.get("timeout_ms", 30000),
                 server=data.get("server"),
+            )
+        elif msg_type == "resource_read":
+            uri, server = data["uri"], data["server"]
+            if not isinstance(uri, str) or not isinstance(server, str):
+                logger.warning("[protocol] Malformed 'resource_read' message: uri and server must be text")
+                return None
+            return ResourceReadMessage(
+                call_id=data["call_id"], uri=uri, server=server, timeout_ms=data.get("timeout_ms", 30000)
             )
         elif msg_type == "heartbeat":
             return HeartbeatMessage()
