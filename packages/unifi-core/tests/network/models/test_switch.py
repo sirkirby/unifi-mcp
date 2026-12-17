@@ -200,6 +200,14 @@ class TestLinkFields:
         with pytest.raises(ValueError, match="autoneg=false"):
             build_create_payload(name="P", forward="all", **link)
 
+    def test_create_accepts_the_controllers_own_unpinned_default(self) -> None:
+        link = {"autoneg": True, "full_duplex": True}
+        assert build_create_payload(name="P", forward="all", **link).items() >= link.items()
+
+    def test_create_rejects_half_duplex_without_a_pin(self) -> None:
+        with pytest.raises(ValueError, match="full_duplex=false"):
+            build_create_payload(name="P", forward="all", autoneg=True, full_duplex=False)
+
     def test_update_filter_preserves_link_fields(self) -> None:
         assert to_controller_update(self.PINNED) == self.PINNED
 

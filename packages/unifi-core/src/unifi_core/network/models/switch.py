@@ -28,6 +28,7 @@ from pydantic import Field, ValidationError
 from unifi_core.core_model import CoreModel
 
 MAX_STORM_CONTROL_RATE_PPS = 14_880_000
+LINK_FIELDS = frozenset({"autoneg", "speed", "full_duplex"})
 LINK_SPEEDS_MBPS = frozenset({10, 100, 1000, 2500, 5000, 10000, 20000, 25000, 40000, 50000, 100000})
 
 # ---------------------------------------------------------------------------
@@ -193,6 +194,22 @@ def _get(obj: Any, key: str, default: Any = None) -> Any:
     return getattr(obj, key, default)
 
 
+def check_link_pin(profile: Dict[str, Any], sent: Dict[str, Any]) -> None:
+    """Refuse a write that leaves ``profile`` with a half-set link pin.
+
+    ``profile`` is the whole profile as it would be stored and ``sent`` the
+    fields this write changes. A write that changes no link field passes: what
+    the controller already holds is not this write's to refuse.
+    """
+    if not LINK_FIELDS & set(sent):
+        return
+    pinned = profile.get("autoneg") is False
+    if (pinned and not profile.get("speed")) or (not pinned and sent.get("speed") is not None):
+        raise ValueError("Pinning the link takes autoneg=false together with speed (and optionally full_duplex).")
+    if sent.get("full_duplex") is False and not pinned:
+        raise ValueError("full_duplex=false only applies to a pinned link; send autoneg=false and speed with it.")
+
+
 def _validate_write_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
     """Strictly validate mutable port-profile fields before a controller write."""
     try:
@@ -328,8 +345,6 @@ def build_create_payload(
         payload["stormctrl_ucast_enabled"] = stormctrl_ucast_enabled
     if stormctrl_ucast_rate is not None:
         payload["stormctrl_ucast_rate"] = stormctrl_ucast_rate
-    if (autoneg is False) != (speed is not None) or (full_duplex is not None and autoneg is not False):
-        raise ValueError("Pinning the link takes autoneg=false together with speed (and optionally full_duplex).")
     if autoneg is not None:
         payload["autoneg"] = autoneg
     if speed is not None:
@@ -340,6 +355,7 @@ def build_create_payload(
         payload["flow_control_enabled"] = flow_control_enabled
     if lldpmed_enabled is not None:
         payload["lldpmed_enabled"] = lldpmed_enabled
+    check_link_pin(payload, payload)
     return _validate_write_fields(payload)
 
 
