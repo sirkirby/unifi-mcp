@@ -509,8 +509,8 @@ def _port_block(
         )
     if unplaced:
         warning += (
-            f" The site has no record of where {' and '.join(unplaced)} is attached (off-site, or behind NAT): if "
-            f"that is behind {retrained}, it drops off too."
+            f" The site has no record of where {' or '.join(unplaced)} connects (off-site, or behind NAT); anything of "
+            f"theirs behind {retrained} drops off too."
         )
     path_known = path is not UNKNOWN and not unplaced
     return block(
@@ -572,7 +572,7 @@ def _link_only_uplinks(
     A port qualifies when what it runs (:func:`effective_port`, before and
     after) differs only in :data:`LINK_PORT_KEYS` and its name, no other entry
     reconfigures it, it is not this switch's own uplink, and every device
-    arriving on it has nothing behind it and is off the known path this server
+    arriving on it has no online device behind it and is off the known path this server
     and the controller depend on. Such a change re-trains one link to a leaf
     device; the switch stays reachable to undo it.
     """
@@ -597,11 +597,13 @@ def _link_only_uplinks(
         if not changed or changed - LINK_PORT_KEYS:
             continue
         behind = [c for c in topology.children(switch_mac) if topology.uplink(c).get("uplink_remote_port") == port]
-        if not behind or any(topology.children(c.get("mac")) or _mac(c.get("mac")) in path_macs for c in behind):
+        # A device that is offline keeps naming its last parent; it has no link to lose.
+        beyond = [d for d in topology.descendants(c.get("mac") for c in behind) if d.get("state") != 0]
+        if not behind or beyond or any(_mac(c.get("mac")) in path_macs for c in behind):
             continue
         allowed[port] = (
             f"port {port} changes only its link ({', '.join(sorted(changed))}), and {', '.join(_names(behind))} "
-            "on it has no devices behind it"
+            "on it has no other online network device behind it"
         )
     return allowed
 

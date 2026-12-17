@@ -310,6 +310,31 @@ def test_a_speed_pin_on_a_port_whose_device_has_devices_behind_it_is_refused():
         )
 
 
+@pytest.mark.parametrize(("state", "refused"), [(0, False), (1, True), (None, True)])
+def test_only_an_offline_device_behind_the_leaf_is_not_counted(state, refused):
+    # An unplugged spare keeps naming the AP it last meshed with; it has no link to lose.
+    spare = {"mac": "aa:bb:cc:00:00:08", "name": "Spare", "uplink": {"uplink_mac": LEAF, "type": "wireless"}}
+    topology = _leaf_topology(devices=[*DEVICES, LEAF_AP, {**spare, "state": state}])
+    if refused:
+        with pytest.raises(ReachabilityRefusal, match="uplink of Porch AP"):
+            assess_port_overrides(topology, _device(SW), _pin(EXPANDED))
+    else:
+        assert assess_port_overrides(topology, _device(SW), _pin(EXPANDED))["affected_ports"] == [4]
+
+
+def test_an_online_device_past_an_offline_one_still_counts():
+    # The controller can list the middle device as offline while the one past it still reports in.
+    spare, beyond = "aa:bb:cc:00:00:08", "aa:bb:cc:00:00:09"
+    devices = [
+        *DEVICES,
+        LEAF_AP,
+        {"mac": spare, "name": "Spare", "state": 0, "uplink": {"uplink_mac": LEAF}},
+        {"mac": beyond, "name": "Shed AP", "state": 1, "uplink": {"uplink_mac": spare}},
+    ]
+    with pytest.raises(ReachabilityRefusal, match="uplink of Porch AP"):
+        assess_port_overrides(_leaf_topology(devices=devices), _device(SW), _pin(EXPANDED))
+
+
 def test_a_speed_pin_on_the_switchs_own_uplink_is_refused():
     current = {"port_idx": 1, "name": "to gateway", "portconf_id": "pp-ap"}
     entry = {**EXPANDED, "port_idx": 1, "name": "to gateway"}
