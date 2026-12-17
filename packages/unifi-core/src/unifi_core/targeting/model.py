@@ -128,8 +128,8 @@ def normalize_console_host(value: object) -> str:
 
 
 def url_host(host: str) -> str:
-    """*host* as it appears in a URL: an IPv6 literal in brackets."""
-    return f"[{host}]" if ":" in host else host
+    """*host* as it appears in a URL: an IPv6 literal in brackets (already bracketed stays as is)."""
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
 
 
 class ConsoleConfigurationError(ValueError):

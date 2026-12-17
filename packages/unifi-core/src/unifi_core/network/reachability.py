@@ -474,12 +474,20 @@ def _port_block(
 
 
 def _override_touches(entry: Dict[str, Any], previous: Optional[Dict[str, Any]]) -> Set[int]:
-    """Ports an override entry reconfigures: its own (unless only cosmetic keys change), LAG members, mirror target."""
+    """Ports an override entry reconfigures: its own, LAG members and mirror target.
+
+    An entry that matches ``previous`` apart from cosmetic keys reconfigures nothing, so it touches no port: a client
+    that writes back the whole list must not be refused for a LAG uplink or a mirror it left as it was.
+    """
     ports: Set[int] = set()
     port = entry.get("port_idx")
     before = previous or {}
     changed = {k for k in set(entry) | set(before) if entry.get(k) != before.get(k)} - {"port_idx"}
-    if isinstance(port, int) and (previous is None or changed - _COSMETIC_PORT_KEYS):
+    if previous is not None and not changed - _COSMETIC_PORT_KEYS:
+        # An entry sent back unchanged (a client that writes the whole list) or only renamed reconfigures nothing:
+        # not its own port, and not the LAG members or mirror target it names.
+        return ports
+    if isinstance(port, int):
         ports.add(port)
     for member in entry.get("aggregate_members") or []:
         if isinstance(member, int):
