@@ -250,7 +250,11 @@ class CameraManager:
                 f"Reading a historical snapshot from camera {camera_id} requires the media-read "
                 "(READ_MEDIA) permission on that camera; the Protect account lacks it."
             ) from None
-        if snapshot is None:
+        except Exception as exc:
+            raise UniFiOperationError(
+                f"Historical snapshot for camera {camera_id} failed ({type(exc).__name__})."
+            ) from None
+        if not snapshot:
             raise RuntimeError(
                 f"Failed to get historical snapshot from camera {camera_id} at {dt.isoformat()}: "
                 "the NVR returned no image. There may be no recording at that time, or the "
@@ -284,11 +288,13 @@ class CameraManager:
             raise UniFiOperationError(
                 f"Public API snapshot for camera {camera_id} returned no image. The camera does not "
                 "report full-HD snapshot support; use high_quality=false, or omit high_quality for "
-                "the default live snapshot."
+                "the default live snapshot. The camera may also be offline, or the API key may be "
+                f"rejected. {remediation}"
             )
         raise UniFiOperationError(
-            f"Public API snapshot for camera {camera_id} returned no image. The most likely cause is "
-            f"a rejected or invalid API key (the public API answers those with no image). {remediation}"
+            f"Public API snapshot for camera {camera_id} returned no image. The API key may be "
+            "rejected or invalid, or the camera may be offline or unable to serve a snapshot right now "
+            f"(all of these come back with no image). {remediation}"
         )
 
     async def get_camera_streams(self, camera_id: str) -> Dict[str, Any]:

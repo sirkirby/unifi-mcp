@@ -13,10 +13,22 @@ from unifi_core.protect.models._validators import parse_snapshot_timestamp
 def test_parses_iso_8601_and_reads_naive_as_utc(value):
     parsed = parse_snapshot_timestamp(value, include_image=True)
     assert parsed == datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)
-    assert parsed.tzinfo is not None
+    assert parsed.tzinfo is timezone.utc
 
 
-@pytest.mark.parametrize("value", ["yesterday", "", "2026-13-45T99:00:00Z", "1700000000", None, 1700000000])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "yesterday",
+        "",
+        "2026-13-45T99:00:00Z",
+        "1700000000",
+        "0001-01-01T00:00:00+05:00",
+        "9999-12-31T23:59:59-05:00",
+        None,
+        1700000000,
+    ],
+)
 def test_refuses_unparseable_without_quoting_it(value):
     with pytest.raises(ValueError, match="invalid timestamp: expected ISO 8601") as excinfo:
         parse_snapshot_timestamp(value, include_image=True)
