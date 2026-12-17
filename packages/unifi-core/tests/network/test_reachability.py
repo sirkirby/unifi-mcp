@@ -298,6 +298,18 @@ def test_a_leaf_uplink_may_move_to_a_profile_that_differs_only_in_its_link(chang
             assess_port_overrides(topology, _device(SW), plan)
 
 
+@pytest.mark.parametrize(("policies", "allowed"), [([], True), ([{"qos_marking": {"queue": 5}}], False)])
+def test_leaving_out_a_qos_profile_is_a_change_only_when_it_sets_something(policies, allowed):
+    qos = {"qos_profile_mode": "custom", "qos_policies": policies}
+    topology = _leaf_topology(port_profiles=[{**TRUNK, "qos_profile": qos}])
+
+    if allowed:
+        assert assess_port_overrides(topology, _device(SW), _pin(EXPANDED))["affected_devices"] == ["Porch AP"]
+    else:
+        with pytest.raises(ReachabilityRefusal, match="uplink of Porch AP"):
+            assess_port_overrides(topology, _device(SW), _pin(EXPANDED))
+
+
 def test_the_leaf_devices_wireless_clients_count_as_affected():
     clients = [*CLIENTS, {"ip": "10.20.0.8", "ap_mac": LEAF, "network_id": "iot"}]
     result = assess_port_overrides(_leaf_topology(clients=clients), _device(SW), _pin(EXPANDED))

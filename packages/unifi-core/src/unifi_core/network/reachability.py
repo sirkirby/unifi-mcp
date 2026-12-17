@@ -239,6 +239,18 @@ def profile_settings(profile: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in profile.items() if k not in _PROFILE_RECORD_KEYS and not k.startswith("attr_")}
 
 
+def _without_empty_qos(settings: Dict[str, Any]) -> Dict[str, Any]:
+    """``settings`` less a ``qos_profile`` that sets nothing.
+
+    The controller keeps such an empty one on every profile, but rejects it in
+    the override of a switch without QoS support (``api.err.NotSupportQosConfig``).
+    """
+    qos = settings.get("qos_profile")
+    if isinstance(qos, dict) and not qos.get("qos_policies") and qos.get("qos_profile_mode") in (None, "", "custom"):
+        return {k: v for k, v in settings.items() if k != "qos_profile"}
+    return settings
+
+
 def effective_port(topology: Topology, entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """What a port override makes the port run: its profile's settings, then the override's own keys.
 
@@ -247,9 +259,9 @@ def effective_port(topology: Topology, entry: Dict[str, Any]) -> Optional[Dict[s
     own = {k: v for k, v in entry.items() if k not in ("port_idx", "portconf_id")}
     profile_id = entry.get("portconf_id")
     if not profile_id:
-        return own
+        return _without_empty_qos(own)
     profile = topology.port_profile(profile_id)
-    return None if profile is None else {**profile_settings(profile), **own}
+    return None if profile is None else _without_empty_qos({**profile_settings(profile), **own})
 
 
 def block(

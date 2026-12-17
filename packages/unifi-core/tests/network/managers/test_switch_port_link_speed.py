@@ -154,6 +154,29 @@ async def test_expansion_sets_the_manual_preference_and_leaves_unsent_ports_alon
     assert plan["merged"][1]["setting_preference"] == "manual"
 
 
+REAL_QOS = {"qos_profile_mode": "custom", "qos_policies": [{"qos_marking": {"queue": 5}}]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("qos", "written_out"),
+    [
+        ({"qos_profile_mode": "custom", "qos_policies": []}, False),
+        ({"qos_profile_mode": "dante_audio", "qos_policies": []}, True),
+        (REAL_QOS, True),
+    ],
+    ids=["nothing-set", "preset", "policies"],
+)
+async def test_only_a_qos_profile_that_sets_something_is_written_out(qos: dict, written_out: bool):
+    """A switch without QoS support rejects even an empty ``qos_profile`` in an override (NotSupportQosConfig)."""
+    manager, _, _, _ = _controller(profile={**TRUNK, "qos_profile": qos})
+
+    plan = await manager.plan_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "trunk", **PIN}])
+
+    assert plan["profile_expanded_ports"] == {2: "Trunk"}
+    assert plan["merged"][1].get("qos_profile") == (qos if written_out else None)
+
+
 # --- read-back --------------------------------------------------------------------
 
 
