@@ -67,6 +67,8 @@ class FakeController:
             self.record = {"_id": "created", **self.store(req.data)}
             return [self.record]
         if req.path.startswith("/rest/user/"):
+            if req.method == "put" and req.data.get("local_dns_record_enabled") and not req.data.get("use_fixedip"):
+                raise _controller_error("api.err.LocalDnsRecordRequiresFixedIp")
             if self.record is None or req.path != f"/rest/user/{self.record['_id']}":
                 if req.method == "put":
                     raise _controller_error("api.err.IdInvalid")
@@ -100,16 +102,48 @@ class FakeController:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("hostname", "named"), [("server", {"name": "server"}), (None, {})])
-async def test_a_fixed_ip_creates_the_missing_record_then_reserves(hostname, named):
+@pytest.mark.parametrize("hostname", ["server", None])
+async def test_a_fixed_ip_creates_the_missing_record_then_reserves(hostname):
+    """The hostname is not saved as the name: that would keep an old hostname as an alias."""
     controller = FakeController(hostname=hostname)
 
     assert await controller.manager().set_client_ip_settings(MAC.upper(), use_fixedip=True, fixed_ip="10.0.0.50")
 
     assert controller.writes == [
-        ("post", "/rest/user", {"mac": MAC, "noted": True, **named}),
+        ("post", "/rest/user", {"mac": MAC, "noted": True}),
         ("put", "/rest/user/created", {"use_fixedip": True, "fixed_ip": "10.0.0.50", "network_id": "lan"}),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "dns",
+    [
+        {"local_dns_record_enabled": True, "local_dns_record": "server.example"},
+        {"local_dns_record": "server.example"},
+        {"use_fixedip": True, "local_dns_record": "server.example"},
+        {"use_fixedip": True},
+    ],
+    ids=["enabled", "name-only", "flag-without-address", "flag-alone"],
+)
+async def test_a_dns_record_without_a_fixed_ip_is_refused_before_any_write(dns):
+    """The controller refuses a local DNS record without a fixed IP, which a client with no record cannot have."""
+    controller = FakeController()
+
+    with pytest.raises(ValueError, match="fixed IP"):
+        await controller.manager().set_client_ip_settings(MAC, **dns)
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_a_dns_record_with_a_fixed_ip_creates_the_missing_record():
+    controller = FakeController()
+
+    assert await controller.manager().set_client_ip_settings(
+        MAC, fixed_ip="10.0.0.50", local_dns_record_enabled=True, local_dns_record="server.example"
+    )
+    assert controller.writes[0] == ("post", "/rest/user", {"mac": MAC, "noted": True})
+    assert controller.record["local_dns_record"] == "server.example"
 
 
 @pytest.mark.asyncio

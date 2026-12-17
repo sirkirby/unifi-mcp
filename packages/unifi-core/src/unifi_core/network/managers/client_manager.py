@@ -991,8 +991,10 @@ class ClientManager:
             True if the update was successful, False otherwise.
 
         Raises:
-            ValueError: The fixed IP has no single network, or the release
-                would leave a local DNS record without a fixed IP.
+            ValueError: The fixed IP has no single network, the release
+                would leave a local DNS record without a fixed IP, or a client
+                with no user record would get a fixed IP flag or a local DNS
+                record without a fixed IP address.
             UniFiOperationError: A created record does not hold the settings.
         """
         client_mac = normalize_mac(client_mac) or client_mac
@@ -1031,8 +1033,18 @@ class ClientManager:
             if await self.lacks_user_record(client_mac):
                 # Nothing is saved yet, so a setting being turned off needs no record.
                 enabling = {key: value for key, value in payload.items() if value}
+                if (enabling.get("local_dns_record_enabled") or enabling.get("use_fixedip")) and not enabling.get(
+                    "fixed_ip"
+                ):
+                    # Such a client has no fixed IP to keep, and the controller refuses a local
+                    # DNS record without one (api.err.LocalDnsRecordRequiresFixedIp).
+                    raise ValueError(
+                        "This client has no saved record, so it has no fixed IP yet. Give the fixed IP address in "
+                        "the same change; the controller also refuses a local DNS record without one."
+                    )
                 if enabling:
-                    await self._create_user_record(client_mac, client_raw.get("name") or client_raw.get("hostname"))
+                    # No name: the hostname saved as one would stay after the device changes it.
+                    await self._create_user_record(client_mac, None)
                     record = await self._confirm_user_record(client_mac, {})
                     path = f"/rest/user/{object_id(record['_id'], 'client')}"
                     try:
