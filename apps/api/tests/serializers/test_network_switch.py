@@ -31,6 +31,11 @@ def test_port_profile_list_serializer_shape() -> None:
         "stormctrl_mcast_rate": 1000,
         "stormctrl_ucast_enabled": True,
         "stormctrl_ucast_rate": 1500,
+        "autoneg": False,
+        "speed": 1000,
+        "full_duplex": True,
+        "flow_control_enabled": True,
+        "lldpmed_enabled": False,
     }
     out = PortProfile.from_manager_output(sample).to_dict()
     assert out["id"] == "pp1"
@@ -43,7 +48,15 @@ def test_port_profile_list_serializer_shape() -> None:
     assert out["stormctrl_mcast_rate"] == 1000
     assert out["stormctrl_ucast_enabled"] is True
     assert out["stormctrl_ucast_rate"] == 1500
+    assert (out["autoneg"], out["speed"], out["full_duplex"]) == (False, 1000, True)
+    assert (out["flow_control_enabled"], out["lldpmed_enabled"]) == (True, False)
     assert PortProfile.render_hint("list")["kind"] == "list"
+
+
+def test_port_profile_with_an_empty_stored_speed_serializes_it_as_null() -> None:
+    from unifi_api.graphql.types.network.switch import PortProfile
+
+    assert PortProfile.from_manager_output({"_id": "pp1", "name": "Trunk", "speed": ""}).speed is None
 
 
 def test_port_profile_detail_serializer_shape() -> None:

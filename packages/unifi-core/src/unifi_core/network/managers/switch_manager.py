@@ -19,11 +19,12 @@ from typing import Any, Dict, List, Optional
 from aiounifi.errors import RequestError
 from aiounifi.models.api import ApiRequest
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import canonical_mac, normalize_mac
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
+from unifi_core.network.models.switch import LINK_FIELDS, check_link_pin
 from unifi_core.network.reachability import assess_port_overrides, assess_port_profile, read_topology
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
@@ -427,8 +428,16 @@ class SwitchManager:
         Raises:
             UniFiValidationError: A port using the profile is an uplink, or
                 carries this server or the controller, and the change is more
-                than a rename.
+                than a rename; or the change would leave the profile with a
+                half-set link pin.
         """
+        if LINK_FIELDS & set(update_data or {}):
+            stored = await self.get_port_profile_by_id(profile_id)
+            changes = {k: v for k, v in update_data.items() if stored.get(k) != v}
+            try:
+                check_link_pin({**stored, **changes}, changes)
+            except ValueError as e:
+                raise UniFiValidationError(str(e)) from None
         return assess_port_profile(await read_topology(self._connection), profile_id, update_data)
 
     async def set_port_overrides(
