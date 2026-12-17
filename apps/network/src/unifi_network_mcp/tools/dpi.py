@@ -30,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_dpi_applications",
+    permission_action="read",
     auth="api_key_only",
     description="List DPI applications available for use in firewall rules and OON policies. "
     "Returns application names and their compound IDs. Supports name-based search. "
@@ -95,6 +96,7 @@ async def list_dpi_applications(
 
 @server.tool(
     name="unifi_list_dpi_categories",
+    permission_action="read",
     auth="api_key_only",
     description="List DPI application categories (e.g., 'Instant messengers', 'Peer-to-peer networks', "
     "'Media streaming services'). Categories group applications for DPI classification. "

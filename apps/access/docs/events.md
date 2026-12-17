@@ -91,6 +91,8 @@ MCP push notifications are not yet available from background websocket callbacks
 3. When the summary shows new events, read `access://events/stream` for full details
 4. Or use `access_recent_events` tool with filters for targeted queries
 
+With [more than one console](configuration.md#more-than-one-console), each console has its own websocket listener and buffer, `access_recent_events` takes `console` like any read, and each resource URI names its console after the scheme: `access://consoles/<console>/events/stream`. A resource is read from one console; `access_subscribe_events` returns the URIs of the console it ran on.
+
 ## Configuration
 
 | Variable | Default | Description |

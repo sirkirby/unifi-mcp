@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_oon_policies",
+    permission_action="read",
     auth="either",
     description="List OON (Object-Oriented Network) policies. "
     "These policies control internet access schedules (bedtime blackouts), "
@@ -60,6 +61,7 @@ async def list_oon_policies() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_oon_policy_details",
+    permission_action="read",
     auth="either",
     description="Get detailed configuration for a specific OON policy by ID. "
     "Returns the full policy object including secure, qos, route sections and targets.",

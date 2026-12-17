@@ -15,6 +15,7 @@ from unifi_core.incident_collection import (
     IncidentCollectionRequest,
     combine_incident_evidence,
     describe_validation_error,
+    evidence_from_console,
     read_source_pages,
 )
 from unifi_core.incident_evidence import (
@@ -462,6 +463,59 @@ async def test_combine_rejects_conflicting_sets() -> None:
 async def test_combining_one_set_with_itself_changes_nothing() -> None:
     network, _, _ = await _documents()
     assert combine_incident_evidence([network, network]) == network
+
+
+def _without_console_label(evidence) -> dict:
+    """The set as JSON with the console label taken back out: what a source itself reported."""
+    payload = evidence_to_json(evidence)
+    for source in payload["sources"]:
+        source["source_id"] = source["source_id"].rsplit(".", 1)[0]
+        source["scope"]["controller_id"] = None
+    for record in payload["records"]:
+        labelled = record["source_id"]
+        record["source_id"] = labelled.rsplit(".", 1)[0]
+        record["provenance"]["scope"]["controller_id"] = None
+        record["evidence_id"] = record["source_id"] + record["evidence_id"][len(labelled) :]
+        if record["conflict_group"] is not None:
+            record["conflict_group"] = record["source_id"] + record["conflict_group"][len(labelled) :]
+    return payload
+
+
+@pytest.mark.asyncio
+async def test_sets_from_two_consoles_combine_once_each_names_its_console() -> None:
+    network, _, _ = await _documents()
+    other = await collect_network_incident_evidence(NetworkLog(3), NetworkIncidentRequest(**WINDOW), now=_fixed_now)
+    with pytest.raises(ValueError, match="disagree"):
+        combine_incident_evidence([network, other])
+    home, lake = evidence_from_console(network, "home"), evidence_from_console(other, "lake")
+    combined = combine_incident_evidence([lake, home])
+    assert_contract_valid(combined)
+    assert [(s.source_id, s.scope.controller_id) for s in combined.sources] == [
+        ("network.events.home", "home"),
+        ("network.events.lake", "lake"),
+    ]
+    assert len(combined.records) == len(network.records) + len(other.records)
+    assert all(r.provenance.scope.controller_id == r.source_id.rsplit(".", 1)[1] for r in combined.records)
+    assert combined == combine_incident_evidence([home, lake])
+
+
+@pytest.mark.asyncio
+async def test_a_console_label_adds_the_console_and_changes_nothing_a_source_reported() -> None:
+    for evidence in await _documents():
+        labelled = evidence_from_console(evidence, "home")
+        assert_contract_valid(labelled)
+        assert all(s.source_id.endswith(".home") and s.scope.controller_id == "home" for s in labelled.sources)
+        assert _without_console_label(labelled) == evidence_to_json(evidence)
+
+
+@pytest.mark.asyncio
+async def test_a_console_label_is_a_handle_and_never_replaces_one() -> None:
+    network, _, _ = await _documents()
+    for name in ("Home", "home ", "all", "*", "", "lake.house"):
+        with pytest.raises(ValueError, match="console handle"):
+            evidence_from_console(network, name)
+    with pytest.raises(ValueError, match="already names its controller"):
+        evidence_from_console(evidence_from_console(network, "home"), "lake")
 
 
 @pytest.mark.parametrize("path", sorted((SCHEMA_PATH.parent / "cases").glob("*.json")), ids=lambda p: p.stem)

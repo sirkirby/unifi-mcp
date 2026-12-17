@@ -6,7 +6,10 @@ rejected the login at start-up. Wrapping the tool decorator gives each tool
 call one chance to connect first, in one place instead of in every manager
 method. The connection manager rate-limits those attempts and holds them back
 during its auth cool-down, so a controller that stays down fails tool calls
-quickly with a clear error.
+quickly with a clear error. With more than one console the connection manager
+is the one of the console the call names, so each console keeps its own
+attempts, cool-down and connect hooks, and one console being down never holds
+back another.
 
 Inside a held write the tool body is also bounded by what is left of the
 write's hold budget. uiprotect owns its HTTP session and retries requests on

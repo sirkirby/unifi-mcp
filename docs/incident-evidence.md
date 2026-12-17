@@ -270,6 +270,26 @@ smallest limit. `exhausted` is the union of every set's exhausted kinds, so
 combining never hides exhaustion, even when the summed usage stays below the
 summed limit.
 
+### Labelling evidence with its console
+
+A product names its sources the same way on every console (`network.events`,
+`protect.events.camera.01`), so sets read from two consoles for one window
+describe one source ID differently and cannot be combined as they are.
+`evidence_from_console(document, console)` labels a set with the console it
+was read from: every source and record gets `console`, a console handle, as
+its scope's `controller_id`, and every source ID gains a final `.<console>`
+segment (`network.events.home`). Evidence IDs and conflict groups follow from
+the new source ID by the usual identity rules; their digests cover no scope,
+so nothing else changes. Labelled sets from different consoles combine.
+
+The label is the consumer's statement of where it sent the request, and it is
+the only change: a set whose scope already names a controller, a name that is
+not a console handle, and a source ID that would grow past the contract's
+length are refused. A consumer never otherwise rewrites what a source
+reported, and never combines evidence from different consoles without this
+label. The worker's TypeScript copy matches Core's output for the shared
+`console/` fixtures byte for byte, as its combination does for `combine/`.
+
 ### Client view
 
 A full document carries every record with its raw attributes and repeated
@@ -662,7 +682,14 @@ Access). The worker counts selected locations × requested products, with Protec
 once per camera ID, and refuses a call over the limit before any read, naming
 the counts; select one `location_id`, or fewer products or cameras. A failed
 location still contributes its sources, so the limit keeps the view of every
-allowed call within budget.
+allowed call within budget. When the agent token reaches more than one
+console, the timeline never collects implicitly: the caller names consoles in
+`console` (one, a list, or `"*"`), `location_id` is refused, and the limit counts
+consoles × products. Each console's evidence for a product is read from the
+server that serves that console for it, and is
+[labelled with its console](#labelling-evidence-with-its-console) before it is
+combined; a product a console does not serve is an `unsupported` source. See
+the worker's [console targeting](../apps/worker/README.md#console-targeting).
 
 The worker sends one evidence-tool call to each selected location through its
 relay and validates the
@@ -678,11 +705,13 @@ Budgets are per product collection at each selected location. Combining sums
 limits and usage, takes the smallest window limit and keeps every exhausted
 kind. An unanswered transport call cannot report controller usage; its synthetic
 source document reports zero observed usage. Those zeros do not imply complete
-coverage. Transport failure sources have distinct deterministic IDs per location.
-Product source IDs remain product-owned: contradictory sets with the same
-source ID fail combination, including across locations. Select `location_id`
-when different controllers return conflicting source IDs; the consumer never
-silently rewrites provenance or merges them.
+coverage. Transport failure sources have distinct deterministic IDs per location, and
+per console once labelled. Product source IDs remain product-owned, and
+contradictory sets with the same source ID fail combination. With one console
+in view nothing is labelled. With more than one console in view, the only
+change the worker makes is Core's console label; it never otherwise rewrites
+what a source reported, and never merges evidence from different consoles
+without that label.
 
 The TypeScript consumer uses pinned Ajv as a development dependency to generate
 a committed standalone validator for the schema's closed shapes and conditional

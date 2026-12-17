@@ -69,6 +69,7 @@ async def register_tools_for_mode(
     config: Any,
     logger: logging.Logger,
     support_bundle_handler: Callable | None = None,
+    support_bundle_per_console: bool = False,
     prefix: str = "",
     server_label: str = "",
     register_meta_tools: Callable | None = None,
@@ -94,6 +95,8 @@ async def register_tools_for_mode(
         config: Server config object (used for ``enabled_categories``/``enabled_tools``).
         logger: Logger instance.
         support_bundle_handler: Optional runtime callback; legacy callers can omit it.
+        support_bundle_per_console: The handler reports on the console each call
+            targets (see :func:`unifi_mcp_shared.meta_tools.register_meta_tools`).
         prefix: Tool name prefix (e.g. ``"protect"``). Empty string for Network (uses ``"unifi"``).
         server_label: Human-readable server name (e.g. ``"UniFi Protect"``).
         register_meta_tools: Shared meta-tools registration function.
@@ -135,6 +138,8 @@ async def register_tools_for_mode(
     )
     if support_bundle_handler is not None:
         meta_kwargs["support_bundle_handler"] = support_bundle_handler
+        if support_bundle_per_console:
+            meta_kwargs["support_bundle_per_console"] = True
     if cancel_job is not None:
         meta_kwargs["cancel_job"] = cancel_job
     if prefix:

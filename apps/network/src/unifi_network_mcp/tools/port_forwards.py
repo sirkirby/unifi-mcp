@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)  # Changed logger name for consistency
 
 @server.tool(
     name="unifi_list_port_forwards",
+    permission_action="read",
     description="List all port forwarding rules on your Unifi Network controller.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -91,6 +92,7 @@ async def list_port_forwards() -> Dict[str, Any]:  # Removed context, adjusted r
 
 @server.tool(
     name="unifi_get_port_forward",
+    permission_action="read",
     description="Get a specific port forwarding rule by ID from your Unifi Network controller.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )

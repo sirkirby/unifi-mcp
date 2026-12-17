@@ -11,6 +11,75 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-13 — unifi-network 1.24.0, unifi-protect 1.13.0, unifi-access 1.9.0, unifi-innerspace 1.3.0
+
+- Pins `unifi-network-mcp` [0.58.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.58.0), `unifi-protect-mcp` [0.19.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.19.0), `unifi-access-mcp` [0.13.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.13.0) and `unifi-innerspace-mcp` [0.4.0](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.4.0).
+
+
+## 2026-12-11 — unifi-network 1.23.6, unifi-protect 1.12.3, unifi-access 1.8.3, unifi-innerspace 1.2.3, unifi-drive 1.4.3
+
+- Pins `unifi-network-mcp` [0.57.4](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.4), `unifi-protect-mcp` [0.18.2](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.2), `unifi-access-mcp` [0.12.2](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.2), `unifi-innerspace-mcp` [0.3.3](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.3) and `unifi-drive-mcp` [0.4.3](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.3).
+
+
+## 2026-12-11 — unifi-network 1.23.5, unifi-protect 1.12.2, unifi-access 1.8.2, unifi-drive 1.4.2, unifi-innerspace 1.2.2
+
+- Network, Protect, Access, Drive and InnerSpace setup skills now say what naming this server's only console does: the server checks that console's recorded identity before every login and refuses to log in if the address later reaches a different console. If you replaced the console on purpose, set the same name again to re-pin it.
+
+## 2026-12-11 — unifi-network 1.23.4, unifi-protect 1.12.1, unifi-access 1.8.1, unifi-innerspace 1.2.1, unifi-drive 1.4.1
+
+- Pins `unifi-network-mcp` [0.57.3](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.3), `unifi-protect-mcp` [0.18.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.1), `unifi-access-mcp` [0.12.1](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.1), `unifi-innerspace-mcp` [0.3.2](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.2) and `unifi-drive-mcp` [0.4.2](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.2).
+
+
+## 2026-12-10 — unifi-protect 1.12.0, unifi-access 1.8.0, unifi-drive 1.4.0, unifi-innerspace 1.2.0, unifi-network 1.23.3, unifi-sitemanager 1.1.9
+
+- Protect, Access, Drive and InnerSpace: setup can now name this console and add more consoles to one server, as Network does. Name this console first (setup records its identity), then add each other console with `--console-add <name>`; `--console-list` and `--console-remove <name>` manage them. Nothing changes until you add one. Naming a lone console is enough for a gateway such as the cloud worker to reach it by name.
+- Each console file takes only what that product's server uses: Drive and InnerSpace take a password but no API key or site; Access also takes the pin for its API key port (`UNIFI_API_SSL_FINGERPRINT`). Setup refuses anything else, and refuses a certificate pin that is not a SHA-256 fingerprint.
+- Protect, Access, Drive and InnerSpace: Claude Code gains the console name and identity options, and a new session warns when other consoles are set up but this one has no name yet. The Protect and Access support skills pass the console a problem concerns.
+- Every console product: setting this console's name again, even to the same name, reads its identity afresh, which is how a replaced console is re-pinned. The session-start notice stays valid JSON whatever the console directory's path holds.
+- Network and Site Manager: setup shares the updated script. Network's setup skill now says that naming a lone console for a gateway changes nothing else. Nothing else changes for them.
+
+## 2026-12-10 — unifi-network 1.23.2, unifi-innerspace 1.1.1, unifi-drive 1.3.1
+
+- Pins `unifi-network-mcp` [0.57.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.2), `unifi-innerspace-mcp` [0.3.1](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.1) and `unifi-drive-mcp` [0.4.1](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.1).
+
+
+## 2026-12-10 — unifi-protect 1.11.0, unifi-access 1.7.0
+
+- Pins `unifi-protect-mcp` [0.18.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.0) and `unifi-access-mcp` [0.12.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.0).
+
+
+## 2026-12-10 — unifi-network 1.23.1, unifi-innerspace 1.1.0, unifi-drive 1.3.0
+
+- Pins `unifi-network-mcp` [0.57.1](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.1), `unifi-innerspace-mcp` [0.3.0](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.0) and `unifi-drive-mcp` [0.4.0](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.0).
+
+
+## 2026-12-10 — unifi-network 1.23.0, unifi-protect 1.10.6, unifi-access 1.6.5, unifi-sitemanager 1.1.8, unifi-innerspace 1.0.6, unifi-drive 1.2.5
+
+- Network: a console added with `--console-add` can set its own `UNIFI_CONTROLLER_TYPE` (`auto`, `proxy` or `direct`), for a server that reaches both a UniFi OS console and a self-hosted controller. Setup refuses any other value, since the server would not start with it.
+- Network: the support skill passes the console a problem concerns to `unifi_get_support_bundle`, and checks every console only when asked.
+- All other plugins: setup shares the updated script. Nothing changes for them.
+
+## 2026-12-10 — unifi-network 1.22.0
+
+- Pins `unifi-network-mcp` [0.57.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.0).
+
+
+## 2026-12-10 — unifi-network 1.21.0, unifi-protect 1.10.5, unifi-access 1.6.4, unifi-sitemanager 1.1.7, unifi-innerspace 1.0.5, unifi-drive 1.2.4
+
+- Network: setup can now add more consoles to one server. Name this console first (setup records its identity), then add each other console with `--console-add <name>`; `--console-list` and `--console-remove <name>` manage them. Each console's file holds only its connection settings, credentials and recorded identity. Once a second console exists, every tool call names its console and every change previews first. Nothing changes until you add one.
+- Network: a new session warns when other consoles are set up but this one has no name or recorded identity yet.
+- All plugins: setup shares the updated script. It refuses to name a console for servers that only reach one, and nothing else changes for them.
+
+## 2026-12-10 — unifi-network 1.20.0
+
+- Pins `unifi-network-mcp` [0.56.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.56.0).
+
+
+## 2026-12-10 — unifi-protect 1.10.4
+
+- Pins `unifi-protect-mcp` [0.17.3](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.3).
+
+
 ## 2026-12-09 — unifi-network 1.19.3, unifi-protect 1.10.3, unifi-access 1.6.3, unifi-innerspace 1.0.4, unifi-drive 1.2.3
 
 - Pins `unifi-network-mcp` [0.55.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.55.2), `unifi-protect-mcp` [0.17.2](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.2), `unifi-access-mcp` [0.11.2](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.11.2), `unifi-innerspace-mcp` [0.2.4](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.4) and `unifi-drive-mcp` [0.3.3](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.3.3).
