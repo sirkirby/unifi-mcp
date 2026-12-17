@@ -285,6 +285,19 @@ def test_a_speed_pin_on_a_port_that_already_has_no_profile_passes():
     assert result["affected_devices"] == ["Porch AP"]
 
 
+@pytest.mark.parametrize(("change", "allowed"), [({}, True), ({"native_networkconf_id": "iot"}, False)])
+def test_a_leaf_uplink_may_move_to_a_profile_that_differs_only_in_its_link(change, allowed):
+    pinned_profile = {**TRUNK, "_id": "pp-ap-1g", "name": "AP trunk 1G", **PINNED, **change}
+    topology = _leaf_topology(port_profiles=[*PROFILES, pinned_profile])
+    plan = _pin({"port_idx": 4, "name": "porch", "portconf_id": "pp-ap-1g"})
+
+    if allowed:
+        assert assess_port_overrides(topology, _device(SW), plan)["affected_devices"] == ["Porch AP"]
+    else:
+        with pytest.raises(ReachabilityRefusal, match="uplink of Porch AP"):
+            assess_port_overrides(topology, _device(SW), plan)
+
+
 def test_the_leaf_devices_wireless_clients_count_as_affected():
     clients = [*CLIENTS, {"ip": "10.20.0.8", "ap_mac": LEAF, "network_id": "iot"}]
     result = assess_port_overrides(_leaf_topology(clients=clients), _device(SW), _pin(EXPANDED))
