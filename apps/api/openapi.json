@@ -8501,6 +8501,17 @@
             ],
             "title": "Excluded Networkconf Ids"
           },
+          "flow_control_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Control Enabled"
+          },
           "forward": {
             "anyOf": [
               {
@@ -8544,6 +8555,17 @@
               }
             ],
             "title": "Isolation"
+          },
+          "lldpmed_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lldpmed Enabled"
           },
           "name": {
             "anyOf": [

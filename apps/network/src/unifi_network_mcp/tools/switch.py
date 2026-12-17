@@ -187,6 +187,14 @@ async def create_port_profile(
         Optional[bool],
         Field(description="Full duplex when autoneg is false"),
     ] = None,
+    flow_control_enabled: Annotated[
+        Optional[bool],
+        Field(description="Enable flow control (pause frames) on ports using this profile"),
+    ] = None,
+    lldpmed_enabled: Annotated[
+        Optional[bool],
+        Field(description="Enable LLDP-MED on ports using this profile"),
+    ] = None,
     confirm: Annotated[
         bool,
         Field(description="When true, creates the profile. When false (default), returns a preview"),
@@ -218,6 +226,8 @@ async def create_port_profile(
             autoneg=autoneg,
             speed=speed,
             full_duplex=full_duplex,
+            flow_control_enabled=flow_control_enabled,
+            lldpmed_enabled=lldpmed_enabled,
         )
     except ValueError as e:
         return {"success": False, "error": f"Invalid port profile data: {e}"}
@@ -268,7 +278,8 @@ async def update_port_profile(
             "stormctrl_bcast_enabled (bool), stormctrl_bcast_rate (int packets/sec, 0-14,880,000), "
             "stormctrl_mcast_enabled (bool), stormctrl_mcast_rate (int packets/sec, 0-14,880,000), "
             "stormctrl_ucast_enabled (bool), stormctrl_ucast_rate (int packets/sec, 0-14,880,000), "
-            "autoneg (bool), speed (int Mbps) and full_duplex (bool); autoneg=false pins the link. "
+            "autoneg (bool), speed (int Mbps) and full_duplex (bool); autoneg=false pins the link, "
+            "flow_control_enabled (bool), lldpmed_enabled (bool). "
             "The controller rewrites forward to agree with tagged_vlan_mgmt, so change them together. "
             "Port State (Active/Disabled) is a separate controller setting that this tool does not expose"
         ),

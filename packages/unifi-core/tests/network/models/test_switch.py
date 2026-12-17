@@ -213,6 +213,14 @@ class TestLinkFields:
             to_controller_update(change)
 
 
+@pytest.mark.parametrize("field", ("flow_control_enabled", "lldpmed_enabled"))
+def test_flow_control_and_lldp_med_round_trip(field: str) -> None:
+    assert getattr(from_controller({"_id": "pp-1", "name": "Trunk", field: False}), field) is False
+    assert to_controller_update({field: False}) == {field: False}
+    assert build_create_payload(name="P", forward="all", **{field: True})[field] is True
+    assert field not in build_create_payload(name="P", forward="all")
+
+
 class TestStormControlFields:
     STORMCTRL_FIELDS = (
         "stormctrl_bcast_enabled",

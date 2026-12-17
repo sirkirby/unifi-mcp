@@ -3341,6 +3341,8 @@ type PortProfile {
   autoneg: Boolean
   speed: Int
   fullDuplex: Boolean
+  flowControlEnabled: Boolean
+  lldpmedEnabled: Boolean
 }
 
 """Paginated page of switch port profiles."""

@@ -34,6 +34,8 @@ def test_port_profile_list_serializer_shape() -> None:
         "autoneg": False,
         "speed": 1000,
         "full_duplex": True,
+        "flow_control_enabled": True,
+        "lldpmed_enabled": False,
     }
     out = PortProfile.from_manager_output(sample).to_dict()
     assert out["id"] == "pp1"
@@ -47,6 +49,7 @@ def test_port_profile_list_serializer_shape() -> None:
     assert out["stormctrl_ucast_enabled"] is True
     assert out["stormctrl_ucast_rate"] == 1500
     assert (out["autoneg"], out["speed"], out["full_duplex"]) == (False, 1000, True)
+    assert (out["flow_control_enabled"], out["lldpmed_enabled"]) == (True, False)
     assert PortProfile.render_hint("list")["kind"] == "list"
 
 

@@ -66,6 +66,8 @@ class PortProfile:
     autoneg: bool | None
     speed: int | None
     full_duplex: bool | None
+    flow_control_enabled: bool | None
+    lldpmed_enabled: bool | None
 
     @classmethod
     def render_hint(cls, kind: str) -> dict:
@@ -107,6 +109,8 @@ class PortProfile:
             autoneg=_get(obj, "autoneg"),
             speed=speed if isinstance(speed, int) else None,
             full_duplex=_get(obj, "full_duplex"),
+            flow_control_enabled=_get(obj, "flow_control_enabled"),
+            lldpmed_enabled=_get(obj, "lldpmed_enabled"),
         )
 
     def to_dict(self) -> dict:

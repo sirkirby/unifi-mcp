@@ -79,6 +79,7 @@ class TestCreatePortProfileAccessPort:
                 "stp_uplink": False,
             },
             {"name": "Trunk 1G", "forward": "all", "autoneg": False, "speed": 1000, "full_duplex": True},
+            {"name": "Trunk", "forward": "all", "flow_control_enabled": True, "lldpmed_enabled": False},
         ],
         ids=[
             "tagged_vlan_mgmt",
@@ -86,6 +87,7 @@ class TestCreatePortProfileAccessPort:
             "excluded_networkconf_ids",
             "port_mode_edge_fields",
             "link_fields",
+            "flow_control_and_lldp_med",
         ],
     )
     async def test_fields_reachable_from_create(self, kwargs: dict) -> None:
@@ -113,6 +115,8 @@ class TestCreatePortProfileAccessPort:
             "autoneg",
             "speed",
             "full_duplex",
+            "flow_control_enabled",
+            "lldpmed_enabled",
         ):
             assert key not in payload, f"{key!r} should not be sent when not requested"
 

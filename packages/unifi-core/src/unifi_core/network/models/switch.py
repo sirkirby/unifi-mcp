@@ -154,6 +154,14 @@ class PortProfile(CoreModel):
         default=None,
         description="Full duplex when autoneg is false",
     )
+    flow_control_enabled: Optional[bool] = Field(
+        default=None,
+        description="Enable flow control (pause frames) on ports using this profile",
+    )
+    lldpmed_enabled: Optional[bool] = Field(
+        default=None,
+        description="Enable LLDP-MED on ports using this profile",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -240,6 +248,8 @@ def from_controller(raw: Any) -> PortProfile:
         autoneg=_get(raw, "autoneg"),
         speed=speed if isinstance(speed, int) else None,  # the controller may store "" for unset
         full_duplex=_get(raw, "full_duplex"),
+        flow_control_enabled=_get(raw, "flow_control_enabled"),
+        lldpmed_enabled=_get(raw, "lldpmed_enabled"),
     )
 
 
@@ -267,6 +277,8 @@ def build_create_payload(
     autoneg: Optional[bool] = None,
     speed: Optional[int] = None,
     full_duplex: Optional[bool] = None,
+    flow_control_enabled: Optional[bool] = None,
+    lldpmed_enabled: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Build a controller create payload from the tool's flat parameters.
 
@@ -324,6 +336,10 @@ def build_create_payload(
         payload["speed"] = speed
     if full_duplex is not None:
         payload["full_duplex"] = full_duplex
+    if flow_control_enabled is not None:
+        payload["flow_control_enabled"] = flow_control_enabled
+    if lldpmed_enabled is not None:
+        payload["lldpmed_enabled"] = lldpmed_enabled
     return _validate_write_fields(payload)
 
 

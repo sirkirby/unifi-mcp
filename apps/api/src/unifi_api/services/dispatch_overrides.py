@@ -1473,6 +1473,8 @@ def _translate_port_profile_create(args: dict[str, Any]) -> tuple[tuple[Any, ...
         "autoneg",
         "speed",
         "full_duplex",
+        "flow_control_enabled",
+        "lldpmed_enabled",
     }
     supplied = {key: value for key, value in args.items() if key in accepted and value is not None}
     if not supplied.get("name") or not supplied.get("forward"):
