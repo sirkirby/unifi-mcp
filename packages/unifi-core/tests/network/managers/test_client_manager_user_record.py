@@ -1,0 +1,199 @@
+"""Client writes for a client the controller keeps no user record for.
+
+A host with a static address that never asks for DHCP is listed by
+``/stat/sta`` with an ``_id``, but the user table has no such record:
+``/stat/user/<mac>`` answers ``api.err.UnknownUser`` and a PUT to that ``_id``
+is refused with ``api.err.IdInvalid``. Such a write must create the record.
+"""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from aiounifi.errors import AiounifiException, ResponseError
+from unifi_core.exceptions import UniFiOperationError
+from unifi_core.network.managers.client_manager import ClientManager
+
+MAC = "aa:bb:cc:dd:ee:ff"
+NETWORKS = [
+    {"_id": "lan", "name": "LAN", "ip_subnet": "10.0.0.1/24"},
+    {"_id": "iot", "name": "IoT", "ip_subnet": "10.20.0.1/24"},
+]
+
+
+def _controller_error(code: str) -> AiounifiException:
+    return AiounifiException({"meta": {"rc": "error", "msg": code}, "data": []})
+
+
+class FakeController:
+    """A user table beside a live list that invents an ``_id`` for a client without a record."""
+
+    def __init__(self, *, record=None, hostname="server", store=lambda body: body, stale_reads=0, lookup_error=None):
+        self.record = record
+        self.store = store
+        self.stale_reads = stale_reads
+        self.lookup_error = lookup_error
+        self.writes = []
+        live = {"mac": MAC, "_id": record["_id"] if record else "live-only", "noted": False, "network_id": "lan"}
+        self.live = {**live, **({"hostname": hostname} if hostname else {})}
+
+    async def request(self, req):
+        if req.method in ("post", "put"):
+            self.writes.append((req.method, req.path, req.data))
+        if req.path == "/rest/networkconf":
+            return NETWORKS
+        if req.path.startswith("/stat/user/"):
+            if self.lookup_error is not None:
+                raise self.lookup_error
+            if self.record is None:
+                raise _controller_error("api.err.UnknownUser")
+            # Like the real endpoint, an online client's reply carries the network it is on now.
+            return [{**self.record, "network_id": self.live["network_id"]}]
+        if req.path == "/rest/user" and req.method == "post":
+            self.record = {"_id": "created", **self.store(req.data)}
+            return [self.record]
+        if req.path.startswith("/rest/user/"):
+            if self.record is None or req.path != f"/rest/user/{self.record['_id']}":
+                if req.method == "put":
+                    raise _controller_error("api.err.IdInvalid")
+                return []
+            if req.method == "put":
+                self.record = {**self.record, **req.data}
+            elif self.stale_reads:
+                self.stale_reads -= 1
+                return []
+            return [self.record]
+        if req.path.startswith("/upd/user/"):
+            raise _controller_error("api.err.IdInvalid")
+        raise AssertionError(f"unexpected request {req.method} {req.path}")
+
+    def manager(self) -> ClientManager:
+        conn = MagicMock()
+        conn.site = "default"
+        conn.has_api_key = False
+        conn.get_cached = MagicMock(return_value=None)
+        conn.ensure_connected = AsyncMock(return_value=True)
+        conn.refresh_handler = AsyncMock(return_value=True)
+        conn.controller.clients.values.return_value = [SimpleNamespace(mac=MAC, raw=self.live)]
+        listed = [SimpleNamespace(mac=MAC, raw=self.record)] if self.record else []
+        conn.controller.clients_all.values.return_value = listed or [
+            SimpleNamespace(mac="02:00:00:00:00:01", raw={"mac": "02:00:00:00:00:01", "_id": "other"})
+        ]
+        conn.request = AsyncMock(side_effect=self.request)
+        return ClientManager(conn, readback_sleep=AsyncMock())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("hostname", "named"), [("server", {"name": "server"}), (None, {})])
+async def test_a_fixed_ip_creates_the_missing_record(hostname, named):
+    controller = FakeController(hostname=hostname)
+
+    assert await controller.manager().set_client_ip_settings(MAC.upper(), use_fixedip=True, fixed_ip="10.0.0.50")
+
+    body = {"mac": MAC, "noted": True, "use_fixedip": True, "fixed_ip": "10.0.0.50", "network_id": "lan", **named}
+    assert controller.writes == [("post", "/rest/user", body)]
+
+
+@pytest.mark.asyncio
+async def test_a_rename_creates_the_missing_record():
+    controller = FakeController()
+    manager = controller.manager()
+
+    assert await manager.rename_client(MAC, "printer") is True
+
+    assert controller.writes == [("post", "/rest/user", {"mac": MAC, "noted": True, "name": "printer"})]
+    manager._connection._invalidate_cache.assert_called_once_with("clients")
+
+
+@pytest.mark.asyncio
+async def test_a_client_with_a_record_is_still_updated_in_place():
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
+    manager = controller.manager()
+
+    await manager.rename_client(MAC, "printer")
+    await manager.set_client_ip_settings(MAC, fixed_ip="10.0.0.50")
+
+    assert {(method, path) for method, path, _ in controller.writes} == {("put", "/rest/user/u1")}
+
+
+@pytest.mark.asyncio
+async def test_a_reservation_on_another_network_is_verified_against_the_saved_record():
+    """The per-MAC reply shows the network the client is on now, not the reservation's."""
+    controller = FakeController()
+
+    assert await controller.manager().set_client_ip_settings(MAC, fixed_ip="10.20.0.50") is True
+    assert controller.record["network_id"] == "iot"
+
+
+@pytest.mark.asyncio
+async def test_a_created_record_that_shows_up_late_is_confirmed():
+    controller = FakeController(stale_reads=2)
+    manager = controller.manager()
+
+    assert await manager.rename_client(MAC, "printer") is True
+    assert manager._readback_sleep.await_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("store", "field"),
+    [
+        (lambda body: {k: v for k, v in body.items() if k != "fixed_ip"}, "fixed_ip"),
+        (lambda body: {**body, "use_fixedip": False}, "use_fixedip"),
+    ],
+    ids=["dropped", "changed"],
+)
+async def test_a_created_record_without_the_requested_values_is_an_error(store, field):
+    controller = FakeController(store=store)
+
+    with pytest.raises(UniFiOperationError, match=field):
+        await controller.manager().set_client_ip_settings(MAC, fixed_ip="10.0.0.50")
+
+
+@pytest.mark.asyncio
+async def test_a_record_missing_after_the_create_is_an_error():
+    controller = FakeController(stale_reads=99)
+
+    with pytest.raises(UniFiOperationError, match="name"):
+        await controller.manager().rename_client(MAC, "printer")
+
+
+@pytest.mark.asyncio
+async def test_turning_settings_off_creates_no_record():
+    """Without a record there is no reservation or DNS name to turn off."""
+    controller = FakeController()
+
+    assert await controller.manager().set_client_ip_settings(MAC, use_fixedip=False, local_dns_record_enabled=False)
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [_controller_error("api.err.Busy"), RuntimeError("boom"), ResponseError("Call https://c/x received 429: b''")],
+)
+async def test_an_unanswered_lookup_never_creates_a_record(error):
+    """Only the controller's own "unknown" proves the record is missing."""
+    controller = FakeController(lookup_error=error)
+    manager = controller.manager()
+
+    assert await manager.lacks_user_record(MAC) is False
+    with pytest.raises(AiounifiException, match="IdInvalid"):
+        await manager.rename_client(MAC, "printer")
+    assert "post" not in {method for method, _, _ in controller.writes}
+
+
+@pytest.mark.asyncio
+async def test_lacks_user_record():
+    assert await FakeController().manager().lacks_user_record(MAC) is True
+    assert await FakeController(record={"_id": "u1", "mac": MAC}).manager().lacks_user_record(MAC) is False
+
+
+@pytest.mark.asyncio
+async def test_a_listed_client_costs_no_extra_request():
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
+    manager = controller.manager()
+
+    await manager.rename_client(MAC, "printer")
+
+    assert [call.args[0].path for call in manager._connection.request.await_args_list] == ["/rest/user/u1"]
