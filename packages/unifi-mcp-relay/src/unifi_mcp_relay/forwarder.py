@@ -53,6 +53,8 @@ class ToolForwarder:
         self._tool_to_url: dict[str, str] = {}
         # server key -> (url, tools it serves): a call that names its server runs only there.
         self._servers: dict[str, tuple[str, frozenset[str]]] = {}
+        # Keys of the servers that serve MCP resources: a resource read goes to one of them only.
+        self._resource_servers: set[str] = set()
         self._clients: dict[str, McpHttpClient] = {}
         self._lazy_load_tool_by_url: dict[str, str] = {}
         self._lazy_advertised_tools_by_url: dict[str, set[str]] = {}
@@ -62,6 +64,8 @@ class ToolForwarder:
             for tool in filter_relay_tools(info.tools):
                 self._tool_to_url[tool.name] = info.url
             self._servers[info.server_key] = (info.url, frozenset(tool.name for tool in filter_relay_tools(info.tools)))
+            if info.resources:
+                self._resource_servers.add(info.server_key)
             if info.lazy_load_tool_name:
                 self._lazy_load_tool_by_url[info.url] = info.lazy_load_tool_name
                 self._lazy_advertised_tools_by_url[info.url] = {
@@ -210,6 +214,28 @@ class ToolForwarder:
         except Exception as e:
             logger.exception("[forwarder] Failed to forward %s to %s", tool_name, url)
             return str(e)
+
+    async def read_resource(self, uri: str, server: str) -> dict | str:
+        """Read *uri* from the named server only; the server's result, or an error string.
+
+        Never raises. The URI is the one the server serves (the worker has
+        already named the console in it, or taken it out); it is not logged,
+        since some URIs carry identifiers.
+        """
+        entry = self._servers.get(server)
+        if entry is None or server not in self._resource_servers:
+            return "That server serves no resources through this relay."
+        client = self._clients.get(entry[0])
+        if client is None:
+            return "That server serves no resources through this relay."
+        try:
+            result = await client.request("resources/read", {"uri": uri})
+        except Exception as e:
+            logger.warning("[forwarder] Resource read on %s failed: %s", server, type(e).__name__)
+            return str(e) or type(e).__name__
+        if not isinstance(result, dict) or not isinstance(result.get("contents"), list):
+            return "The server answered a resource read without contents."
+        return result
 
     def _call_rejection(self, tool_name: str, arguments: dict, url: str | None) -> str | None:
         rejection = relay_call_rejection(tool_name, arguments)

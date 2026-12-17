@@ -253,6 +253,7 @@ All tools MUST remain visible and discoverable regardless of policy gates. Autho
 - A console's settings file holds only its connection, credentials and recorded identity. Policy, permission mode and every other server setting stay server-wide; only setup records an identity.
 - A refusal carries `refused` with the contract's code (`refusal_codes`, or `preview_refusal_code` for a confirm without an accepted preview token) and, for a write, `mutation_applied: false`. Text a caller sees names a console by its handle, never by its host or identity value.
 - The rules and `contract_v1.json` change together. A change to an existing case's outcome is a new contract version, which the worker implements against the same cases.
+- MCP resources name their console in the URI after the scheme (`scheme://consoles/<console>/...`), resolved by `targeting.resources`. Servers register resources only through `console_resource` and hand out URIs through `resource_uri_for_call`; a resource is read from one console, never fanned out, and no resource's own URI starts with `consoles`. A consumer routing for several consoles labels results from a one-console server with `resource_uris_from_console`, never by rewriting text itself.
 - Results merged across consoles are labelled with Core's rule first (incident evidence: `evidence_from_console`). The label is the only change a consumer makes; it never otherwise rewrites what a source reported.
 - **Anchor:** `packages/unifi-core/src/unifi_core/targeting/rules.py`
 

@@ -31,7 +31,7 @@ from unifi_innerspace_mcp.runtime import (
     write_preview,
     write_result,
 )
-from unifi_mcp_shared.console_targeting import multi_console
+from unifi_mcp_shared.console_resources import resource_uri_for_call
 
 logger = logging.getLogger(__name__)
 
@@ -76,10 +76,10 @@ async def innerspace_get_plan_asset(plan_id: PlanId) -> Dict[str, Any]:
     logger.info("innerspace_get_plan_asset tool called")
     try:
         asset = await floor_plan_manager.get_plan_asset(plan_id)
-        # With more than one console the image resources are not served: their URIs name no console.
-        uri = None if multi_console() else plan_image_uri(plan_id, asset["content_type"])
+        uri = plan_image_uri(plan_id, asset["content_type"])
         if uri is not None:
-            asset = {**asset, "resource_uri": uri}
+            # With more than one console the URI names the console this call ran on.
+            asset = {**asset, "resource_uri": resource_uri_for_call(uri)}
         return tool_success(asset)
     except Exception as e:
         return tool_failure("get InnerSpace plan asset", e)

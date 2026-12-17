@@ -13,43 +13,12 @@ from pydantic import Field
 from unifi_core.confirmation import preview_response
 from unifi_core.network.models.events import threat_event_log_from_controller
 from unifi_core.network.models.system import alarm_from_controller, event_types_from_controller
+from unifi_mcp_shared.console_resources import resource_uri_for_call
+from unifi_network_mcp.event_state import get_event_manager as _get_event_manager
+from unifi_network_mcp.event_state import listener_state as _listener_state
 from unifi_network_mcp.runtime import server
 
 logger = logging.getLogger(__name__)
-
-_NOT_RUNNING_HINT = (
-    "The websocket listener is not running, so this buffer cannot fill. Check "
-    "UNIFI_NETWORK_WEBSOCKET_ENABLED (default true) and the server startup log; use "
-    "unifi_list_events for historical events."
-)
-_NOT_ATTACHED_HINT = (
-    "The websocket listener is running but has not attached to the controller ({error}), so this "
-    "buffer cannot fill; it keeps retrying. Check the server log; use unifi_list_events for "
-    "historical events."
-)
-
-
-def _get_event_manager():
-    """The EventManager of the console this call targets (the one main_async starts);
-    resolved lazily so importing this module does not import the runtime's managers."""
-    from unifi_network_mcp.runtime import for_current_console
-
-    return for_current_console("event_manager")
-
-
-def _listener_state(mgr) -> Dict[str, Any]:
-    state: Dict[str, Any] = {
-        "listening": bool(mgr.is_listening),
-        "attached": bool(mgr.attached),
-        "last_error": mgr.last_error,
-        "buffer_size": mgr.buffer_size,
-        "buffer_capacity": mgr.buffer_capacity,
-    }
-    if not state["listening"]:
-        state["hint"] = _NOT_RUNNING_HINT
-    elif not state["attached"]:
-        state["hint"] = _NOT_ATTACHED_HINT.format(error=mgr.last_error or "unknown")
-    return state
 
 
 @server.tool(
@@ -224,14 +193,17 @@ async def unifi_subscribe_events() -> Dict[str, Any]:
     """Return a handle describing how to subscribe to live network events."""
     logger.info("unifi_subscribe_events called")
     mgr = _get_event_manager()
+    stream = resource_uri_for_call("network://events/stream")
+    summary = resource_uri_for_call("network://events/stream/summary")
     return {
         "success": True,
-        "resource_uri": "unifi://network/events",
-        "summary_uri": "unifi://network/events/recent",
+        "resource_uri": stream,
+        "summary_uri": summary,
         **_listener_state(mgr),
         "instructions": (
-            "Call unifi_recent_events to read buffered events. The unifi-api "
-            "service (if running) exposes /v1/streams/network/events for live "
+            f"Read the resource at '{stream}' for buffered events (newest first) and '{summary}' "
+            "for counts by event key; poll every 5-10 seconds. unifi_recent_events filters the same "
+            "buffer. The unifi-api service (if running) exposes /v1/streams/network/events for live "
             "SSE consumption."
         ),
     }

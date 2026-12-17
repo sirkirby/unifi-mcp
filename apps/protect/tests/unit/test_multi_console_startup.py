@@ -70,11 +70,13 @@ async def main():
     by_console = {r["console"]: [e["id"] for e in r["data"]["events"]] for r in every["data"]["results"]}
     assert by_console == {"home": ["ev-home"], "barn": [], "lake": ["ev-lake"]}, every
     subscribe = normalize_call_tool_result(await m.server.call_tool("protect_subscribe_events", {"console": "home"}))
-    assert "resource_uri" not in subscribe["data"] and "protect_recent_events" in subscribe["data"]["instructions"]
+    # Resource URIs a tool hands out name the console the call ran on.
+    assert subscribe["data"]["resource_uri"] == "protect://consoles/home/events/stream", subscribe
+    assert subscribe["data"]["summary_uri"] == "protect://consoles/home/events/stream/summary", subscribe
     snapshot = normalize_call_tool_result(
-        await m.server.call_tool("protect_get_snapshot", {"camera_id": "cam-home", "console": "home"})
+        await m.server.call_tool("protect_get_snapshot", {"camera_id": "cam-home", "console": "lake"})
     )
-    assert snapshot["success"] is False and "include_image=true" in snapshot["error"], snapshot
+    assert snapshot["data"]["snapshot_url"] == "protect://consoles/lake/cameras/cam-home/snapshot", snapshot
 
     # A write names exactly one console and runs only with its own preview's token.
     try:
@@ -112,9 +114,37 @@ async def _registered_by_main(checks):
 
 
 async def _main_checks():
-    # A resource read names no console, so with several consoles none is offered.
-    assert await m.server.list_resources() == []
-    assert await m.server.list_resource_templates() == []
+    # Each resource URI names its console: fixed resources are listed once per console.
+    listed = sorted(str(r.uri) for r in await m.server.list_resources())
+    assert listed == sorted(
+        f"protect://consoles/{h}/{path}"
+        for h in ("home", "barn", "lake")
+        for path in ("events/stream", "events/stream/summary", "cameras/snapshots")
+    ), listed
+    templates = sorted(t.uri_template for t in await m.server.list_resource_templates())
+    assert templates == [
+        "protect://consoles/{console}/cameras/snapshots",
+        "protect://consoles/{console}/cameras/{camera_id}/snapshot",
+        "protect://consoles/{console}/events/stream",
+        "protect://consoles/{console}/events/stream/summary",
+    ], templates
+    # A read reaches the console its URI names: each buffer answers for its own console.
+    import json
+    (lake_stream,) = await m.server.read_resource("protect://consoles/lake/events/stream")
+    assert [e["id"] for e in json.loads(lake_stream.content)] == ["ev-lake"], lake_stream
+    (home_stream,) = await m.server.read_resource("protect://consoles/home/events/stream")
+    assert [e["id"] for e in json.loads(home_stream.content)] == ["ev-home"], home_stream
+    for refused, code in (
+        ("protect://events/stream", "target_required"),
+        ("protect://consoles/attic/events/stream", "unknown_console"),
+        ("protect://consoles/*/events/stream", "invalid_target"),
+    ):
+        try:
+            await m.server.read_resource(refused)
+        except Exception as error:
+            assert f"(refused: {code})" in str(error), (refused, error)
+        else:
+            raise AssertionError(f"{refused} was read")
     # Each console's connection runs its own event-listener hook after it connects.
     assert all(len(runtime.for_console(h, "connection_manager")._connect_hooks) == 1 for h in ("home", "lake", "barn"))
     tools = {t.name: t for t in await m.server.list_tools()}
