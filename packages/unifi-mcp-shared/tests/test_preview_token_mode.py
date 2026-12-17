@@ -124,7 +124,15 @@ async def test_confirm_without_token_is_refused(enabled):
     result = await enabled.call("net_rename", {"network_id": "n1", "new_name": "IoT", "confirm": True})
     assert result["success"] is False
     assert "requires a preview_token" in result["error"]
+    assert result["refused"] == preview_token.PREVIEW_REFUSAL_CODE
+    assert result["mutation_applied"] is False
     assert enabled.executed == []
+
+
+def test_preview_refusal_code_is_the_targeting_contracts():
+    from unifi_core.targeting import load_targeting_contract
+
+    assert preview_token.PREVIEW_REFUSAL_CODE == load_targeting_contract()["preview_refusal_code"]
 
 
 @pytest.mark.asyncio
@@ -159,6 +167,8 @@ async def test_token_cannot_execute_different_arguments(enabled):
     )
     assert changed["success"] is False
     assert "issued for different arguments" in changed["error"]
+    assert changed["refused"] == preview_token.PREVIEW_REFUSAL_CODE
+    assert changed["mutation_applied"] is False
 
     # The refused attempt spent the token.
     original = await enabled.call(

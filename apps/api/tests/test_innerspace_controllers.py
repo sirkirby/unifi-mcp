@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from unittest.mock import ANY
+
 import pytest
 from unifi_api.services import managers as managers_module
 from unifi_api.services.controllers import (
@@ -134,7 +136,16 @@ async def test_factory_never_passes_token(tmp_path, monkeypatch):
     assert built == [
         {
             "args": (),
-            "kwargs": {"host": "192.0.2.10", "username": "u", "password": "p", "port": 443, "verify_ssl": False},
+            "kwargs": {
+                "host": "192.0.2.10",
+                "username": "u",
+                "password": "p",
+                "port": 443,
+                "verify_ssl": False,
+                "console_identity": ANY,
+                "console_name": "c",
+                "ssl_fingerprint": None,
+            },
         }
     ]
     assert "synthetic-key-material" not in repr(built)

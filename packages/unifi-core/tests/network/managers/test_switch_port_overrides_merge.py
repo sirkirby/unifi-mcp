@@ -27,17 +27,20 @@ def _manager(overrides: list[dict] | None = None):
         if api_request.method == "get":
             return [deepcopy(device)]
         puts.append(deepcopy(api_request.data))
+        device["port_overrides"] = deepcopy(api_request.data["port_overrides"])
         return {}
 
     conn.request = AsyncMock(side_effect=request)
-    return SwitchManager(conn), puts
+    return SwitchManager(conn, readback_sleep=AsyncMock()), puts
 
 
 @pytest.mark.asyncio
 async def test_changing_one_port_keeps_every_other_override():
     manager, puts = _manager(CURRENT)
 
-    assert await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "cameras"}]) is True
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "cameras"}])
+
+    assert result.success is True
 
     assert puts == [
         {

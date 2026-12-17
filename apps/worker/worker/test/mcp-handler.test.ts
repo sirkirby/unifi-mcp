@@ -1,6 +1,6 @@
 // test/mcp-handler.test.ts
 import { describe, it, expect, vi } from "vitest";
-import { handleMcpRequest, type RelayStub } from "../src/mcp-handler";
+import { handleMcpRequest, ResourceReadError, type RelayStub } from "../src/mcp-handler";
 import type { JsonRpcRequest, ToolInfo } from "../src/types";
 import { FULL_AGENT_SCOPE } from "../src/types";
 
@@ -9,6 +9,9 @@ function mockStub(overrides: Partial<RelayStub> = {}): RelayStub {
     getToolList: vi.fn().mockResolvedValue([]),
     handleToolCall: vi.fn().mockResolvedValue({ success: true }),
     isMultiLocation: vi.fn().mockResolvedValue(false),
+    listResources: vi.fn().mockResolvedValue([]),
+    listResourceTemplates: vi.fn().mockResolvedValue([]),
+    readResource: vi.fn().mockResolvedValue({ contents: [] }),
     ...overrides,
   };
 }
@@ -42,7 +45,7 @@ describe("initialize", () => {
         sizes: ["192x192"],
       }),
     ]);
-    expect(result.capabilities).toEqual({ tools: {} });
+    expect(result.capabilities).toEqual({ tools: {}, resources: {} });
   });
 });
 
@@ -227,11 +230,57 @@ describe("unknown method", () => {
   it("returns -32601 error for an unrecognized method", async () => {
     const stub = mockStub();
 
-    const response = await handleMcpRequest(req("resources/list"), stub, "lazy");
+    const response = await handleMcpRequest(req("prompts/list"), stub, "lazy");
 
     expect(response!.result).toBeUndefined();
     const error = response!.error as Record<string, unknown>;
     expect(error.code).toBe(-32601);
-    expect((error.message as string)).toContain("resources/list");
+    expect((error.message as string)).toContain("prompts/list");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resources
+// ---------------------------------------------------------------------------
+describe("resources", () => {
+  it("lists resources and templates for the caller's scope", async () => {
+    const scope = { readOnly: true, locations: ["loc-1"] };
+    const stub = mockStub({
+      listResources: vi.fn().mockResolvedValue([{ uri: "access://events/stream", name: "Events" }]),
+      listResourceTemplates: vi.fn().mockResolvedValue([{ uriTemplate: "protect://cameras/{camera_id}/snapshot", name: "Snapshot" }]),
+    });
+
+    const listed = await handleMcpRequest(req("resources/list"), stub, "lazy", scope);
+    const templates = await handleMcpRequest(req("resources/templates/list"), stub, "lazy", scope);
+
+    expect(listed!.result).toEqual({ resources: [{ uri: "access://events/stream", name: "Events" }] });
+    expect(templates!.result).toEqual({
+      resourceTemplates: [{ uriTemplate: "protect://cameras/{camera_id}/snapshot", name: "Snapshot" }],
+    });
+    expect(stub.listResources).toHaveBeenCalledWith(scope);
+    expect(stub.listResourceTemplates).toHaveBeenCalledWith(scope);
+  });
+
+  it("reads a resource by the URI the caller sent", async () => {
+    const contents = [{ uri: "access://events/stream", mimeType: "application/json", text: "[]" }];
+    const stub = mockStub({ readResource: vi.fn().mockResolvedValue({ contents }) });
+
+    const response = await handleMcpRequest(req("resources/read", { uri: "access://events/stream" }), stub, "lazy");
+
+    expect(response!.result).toEqual({ contents });
+    expect(stub.readResource).toHaveBeenCalledWith("access://events/stream", FULL_AGENT_SCOPE);
+  });
+
+  it("answers a refused or failed read with its JSON-RPC error", async () => {
+    const refused = mockStub({
+      readResource: vi.fn().mockRejectedValue(new ResourceReadError(-32602, "Failed to read the resource: x (refused: unknown_console)")),
+    });
+    const failed = mockStub({ readResource: vi.fn().mockRejectedValue(new Error("boom")) });
+
+    const a = await handleMcpRequest(req("resources/read", { uri: "protect://consoles/attic/x" }), refused, "lazy");
+    const b = await handleMcpRequest(req("resources/read", { uri: "protect://x" }), failed, "lazy");
+
+    expect(a!.error).toEqual({ code: -32602, message: "Failed to read the resource: x (refused: unknown_console)" });
+    expect(b!.error).toEqual({ code: -32000, message: "boom" });
   });
 });

@@ -31,6 +31,7 @@ from unifi_core.protect.models.cameras import (
     to_controller_update as camera_to_controller_update,
 )
 from unifi_core.redaction import redact_sensitive_fields
+from unifi_mcp_shared.console_resources import resource_uri_for_call
 from unifi_protect_mcp.runtime import camera_manager, server, should_redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
@@ -43,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_list_cameras",
+    permission_action="read",
     description=(
         "Lists all cameras adopted by the Protect NVR with their name, model, "
         "connection state, recording mode, and whether they are currently recording. "
@@ -64,6 +66,7 @@ async def protect_list_cameras() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_get_camera",
+    permission_action="read",
     description=(
         "Returns detailed information for a single camera including firmware, "
         "IP address, MAC, mic/speaker settings, IR/HDR mode, stream channels, "
@@ -88,6 +91,7 @@ async def protect_get_camera(
 
 @server.tool(
     name="protect_list_camera_detection_areas",
+    permission_action="read",
     description=(
         "Lists a camera's crossing lines, smart-detect zones and loiter zones, read fresh "
         "from the NVR. Each area has its id, name, kind (line, zone or loiter_zone), "
@@ -113,6 +117,7 @@ async def protect_list_camera_detection_areas(
 
 @server.tool(
     name="protect_get_snapshot",
+    permission_action="read",
     description=(
         "Fetches a JPEG snapshot from a camera. When include_image is True, "
         "returns the image as a base64-encoded string. When False (default), "
@@ -207,7 +212,7 @@ async def protect_get_snapshot(
             return {
                 "success": True,
                 "data": {
-                    "snapshot_url": f"protect://cameras/{camera_id}/snapshot",
+                    "snapshot_url": resource_uri_for_call(f"protect://cameras/{camera_id}/snapshot"),
                 },
             }
     except (UniFiNotFoundError, UniFiPermissionError, UniFiOperationError, ValueError) as e:
@@ -219,6 +224,7 @@ async def protect_get_snapshot(
 
 @server.tool(
     name="protect_get_camera_streams",
+    permission_action="read",
     description=(
         "Returns RTSP/RTSPS stream URLs for a camera organized by channel "
         "(High, Medium, Low). Includes resolution, FPS, and bitrate for each stream. "
@@ -246,6 +252,7 @@ async def protect_get_camera_streams(
 
 @server.tool(
     name="protect_get_camera_analytics",
+    permission_action="read",
     description=(
         "Returns motion and smart detection analytics for a camera including "
         "current detection state, last-detected timestamps for each type "

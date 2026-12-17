@@ -26,6 +26,7 @@ from typing import Any, Dict, List
 
 from mcp.types import Annotations
 
+from unifi_mcp_shared.console_resources import console_resource, resource_uri_for_call
 from unifi_protect_mcp.runtime import camera_manager, server
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,8 @@ SNAPSHOT_INDEX_RESOURCE_META = {
 # ---------------------------------------------------------------------------
 
 
-@server.resource(
+@console_resource(
+    server,
     "protect://cameras/{camera_id}/snapshot",
     name="Camera Snapshot",
     title="Live Camera Snapshot",
@@ -95,7 +97,8 @@ async def camera_snapshot(camera_id: str) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-@server.resource(
+@console_resource(
+    server,
     "protect://cameras/snapshots",
     name="Camera Snapshot Index",
     title="Camera Snapshot Index",
@@ -120,7 +123,7 @@ async def camera_snapshot_index() -> str:
                     "name": cam["name"],
                     "model": cam.get("model"),
                     "is_connected": cam.get("is_connected"),
-                    "snapshot_uri": f"protect://cameras/{cam['id']}/snapshot",
+                    "snapshot_uri": resource_uri_for_call(f"protect://cameras/{cam['id']}/snapshot"),
                 }
             )
         return json.dumps(index, default=str)

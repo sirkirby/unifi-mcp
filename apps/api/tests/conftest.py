@@ -150,3 +150,30 @@ def cloud_secrecy_guard(monkeypatch, caplog):
     yield check
     for key in keys:
         check(caplog.text, key=key)
+
+
+@pytest.fixture(autouse=True)
+def _console_identities(monkeypatch):
+    """Each identity probe answers as a distinct console, without a request.
+
+    The API records a controller's console identity on first connection; tests
+    that exercise that path replace this with their own answers.
+    """
+    import itertools
+
+    from unifi_core.targeting import ConsoleIdentity
+
+    counter = itertools.count(1)
+
+    async def _distinct_console(host, port=443, **_):
+        n = next(counter)
+        return ConsoleIdentity(kind="mac", value=f"02:00:00:{n >> 16 & 0xFF:02x}:{n >> 8 & 0xFF:02x}:{n & 0xFF:02x}")
+
+    monkeypatch.setattr("unifi_api.services.console_identity.read_console_identity", _distinct_console)
+
+    # Connection managers built for real then confirm that identity before they log in; it always matches here.
+    async def _confirmed(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr("unifi_core.targeting.identity.verify_console_identity", _confirmed)
+    monkeypatch.setattr("unifi_core.network.managers.connection_manager.verify_console_identity", _confirmed)

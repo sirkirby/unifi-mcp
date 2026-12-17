@@ -34,6 +34,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_list_liveviews",
+    permission_action="read",
     description=(
         "Lists all liveview configurations from the Protect NVR. Each liveview "
         "defines a multi-camera layout with slots, camera assignments, and cycle "

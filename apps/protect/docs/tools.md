@@ -6,17 +6,18 @@ Standard MCP clients should use `tools/list` for currently registered tools. For
 
 ## Meta-Tools
 
-These are always registered regardless of mode:
+By default, all registration modes include these tools.
 
 - `protect_tool_index` -- Discover tools (names+descriptions by default; use `category`/`search`/`include_schemas` to filter)
 - `protect_execute` -- Execute a tool by name (for lazy/meta_only modes)
 - `protect_batch` -- Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap
 - `protect_batch_status` -- Check batch job status
 - `protect_batch_cancel` -- Cancel batch jobs that are still queued
+- `protect_get_support_bundle` -- Generate a sanitized [support bundle](../../../docs/support-bundles.md) for review. The default summary uses only local and cached data.
 
 In lazy mode, an additional meta-tool is available:
 
-- `protect_load_tools` -- Load a set of tools by category or name for direct calling
+- `protect_load_tools` -- Load named tools into `tools/list` for direct calls
 
 ## Cameras (14 tools)
 
@@ -58,7 +59,7 @@ In lazy mode, an additional meta-tool is available:
 - `protect_export_clip` -- Export video clip with metadata (max 2 hours, timelapse support)
 - `protect_delete_recording` -- Recording deletion info (not supported by uiprotect API)
 
-## Devices (6 tools)
+## Devices (7 tools)
 
 ### Lights
 
@@ -68,6 +69,7 @@ In lazy mode, an additional meta-tool is available:
 ### Sensors
 
 - `protect_list_sensors` -- List sensors with battery status, readings (temp, humidity, motion, leak)
+- `protect_update_sensor_settings` -- Change a sensor's name or detection settings (Protect API key and confirmation required)
 
 ### Chimes
 
@@ -109,11 +111,12 @@ The alarm-rule tools are version-agnostic. `protect_alarm_list_rules` / `protect
 - `protect_update_known_license_plate` -- Update Known License Plate metadata such as name, description, and notifications (confirm required)
 - `protect_delete_known_license_plate` -- Delete or remove a license-plate recognition group (confirm required)
 
-## System (4 tools)
+## System (9 tools)
 
 - `protect_get_system_info` -- NVR model, firmware, uptime, storage, device counts
 - `protect_get_health` -- CPU load/temp, memory usage, storage utilization
 - `protect_list_viewers` -- Connected Protect viewers (Viewport) with firmware and liveview
+- `protect_update_viewer` -- Rename a viewer or assign a liveview (Protect API key and confirmation required)
 - `protect_get_firmware_status` -- Firmware update availability for NVR and all devices
 - `protect_list_ai_devices` -- AI Keys and AI Ports (including virtual ones) with state, firmware, and AI Port camera pairing; read from the NVR's private bootstrap
 - `protect_list_ai_policies` -- NVR AI policies (object indexing, AI summary, speech to text, legacy license plate and face recognition, deep understanding) with enabled state and camera scope (empty list: NVR-wide; null: not reported)

@@ -6,23 +6,31 @@ Standard MCP clients should use `tools/list` for currently registered tools. For
 
 ## Meta-Tools
 
-These are always registered regardless of mode:
+By default, all registration modes include these tools.
 
 - `unifi_tool_index` — Discover tools (names+descriptions by default; use `category`/`search`/`include_schemas` to filter)
 - `unifi_execute` — Execute a tool by name (for lazy/meta_only modes)
 - `unifi_batch` — Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap
 - `unifi_batch_status` — Check batch job status
 - `unifi_batch_cancel` — Cancel batch jobs that are still queued
+- `unifi_get_support_bundle` -- Generate a sanitized [support bundle](../../../docs/support-bundles.md) for review. The default summary uses only local and cached data.
 
-## Firewall (17 tools)
+In lazy mode, an additional meta-tool is available:
+
+- `unifi_load_tools` -- Load named tools into `tools/list` for direct calls
+
+## Firewall (20 tools)
 
 - `unifi_list_firewall_policies` — List all firewall policies
 - `unifi_get_firewall_policy_details` — Get policy details by ID
 - `unifi_toggle_firewall_policy` — Enable/disable a policy
 - `unifi_create_firewall_policy` — Create a V2 zone-based policy with schema validation
 - `unifi_update_firewall_policy` — Update policy fields
+- `unifi_delete_firewall_policy` -- Delete a firewall policy by ID (confirm required)
 - `unifi_get_firewall_policy_order` — Get the order of the user policies between two zones (V2 API, session credentials)
 - `unifi_set_firewall_policy_order` — Preview, then reorder the user policies between two zones with read-back verification (V2 API, session credentials)
+- `unifi_get_firewall_policy_ordering` -- Get the Integration API policy UUIDs for a zone pair (API key and session required)
+- `unifi_reorder_firewall_policies` -- Reorder policies for a zone pair (API key, session and confirmation required). Rearrange the UUIDs in the returned `ordering` and pass both lists as `ordered_firewall_policy_ids`. Use only Integration API UUIDs.
 - `unifi_list_firewall_zones` — List firewall zones (V2 API)
 - `unifi_create_firewall_zone` — Create a custom firewall zone
 - `unifi_update_firewall_zone` — Rename a custom firewall zone
@@ -71,11 +79,19 @@ The update preserves network scope. Each supplied service list replaces the enti
 
 Mode `all` requires both service lists to be empty. Mode `custom` requires at least one predefined or custom service; provide the mode and lists together when switching between these modes.
 
-## Threat Management Settings (1 tool)
+## Threat Management Settings (6 tools)
 
 - `unifi_get_threat_management_settings` — Read site-wide threat management (IDS/IPS) and traffic identification (DPI) settings
+- `unifi_update_threat_management_settings` -- Preview, then update IPS or traffic identification settings
+- `unifi_get_threat_posture` -- Get the CyberSecure summary and gateway signature status
+- `unifi_list_ips_suppressions` -- List suppressed signatures and detection exclusions
+- `unifi_create_ips_suppression` -- Suppress a signature globally or for a target (confirm required)
+- `unifi_delete_ips_suppression` -- Remove a suppression or one of its targets (confirm required)
 
-Returns current intrusion detection/prevention configuration and traffic identification flags:
+See [Threat Management updates](#threat-management-updates) for scope and verification details.
+
+`unifi_get_threat_management_settings` returns the following fields.
+
 - `ips_mode`: raw controller mode code (`disabled`, `ids`, `ips`, `ipsInline`, or unknown raw string)
 - `enabled`: normalized boolean (`true` for active modes `ids`/`ips`/`ipsInline`, `false` for `disabled`, `null` if mode is unknown or missing)
 - `enabled_categories`: list of raw threat category codes (`null` when absent from controller)
@@ -83,7 +99,7 @@ Returns current intrusion detection/prevention configuration and traffic identif
 - `traffic_identification_enabled`: DPI traffic identification flag (strict boolean, `null` if missing or malformed)
 - `device_fingerprinting_enabled`: device fingerprinting flag (strict boolean, `null` if missing or malformed)
 
-This tool is read-only. Controller secrets (such as `utm_token`) and unverified fields are excluded.
+Controller secrets (such as `utm_token`) and unverified fields are excluded.
 
 ## OON Policies (6 tools)
 
@@ -130,9 +146,10 @@ Rule order is each rule's `acl_index`: lower numbers are evaluated first. To reo
 - `unifi_create_traffic_route` — Create with full schema
 - `unifi_update_traffic_route` — Update route settings, including the target network or VPN
 
-## Traffic Flows (1 tool)
+## Traffic Flows (2 tools)
 
 - `unifi_get_traffic_flows` — Query historical UniFi Traffic Flows from Insights > Flows, with pagination and filters for time range, client, host, port, protocol, application, and direction
+- `unifi_get_traffic_flow_statistics` -- Get risk and region counts plus the top clients, destinations, applications and blocking policies
 
 ## Port Forwarding (7 tools)
 
@@ -221,7 +238,7 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_get_teleport_settings` — Get Teleport VPN settings: enabled state and client address range
 - `unifi_update_teleport_settings` — Preview, then change the Teleport client address range with overlap check and read-back verification
 
-## Devices (12 tools)
+## Devices (15 tools)
 
 - `unifi_list_devices` — List all adopted devices
 - `unifi_get_device_details` — Get full device object by MAC
@@ -234,12 +251,29 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_adopt_device` — Adopt a pending device
 - `unifi_upgrade_device` — Initiate firmware upgrade
 - `unifi_locate_device` — Toggle LED blinking to locate any device
+- `unifi_set_device_led` -- Override a device LED or restore the site default (confirm required)
+- `unifi_set_site_leds` -- Turn device LEDs on or off site-wide (confirm required). Individual overrides take precedence.
+- `unifi_toggle_device` -- Disable or enable an adopted device (confirm required). A disabled device stops passing traffic.
 - `unifi_force_provision_device` — Force re-provision device configuration
 
-## Clients (12 tools)
+## WiFi Scanning (4 tools)
+
+- `unifi_list_available_channels` -- List channels, DFS requirements and power limits by band for the site's regulatory domain
+- `unifi_list_rogue_aps` -- List nearby access points detected by the site's APs
+- `unifi_trigger_rf_scan` -- Start a spectrum scan on an AP (confirm required). Scanning can briefly disconnect clients.
+- `unifi_get_rf_scan_results` -- Check scan progress and read interference and utilization by channel
+
+## Power Distribution (2 tools)
+
+- `unifi_get_pdu_outlets` -- Compare reported and configured states for each Smart Power PDU outlet
+- `unifi_set_outlet_state` -- Switch one PDU outlet on or off and optionally change `cycle_enabled`. Confirmation requires a [preview token](permissions.md#tools-that-can-cut-a-device-off-reachability).
+
+## Clients (15 tools)
 
 - `unifi_list_clients` — List connected clients
 - `unifi_get_client_details` — Get full client object by MAC. Listed directly in lazy mode so read-only clients can tie a camera's MAC to its uplink (`ap_mac`, or `sw_mac` and `sw_port`).
+- `unifi_get_client_wifi_details` -- Get a wireless client's signal, channel, data rates, retries and roaming statistics
+- `unifi_get_client_sessions` -- List association sessions for one client or all clients, newest first
 - `unifi_lookup_by_ip` — Quick IP-to-hostname lookup
 - `unifi_list_blocked_clients` — List blocked clients
 - `unifi_block_client` — Block a client by MAC
@@ -250,16 +284,19 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_unauthorize_guest` — Revoke guest authorization
 - `unifi_set_client_ip_settings` — Set fixed IP / local DNS record
 - `unifi_set_client_fixed_ap` — Pin a wireless client to an adopted AP or disable the pin with persisted-state verification
+- `unifi_forget_client` -- Permanently delete a client's record, including fixed IP settings and history. [Off by default](permissions.md#tools-that-erase-data-erases_data). Requires confirmation with a preview token.
 
-## Events & Alarms (7 tools)
+## Events & Alarms (9 tools)
 
 - `unifi_list_events` — List timestamped event log entries
+- `unifi_get_anomalies` -- List network anomalies detected by the controller
+- `unifi_get_ips_events` -- Read intrusion detection and prevention alerts
 - `unifi_list_alarms` — List active alarms
 - `unifi_archive_alarm` — Archive a specific alarm
 - `unifi_archive_all_alarms` — Archive all active alarms
 - `unifi_get_event_types` — Get exact event keys observed in the 1,000 most recent events within the last 7 days
 - `unifi_recent_events` — Events from the in-memory websocket buffer, with listener state (`listening`, `attached`, `buffer_capacity`)
-- `unifi_subscribe_events` — Handle for the live event resource plus listener state
+- `unifi_subscribe_events` — The event resource URIs (`network://events/stream` and `network://events/stream/summary`) plus listener state. The resources return the websocket buffer, newest first, and counts by event key; poll them every 5-10 seconds
 
 ## Incident Evidence (1 tool)
 
@@ -287,14 +324,24 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_create_usergroup` — Create a bandwidth profile
 - `unifi_update_usergroup` — Update group settings
 
-## Statistics (6 tools)
+## Statistics (10 tools)
 
 - `unifi_get_network_stats` — Network-wide statistics
+- `unifi_get_dashboard` -- Get the site dashboard summary or request full entries with `summary=false`
+- `unifi_get_gateway_stats` -- Get historical WAN and LAN bandwidth, CPU and memory usage
 - `unifi_get_client_stats` — Per-client traffic time-series with upload/download totals; optional absolute `start`/`end` window
 - `unifi_get_device_stats` — Per-device traffic time-series
 - `unifi_get_top_clients` — Clients ranked by traffic inside a window (`duration` or `start`/`end`), sortable by upload or download
 - `unifi_get_dpi_stats` — DPI restriction rules and groups (configuration; for DPI traffic see `unifi_get_site_dpi_traffic`)
+- `unifi_get_site_dpi_traffic` -- Get site-wide traffic by application or category (requires Traffic Identification)
+- `unifi_get_client_dpi_traffic` -- Get traffic by application or category for one client (requires Traffic Identification)
 - `unifi_get_alerts` — Recent alerts
+
+## Gateway Speed Tests (3 tools)
+
+- `unifi_trigger_speedtest` -- Start a gateway speed test and return immediately (confirm required)
+- `unifi_get_speedtest_status` -- Check whether the gateway is still running the test
+- `unifi_get_speedtest_results` -- Read past download speeds, upload speeds and latency. Each result identifies the WAN uplink.
 
 ## DNS Records (5 tools)
 
@@ -304,7 +351,15 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_update_dns_record` — Update a record (partial updates preserved)
 - `unifi_delete_dns_record` — Delete a record
 
-## System (12 tools)
+## Dynamic DNS (5 tools)
+
+- `unifi_list_dynamic_dns` -- List hostnames, providers and WAN interfaces
+- `unifi_get_dynamic_dns_entry_details` -- Read one entry by ID with the provider password or token redacted
+- `unifi_create_dynamic_dns` -- Configure a provider to keep a hostname updated (confirm required)
+- `unifi_update_dynamic_dns` -- Change selected fields on an existing entry (confirm required)
+- `unifi_delete_dynamic_dns` -- Remove a provider entry by ID (confirm required)
+
+## System (11 tools)
 
 - `unifi_get_system_info` — Controller version, uptime, resource usage
 - `unifi_get_network_health` — Per-subsystem health (WAN, WWW, LAN, WLAN, VPN), including WAN connectivity-monitor availability and latency

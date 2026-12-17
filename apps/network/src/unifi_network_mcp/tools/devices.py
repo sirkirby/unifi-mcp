@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_devices",
+    permission_action="read",
     auth="either",
     description=(
         "Returns adopted device inventory with MAC, name, model, IP, firmware version, "
@@ -135,6 +136,7 @@ async def list_devices(
 
 @server.tool(
     name="unifi_get_device_details",
+    permission_action="read",
     auth="either",
     description=(
         "Returns device data for one device by MAC address. By default (summary=false) returns the "
@@ -407,6 +409,7 @@ RADIO_BAND_LABELS = {"ng": "2.4GHz", "na": "5GHz", "6e": "6GHz", "wifi6e": "6GHz
 
 @server.tool(
     name="unifi_get_device_radio",
+    permission_action="read",
     auth="either",
     description=(
         "Get radio configuration and live statistics for a device with radios (AP, or UDM/gateway with built-in WiFi). "
@@ -764,6 +767,7 @@ async def trigger_speedtest(
 
 @server.tool(
     name="unifi_get_speedtest_status",
+    permission_action="read",
     description="Check the status of a running speedtest on the gateway.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -789,6 +793,7 @@ async def get_speedtest_status(
 
 @server.tool(
     name="unifi_list_rogue_aps",
+    permission_action="read",
     description=(
         "List neighboring/rogue APs detected by your access points. "
         "Defaults to a compact 100-record page; pass summary=false for raw records in the selected page. "
@@ -899,6 +904,7 @@ async def trigger_rf_scan(
 
 @server.tool(
     name="unifi_get_rf_scan_results",
+    permission_action="read",
     description=(
         "Get RF spectrum scan results for an access point. "
         "Returns per-channel interference levels (dBm), utilization (%), and BSS counts for each radio band. "
@@ -932,6 +938,7 @@ async def get_rf_scan_results(
 
 @server.tool(
     name="unifi_list_available_channels",
+    permission_action="read",
     description=(
         "List allowed RF channels for the site's regulatory domain. "
         "Returns per-band channel lists with DFS status and max power. "
@@ -1264,6 +1271,7 @@ async def set_site_leds(
 
 @server.tool(
     name="unifi_get_pdu_outlets",
+    permission_action="read",
     auth="either",
     description=(
         "Return per-outlet state for a UniFi Smart Power PDU (UP6 / USP-Strip). "

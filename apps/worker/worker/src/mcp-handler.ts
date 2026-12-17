@@ -2,6 +2,31 @@
 import type { JsonRpcRequest, JsonRpcResponse, ToolInfo, AggregatedResponse, AgentScope } from "./types";
 import { FULL_AGENT_SCOPE, PROJECT_WEBSITE_URL, RELAY_SERVER_ICONS } from "./types";
 
+/** A resource as resources/list presents it */
+export interface McpResource {
+  uri: string;
+  name: string;
+  title?: string;
+  description?: string;
+  mimeType?: string;
+  annotations?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
+}
+
+/** A resource template as resources/templates/list presents it */
+export type McpResourceTemplate = Omit<McpResource, "uri"> & { uriTemplate: string };
+
+/** A resource read that failed, with the JSON-RPC error code to answer it with */
+export class ResourceReadError extends Error {
+  constructor(
+    readonly rpcCode: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ResourceReadError";
+  }
+}
+
 /** Interface that the Durable Object will implement */
 export interface RelayStub {
   getToolList(mode: string, scope: AgentScope): Promise<ToolInfo[]>;
@@ -11,6 +36,10 @@ export interface RelayStub {
     scope: AgentScope,
   ): Promise<Record<string, unknown> | AggregatedResponse>;
   isMultiLocation(scope: AgentScope): Promise<boolean>;
+  listResources(scope: AgentScope): Promise<McpResource[]>;
+  listResourceTemplates(scope: AgentScope): Promise<McpResourceTemplate[]>;
+  /** Throws ResourceReadError for a read refused or failed */
+  readResource(uri: unknown, scope: AgentScope): Promise<{ contents: unknown[] }>;
 }
 
 function jsonRpcError(id: string | number, code: number, message: string): JsonRpcResponse {
@@ -42,7 +71,7 @@ export async function handleMcpRequest(
         websiteUrl: PROJECT_WEBSITE_URL,
         icons: RELAY_SERVER_ICONS,
       },
-      capabilities: { tools: {} },
+      capabilities: { tools: {}, resources: {} },
     });
   }
 
@@ -69,6 +98,23 @@ export async function handleMcpRequest(
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unknown error";
       return jsonRpcError(id, -32000, msg);
+    }
+  }
+
+  if (method === "resources/list") {
+    return jsonRpcResult(id, { resources: await stub.listResources(scope) });
+  }
+
+  if (method === "resources/templates/list") {
+    return jsonRpcResult(id, { resourceTemplates: await stub.listResourceTemplates(scope) });
+  }
+
+  if (method === "resources/read") {
+    try {
+      return jsonRpcResult(id, await stub.readResource((params as Record<string, unknown> | undefined)?.uri, scope));
+    } catch (err) {
+      if (err instanceof ResourceReadError) return jsonRpcError(id, err.rpcCode, err.message);
+      return jsonRpcError(id, -32000, err instanceof Error ? err.message : "Unknown error");
     }
   }
 

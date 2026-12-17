@@ -126,12 +126,13 @@ async def test_public_empty_within_camera_support_raises_pointing_at_the_key(emp
     message = str(excinfo.value)
     assert "returned no image" in message
     assert "API key" in message
+    assert "offline" in message
     assert "UNIFI_PROTECT_API_KEY" in message
     camera.get_snapshot.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_public_empty_full_hd_on_a_camera_without_it_names_the_camera_not_the_key():
+async def test_public_empty_full_hd_on_a_camera_without_it_names_the_camera_first():
     camera = _camera(full_hd=False)
     camera.get_public_api_snapshot = AsyncMock(return_value=None)
     with pytest.raises(UniFiOperationError) as excinfo:
@@ -140,7 +141,8 @@ async def test_public_empty_full_hd_on_a_camera_without_it_names_the_camera_not_
     assert "returned no image" in message
     assert "full-HD snapshot support" in message
     assert "high_quality=false" in message
-    assert "UNIFI_PROTECT_API_KEY" not in message
+    # A rejected key and an offline camera also come back empty, so the missing support is not the only cause.
+    assert message.index("full-HD snapshot support") < message.index("offline") < message.index("UNIFI_PROTECT_API_KEY")
     camera.get_snapshot.assert_not_awaited()
 
 
@@ -189,9 +191,19 @@ async def test_dt_not_authorized_raises_permission_error():
 
 
 @pytest.mark.asyncio
-async def test_dt_none_names_both_reasons():
+async def test_dt_exception_raises_naming_only_its_class():
     camera = _camera()
-    camera.get_snapshot = AsyncMock(return_value=None)
+    camera.get_snapshot = AsyncMock(side_effect=NvrError("NVR said secret-detail at 192.0.2.1"))
+    with pytest.raises(UniFiOperationError, match="cam-1.*NvrError") as excinfo:
+        await _manager(camera, api_key=None).get_snapshot("cam-1", dt=WHEN)
+    _assert_chain_hidden(excinfo.value, "secret-detail", "192.0.2.1")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("empty", [None, b""])
+async def test_dt_empty_names_both_reasons(empty):
+    camera = _camera()
+    camera.get_snapshot = AsyncMock(return_value=empty)
     with pytest.raises(RuntimeError, match=r"historical snapshot.*2026-01-15T14:30:00\+00:00") as excinfo:
         await _manager(camera, api_key=None).get_snapshot("cam-1", dt=WHEN)
     assert "no recording at that time" in str(excinfo.value)

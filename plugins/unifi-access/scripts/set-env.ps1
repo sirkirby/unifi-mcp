@@ -9,6 +9,9 @@ param(
     [switch]$Refresh,
     [switch]$Migrate,
     [switch]$Replace,
+    [switch]$ConsoleList,
+    [string]$ConsoleAdd,
+    [string]$ConsoleRemove,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$KeyValuePairs,
     [Parameter(ValueFromPipeline = $true)]
@@ -78,6 +81,14 @@ function Invoke-SetupHelper {
     if ($Migrate) { $start.Arguments += ' --migrate' }
     if ($Replace) { $start.Arguments += ' --replace' }
     if ($DryRun) { $start.Arguments += ' --dry-run' }
+    if ($ConsoleList) { $start.Arguments += ' --console-list' }
+    # Checked before it reaches the command line; setup applies the full console-name rule.
+    foreach ($console in @(@('--console-add', $ConsoleAdd), @('--console-remove', $ConsoleRemove))) {
+        if ($console[1]) {
+            if ($console[1] -cnotmatch '\A[a-z][a-z0-9-]{0,31}\z') { throw 'Invalid console name.' }
+            $start.Arguments += ' ' + $console[0] + ' ' + $console[1]
+        }
+    }
     Set-BatchLauncher $start
     $start.UseShellExecute = $false
     $start.RedirectStandardInput = $true
@@ -110,6 +121,28 @@ function Invoke-SetupHelper {
 }
 
 try {
+    $consoleCommands = @($ConsoleList.IsPresent, [bool]$ConsoleAdd, [bool]$ConsoleRemove) | Where-Object { $_ }
+    if ($consoleCommands.Count -gt 1) {
+        throw 'Choose one of ConsoleList, ConsoleAdd and ConsoleRemove.'
+    }
+    if ($consoleCommands.Count -eq 1) {
+        if ($Refresh -or $Migrate -or ($KeyValuePairs -and $KeyValuePairs.Count -gt 0)) {
+            throw 'Console commands take no environment input.'
+        }
+        if ($ConsoleAdd) {
+            if (-not $InputJson) { throw 'ConsoleAdd reads the console settings as JSON on stdin; add -InputJson.' }
+            if ($MyInvocation.ExpectingInput) {
+                $json = @($input) -join [Environment]::NewLine
+            } else {
+                [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false)
+                $json = [Console]::In.ReadToEnd()
+            }
+            Invoke-SetupHelper -Json $json
+        } else {
+            Invoke-SetupHelper -Json '{}'
+        }
+        exit 0
+    }
     if ($Refresh) {
         if ($Target -eq 'claude' -or $InputJson -or ($KeyValuePairs -and $KeyValuePairs.Count -gt 0)) {
             throw 'Refresh requires Codex or OpenClaw and no environment input.'

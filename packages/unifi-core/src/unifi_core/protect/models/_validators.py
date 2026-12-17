@@ -15,7 +15,7 @@ def require_non_empty_actions(actions: object) -> None:
 
 
 def parse_snapshot_timestamp(value: object, *, include_image: bool) -> datetime:
-    """Parse a historical snapshot ``timestamp`` into an aware datetime.
+    """Parse a historical snapshot ``timestamp`` into a UTC datetime.
 
     Accepts ISO 8601 and reads a time without an offset as UTC. Raises
     ValueError for an unparseable or future time, and when ``include_image``
@@ -24,7 +24,9 @@ def parse_snapshot_timestamp(value: object, *, include_image: bool) -> datetime:
     """
     try:
         parsed = datetime.fromisoformat(value.strip())  # type: ignore[union-attr]
-    except (ValueError, TypeError, AttributeError):
+        # A time at the edge of the supported range overflows when its offset is applied.
+        parsed = parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except (ValueError, TypeError, AttributeError, OverflowError):
         parsed = None
     if parsed is None:
         # Raised outside the handler: the parser's error quotes the value.
@@ -32,8 +34,6 @@ def parse_snapshot_timestamp(value: object, *, include_image: bool) -> datetime:
             "invalid timestamp: expected ISO 8601, e.g. '2026-01-15T14:30:00Z' "
             "(a time without an offset is read as UTC)."
         )
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
     if parsed > datetime.now(timezone.utc):
         raise ValueError("timestamp is in the future; a historical snapshot needs a past time.")
     if not include_image:

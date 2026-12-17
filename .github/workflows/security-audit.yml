@@ -18,6 +18,17 @@ jobs:
   python-dependencies:
     name: pip-audit (uv.lock)
     runs-on: ubuntu-latest
+    env:
+      # Advisories ignored because no fixed release exists yet, as package:ID.
+      # The package comes in through upstream libraries whose ranges already
+      # admit a fix, so once one ships only the lock needs to change. The
+      # "still have no fix" step fails as soon as PyPI names a fixed version;
+      # then update the lock and remove the entry here.
+      IGNORED: >-
+        orjson:PYSEC-2026-4403
+        orjson:PYSEC-2026-4404
+        orjson:PYSEC-2026-4405
+        orjson:PYSEC-2026-4406
 
     steps:
     - uses: actions/checkout@v7
@@ -32,8 +43,41 @@ jobs:
     - name: Export locked requirements
       run: uv export --frozen --all-packages --no-emit-workspace -o "$RUNNER_TEMP/requirements.txt"
 
+    - name: Ignored advisories still have no fix
+      run: |
+        python3 -I - "$RUNNER_TEMP/requirements.txt" <<'PY'
+        import json, os, re, sys, urllib.request
+        locked = {}
+        for line in open(sys.argv[1]):
+            m = re.match(r"([A-Za-z0-9_.-]+)==([^\s;\\]+)", line)
+            if m:
+                locked[m.group(1).lower().replace("_", "-")] = m.group(2)
+        stale = []
+        for entry in os.environ["IGNORED"].split():
+            package, advisory = entry.split(":", 1)
+            version = locked.get(package)
+            if version is None:
+                stale.append(f"{advisory}: {package} is no longer in the lock")
+                continue
+            url = f"https://pypi.org/pypi/{package}/{version}/json"
+            with urllib.request.urlopen(url, timeout=30) as response:
+                vulns = json.load(response).get("vulnerabilities") or []
+            found = next((v for v in vulns if v["id"] == advisory or advisory in v.get("aliases", [])), None)
+            if found is None:
+                stale.append(f"{advisory}: no longer listed against {package} {version}")
+            elif found.get("fixed_in"):
+                stale.append(f"{advisory}: fixed in {package} {', '.join(found['fixed_in'])}")
+        for message in stale:
+            print(f"::error::{message}. Update uv.lock and remove the ignore.")
+        sys.exit(1 if stale else 0)
+        PY
+
     - name: Audit
-      run: uvx pip-audit==2.10.1 --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+      if: ${{ !cancelled() }}
+      run: |
+        ignores=""
+        for entry in $IGNORED; do ignores="$ignores --ignore-vuln ${entry#*:}"; done
+        uvx pip-audit==2.10.1 --strict --disable-pip $ignores -r "$RUNNER_TEMP/requirements.txt"
 
   node-dependencies:
     name: npm audit (worker)

@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_list_lights",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect floodlight devices with their name, connection "
         "state, brightness level, PIR motion sensitivity, and paired camera. "
@@ -142,6 +143,7 @@ async def protect_update_light(
 
 @server.tool(
     name="protect_list_sensors",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect sensor devices (motion, door/window, temperature, "
         "humidity, light level, leak detection). Shows connection state, battery "
@@ -228,6 +230,7 @@ async def protect_update_sensor_settings(
 
 @server.tool(
     name="protect_list_chimes",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect chime devices with their name, connection state, "
         "volume, ring settings per camera, and available ringtones/tracks. "

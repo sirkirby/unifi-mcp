@@ -964,6 +964,29 @@ class ContentReconciliationTests(unittest.TestCase):
                         f"({counts[product]})",
                     )
 
+    def test_tool_catalogs_match_manifests(self):
+        # Only count entries, since a tool can also appear in examples and cross-references.
+        for product, prefix in (("network", "unifi"), ("protect", "protect"), ("access", "access")):
+            with self.subTest(product=product):
+                manifest = json.loads(MANIFESTS[product].read_text(encoding="utf-8"))
+                catalog = Path(f"apps/{product}/docs/tools.md").read_text(encoding="utf-8")
+                entry = re.compile(rf"^- `({prefix}_[a-z0-9_]+)`", re.MULTILINE)
+                expected = [tool["name"] for tool in manifest["tools"]]
+                self.assertCountEqual(entry.findall(catalog), expected)
+
+                # The module map contains only domain tools. Shared meta-tools register separately.
+                meta = set(expected) - set(manifest["module_map"])
+                sections = catalog.split("\n## ")
+                meta_section = next(part for part in sections if part.startswith("Meta-Tools\n"))
+                self.assertCountEqual(entry.findall(meta_section), meta)
+                if product == "protect":
+                    self.assertIn(f"including {len(meta)} meta-tools", sections[0])
+
+                for section in sections[1:]:
+                    heading, _, body = section.partition("\n")
+                    if count := re.search(r"\((\d+) tools?\)$", heading):
+                        self.assertEqual(len(entry.findall(body)), int(count[1]), heading)
+
     def test_network_traffic_route_catalog_matches_manifest(self):
         manifest = json.loads(MANIFESTS["network"].read_text(encoding="utf-8"))
         expected = [

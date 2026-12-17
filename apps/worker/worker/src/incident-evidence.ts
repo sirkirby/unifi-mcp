@@ -1,5 +1,6 @@
 /** Validation and pure combination of the committed incident evidence v1 contract. */
 import { validateEvidenceSchema, validateMappingAssertion } from "./incident-evidence-schema.js";
+import { isConsoleHandle } from "./targeting";
 import type { EvidenceDocument, EvidenceTarget } from "./types";
 
 const utcPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
@@ -302,6 +303,38 @@ export async function validateIncidentEvidence(value: unknown): Promise<Evidence
     outcomes.every((outcome: string) => outcome === "empty") ? "empty" : "complete";
   if (doc.overall !== overall || doc.coverage_complete !== ["complete", "empty"].includes(overall)) fail("overall");
   return doc;
+}
+
+/**
+ * Core's `evidence_from_console`: label an evidence set with the console it was read from, so sets
+ * from different consoles combine. A product names its sources the same on every console, so a
+ * consumer that sent the request to `console` (a console handle) gives every source and record that
+ * console as its scope's controller_id and every source ID a final `.<console>` segment. Evidence
+ * IDs and conflict groups start with the source ID and hash nothing from the scope, so only that
+ * prefix changes. Nothing a source reported is altered: a set whose scope already names a
+ * controller is refused. The result is validated again, and matches Core's fixtures byte for byte.
+ */
+export async function evidenceFromConsole(value: unknown, console: string): Promise<EvidenceDocument> {
+  if (!isConsoleHandle(console)) fail("evidence is labelled with a console handle");
+  const doc = structuredClone(await validateIncidentEvidence(value));
+  const renamed = new Map<string, string>();
+  for (const source of doc.sources) {
+    if (source.scope.controller_id !== null) fail(`source ${source.source_id} already names its controller`);
+    const id = `${source.source_id}.${console}`;
+    renamed.set(source.source_id, id);
+    source.source_id = id;
+    source.scope = { ...source.scope, controller_id: console };
+  }
+  for (const record of doc.records) {
+    const from: string = record.source_id, to = renamed.get(from)!;
+    record.source_id = to;
+    record.provenance = { ...record.provenance, scope: { ...record.provenance.scope, controller_id: console } };
+    record.evidence_id = to + (record.evidence_id as string).slice(from.length);
+    if (record.conflict_group !== null) record.conflict_group = to + (record.conflict_group as string).slice(from.length);
+  }
+  doc.sources.sort((a: EvidenceDocument, b: EvidenceDocument) => compare(a.source_id, b.source_id));
+  doc.records.sort(sortRecords);
+  return validateIncidentEvidence(doc);
 }
 
 export async function canonicalIncidentEvidence(value: unknown): Promise<string> {
@@ -742,23 +775,32 @@ export async function collectIncidentEvidence(
     return { success: false, error: "Failed to collect location evidence: camera_ids must be exact Protect camera IDs" };
   const deviceMacs = [...new Set(rawMacs.map((value: string) => normalizeMac(value)!))].sort(compare);
   const cameraIds = [...new Set(rawCameras as string[])].sort(compare);
-  const selected = targets.filter((target) => !args.location_id || target.location_id === args.location_id);
-  if (args.location_id && !selected.length)
+  // Named consoles (more than one in view): one group of sources per console, each labelled with
+  // it. Otherwise one group per location, as before console targeting.
+  const byConsole = targets.some((target) => target.console !== undefined);
+  const selected = targets.filter((target) => byConsole || !args.location_id || target.location_id === args.location_id);
+  if (!byConsole && args.location_id && !selected.length)
     return { success: false, error: `Failed to collect location evidence: unknown location_id ${boundedLabel(args.location_id as string)}; ` +
       "location_id is the location's UUID from the location list, not its name" };
-  const locations = selected.length ? [...new Set(selected.map((target) => target.location_id))] : [String(args.location_id ?? "")];
-  const perLocation = (products as string[]).reduce((sum, product) => sum + (product === "protect" ? Math.max(1, cameraIds.length) : 1), 0);
-  if (locations.length * perLocation > MAX_TIMELINE_SOURCES)
+  const groupOf = (target: EvidenceTarget): string => byConsole ? target.console! : target.location_id;
+  const groups = selected.length ? [...new Set(selected.map(groupOf))] : [String(args.location_id ?? "")];
+  const perGroup = (products as string[]).reduce((sum, product) => sum + (product === "protect" ? Math.max(1, cameraIds.length) : 1), 0);
+  const unit = byConsole ? "consoles" : "locations";
+  if (groups.length * perGroup > MAX_TIMELINE_SOURCES)
     return { success: false, error: `Failed to collect location evidence: a call reads at most ${MAX_TIMELINE_SOURCES} sources, ` +
-      `and ${locations.length} locations × ${perLocation} sources each is ${locations.length * perLocation}; ` +
-      "select one location_id, or fewer products or camera_ids" };
-  const tasks: Array<{ product: "network" | "protect" | "access"; locationId: string | null; target?: EvidenceTarget }> = [];
-  for (const location of locations) for (const product of products as Array<"network" | "protect" | "access">) {
-    tasks.push({ product, locationId: location || null, target: selected.find((target) => target.location_id === location && target.product === product) });
+      `and ${groups.length} ${unit} × ${perGroup} sources each is ${groups.length * perGroup}; ` +
+      (byConsole ? "name fewer consoles, or fewer products or camera_ids" : "select one location_id, or fewer products or camera_ids") };
+  const tasks: Array<{ product: "network" | "protect" | "access"; locationId: string | null; console: string | null; target?: EvidenceTarget }> = [];
+  for (const group of groups) for (const product of products as Array<"network" | "protect" | "access">) {
+    const members = selected.filter((target) => groupOf(target) === group);
+    const target = members.find((member) => member.product === product);
+    tasks.push({ product, locationId: (target ?? members[0])?.location_id ?? (group || null), console: byConsole ? group : null, target });
   }
-  const documents = await Promise.all(tasks.map(async ({ product, locationId, target }): Promise<EvidenceDocument> => {
-    const failure = (kind: TransportFailure, http_status: number | null = null) =>
-      failedDocument(product, { kind, http_status }, window, limits, mappings, locationId, args.start as string, args.end as string);
+  const documents = await Promise.all(tasks.map(async ({ product, locationId, console, target }): Promise<EvidenceDocument> => {
+    const labelled = async (doc: EvidenceDocument | Promise<EvidenceDocument>) =>
+      console === null ? doc : evidenceFromConsole(await doc, console);
+    const failure = (kind: TransportFailure, http_status: number | null = null) => labelled(
+      failedDocument(product, { kind, http_status }, window, limits, mappings, locationId, args.start as string, args.end as string));
     if (product === "access") return failure("unsupported");
     if (!target) return failure("unavailable");
     if (!target.available) return failure("unsupported");
@@ -780,7 +822,7 @@ export async function collectIncidentEvidence(
       if (!equal(doc.requested_window, window) || !equal(doc.budgets.limits, limits) || !equal(doc.mappings, mappings) ||
           doc.sources.some((source: EvidenceDocument) => source.product !== product || source.scope.location_id !== locationId))
         return failure("parse_failed");
-      return doc;
+      return await labelled(doc);
     } catch { return failure("parse_failed"); }
   }));
   let combined: EvidenceDocument;

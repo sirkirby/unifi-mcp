@@ -20,7 +20,15 @@ from pathlib import Path
 from typing import Any, Dict
 
 from unifi_core.policy_gate import DESTRUCTIVE_GATE_ACTION, RISK_ERASES_DATA
+from unifi_core.targeting import TargetRefused, operation_for
 
+from unifi_mcp_shared.console_targeting import (
+    active_console_registry,
+    add_console_property,
+    multi_console,
+    published_consoles,
+    targeted_operation,
+)
 from unifi_mcp_shared.preview_token import add_preview_token_property, preview_token_mode_enabled, takes_preview_token
 
 logger = logging.getLogger(__name__)
@@ -250,7 +258,10 @@ def get_tool_index(
         name: Exact, case-sensitive tool name. Cannot be combined with category or search.
 
     Returns:
-        Dictionary with "tools", "count", and "categories" keys.
+        Dictionary with "tools", "count", and "categories" keys. A server that
+        publishes its consoles (see
+        :func:`~unifi_mcp_shared.console_targeting.published_consoles`) lists
+        them under "consoles": handle, recorded identity and default site.
     """
     if name is not None and (category is not None or search is not None):
         return {"success": False, "error": "Tool index name cannot be combined with category or search."}
@@ -263,6 +274,8 @@ def get_tool_index(
             all_tools = manifest.get("tools", [])
             if preview_token_mode_enabled():
                 all_tools = [_with_preview_token(tool) for tool in all_tools]
+            if multi_console():
+                all_tools = [_with_console(tool) for tool in all_tools]
         else:
             all_tools = _tools_from_registry()
     else:
@@ -298,6 +311,9 @@ def get_tool_index(
                 "auth_method": t.get("auth_method", "local_only"),
                 **({"risk": t["risk"]} if t.get("risk") else {}),
                 **({"destructive_gate": t["destructive_gate"]} if t.get("destructive_gate") else {}),
+                # Classification is not schema: every tier says whether a tool reads or writes.
+                **({"permission_category": t["permission_category"]} if t.get("permission_category") else {}),
+                **({"permission_action": t["permission_action"]} if t.get("permission_action") else {}),
             }
             for t in all_tools
         ]
@@ -311,6 +327,9 @@ def get_tool_index(
     }
     if category or search or name is not None:
         result["filtered"] = True
+    consoles = published_consoles()
+    if consoles is not None:
+        result["consoles"] = consoles
     return result
 
 
@@ -386,6 +405,35 @@ def _with_preview_token(tool: Any) -> Any:
     return {**tool, "schema": {**tool["schema"], "input": add_preview_token_property(input_schema)}}
 
 
+def _with_console(tool: Any) -> Any:
+    """Add the required ``console`` argument to a manifest entry, as registration does.
+
+    The committed manifest is generated for one console. With more than one,
+    every classified tool takes ``console``, and every write also takes the
+    ``preview_token`` its confirmed call needs. Tools with no declared action
+    (the meta-tools) are dispatchers and take no console of their own, except
+    one registered to report on a console, such as the support bundle.
+    """
+    registry = active_console_registry()
+    if registry is None or not isinstance(tool, dict) or not isinstance(tool.get("schema"), dict):
+        return tool
+    input_schema = tool["schema"].get("input")
+    properties = input_schema.get("properties") if isinstance(input_schema, dict) else None
+    if not isinstance(properties, dict):
+        return tool
+    # A meta-tool that reports on one console (the support bundle) is registered
+    # as targeted with its own operation; domain tools carry theirs in the manifest.
+    operation = targeted_operation(str(tool.get("name")))
+    if operation is None:
+        try:
+            operation = operation_for(tool.get("permission_action"), tool.get("risk"))
+        except TargetRefused:
+            return tool
+    if operation == "write" and "confirm" in properties:
+        input_schema = add_preview_token_property(input_schema)
+    return {**tool, "schema": {**tool["schema"], "input": add_console_property(input_schema, registry, operation)}}
+
+
 def _tools_from_registry() -> list:
     """Build tool list from the runtime TOOL_REGISTRY (fallback for non-lazy mode)."""
     return [
@@ -399,6 +447,8 @@ def _tools_from_registry() -> list:
                 **({"output": meta.output_schema} if meta.output_schema else {}),
             },
             **({"annotations": meta.annotations} if meta.annotations is not None else {}),
+            **({"permission_category": meta.permission_category} if meta.permission_category is not None else {}),
+            **({"permission_action": meta.permission_action} if meta.permission_action is not None else {}),
             **({"risk": meta.risk} if meta.risk is not None else {}),
             **({"destructive_gate": meta.destructive_gate} if meta.destructive_gate else {}),
         }

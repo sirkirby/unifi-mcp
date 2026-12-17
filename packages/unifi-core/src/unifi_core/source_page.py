@@ -32,6 +32,9 @@ class SourcePage:
     submitted_window_ms: tuple[int, int] | None = None
     # Rows were dropped by a filter applied after the source's cap.
     post_filtered: bool = False
+    # The offset that continues this read, when the read works it out. It can be past
+    # ``offset + len(rows)``, because rows a filter dropped still count towards it.
+    next_offset: int | None = None
 
     @property
     def records(self) -> list[dict[str, Any]]:

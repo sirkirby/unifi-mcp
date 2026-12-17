@@ -251,8 +251,8 @@ async def test_client_reconnect_registers_latest_catalog(config, tools):
         )
 
     assert client._connect_and_register.await_count == 2
-    assert client._connect_and_register.await_args_list[0].args == (tools,)
-    assert client._connect_and_register.await_args_list[1].args == (updated_tools,)
+    assert client._connect_and_register.await_args_list[0].args == (tools, [])
+    assert client._connect_and_register.await_args_list[1].args == (updated_tools, [])
 
 
 async def test_client_stop(config):
@@ -411,3 +411,48 @@ async def test_client_tracks_pending_tool_call_tasks(config):
     await asyncio.gather(*client._pending_tasks)
     # Done callback should have removed it
     assert len(client._pending_tasks) == 0
+
+
+async def test_client_answers_a_resource_read_with_its_result(config):
+    from unifi_mcp_relay.protocol import ResourceReadMessage
+
+    client = RelayClient(config)
+    seen = []
+
+    async def handler(uri: str, server: str):
+        seen.append((uri, server))
+        return {"contents": [{"uri": uri, "text": "[]"}]}, None
+
+    client._resource_read_handler = handler
+    mock_ws = AsyncMock()
+    msg = ResourceReadMessage(call_id="r-1", uri="access://events/stream", server="unifi-access-mcp")
+    await client._handle_resource_read(msg, mock_ws)
+
+    assert seen == [("access://events/stream", "unifi-access-mcp")]
+    sent = json.loads(mock_ws.send.call_args[0][0])
+    assert sent == {
+        "type": "resource_result",
+        "call_id": "r-1",
+        "result": {"contents": [{"uri": "access://events/stream", "text": "[]"}]},
+    }
+
+
+async def test_client_reports_a_resource_read_error_or_a_missing_handler(config):
+    from unifi_mcp_relay.protocol import ResourceReadMessage
+
+    client = RelayClient(config)
+    mock_ws = AsyncMock()
+    msg = ResourceReadMessage(call_id="r-2", uri="access://events/stream", server="unifi-access-mcp")
+    await client._handle_resource_read(msg, mock_ws)
+    assert json.loads(mock_ws.send.call_args[0][0])["error"] == "This relay serves no resources"
+
+    async def failing(uri: str, server: str):
+        return None, "Unknown resource"
+
+    client._resource_read_handler = failing
+    await client._handle_resource_read(msg, mock_ws)
+    assert json.loads(mock_ws.send.call_args[0][0]) == {
+        "type": "resource_result",
+        "call_id": "r-2",
+        "error": "Unknown resource",
+    }
