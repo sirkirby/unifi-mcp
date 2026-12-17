@@ -741,7 +741,8 @@ async def test_only_the_first_ips_page_is_cached() -> None:
     for start in (0, 3):
         first = await manager.get_ips_events_page(limit=3, start=start)
         requests = connection.request.await_count
-        assert await manager.get_ips_events_page(limit=3, start=start) == first
+        # Rows only: the page also records the window it asked for, which moves with the clock.
+        assert (await manager.get_ips_events_page(limit=3, start=start)).rows == first.rows
         assert (connection.request.await_count == requests) is (start == 0)
     assert connection._update_cache.call_count == 1
 
