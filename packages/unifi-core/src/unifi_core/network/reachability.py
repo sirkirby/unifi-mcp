@@ -51,6 +51,20 @@ _GATEWAY_TYPE_PREFIXES = ("ugw", "udm", "uxg")
 _COSMETIC_PORT_KEYS = frozenset({"name"})
 # Port settings that only set how the link trains: changing them re-trains the link once.
 LINK_PORT_KEYS = frozenset({"autoneg", "speed", "full_duplex", "setting_preference"})
+# What a port runs when neither its override nor its profile says: a profile spells these
+# out where a hand-set override is silent. A key not listed here counts when one side lacks it.
+_PORT_DEFAULTS: Dict[str, Any] = {
+    "dot1x_ctrl": "force_authorized",
+    "isolation": False,
+    "op_mode": "switch",
+    "port_security_enabled": False,
+    "stormctrl_bcast_enabled": False,
+    "stormctrl_mcast_enabled": False,
+    "stormctrl_ucast_enabled": False,
+    "stp_bpdu_guard_enabled": False,
+    "stp_edge_state": "disabled",
+    "stp_uplink": False,
+}
 # Port-profile fields that describe the profile rather than set anything on a port.
 _PROFILE_RECORD_KEYS = frozenset({"_id", "site_id", "external_id", "name"})
 # Port-profile fields that change nothing about forwarding.
@@ -242,7 +256,7 @@ def profile_settings(profile: Dict[str, Any]) -> Dict[str, Any]:
 def _without_empty_qos(settings: Dict[str, Any]) -> Dict[str, Any]:
     """``settings`` less a ``qos_profile`` that sets nothing.
 
-    The controller keeps such an empty one on every profile, but rejects it in
+    A profile can hold such an empty one, but the controller rejects it in
     the override of a switch without QoS support (``api.err.NotSupportQosConfig``).
     """
     qos = settings.get("qos_profile")
@@ -581,11 +595,11 @@ def _link_only_uplinks(
 ) -> Dict[int, str]:
     """``{port: why}`` for changed ports that may change their link although a device uplinks through them.
 
-    A port qualifies when what it runs (:func:`effective_port`, before and
-    after) differs only in :data:`LINK_PORT_KEYS` and its name, no other entry
-    reconfigures it, it is not this switch's own uplink, and every device
-    arriving on it has no online device behind it and is off the known path this server
-    and the controller depend on. Such a change re-trains one link to a leaf
+    A port qualifies when what it runs (:func:`effective_port`, before and after, a
+    silent key read as its default) differs at most in :data:`LINK_PORT_KEYS` and its
+    name, no other entry reconfigures it, it is not this switch's own uplink, and every
+    device arriving on it has no online device behind it and is off the known path this
+    server and the controller depend on. Such a change re-trains one link to a leaf
     device; the switch stays reachable to undo it.
     """
     path = topology.management_path()
@@ -605,17 +619,18 @@ def _link_only_uplinks(
         after = effective_port(topology, entry)
         if before is None or after is None:
             continue
+        before, after = {**_PORT_DEFAULTS, **before}, {**_PORT_DEFAULTS, **after}
         changed = {k for k in set(before) | set(after) if before.get(k) != after.get(k)} - _COSMETIC_PORT_KEYS
-        if not changed or changed - LINK_PORT_KEYS:
+        if changed - LINK_PORT_KEYS:
             continue
         behind = [c for c in topology.children(switch_mac) if topology.uplink(c).get("uplink_remote_port") == port]
         # A device that is offline keeps naming its last parent; it has no link to lose.
         beyond = [d for d in topology.descendants(c.get("mac") for c in behind) if d.get("state") != 0]
         if not behind or beyond or any(_mac(c.get("mac")) in path_macs for c in behind):
             continue
+        what = f"changes only its link ({', '.join(sorted(changed))})" if changed else "keeps the settings it runs"
         allowed[port] = (
-            f"port {port} changes only its link ({', '.join(sorted(changed))}), and {', '.join(_names(behind))} "
-            "on it has no other online network device behind it"
+            f"port {port} {what}, and {', '.join(_names(behind))} on it has no other online network device behind it"
         )
     return allowed
 

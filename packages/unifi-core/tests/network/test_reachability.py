@@ -310,6 +310,57 @@ def test_leaving_out_a_qos_profile_is_a_change_only_when_it_sets_something(polic
             assess_port_overrides(topology, _device(SW), _pin(EXPANDED))
 
 
+# What a profile spells out where a hand-set override says nothing.
+SPELLED_OUT = {
+    "dot1x_ctrl": "force_authorized",
+    "isolation": False,
+    "port_security_enabled": False,
+    "stormctrl_bcast_enabled": False,
+    "stormctrl_mcast_enabled": False,
+    "stormctrl_ucast_enabled": False,
+    "stp_bpdu_guard_enabled": False,
+    "stp_edge_state": "disabled",
+    "stp_uplink": False,
+}
+
+
+@pytest.mark.parametrize("speed", [1000, 2500], ids=["same-link", "new-link"])
+def test_a_hand_pinned_leaf_uplink_may_move_to_a_profile_that_spells_out_the_defaults(speed):
+    by_hand = {k: v for k, v in EXPANDED.items() if k != "isolation"} | {"op_mode": "switch"}
+    profile = {**TRUNK, "_id": "pp-ap-1g", **PINNED, **SPELLED_OUT, "speed": speed}
+    profile.pop("op_mode", None)
+    plan = _pin({"port_idx": 4, "name": "porch", "portconf_id": "pp-ap-1g"}, current=[by_hand])
+
+    result = assess_port_overrides(_leaf_topology(port_profiles=[profile]), _device(SW), plan)
+
+    assert result["affected_devices"] == ["Porch AP"]
+
+
+@pytest.mark.parametrize(
+    "setting",
+    [
+        {"dot1x_ctrl": "auto"},
+        {"isolation": True},
+        {"port_security_enabled": True},
+        {"stp_bpdu_guard_enabled": True},
+        {"stp_port_mode": False},
+        {"op_mode": "mirror"},
+        {"lldpmed_enabled": True},
+        # No default is known for these, so even a value that looks like one counts.
+        {"eee_enabled": False},
+        {"dot1x_idle_timeout": 300},
+    ],
+    ids=lambda s: next(iter(s)),
+)
+def test_a_setting_not_known_to_be_the_default_counts_when_the_other_side_is_silent(setting):
+    by_hand = {k: v for k, v in EXPANDED.items() if k not in setting}
+    profile = {**TRUNK, "_id": "pp-ap-1g", **PINNED, **SPELLED_OUT, **setting}
+    plan = _pin({"port_idx": 4, "name": "porch", "portconf_id": "pp-ap-1g"}, current=[by_hand])
+
+    with pytest.raises(ReachabilityRefusal, match="uplink of Porch AP"):
+        assess_port_overrides(_leaf_topology(port_profiles=[profile]), _device(SW), plan)
+
+
 def test_the_leaf_devices_wireless_clients_count_as_affected():
     clients = [*CLIENTS, {"ip": "10.20.0.8", "ap_mac": LEAF, "network_id": "iot"}]
     result = assess_port_overrides(_leaf_topology(clients=clients), _device(SW), _pin(EXPANDED))
