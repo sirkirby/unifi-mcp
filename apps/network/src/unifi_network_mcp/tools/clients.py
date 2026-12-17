@@ -372,11 +372,6 @@ async def unblock_client(
         return {"success": False, "error": f"Failed to unblock client {mac_address}: {e}"}
 
 
-_NEW_RECORD_WARNING = (
-    "The controller has no saved record for this client yet (it only sees it on the network); confirming creates one."
-)
-
-
 @server.tool(
     name="unifi_rename_client",
     description="Rename a client/device in the Unifi Network controller by MAC address",
@@ -422,7 +417,6 @@ async def rename_client(
                 resource_name=current_name,
                 current_state={"name": current_name},
                 updates={"name": name},
-                warnings=[_NEW_RECORD_WARNING] if await client_manager.lacks_user_record(mac_address) else None,
             )
 
         success = await client_manager.rename_client(mac_address, name)
@@ -896,10 +890,6 @@ async def set_client_ip_settings(
                     "Releasing the fixed IP would leave a local DNS record enabled, which the controller refuses; "
                     "this change will be refused unless local_dns_record_enabled=false is set in the same call."
                 )
-
-            # Turning settings off needs no record, so only a setting being saved creates one.
-            if (use_fixedip or reserving or dns_after) and await client_manager.lacks_user_record(mac_address):
-                warnings.append(_NEW_RECORD_WARNING)
 
             return update_preview(
                 resource_type="client",
