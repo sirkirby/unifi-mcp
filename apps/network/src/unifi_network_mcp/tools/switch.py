@@ -34,7 +34,7 @@ from unifi_core.network.models.switch import (
 from unifi_core.network.models.switch import (
     to_controller_update as pp_to_update,
 )
-from unifi_core.write_verification import format_tool_payload
+from unifi_core.write_verification import WriteVerificationResult, format_tool_payload
 from unifi_network_mcp.runtime import server, switch_manager
 
 logger = logging.getLogger(__name__)
@@ -503,6 +503,9 @@ _OVERRIDES_MERGE = (
     "(include every field the port should keep; read them with unifi_get_switch_ports), and every other "
     "port keeps its override. To clear a port's override so it reverts to defaults, list it in "
     "remove_port_idxs. The preview lists each changed port's current and proposed override. "
+    "To pin a port's link, set autoneg=false with speed (Mbps) and full_duplex; on a port with a profile the "
+    "profile's settings are written into the override, because the controller ignores link settings on a "
+    "port that keeps one. After the write the switch is read back, and any key it did not keep is named. "
 )
 _REMOVE_PORT_IDXS_FIELD = Field(
     description="Ports whose override to remove, reverting them to defaults (1-based port_idx values)"
@@ -529,13 +532,21 @@ async def _port_override_plan(
         "unchanged_port_count": len(plan["kept_ports"]),
         "reachability": plan.get("reachability"),
     }
-    return data, (warnings_for(plan) or None) if warnings_for else None
+    warnings = [
+        f"Port {port} pins its link, which the controller ignores on a port with a profile, so the settings of "
+        f"profile '{profile}' are written into its override in place of the profile; it forwards as before but "
+        "no longer follows later edits to the profile."
+        for port, profile in sorted((plan.get("profile_expanded_ports") or {}).items())
+    ]
+    if warnings_for:
+        warnings += warnings_for(plan)
+    return data, warnings or None
 
 
-def _override_outcome(action: str, mac_address: str, success: bool, done: str) -> Dict[str, Any]:
-    if success:
-        return {"success": True, "message": f"{done} on switch '{mac_address}'."}
-    return {"success": False, "error": f"Failed to {action} on '{mac_address}'."}
+def _override_outcome(mac_address: str, result: WriteVerificationResult, done: str) -> Dict[str, Any]:
+    return format_tool_payload(
+        result, site=switch_manager._connection.site, success_message=f"{done} on switch '{mac_address}'."
+    )
 
 
 def _override_failure(action: str, error: Exception) -> Dict[str, Any]:
@@ -598,12 +609,12 @@ async def set_switch_port_profile(
 
     if confirm:
         try:
-            success = await switch_manager.set_port_overrides(
+            result = await switch_manager.set_port_overrides(
                 mac_address, port_overrides, remove_port_idxs=remove_port_idxs
             )
         except Exception as e:
             return _override_failure("set port overrides", e)
-        return _override_outcome("set port overrides", mac_address, success, "Port overrides updated")
+        return _override_outcome(mac_address, result, "Port overrides updated")
     try:
         data, warnings = await _port_override_plan(mac_address, port_overrides, remove_port_idxs)
     except Exception as e:
@@ -687,12 +698,12 @@ async def configure_port_mirror(
 
     if confirm:
         try:
-            success = await switch_manager.set_port_overrides(
+            result = await switch_manager.set_port_overrides(
                 mac_address, port_overrides, remove_port_idxs=remove_port_idxs
             )
         except Exception as e:
             return _override_failure("configure port mirror", e)
-        return _override_outcome("configure port mirror", mac_address, success, "Port mirror configured")
+        return _override_outcome(mac_address, result, "Port mirror configured")
     try:
         data, warnings = await _port_override_plan(mac_address, port_overrides, remove_port_idxs)
     except Exception as e:
@@ -737,12 +748,12 @@ async def configure_port_aggregation(
 
     if confirm:
         try:
-            success = await switch_manager.set_port_overrides(
+            result = await switch_manager.set_port_overrides(
                 mac_address, port_overrides, remove_port_idxs=remove_port_idxs
             )
         except Exception as e:
             return _override_failure("configure port aggregation", e)
-        return _override_outcome("configure port aggregation", mac_address, success, "Link aggregation configured")
+        return _override_outcome(mac_address, result, "Link aggregation configured")
     try:
         data, warnings = await _port_override_plan(mac_address, port_overrides, remove_port_idxs, _aggregation_warnings)
     except Exception as e:
