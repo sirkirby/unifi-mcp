@@ -54,6 +54,7 @@ def _error(operation: str, error: Exception) -> Dict[str, Any]:
         "These IDs are scoped to the V2 NAT tool family — do not pass them to port-forward or Integration API tools."
     ),
     permission_category="nat",
+    permission_action="read",
     auth="either",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -80,6 +81,7 @@ async def list_nat_rules() -> Dict[str, Any]:
         "These IDs are scoped to the V2 NAT tool family — do not pass them to port-forward or Integration API tools."
     ),
     permission_category="nat",
+    permission_action="read",
     auth="either",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )

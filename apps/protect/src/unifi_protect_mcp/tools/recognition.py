@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
+    permission_action="read",
 )
 async def protect_list_known_faces(
     page: Annotated[
@@ -111,6 +112,7 @@ async def protect_list_known_faces(
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
+    permission_action="read",
 )
 async def protect_list_known_license_plates(
     page: Annotated[

@@ -465,27 +465,45 @@ class TestRegistrationRequiresPolicyCheck:
         assert "mutating_tool" not in mock_deps["registered_tools"]
         assert "mutating_tool" not in mock_deps["mcp_registered"]
 
-    @pytest.mark.parametrize(
-        "permission_kwargs",
-        [{"permission_category": "cat"}, {"permission_action": "delete"}],
-        ids=["category-only", "action-only"],
-    )
-    def test_half_declared_permission_is_not_gated(self, mock_deps, permission_kwargs):
+    def test_category_only_is_not_gated(self, mock_deps):
         pt = _create_pt(mock_deps)
         mutating = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
 
         with pytest.raises(ValueError, match="readOnlyHint=True"):
 
-            @pt(name="half_tool", description="test", annotations=mutating, **permission_kwargs)
+            @pt(name="half_tool", description="test", annotations=mutating, permission_category="cat")
             async def half_tool():
                 return {"success": True}
 
-        @pt(name="half_read_tool", description="test", annotations=READ_ONLY, **permission_kwargs)
+        @pt(name="half_read_tool", description="test", annotations=READ_ONLY, permission_category="cat")
         async def half_read_tool():
             return {"success": True}
 
         assert "half_tool" not in mock_deps["mcp_registered"]
-        assert mock_deps["registered_tools"]["half_read_tool"]["permission_action"] is None
+        assert mock_deps["registered_tools"]["half_read_tool"].get("permission_action") is None
+
+    @pytest.mark.parametrize(
+        "annotations", [ToolAnnotations(readOnlyHint=False), READ_ONLY], ids=["write", "read-only"]
+    )
+    def test_write_action_without_category_is_refused(self, mock_deps, annotations):
+        """A write action with no category is never registered, even on a tool annotated read-only."""
+        pt = _create_pt(mock_deps)
+        with pytest.raises(ValueError, match="without a permission_category"):
+
+            @pt(name="half_tool", description="test", annotations=annotations, permission_action="delete")
+            async def half_tool():
+                return {"success": True}
+
+        assert "half_tool" not in mock_deps["mcp_registered"]
+
+    def test_read_action_without_category_registers_on_the_fast_path(self, mock_deps):
+        pt = _create_pt(mock_deps)
+
+        @pt(name="read_tool", description="test", annotations=READ_ONLY, permission_action="read")
+        async def read_tool():
+            return {"success": True}
+
+        assert mock_deps["registered_tools"]["read_tool"]["permission_action"] == "read"
 
     def test_gated_mutating_tool_registers(self, mock_deps):
         pt = _create_pt(mock_deps)

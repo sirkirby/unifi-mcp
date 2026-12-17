@@ -76,7 +76,7 @@ async def test_rest_graphql_and_action_parity(tmp_path, monkeypatch):
         category="system",
         manager="system_manager",
         method="get_threat_posture",
-        permission_action="",
+        permission_action="read",
         read_only_hint=True,
         input_schema={"type": "object", "properties": {"period": {"type": "string"}}},
     )

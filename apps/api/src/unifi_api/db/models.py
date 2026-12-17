@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -36,6 +36,7 @@ class ApiKey(Base):
 
 class Controller(Base):
     __tablename__ = "controllers"
+    __table_args__ = (Index("ix_controllers_console_identity", "console_identity", unique=True),)
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     base_url: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -43,6 +44,11 @@ class Controller(Base):
     credentials_blob: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     verify_tls: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # The console identity recorded on first connection (``mac:...`` or ``controller:...``),
+    # checked before every login; one record per console.
+    console_identity: Mapped[Optional[str]] = mapped_column(String(80))
+    # SHA-256 fingerprint pinning the console's TLS certificate; overrides verify_tls.
+    tls_fingerprint: Mapped[Optional[str]] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

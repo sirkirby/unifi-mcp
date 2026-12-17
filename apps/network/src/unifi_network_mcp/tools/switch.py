@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_port_profiles",
+    permission_action="read",
     description="List all port profiles (port configurations) on the controller. "
     "Port profiles define VLAN assignment, port isolation, PoE mode, STP, 802.1X, "
     "and storm control settings. Profiles are assigned to switch ports via port overrides.",
@@ -68,6 +69,7 @@ async def list_port_profiles() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_port_profile_details",
+    permission_action="read",
     description="Get detailed configuration for a specific port profile by ID. "
     "Returns full profile including VLAN, isolation, PoE, STP, 802.1X, storm control, and QoS settings.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -377,6 +379,7 @@ async def delete_port_profile(
 
 @server.tool(
     name="unifi_get_switch_ports",
+    permission_action="read",
     description="Get port assignments for a specific switch. Shows which port profile is assigned "
     "to each port, port names, and PoE mode. Use unifi_list_devices to find switch MAC addresses.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -405,6 +408,7 @@ async def get_switch_ports(
 
 @server.tool(
     name="unifi_get_port_stats",
+    permission_action="read",
     description="Get live port statistics for a switch. Returns per-port data including "
     "link speed, duplex, PoE draw (voltage/current/power), error counters, MAC table count, "
     "bytes per second, and enabled state. Use unifi_list_devices to find switch MAC addresses.",
@@ -434,6 +438,7 @@ async def get_port_stats(
 
 @server.tool(
     name="unifi_get_lldp_neighbors",
+    permission_action="read",
     description="Get LLDP neighbor discovery table for a switch. Shows what devices are "
     "connected to each port by their LLDP-advertised chassis ID and descriptions. "
     "Use unifi_list_devices to find switch MAC addresses.",
@@ -463,6 +468,7 @@ async def get_lldp_neighbors(
 
 @server.tool(
     name="unifi_get_switch_capabilities",
+    permission_action="read",
     description="Get switch hardware capabilities including max ACL rules, max VLANs, "
     "max aggregation sessions, max mirror sessions, STP config, and jumbo frame status. "
     "Use unifi_list_devices to find switch MAC addresses.",

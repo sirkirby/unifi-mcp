@@ -239,3 +239,14 @@ async def test_sdk_forbidden_keeps_its_class_and_explains_the_token(monkeypatch)
     assert TOKEN_HINT in str(excinfo.value)
     assert str(excinfo.value).count(TOKEN_HINT) == 1
     assert cm._is_rejected_login(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_unchecked_sdk_client_does_not_log_the_host(monkeypatch, caplog):
+    # With verification off, py-unifi-access building its own context logs
+    # "SSL certificate verification disabled for <host>"; it is given ours instead.
+    with caplog.at_level("DEBUG", logger="unifi_access_api"):
+        cm = await _sdk_manager(monkeypatch, _SdkSession())
+
+    assert cm.verify_ssl is False
+    assert HOST not in caplog.text

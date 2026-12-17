@@ -18,6 +18,7 @@ from contextlib import contextmanager
 from unittest.mock import AsyncMock, patch
 
 from unifi_access_mcp import main as access_main
+from unifi_access_mcp import runtime as access_runtime
 from unifi_access_mcp.runtime import config
 
 
@@ -41,9 +42,9 @@ def _startup(*, connected: bool, websocket_enabled: bool, listener: AsyncMock | 
     with (
         patch.object(config.access, "events", events),
         patch("unifi_mcp_shared.setup_required.controller_host_configured", return_value=True),
-        patch.object(access_main.connection_manager, "initialize", AsyncMock(return_value=connected)),
-        patch.object(access_main.event_manager, "set_server"),
-        patch.object(access_main.event_manager, "start_listening", listener or AsyncMock()) as started,
+        patch.object(access_runtime.connection_manager, "initialize", AsyncMock(return_value=connected)),
+        patch.object(access_runtime.event_manager, "set_server"),
+        patch.object(access_runtime.event_manager, "start_listening", listener or AsyncMock()) as started,
         patch("unifi_mcp_shared.tool_registration.register_tools_for_mode", AsyncMock()),
         patch("unifi_mcp_shared.transport.resolve_http_config", return_value=(False, "http", "0.0.0.0", 3002)),
         patch(

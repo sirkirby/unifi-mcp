@@ -160,7 +160,11 @@ preview returns `preview_token`; send it in the confirming body with the same
 `controller`, `site` and `args`, using the same API key. A token is single use,
 including when the confirm is refused, expires after
 `preview_token_expires_in_seconds` (five minutes) and does not survive a
-restart. A confirm without a valid token answers `428`. A `reachability`
+restart or any change to its controller (`PATCH` or `DELETE /v1/controllers/{id}`, or
+the admin page's update and delete), even one made while the confirm waits for
+its turn.
+A confirm without a valid token answers `428` with `detail.refused`
+`preview_required` and `detail.mutation_applied` `false`: nothing was sent. A `reachability`
 preview reads the controller and carries core's `reachability` block: what the
 change could cut off and the checks it passed. Actions with a
 `destructive_gate` and risk `none` run core's input check in the preview. When
@@ -738,6 +742,42 @@ Per-controller credentials are stored encrypted in the state DB after the first
 `POST /v1/controllers` call — no controller credentials in env vars. The
 optional Site Manager cloud key is stored the same way and is never read from
 the environment; see [Site Manager cloud connection](#site-manager-cloud-connection).
+
+### More than one controller
+
+With one stored controller, nothing changes: REST requests may leave out
+`?controller=` and get the default controller, and actions confirm the way
+they always have.
+
+Once a second controller is stored, every request names its target:
+
+- A REST resource or stream request without `?controller=<id>` gets `400` with
+  `detail.refused` (and `detail.kind`) `target_required`. There is no implicit fan-out. To read every
+  console, list `GET /v1/controllers` and send one request per id. GraphQL
+  queries already take the controller id as an argument.
+- Every confirmed action, not only the risky ones, needs the `preview_token`
+  from its own preview (`confirm: false`). The token is bound to the
+  controller, the site, the arguments and the API key. A token from a preview
+  for one controller is refused on another, and refused tokens are spent.
+
+Each controller record also remembers which console it is. The first
+connection reads the console's identity (a request that sends no
+credentials) and stores it. From then on every login first checks that the
+console at that address is still the same one, so a moved address or a DHCP
+reshuffle never sends credentials to a different console. With more than one
+controller, a console whose identity can't be read isn't connected to, and two
+records for the same console are refused. With one controller, an unreadable
+identity leaves the record unchecked, as before.
+A request refused this way gets `409` with `detail.kind`
+`console_not_confirmed` (actions too, and the action is audited), or a GraphQL
+error whose `extensions.code` is `CONSOLE_NOT_CONFIRMED`. Nothing is sent to
+the console.
+
+`GET /v1/controllers` reports `identity_recorded` and `tls_pinned`, never the
+values themselves. Changing a record's `base_url` clears its identity, and so
+does `PATCH /v1/controllers/{id}` with `{"reset_identity": true}`; the next
+connection records it again. `tls_fingerprint` (SHA-256, colons allowed) pins
+the console's certificate; an empty string removes the pin.
 
 ## MFA / 2FA support
 

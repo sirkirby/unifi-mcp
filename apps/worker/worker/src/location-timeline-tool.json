@@ -1,7 +1,7 @@
 {
   "name": "unifi_location_timeline",
   "title": "UniFi Incident Evidence",
-  "description": "Collect validated, bounded incident evidence from Network and Protect across relay locations. Returns a unifi-incident-evidence-view by default (source outcomes, coverage and explicit location failures plus record citations fitted to one tool result, resumable from record_selection.next_cursor); detail=full returns the whole combined document. A call reads at most 7 sources (locations × products, one Protect source per camera). Check coverage_complete before treating an empty set as clear. Access collection is unsupported.",
+  "description": "Collect validated, bounded incident evidence from Network and Protect across relay locations. Returns a unifi-incident-evidence-view by default (source outcomes, coverage and explicit location failures plus record citations fitted to one tool result, resumable from record_selection.next_cursor); detail=full returns the whole combined document. A call reads at most 7 sources (locations or consoles × products, one Protect source per camera). With more than one console in view, name them in console (one, a list, or \"*\"); each source then carries its console in scope.controller_id. Check coverage_complete before treating an empty set as clear. Access collection is unsupported.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -10,7 +10,7 @@
       "location_id": {
         "type": "string",
         "maxLength": 128,
-        "description": "The location's UUID (location_id from the location list, not its name) to filter to one location; omit to query all connected locations, at most 7 sources in all"
+        "description": "With one console in view: the location's UUID (location_id from the location list, not its name) to filter to one location; omit to query all connected locations, at most 7 sources in all. Refused with more than one console in view: name the console instead"
       },
       "products": {
         "type": "array",

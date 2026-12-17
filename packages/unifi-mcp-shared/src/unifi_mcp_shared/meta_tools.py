@@ -25,6 +25,12 @@ from pydantic import SkipValidation
 from unifi_core.operation_gate import signal_admitted
 from unifi_core.policy_gate import FORCED_PREVIEW_RISKS
 
+from unifi_mcp_shared.console_targeting import (
+    active_console_registry,
+    add_console_property,
+    multi_console,
+    targeting_tool_decorator,
+)
 from unifi_mcp_shared.response_serialization import normalize_call_tool_result
 from unifi_mcp_shared.tool_index import TOOL_REGISTRY, normalize_tool_annotations
 
@@ -112,6 +118,7 @@ def register_meta_tools(
     domain_hint: str | None = None,
     *,
     support_bundle_handler: Callable | None = None,
+    support_bundle_per_console: bool = False,
     cancel_job: Callable | None = None,
 ) -> None:
     """Register meta-tools with the MCP server.
@@ -138,6 +145,10 @@ def register_meta_tools(
         register_tool: Function to register in tool index
         support_bundle_handler: Optional runtime callback. Omit for legacy apps
             that do not expose support bundles.
+        support_bundle_per_console: The handler reports on whichever console
+            the call targets. With more than one console the support bundle
+            then takes ``console`` like any read tool: one console, a list, or
+            ``"*"`` for one bundle per console. Off, it takes no console.
         cancel_job: Cancels one job by id (``unifi_core.jobs.cancel_job`` when
             omitted, which serves jobs in the process-wide job store).
         prefix: Tool name prefix (e.g. "unifi", "protect", "access").
@@ -187,8 +198,28 @@ def register_meta_tools(
     # it must never pass through ordinary diagnostic argument/result logging.
     # =========================================================================
     if support_bundle_handler is not None:
+        support_input_schema: dict = {
+            "type": "object",
+            "properties": {
+                "probe": {
+                    "type": "string",
+                    "enum": ["summary", "connectivity", "resource_shape"],
+                    "default": "summary",
+                },
+                "resource": {"type": ["string", "null"], "default": None},
+            },
+        }
+        support_decorator = tool_decorator
+        console_registry = active_console_registry()
+        if support_bundle_per_console and multi_console() and console_registry is not None:
+            # Settled before the handler runs, like every targeted read: the
+            # handler reads the console from the current target.
+            support_decorator = targeting_tool_decorator(
+                tool_decorator, tool_name=support_name, operation="read", registry=console_registry
+            )
+            support_input_schema = add_console_property(support_input_schema, console_registry, "read")
 
-        @tool_decorator(
+        @support_decorator(
             name=support_name,
             title=support_title,
             description=(
@@ -242,17 +273,7 @@ def register_meta_tools(
                 f"Generate sanitized {server_label} support evidence for user review. "
                 "Summary is local/cache-only; live probes are bounded and explicitly allowlisted."
             ),
-            input_schema={
-                "type": "object",
-                "properties": {
-                    "probe": {
-                        "type": "string",
-                        "enum": ["summary", "connectivity", "resource_shape"],
-                        "default": "summary",
-                    },
-                    "resource": {"type": ["string", "null"], "default": None},
-                },
-            },
+            input_schema=support_input_schema,
             output_schema={
                 "type": "object",
                 "properties": {

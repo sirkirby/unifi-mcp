@@ -203,6 +203,9 @@ async def controllers_update(
     verify_tls: str = Form(""),
     is_default: str = Form(""),
 ):
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     async with sm() as session:
@@ -240,6 +243,9 @@ async def controllers_update(
     dependencies=[Depends(require_scope(Scope.ADMIN))],
 )
 async def controllers_delete(request: Request, cid: str):
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     async with sm() as session:
         try:

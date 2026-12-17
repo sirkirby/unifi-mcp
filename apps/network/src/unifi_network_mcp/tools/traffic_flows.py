@@ -28,6 +28,7 @@ def _as_port_list(value: Optional[int]) -> Optional[List[int]]:
 
 @server.tool(
     name="unifi_get_traffic_flows",
+    permission_action="read",
     description=(
         "Query historical UniFi Traffic Flows (Insights > Flows). Returns completed flow "
         "records — source/destination (incl. ports and resolved destination domains), service, risk, "
@@ -106,6 +107,7 @@ async def get_traffic_flows(
 
 @server.tool(
     name="unifi_get_traffic_flow_statistics",
+    permission_action="read",
     auth="either",
     description=(
         "Aggregated UniFi Traffic Flows summary (Insights > Flows 'Flow Summary'). Returns risk and "

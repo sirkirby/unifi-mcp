@@ -18,6 +18,7 @@ from unifi_core.operation_gate import write_request_bound
 from unifi_core.policy import PolicyGateChecker, resolve_read_only
 from unifi_core.policy_gate import RISK_ERASES_DATA
 from unifi_core.redaction import redaction_marker_paths
+from unifi_core.targeting import TargetRefused, operation_for
 
 from unifi_api.services.dispatch_overrides import (
     DISPATCH_ARG_TRANSLATORS,
@@ -31,8 +32,6 @@ from unifi_api.services.operation_gate import gate_for
 from unifi_api.services.preview_tokens import PreviewTokenStore, request_digest
 from unifi_api.services.risk_assessments import CORE_REFUSALS, RISK_ASSESSORS, value_free_reason
 
-_MUTATING_PERMISSION_ACTIONS = frozenset({"create", "update", "delete"})
-_READ_PERMISSION_ACTIONS = frozenset({"", "read"})
 INCLUDE_SENSITIVE_UNSUPPORTED_ERROR = (
     "include_sensitive is not supported; set UNIFI_API_REDACT_SENSITIVE_FIELDS=false or "
     "policy.response.redact_sensitive_fields=false to allow raw sensitive fields for this API surface."
@@ -105,10 +104,18 @@ def build_dispatch_table(
 
 
 def _classify_action(entry: ToolEntry) -> str:
-    """Return ``read`` or ``mutation`` only when both safety signals agree."""
-    if entry.permission_action in _MUTATING_PERMISSION_ACTIONS and entry.read_only_hint is False:
+    """Return ``read`` or ``mutation`` by core's targeting rule, only when the read-only hint agrees.
+
+    The declared action and risk class decide (:func:`unifi_core.targeting.operation_for`);
+    a hint that says otherwise means the catalog is wrong, and the action is refused.
+    """
+    try:
+        operation = operation_for(entry.permission_action, entry.risk)
+    except TargetRefused:
+        operation = None
+    if operation == "write" and entry.read_only_hint is False:
         return "mutation"
-    if entry.permission_action in _READ_PERMISSION_ACTIONS and entry.read_only_hint is True:
+    if operation == "read" and entry.read_only_hint is True:
         return "read"
     raise ValueError(
         f"tool '{entry.name}' has invalid safety metadata "
@@ -326,6 +333,7 @@ async def dispatch_action(
     preview_tokens: PreviewTokenStore | None = None,
     preview_token: str | None = None,
     key_id: str = "",
+    every_change_needs_preview: bool = False,
 ) -> Any:
     """Resolve one validated catalog action and invoke its Core manager binding.
 
@@ -341,7 +349,10 @@ async def dispatch_action(
     ``erases_data`` action is refused, preview included, unless its server's
     destructive gate is open. An ``erases_data`` or ``reachability`` action's
     preview issues a token from ``preview_tokens`` bound to this request and
-    ``key_id``, and its confirmed call must redeem it. An action with a core
+    ``key_id``, and its confirmed call must redeem it. With
+    ``every_change_needs_preview`` (more than one controller configured) every
+    mutation does, so a preview for one controller is never confirmed on
+    another. An action with a core
     check (:data:`RISK_ASSESSORS`) runs it for the preview, adding what it
     returns, and again before the confirmed write.
     """
@@ -409,7 +420,7 @@ async def dispatch_action(
         positional, keyword = (), manager_args
 
     assessor = RISK_ASSESSORS.get(tool_name) if action_kind == "mutation" else None
-    forced_preview = action_kind == "mutation" and entry.forced_preview
+    forced_preview = action_kind == "mutation" and (entry.forced_preview or every_change_needs_preview)
     if forced_preview and preview_tokens is None:
         raise DispatchEntryMissing(f"tool '{tool_name}' needs a preview token store and none is configured")
     if assessor is not None and positional:
@@ -437,13 +448,16 @@ async def dispatch_action(
             preview.confirmation["risk"] = entry.risk
             if entry.risk == RISK_ERASES_DATA:
                 preview.confirmation["erases"] = True
-            preview.confirmation["preview_token"] = preview_tokens.issue(digest)
+            preview.confirmation["preview_token"] = preview_tokens.issue(
+                digest, key_id=key_id, controller_id=controller_id
+            )
             preview.confirmation["preview_token_expires_in_seconds"] = preview_tokens.ttl_seconds
         return preview
 
+    bound = None
     if forced_preview:
         # Spent whatever happens next, so a refused or failed confirm needs a fresh preview.
-        preview_tokens.redeem(preview_token, digest)
+        bound = preview_tokens.redeem(preview_token, digest, key_id=key_id)
 
     direct_adapter = DISPATCH_DIRECT_RESULT_ADAPTERS.get(tool_name)
     if direct_adapter is not None:
@@ -462,6 +476,10 @@ async def dispatch_action(
         # the write's hold budget; a no-op for reads.
         async with write_request_bound():
             manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
+            # The controller may have changed while this confirm waited for its turn;
+            # a manager resolved after that change could reach another console.
+            if bound is not None:
+                preview_tokens.confirm_unchanged(bound)
 
             method = getattr(manager, binding.method, None)
             if method is None or not callable(method):

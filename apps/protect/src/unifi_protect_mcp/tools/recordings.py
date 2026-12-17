@@ -49,6 +49,7 @@ def _parse_datetime(value: Optional[str]) -> Optional[datetime]:
 
 @server.tool(
     name="protect_get_recording_status",
+    permission_action="read",
     description=(
         "Returns the current recording state for one or all cameras. Shows "
         "recording mode (always, never, detections), whether actively recording, "
@@ -80,6 +81,7 @@ async def protect_get_recording_status(
 
 @server.tool(
     name="protect_list_recordings",
+    permission_action="read",
     description=(
         "Returns recording availability information for a camera within a time "
         "range. Shows the recording window and whether footage exists. UniFi "
@@ -121,6 +123,7 @@ async def protect_list_recordings(
 
 @server.tool(
     name="protect_export_clip",
+    permission_action="read",
     description=(
         "Exports a video clip from a camera for a specified time range. Returns "
         "metadata about the export (size, duration) but not the video data itself "

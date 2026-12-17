@@ -38,6 +38,8 @@ from unifi_core.support_bundle import (
     failure_label,
 )
 from unifi_core.support_transport import no_retry_support_request
+from unifi_core.targeting.identity import confirm_console_identity
+from unifi_core.targeting.model import ConsoleIdentity
 from unifi_core.tls import (
     SslSetting,
     certificate_error_hint,
@@ -101,6 +103,11 @@ _SDK_REQUEST_METHODS = ("request", "_raise_for_status")
 # A blank login tells the console nothing, and some answer it with 403.
 _NO_CREDENTIALS = "no UniFi Protect credentials are configured; set a username and password, or an API key."
 
+# The start-up identity check asks a console that did not answer on the same
+# schedule as the start-up connection's own back-off.
+_STARTUP_IDENTITY_ATTEMPTS = 4
+_STARTUP_IDENTITY_RETRY_DELAY_SECONDS = 2.0
+
 
 def protect_api_key_remediation(env_prefix: str | None) -> str:
     """Fixed text naming where a valid Protect API key goes."""
@@ -155,6 +162,14 @@ class ProtectConnectionManager:
         Fixed text appended to the not-connected error when the controller
         rejected the credentials, and to no other failure. It is shown to
         callers verbatim, so it must not carry a secret.
+    console_identity:
+        The identity recorded when this console was set up. When given, every
+        connection and every login the SDK makes on it first reads the console's
+        identity (no credentials sent) and stops if it differs or cannot be
+        read; see :mod:`unifi_core.targeting.identity`.
+    console_name:
+        The console's handle when a server reaches several; logs name the
+        console by it and never by its address.
     """
 
     def __init__(
@@ -170,6 +185,9 @@ class ProtectConnectionManager:
         ssl_fingerprint: str | None = None,
         tls_env_prefix: str | None = None,
         auth_failure_hint: str | None = None,
+        *,
+        console_identity: ConsoleIdentity | None = None,
+        console_name: str | None = None,
     ):
         self.host = host
         self.username = username
@@ -180,6 +198,8 @@ class ProtectConnectionManager:
         self.ssl_fingerprint = ssl_fingerprint
         self.tls_env_prefix = tls_env_prefix
         self.auth_failure_hint = auth_failure_hint
+        self.console_identity = console_identity
+        self.console_name = console_name
         ssl_setting(verify_ssl, ssl_fingerprint)  # A malformed pin fails here, not on the first request.
         self._api_key = api_key
 
@@ -201,6 +221,8 @@ class ProtectConnectionManager:
         self._last_connect_attempt_at: float | None = None
         self._last_failure_class: str | None = None
         self._last_failure_was_certificate = False
+        # Why the console's identity could not be confirmed (fixed text), until a login is confirmed.
+        self._identity_failure: str | None = None
         self._reconnect_block_class: str | None = None
         self._reconnect_block_until = 0.0
         self._reconnect_block_count = 0
@@ -241,8 +263,24 @@ class ProtectConnectionManager:
             retryable_exceptions=(Exception,),
         )
         rejected: list[Exception] = []
+        refused = False
+        attempts = 0
 
         async def _connect() -> None:
+            # Every attempt confirms the console first: the address can reach
+            # another console during the back-off, and a new client logs in
+            # during its bootstrap. The first is asked on the start-up
+            # schedule; a refusal is final and ends the back-off.
+            nonlocal refused, attempts
+            attempts += 1
+            schedule = (
+                {"attempts": _STARTUP_IDENTITY_ATTEMPTS, "retry_delay": _STARTUP_IDENTITY_RETRY_DELAY_SECONDS}
+                if attempts == 1
+                else {}
+            )
+            if not await self._confirm_console_identity(**schedule):
+                refused = True
+                return
             try:
                 async with asyncio.timeout(self._reconnect_attempt_timeout):
                     await self._connect_once()
@@ -267,22 +305,16 @@ class ProtectConnectionManager:
             except Exception as exc:
                 self._connection_failed(exc)
                 # Class only: SDK and transport messages can carry controller text.
-                logger.error(
-                    "[protect-cm] Failed to connect to UniFi Protect at %s:%s: %s",
-                    self.host,
-                    self.port,
-                    failure_label(exc),
-                )
+                logger.error("[protect-cm] Failed to connect to %s: %s", self._console_label(), failure_label(exc))
+                return False
+            if refused:
+                # Recorded by the check; no login was attempted.
                 return False
             if rejected:
                 self._connection_failed(rejected[-1])
                 return False
             await self._connection_succeeded()
-            logger.info(
-                "[protect-cm] Connected to UniFi Protect at %s:%s",
-                self.host,
-                self.port,
-            )
+            logger.info("[protect-cm] Connected to %s", self._console_label())
             return True
 
     async def ensure_connected(self) -> bool:
@@ -319,6 +351,8 @@ class ProtectConnectionManager:
             if not self._credentials_configured():
                 self._fail_without_credentials()
                 return False
+            if not await self._confirm_console_identity():
+                return False
             try:
                 async with asyncio.timeout(self._reconnect_attempt_timeout):
                     await self._connect_once()
@@ -339,7 +373,7 @@ class ProtectConnectionManager:
                     await self._dispose_client(client)
                 return False
             await self._connection_succeeded()
-            logger.info("[protect-cm] Reconnected to UniFi Protect at %s:%s", self.host, self.port)
+            logger.info("[protect-cm] Reconnected to %s", self._console_label())
             return True
 
     def add_connect_hook(self, hook: Callable[[], Awaitable[None]]) -> None:
@@ -411,6 +445,7 @@ class ProtectConnectionManager:
         # Tools return the SDK's error text to callers; keep the controller's
         # address out of it and keep the path, the status and the class.
         strip_origins_from_methods(client, _SDK_REQUEST_METHODS, (self.host,), on_error=_hint_forbidden)
+        self._confirm_before_sdk_login(client)
         # update() authenticates + fetches the full bootstrap (NVR, cameras, etc.)
         try:
             await client.update()
@@ -421,8 +456,77 @@ class ProtectConnectionManager:
             raise
         self._client = client
 
+    def _console_label(self) -> str:
+        """How logs name this console: its handle when it has one, never its address."""
+        return f"UniFi Protect on console {self.console_name!r}" if self.console_name else "UniFi Protect"
+
+    async def _check_console_identity(
+        self, attempts: int | None = None, retry_delay: float | None = None
+    ) -> str | None:
+        """``None`` when the console is confirmed (or has no recorded identity), else the fixed failure text."""
+        return await confirm_console_identity(
+            self.host,
+            self.port,
+            self.console_identity,
+            verify_ssl=self.verify_ssl,
+            ssl_fingerprint=self.ssl_fingerprint,
+            attempts=attempts,
+            retry_delay=retry_delay,
+            product="protect",
+            console_name=self.console_name,
+        )
+
+    async def _confirm_console_identity(
+        self,
+        *,
+        attempts: int | None = None,
+        retry_delay: float | None = None,
+    ) -> bool:
+        """Whether a connection may log in: the console is still the one recorded for it.
+
+        Sends no credentials. A failure is recorded as the connection failure,
+        without opening the auth circuit (no login was rejected), and spaces the
+        next automatic reconnect like any failed attempt.
+        """
+        failure = await self._check_console_identity(attempts, retry_delay)
+        if failure is None:
+            return True
+        self._initialized = False
+        self._last_failure_class = None
+        self._last_failure_was_certificate = False
+        self._identity_failure = failure
+        self._initialization_failure = ControllerConnectionFailed(failure)
+        self._support_attempt = connection_attempt_failed(self._initialization_failure)
+        self._last_connect_attempt_at = self._clock()
+        return False
+
+    def _confirm_before_sdk_login(self, client: ProtectApiClient) -> None:
+        """Make every login the SDK starts on a live connection confirm the console first.
+
+        uiprotect logs in again on its own (an expired session, a refused
+        request, the websocket), always through ``authenticate``. A connection's
+        first login was confirmed by the caller before the client existed, so
+        only a login on the connected client checks here. A console that is not
+        confirmed gets no credentials: the login raises with the fixed text,
+        and the next one asks again.
+        """
+        if self.console_identity is None:
+            return
+        login = client.authenticate
+
+        async def confirmed_login() -> None:
+            if self._client is client:
+                failure = await self._check_console_identity()
+                self._identity_failure = failure
+                if failure is not None:
+                    raise UniFiConnectionError(f"UniFi Protect did not log in again: {failure}")
+            await login()
+
+        client.authenticate = confirmed_login
+
     async def _connection_succeeded(self) -> None:
         self._initialized = True
+        self._identity_failure = None
         self._initialization_failure = None
         self._support_attempt = connection_attempt_succeeded()
         self._last_failure_class = None
@@ -437,6 +541,7 @@ class ProtectConnectionManager:
 
     def _connection_failed(self, error: BaseException) -> None:
         self._initialized = False
+        self._identity_failure = None
         self._last_failure_class = type(error).__name__
         self._last_failure_was_certificate = is_certificate_error(error)
         # The exception can quote NVR responses: keep its category and status only.
@@ -511,7 +616,11 @@ class ProtectConnectionManager:
     @property
     def last_connection_error(self) -> str | None:
         """Why the last connection attempt failed, or ``None`` after a success; fixed text only."""
-        if self._closed or self._last_failure_class is None:
+        if self._closed:
+            return None
+        if self._identity_failure is not None:
+            return f"UniFi Protect is not logged in: {self._identity_failure}"
+        if self._last_failure_class is None:
             return None
         message = self._failure_reason()
         if self.auth_failure_hint and isinstance(self._initialization_failure, ControllerAuthFailed):
@@ -607,6 +716,7 @@ class ProtectConnectionManager:
         self._last_connect_attempt_at = None
         self._last_failure_class = None
         self._last_failure_was_certificate = False
+        self._identity_failure = None
         self._clear_reconnect_block()
         logger.info("[protect-cm] Connection closed.")
 

@@ -11,6 +11,7 @@ import aiohttp
 from sqlalchemy import select
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
+from unifi_core.tls import ssl_setting
 
 from unifi_api.db.crypto import ColumnCipher
 from unifi_api.db.models import Controller
@@ -36,6 +37,19 @@ class ControllerNotFound(Exception):
 
 class InvalidControllerCredentials(ValueError):
     """The merged product/credential configuration cannot authenticate."""
+
+
+def validate_tls_fingerprint(value: str | None) -> str | None:
+    """A SHA-256 certificate fingerprint as Core accepts it, or ``None`` for none. Never quotes the value."""
+    if not value:
+        return None
+    try:
+        ssl_setting(True, value)
+    except ValueError:
+        raise InvalidControllerCredentials(
+            "tls_fingerprint must be the certificate's SHA-256 fingerprint (64 hex digits, colons allowed)."
+        ) from None
+    return value
 
 
 def validate_controller_credentials(
@@ -75,6 +89,7 @@ class CreateControllerPayload:
     product_kinds: list[str]
     verify_tls: bool
     is_default: bool
+    tls_fingerprint: str | None = None
 
 
 def _serialize_creds(p: CreateControllerPayload) -> bytes:
@@ -108,6 +123,7 @@ async def create_controller(
         credentials_blob=cipher.encrypt(_serialize_creds(payload)),
         verify_tls=payload.verify_tls,
         is_default=payload.is_default,
+        tls_fingerprint=validate_tls_fingerprint(payload.tls_fingerprint),
         created_at=now,
         updated_at=now,
     )
@@ -141,7 +157,15 @@ async def update_controller(
     username: str | None = None,
     password: str | None = None,
     api_token: str | None = None,
+    tls_fingerprint: str | None = None,
+    reset_identity: bool = False,
 ) -> Controller:
+    """Change a controller record.
+
+    The console identity recorded for it is cleared, to be recorded again on the
+    next connection, when its address changes or ``reset_identity`` asks for it;
+    nothing else re-records it. An empty ``tls_fingerprint`` removes the pin.
+    """
     row = await get_controller(session, controller_id)
     creds_changed = any(v is not None for v in (username, password, api_token))
     if creds_changed or product_kinds is not None:
@@ -162,7 +186,13 @@ async def update_controller(
     if name is not None:
         row.name = name
     if base_url is not None:
+        if base_url != row.base_url:
+            reset_identity = True
         row.base_url = base_url
+    if tls_fingerprint is not None:
+        row.tls_fingerprint = validate_tls_fingerprint(tls_fingerprint)
+    if reset_identity:
+        row.console_identity = None
     if product_kinds is not None:
         row.product_kinds = ",".join(product_kinds)
     if verify_tls is not None:
