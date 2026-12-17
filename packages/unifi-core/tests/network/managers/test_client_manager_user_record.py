@@ -3,7 +3,9 @@
 A host with a static address that never asks for DHCP is listed by
 ``/stat/sta`` with an ``_id``, but the user table has no such record:
 ``/stat/user/<mac>`` answers ``api.err.UnknownUser`` and a PUT to that ``_id``
-is refused with ``api.err.IdInvalid``. Such a write must create the record.
+is refused with ``api.err.IdInvalid``. Such a write must create the record. A
+new record that already holds the address the client is using is refused too
+(``api.err.FixedIpAlreadyUsedByClient``), so the settings follow in a PUT.
 """
 
 from types import SimpleNamespace
@@ -28,11 +30,21 @@ def _controller_error(code: str) -> AiounifiException:
 class FakeController:
     """A user table beside a live list that invents an ``_id`` for a client without a record."""
 
-    def __init__(self, *, record=None, hostname="server", store=lambda body: body, stale_reads=0, lookup_error=None):
+    def __init__(
+        self,
+        *,
+        record=None,
+        hostname="server",
+        store=lambda body: body,
+        stale_reads=0,
+        lookup_error=None,
+        put_error=None,
+    ):
         self.record = record
         self.store = store
         self.stale_reads = stale_reads
         self.lookup_error = lookup_error
+        self.put_error = put_error
         self.writes = []
         live = {"mac": MAC, "_id": record["_id"] if record else "live-only", "noted": False, "network_id": "lan"}
         self.live = {**live, **({"hostname": hostname} if hostname else {})}
@@ -50,6 +62,8 @@ class FakeController:
             # Like the real endpoint, an online client's reply carries the network it is on now.
             return [{**self.record, "network_id": self.live["network_id"]}]
         if req.path == "/rest/user" and req.method == "post":
+            if "fixed_ip" in req.data:
+                raise _controller_error("api.err.FixedIpAlreadyUsedByClient")
             self.record = {"_id": "created", **self.store(req.data)}
             return [self.record]
         if req.path.startswith("/rest/user/"):
@@ -58,7 +72,9 @@ class FakeController:
                     raise _controller_error("api.err.IdInvalid")
                 return []
             if req.method == "put":
-                self.record = {**self.record, **req.data}
+                if self.put_error is not None:
+                    raise self.put_error
+                self.record = {**self.record, **self.store(req.data)}
             elif self.stale_reads:
                 self.stale_reads -= 1
                 return []
@@ -85,13 +101,15 @@ class FakeController:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("hostname", "named"), [("server", {"name": "server"}), (None, {})])
-async def test_a_fixed_ip_creates_the_missing_record(hostname, named):
+async def test_a_fixed_ip_creates_the_missing_record_then_reserves(hostname, named):
     controller = FakeController(hostname=hostname)
 
     assert await controller.manager().set_client_ip_settings(MAC.upper(), use_fixedip=True, fixed_ip="10.0.0.50")
 
-    body = {"mac": MAC, "noted": True, "use_fixedip": True, "fixed_ip": "10.0.0.50", "network_id": "lan", **named}
-    assert controller.writes == [("post", "/rest/user", body)]
+    assert controller.writes == [
+        ("post", "/rest/user", {"mac": MAC, "noted": True, **named}),
+        ("put", "/rest/user/created", {"use_fixedip": True, "fixed_ip": "10.0.0.50", "network_id": "lan"}),
+    ]
 
 
 @pytest.mark.asyncio
@@ -143,7 +161,7 @@ async def test_a_created_record_that_shows_up_late_is_confirmed():
     ],
     ids=["dropped", "changed"],
 )
-async def test_a_created_record_without_the_requested_values_is_an_error(store, field):
+async def test_settings_the_new_record_does_not_hold_are_an_error(store, field):
     controller = FakeController(store=store)
 
     with pytest.raises(UniFiOperationError, match=field):
@@ -154,8 +172,17 @@ async def test_a_created_record_without_the_requested_values_is_an_error(store, 
 async def test_a_record_missing_after_the_create_is_an_error():
     controller = FakeController(stale_reads=99)
 
-    with pytest.raises(UniFiOperationError, match="name"):
+    with pytest.raises(UniFiOperationError, match="does not list it"):
         await controller.manager().rename_client(MAC, "printer")
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_reserved_when_the_new_record_never_shows_up():
+    controller = FakeController(stale_reads=99, hostname=None)
+
+    with pytest.raises(UniFiOperationError, match="does not list it"):
+        await controller.manager().set_client_ip_settings(MAC, fixed_ip="10.0.0.50")
+    assert [method for method, _, _ in controller.writes] == ["post"]
 
 
 @pytest.mark.asyncio
@@ -197,3 +224,28 @@ async def test_a_listed_client_costs_no_extra_request():
     await manager.rename_client(MAC, "printer")
 
     assert [call.args[0].path for call in manager._connection.request.await_args_list] == ["/rest/user/u1"]
+
+
+@pytest.mark.asyncio
+async def test_a_reservation_waits_for_a_new_record_that_shows_up_late():
+    controller = FakeController(stale_reads=2)
+    manager = controller.manager()
+
+    assert await manager.set_client_ip_settings(MAC, fixed_ip="10.0.0.50") is True
+    assert [method for method, _, _ in controller.writes] == ["post", "put"]
+    # Once for the new record, once for what was saved on it.
+    assert manager._connection._invalidate_cache.call_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "named"),
+    [(_controller_error("api.err.InvalidFixedIP"), "api.err.InvalidFixedIP"), (RuntimeError("boom"), "RuntimeError")],
+)
+async def test_settings_refused_after_the_create_say_the_record_exists(error, named):
+    controller = FakeController(put_error=error)
+
+    with pytest.raises(UniFiOperationError, match="was created") as caught:
+        await controller.manager().set_client_ip_settings(MAC, fixed_ip="10.0.0.50")
+    assert named in str(caught.value)
+    assert caught.value.__cause__ is error

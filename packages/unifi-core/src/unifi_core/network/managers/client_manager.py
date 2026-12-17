@@ -489,7 +489,8 @@ class ClientManager:
         try:
             client = await self.get_client_details(client_mac)  # raises on miss
             if await self.lacks_user_record(client_mac):
-                await self._create_user_record(client_mac, {"name": name})
+                await self._create_user_record(client_mac, name)
+                await self._confirm_user_record(client_mac, {"name": name})
                 return True
             if "_id" not in client.raw:
                 logger.error("Cannot rename client [redacted]: missing _id in raw payload.")
@@ -648,38 +649,48 @@ class ClientManager:
             logger.debug("User record check gave no answer: %s", type(e).__name__)
             return False
 
-    async def _create_user_record(self, client_mac: str, settings: dict[str, Any], name: Optional[str] = None) -> None:
-        """Create the client's user record with ``settings`` and confirm it holds them.
+    async def _create_user_record(self, client_mac: str, name: Optional[str]) -> None:
+        """Create a user record for a client that :meth:`lacks_user_record`.
 
-        Args:
-            client_mac: MAC address of a client that :meth:`lacks_user_record`.
-            settings: Fields to save, each confirmed by a read-back.
-            name: Display name to save when ``settings`` has none; not confirmed.
-
-        Raises:
-            UniFiOperationError: The saved record does not hold the settings.
+        Other settings need a PUT afterwards: a new record that already holds
+        the address the client is using is refused
+        (``api.err.FixedIpAlreadyUsedByClient``).
         """
-        body = {"mac": client_mac, "noted": True, **({"name": name} if name else {}), **settings}
+        body = {"mac": client_mac, "noted": True, **({"name": name} if name else {})}
         await self._connection.request(ApiRequest(method="post", path="/rest/user", data=body))
         logger.info("User record created for client [redacted]")
         self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
 
-        def verify(record: Optional[dict]):
-            return verify_write(operation="create", requested=settings, after=record or {})
+    async def _confirm_user_record(self, client_mac: str, settings: dict[str, Any]) -> dict[str, Any]:
+        """Return the client's saved record once it holds ``settings``.
+
+        Raises:
+            UniFiOperationError: It does not exist, or does not hold them,
+                after a short settle wait.
+        """
+
+        def verify(record: dict[str, Any]):
+            return verify_write(operation="update", requested=settings, after=record)
 
         settled = await settle_readback(
             lambda: self._saved_user_record(client_mac),
-            lambda record: verify(record).success,
+            lambda record: record is not None and verify(record).success,
             sleep=self._readback_sleep,
         )
-        if not settled.matched:
-            result = verify(settled.value)
-            fields = ", ".join(sorted(result.dropped_fields + result.coerced_fields))
-            raise UniFiOperationError(
-                f"the controller accepted a new record for client '{client_mac}', but after waiting "
-                f"{settled.waited_seconds:.1f}s it does not hold the requested {fields}. "
-                "Re-read the client before retrying."
+        record = settled.value
+        if record is None:
+            problem = "the controller does not list it"
+        elif settled.matched:
+            return record
+        else:
+            result = verify(record)
+            problem = (
+                f"it does not hold the requested {', '.join(sorted(result.dropped_fields + result.coerced_fields))}"
             )
+        raise UniFiOperationError(
+            f"the controller accepted the write to the saved record of client '{client_mac}', but after waiting "
+            f"{settled.waited_seconds:.1f}s {problem}. Re-read the client before retrying."
+        )
 
     async def _saved_user_record(self, client_mac: str) -> Optional[dict]:
         """The client's record as ``/rest/user`` saves it, or ``None``.
@@ -958,7 +969,7 @@ class ClientManager:
     ) -> bool:
         """Set fixed IP and/or local DNS record for a client.
 
-        Uses the UniFi REST API endpoint PUT /rest/user/{client_id}, or
+        Uses the UniFi REST API endpoint PUT /rest/user/{client_id}, after a
         POST /rest/user for a client without a user record. Local DNS records require UniFi Network 7.2+.
 
         A new fixed IP is sent with the ``network_id`` of the network that
@@ -1021,8 +1032,19 @@ class ClientManager:
                 # Nothing is saved yet, so a setting being turned off needs no record.
                 enabling = {key: value for key, value in payload.items() if value}
                 if enabling:
-                    name = client_raw.get("name") or client_raw.get("hostname")
-                    await self._create_user_record(client_mac, enabling, name=name)
+                    await self._create_user_record(client_mac, client_raw.get("name") or client_raw.get("hostname"))
+                    record = await self._confirm_user_record(client_mac, {})
+                    path = f"/rest/user/{object_id(record['_id'], 'client')}"
+                    try:
+                        await self._connection.request(ApiRequest(method="put", path=path, data=enabling))
+                    except Exception as e:
+                        reason = controller_error_code(e) or type(e).__name__
+                        raise UniFiOperationError(
+                            f"a saved record was created for client '{client_mac}', but saving "
+                            f"{', '.join(sorted(enabling))} on it failed ({reason})"
+                        ) from e
+                    self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
+                    await self._confirm_user_record(client_mac, enabling)
                 return True
 
             # If client is not "noted" (known), mark it first to enable IP config
