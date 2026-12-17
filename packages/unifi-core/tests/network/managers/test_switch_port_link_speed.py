@@ -34,11 +34,15 @@ def _controller(
     stored_from: Optional[Callable[[dict], dict]] = None,
     link: Optional[dict] = None,
     profile: dict = TRUNK,
+    applied_at_once: bool = True,
 ):
     """A fake controller holding one switch. ``stored_from`` turns a written override into what it stores."""
     device: dict[str, Any] = {
         "_id": "dev1",
         "mac": SWITCH_MAC,
+        "state": 1,
+        "cfgversion": "v1",
+        "known_cfgversion": "v1",
         "port_overrides": deepcopy(CURRENT),
         "port_table": [
             {"port_idx": 1, "is_uplink": True, "up": True, "speed": 2500},
@@ -57,6 +61,10 @@ def _controller(
         puts.append(deepcopy(api_request.data))
         written = deepcopy(api_request.data["port_overrides"])
         device["port_overrides"] = [stored_from(e) for e in written] if stored_from else written
+        # ``applied_at_once``: the switch has taken the change by the first read.
+        device["cfgversion"] = "v2"
+        if applied_at_once:
+            device["known_cfgversion"] = "v2"
         return {}
 
     conn.request = AsyncMock(side_effect=request)
@@ -236,16 +244,77 @@ async def test_a_link_that_takes_seconds_to_re_train_is_waited_for():
 
 
 @pytest.mark.asyncio
-async def test_a_link_that_stays_at_another_speed_is_reported():
+async def test_a_link_still_reported_at_another_speed_is_unconfirmed_not_failed():
+    """A switch that applied the change was seen reporting the old speed for another minute."""
     manager, _, _, _ = _controller(link={"speed": 2500, "autoneg": True})
 
     result = await manager.set_port_overrides(
         SWITCH_MAC, [{"port_idx": 2, "name": "AP", "portconf_id": "trunk", **PIN}]
     )
 
-    assert result.success is False
-    assert "port_table[2].speed" in result.dropped_fields
-    assert "Port 2's link is up at 2500 Mbps, not the pinned 1000" in result.error
+    assert result.success is True
+    assert "port_table[2].speed" in result.unverifiable_fields
+    assert "last reported 2500 Mbps" in result.metadata["unconfirmed_links"]["2"]
+
+
+@pytest.mark.asyncio
+async def test_a_speed_the_controller_only_echoes_does_not_confirm_the_link():
+    """The controller shows the pinned speed at once, before the switch has taken the change."""
+    manager, _, device, sleep = _controller(applied_at_once=False)
+    original_request = manager._connection.request.side_effect
+
+    async def echo(api_request):
+        response = await original_request(api_request)
+        if api_request.method == "put":
+            device["port_table"][1] |= {"speed": 1000, "autoneg": False}
+        return response
+
+    manager._connection.request.side_effect = echo
+
+    result = await manager.set_port_overrides(
+        SWITCH_MAC, [{"port_idx": 2, "name": "AP", "portconf_id": "trunk", **PIN}]
+    )
+
+    assert [c.args[0] for c in sleep.await_args_list] == list(LINK_SETTLE_DELAYS_SECONDS)
+    assert result.success is True  # the override itself is stored
+    assert "port_table[2].speed" in result.unverifiable_fields
+    assert "has not reported back yet" in result.metadata["unconfirmed_links"]["2"]
+    assert result.resource["links"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_link_is_confirmed_once_the_switch_has_applied_the_change():
+    manager, _, device, sleep = _controller(link={"speed": 1000, "autoneg": False}, applied_at_once=False)
+
+    async def wait(_delay):
+        # Versions match before the switch has reconnected; only its own report counts.
+        device["state"] = 5 if sleep.await_count < 7 else 1
+        if sleep.await_count >= 6:
+            device["known_cfgversion"] = "v2"
+
+    sleep.side_effect = wait
+
+    result = await manager.set_port_overrides(
+        SWITCH_MAC, [{"port_idx": 2, "name": "AP", "portconf_id": "trunk", **PIN}]
+    )
+
+    assert sleep.await_count == 7
+    assert result.success is True
+    assert "port_table[2].speed" in {*result.persisted_fields, *result.unchanged_fields}
+    assert "unconfirmed_links" not in result.metadata
+    assert result.resource["links"] == [{"port_idx": 2, "up": True, "speed": 1000, "autoneg": False}]
+
+
+@pytest.mark.asyncio
+async def test_sending_back_a_pin_the_port_already_runs_does_not_wait():
+    manager, _, device, sleep = _controller(link={"speed": 1000, "autoneg": False}, applied_at_once=False)
+    stored = {"port_idx": 2, "name": "AP", **PIN}
+    device["port_overrides"][1] = dict(stored)
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [stored])
+
+    assert result.success is True
+    assert sleep.await_count == 0
 
 
 @pytest.mark.asyncio
