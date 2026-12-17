@@ -532,8 +532,9 @@ class SwitchManager:
         The controller copies a pinned speed into ``port_table`` as soon as it
         stores the override, while the link still runs as before. The table is
         the switch's again once the switch is connected and its configuration
-        version has moved on and matches the controller's. A write that changed
-        nothing stored moves no version, and the table was never overwritten.
+        version matches the controller's, and has moved on unless the write
+        changed nothing stored. An unchanged pin can still be an earlier one
+        the switch is applying, so it needs the matching versions too.
         """
         device = device or {}
 
@@ -542,15 +543,9 @@ class SwitchManager:
             return {e.get("port_idx"): e for e in rows if isinstance(e, dict) and e.get("port_idx") in written}
 
         written = _written_entries(plan)
-        if stored(device) == stored(before):
-            return True
         version = device.get("cfgversion")
-        return (
-            device.get("state") == 1
-            and bool(version)
-            and version == device.get("known_cfgversion")
-            and version != before.get("cfgversion")
-        )
+        in_step = device.get("state") == 1 and bool(version) and version == device.get("known_cfgversion")
+        return in_step and (version != before.get("cfgversion") or stored(device) == stored(before))
 
     @staticmethod
     def _override_state(

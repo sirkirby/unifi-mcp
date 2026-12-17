@@ -306,15 +306,26 @@ async def test_a_link_is_confirmed_once_the_switch_has_applied_the_change():
 
 
 @pytest.mark.asyncio
-async def test_sending_back_a_pin_the_port_already_runs_does_not_wait():
-    manager, _, device, sleep = _controller(link={"speed": 1000, "autoneg": False}, applied_at_once=False)
+@pytest.mark.parametrize("pending", [False, True], ids=["settled", "still-applying-an-earlier-pin"])
+async def test_sending_back_a_stored_pin_is_confirmed_only_when_the_switch_is_in_step(pending):
+    manager, _, device, sleep = _controller(link={"speed": 1000, "autoneg": False})
     stored = {"port_idx": 2, "name": "AP", **PIN}
     device["port_overrides"][1] = dict(stored)
+    original_request = manager._connection.request.side_effect
+
+    async def version_unmoved(api_request):
+        response = await original_request(api_request)
+        device["cfgversion"], device["known_cfgversion"] = "v1", "v0" if pending else "v1"
+        return response
+
+    manager._connection.request.side_effect = version_unmoved
+    device["known_cfgversion"] = "v0" if pending else "v1"
 
     result = await manager.set_port_overrides(SWITCH_MAC, [stored])
 
     assert result.success is True
-    assert sleep.await_count == 0
+    assert (sleep.await_count > 0) is pending
+    assert ("unconfirmed_links" in result.metadata) is pending
 
 
 @pytest.mark.asyncio
