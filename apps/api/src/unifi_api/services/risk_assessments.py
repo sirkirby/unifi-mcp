@@ -102,7 +102,12 @@ async def _port_overrides(manager: Any, kwargs: dict[str, Any]) -> dict[str, Any
     plan = await manager.plan_port_overrides(
         kwargs["device_mac"], kwargs["port_overrides"], kwargs.get("remove_port_idxs")
     )
-    return {"reachability": plan.get("reachability")}
+    found = {"reachability": plan.get("reachability")}
+    expanded = plan.get("profile_expanded_ports")
+    if expanded:
+        # The write replaces these ports' profile with its settings; say so before it is confirmed.
+        found["profile_expanded_ports"] = {str(port): profile for port, profile in sorted(expanded.items())}
+    return found
 
 
 async def _port_profile_change(manager: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
