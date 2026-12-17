@@ -28,6 +28,7 @@ from pydantic import Field, ValidationError
 from unifi_core.core_model import CoreModel
 
 MAX_STORM_CONTROL_RATE_PPS = 14_880_000
+LINK_SPEEDS_MBPS = frozenset({10, 100, 1000, 2500, 5000, 10000, 20000, 25000, 40000, 50000, 100000})
 
 # ---------------------------------------------------------------------------
 # Pydantic domain model
@@ -141,6 +142,18 @@ class PortProfile(CoreModel):
         default=None,
         description="Unknown-unicast storm-control packet-rate limit in packets per second (0-14,880,000)",
     )
+    autoneg: Optional[bool] = Field(
+        default=None,
+        description="Negotiate the link; false pins it to speed and full_duplex",
+    )
+    speed: Optional[int] = Field(
+        default=None,
+        description="Link speed in Mbps when autoneg is false",
+    )
+    full_duplex: Optional[bool] = Field(
+        default=None,
+        description="Full duplex when autoneg is false",
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -183,6 +196,8 @@ def _validate_write_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
         value = getattr(model, name)
         if value is not None and not 0 <= value <= MAX_STORM_CONTROL_RATE_PPS:
             raise ValueError(f"'{name}' must be between 0 and {MAX_STORM_CONTROL_RATE_PPS} packets per second.")
+    if model.speed is not None and model.speed not in LINK_SPEEDS_MBPS:
+        raise ValueError(f"'speed' must be one of {', '.join(map(str, sorted(LINK_SPEEDS_MBPS)))} Mbps.")
 
     return model.model_dump(include=set(fields), exclude_none=True)
 
@@ -198,6 +213,7 @@ def from_controller(raw: Any) -> PortProfile:
     if not isinstance(tagged, list):
         tagged = []
     excluded = _get(raw, "excluded_networkconf_ids")
+    speed = _get(raw, "speed")
     return PortProfile(
         id=_get(raw, "_id") or _get(raw, "id"),
         attr_no_delete=_get(raw, "attr_no_delete"),
@@ -221,6 +237,9 @@ def from_controller(raw: Any) -> PortProfile:
         stormctrl_mcast_rate=_get(raw, "stormctrl_mcast_rate"),
         stormctrl_ucast_enabled=_get(raw, "stormctrl_ucast_enabled"),
         stormctrl_ucast_rate=_get(raw, "stormctrl_ucast_rate"),
+        autoneg=_get(raw, "autoneg"),
+        speed=speed if isinstance(speed, int) else None,  # the controller may store "" for unset
+        full_duplex=_get(raw, "full_duplex"),
     )
 
 
@@ -245,6 +264,9 @@ def build_create_payload(
     stormctrl_mcast_rate: Optional[int] = None,
     stormctrl_ucast_enabled: Optional[bool] = None,
     stormctrl_ucast_rate: Optional[int] = None,
+    autoneg: Optional[bool] = None,
+    speed: Optional[int] = None,
+    full_duplex: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Build a controller create payload from the tool's flat parameters.
 
@@ -294,6 +316,14 @@ def build_create_payload(
         payload["stormctrl_ucast_enabled"] = stormctrl_ucast_enabled
     if stormctrl_ucast_rate is not None:
         payload["stormctrl_ucast_rate"] = stormctrl_ucast_rate
+    if (autoneg is False) != (speed is not None) or (full_duplex is not None and autoneg is not False):
+        raise ValueError("Pinning the link takes autoneg=false together with speed (and optionally full_duplex).")
+    if autoneg is not None:
+        payload["autoneg"] = autoneg
+    if speed is not None:
+        payload["speed"] = speed
+    if full_duplex is not None:
+        payload["full_duplex"] = full_duplex
     return _validate_write_fields(payload)
 
 

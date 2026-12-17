@@ -3338,6 +3338,9 @@ type PortProfile {
   stormctrlMcastRate: Int
   stormctrlUcastEnabled: Boolean
   stormctrlUcastRate: Int
+  autoneg: Boolean
+  speed: Int
+  fullDuplex: Boolean
 }
 
 """Paginated page of switch port profiles."""

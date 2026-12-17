@@ -78,8 +78,15 @@ class TestCreatePortProfileAccessPort:
                 "stp_bpdu_guard_enabled": True,
                 "stp_uplink": False,
             },
+            {"name": "Trunk 1G", "forward": "all", "autoneg": False, "speed": 1000, "full_duplex": True},
         ],
-        ids=["tagged_vlan_mgmt", "tagged_networkconf_ids", "excluded_networkconf_ids", "port_mode_edge_fields"],
+        ids=[
+            "tagged_vlan_mgmt",
+            "tagged_networkconf_ids",
+            "excluded_networkconf_ids",
+            "port_mode_edge_fields",
+            "link_fields",
+        ],
     )
     async def test_fields_reachable_from_create(self, kwargs: dict) -> None:
         payload = await _create_preview(**kwargs)
@@ -103,6 +110,9 @@ class TestCreatePortProfileAccessPort:
             "stormctrl_mcast_rate",
             "stormctrl_ucast_enabled",
             "stormctrl_ucast_rate",
+            "autoneg",
+            "speed",
+            "full_duplex",
         ):
             assert key not in payload, f"{key!r} should not be sent when not requested"
 

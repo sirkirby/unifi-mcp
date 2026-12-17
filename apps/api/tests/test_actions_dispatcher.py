@@ -4213,6 +4213,14 @@ def test_create_port_profile_translator_forwards_all_storm_control_fields() -> N
     }
 
 
+def test_create_port_profile_translator_forwards_link_fields() -> None:
+    link = {"autoneg": False, "speed": 1000, "full_duplex": True}
+
+    _, kwargs = DISPATCH_ARG_TRANSLATORS["unifi_create_port_profile"]({"name": "Trunk 1G", "forward": "all", **link})
+
+    assert kwargs["profile_data"].items() >= link.items()
+
+
 def test_create_port_profile_translator_requires_name_and_forward() -> None:
     translator = DISPATCH_ARG_TRANSLATORS["unifi_create_port_profile"]
 

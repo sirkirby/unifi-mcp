@@ -3488,6 +3488,10 @@
       "schema": {
         "input": {
           "properties": {
+            "autoneg": {
+              "description": "Negotiate the link (controller default). False pins it to speed and full_duplex",
+              "type": "boolean"
+            },
             "confirm": {
               "description": "When true, creates the profile. When false (default), returns a preview",
               "type": "boolean"
@@ -3504,6 +3508,10 @@
               "description": "Forward mode: 'native' (access), 'all' (trunk), or 'customize'",
               "type": "string"
             },
+            "full_duplex": {
+              "description": "Full duplex when autoneg is false",
+              "type": "boolean"
+            },
             "isolation": {
               "description": "Enable port isolation (block inter-client traffic)",
               "type": "boolean"
@@ -3519,6 +3527,10 @@
             "poe_mode": {
               "description": "PoE mode: 'auto' or 'off'",
               "type": "string"
+            },
+            "speed": {
+              "description": "Link speed in Mbps when autoneg is false, e.g. 100, 1000 or 2500",
+              "type": "integer"
             },
             "stormctrl_bcast_enabled": {
               "description": "Enable broadcast storm control on ports using this profile",
@@ -24645,7 +24657,7 @@
               "type": "string"
             },
             "profile_data": {
-              "description": "Dictionary of fields to update. Pass only the fields you want to change \u2014 current values are automatically preserved. Allowed keys: name, forward ('all'/'native'/'customize'), tagged_vlan_mgmt ('auto'/'block_all'/'custom'), native_networkconf_id, tagged_networkconf_ids (list), excluded_networkconf_ids (list), voice_networkconf_id, isolation (bool), poe_mode ('auto'/'off'/'pasv24'/'passthrough'), stp_port_mode (bool), stp_edge_state ('enabled'/'disabled'), stp_bpdu_guard_enabled (bool), stp_uplink (bool), dot1x_ctrl ('force_authorized'/'auto'/'force_unauthorized'/'mac_based'/'multi_host'), stormctrl_bcast_enabled (bool), stormctrl_bcast_rate (int packets/sec, 0-14,880,000), stormctrl_mcast_enabled (bool), stormctrl_mcast_rate (int packets/sec, 0-14,880,000), stormctrl_ucast_enabled (bool), stormctrl_ucast_rate (int packets/sec, 0-14,880,000). The controller rewrites forward to agree with tagged_vlan_mgmt, so change them together. Port State (Active/Disabled) is a separate controller setting that this tool does not expose",
+              "description": "Dictionary of fields to update. Pass only the fields you want to change \u2014 current values are automatically preserved. Allowed keys: name, forward ('all'/'native'/'customize'), tagged_vlan_mgmt ('auto'/'block_all'/'custom'), native_networkconf_id, tagged_networkconf_ids (list), excluded_networkconf_ids (list), voice_networkconf_id, isolation (bool), poe_mode ('auto'/'off'/'pasv24'/'passthrough'), stp_port_mode (bool), stp_edge_state ('enabled'/'disabled'), stp_bpdu_guard_enabled (bool), stp_uplink (bool), dot1x_ctrl ('force_authorized'/'auto'/'force_unauthorized'/'mac_based'/'multi_host'), stormctrl_bcast_enabled (bool), stormctrl_bcast_rate (int packets/sec, 0-14,880,000), stormctrl_mcast_enabled (bool), stormctrl_mcast_rate (int packets/sec, 0-14,880,000), stormctrl_ucast_enabled (bool), stormctrl_ucast_rate (int packets/sec, 0-14,880,000), autoneg (bool), speed (int Mbps) and full_duplex (bool); autoneg=false pins the link. The controller rewrites forward to agree with tagged_vlan_mgmt, so change them together. Port State (Active/Disabled) is a separate controller setting that this tool does not expose",
               "type": "object"
             },
             "profile_id": {
