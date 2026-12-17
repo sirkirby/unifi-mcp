@@ -37,6 +37,7 @@ from unifi_core.network.models.firewall import (
 )
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.request_paths import check_request_path, object_id
+from unifi_core.targeting.model import url_host
 from unifi_core.tls import CertificateVerificationError, certificate_failure, is_certificate_error
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -223,7 +224,7 @@ class FirewallManager:
         # has to run here before the path reaches the controller URL.
         check_request_path(path)
 
-        base_url = f"https://{self._connection.host}:{self._connection.port}"
+        base_url = f"https://{url_host(self._connection.host)}:{self._connection.port}"
         url = f"{base_url}/proxy/network/integration{path}"
         timeout = aiohttp.ClientTimeout(total=10)
 

@@ -31,6 +31,7 @@ from unifi_core.exceptions import (
     UniFiPermissionError,
 )
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.targeting.model import url_host
 from unifi_core.tls import CertificateVerificationError, certificate_failure, is_certificate_error
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -113,7 +114,7 @@ class DpiManager:
             logger.warning("The DPI catalog needs a Network API key and none is configured.")
             raise UniFiAuthError(_missing_key_message(self._connection.tls_env_prefix))
 
-        base_url = f"https://{self._connection.host}:{self._connection.port}"
+        base_url = f"https://{url_host(self._connection.host)}:{self._connection.port}"
         url = f"{base_url}/proxy/network/integration{path}"
 
         cert_failure: CertificateVerificationError | None = None

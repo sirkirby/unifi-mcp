@@ -60,7 +60,7 @@ from unifi_core.support_bundle import (
 )
 from unifi_core.support_transport import no_retry_support_request
 from unifi_core.targeting.identity import confirm_console_identity, verify_console_identity
-from unifi_core.targeting.model import ConsoleIdentity
+from unifi_core.targeting.model import ConsoleIdentity, url_host
 from unifi_core.tls import (
     CertificateVerificationError,
     SslSetting,
@@ -835,7 +835,7 @@ class ConnectionManager:
     @property
     def url_base(self) -> str:
         proto = "https"
-        return f"{proto}://{self.host}:{self.port}"
+        return f"{proto}://{url_host(self.host)}:{self.port}"
 
     def _sanitize_connection_error(self, error: BaseException) -> str:
         """Return safe failure context for later callers, which may log it verbatim."""
@@ -1448,7 +1448,7 @@ class ConnectionManager:
                         continue
                 config = Configuration(
                     session=session,
-                    host=self.host,
+                    host=url_host(self.host),  # aiounifi writes it into a URL as is
                     username="",
                     password="",
                     port=self.port,
@@ -1747,7 +1747,7 @@ class ConnectionManager:
 
                     config = Configuration(
                         session=self._aiohttp_session,
-                        host=self.host,
+                        host=url_host(self.host),  # aiounifi writes it into a URL as is
                         username=self.username,
                         password=self.password,
                         port=self.port,

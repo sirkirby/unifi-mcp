@@ -8465,6 +8465,17 @@
       "PortProfileModel": {
         "additionalProperties": true,
         "properties": {
+          "autoneg": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autoneg"
+          },
           "dot1x_ctrl": {
             "anyOf": [
               {
@@ -8490,6 +8501,17 @@
             ],
             "title": "Excluded Networkconf Ids"
           },
+          "flow_control_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Control Enabled"
+          },
           "forward": {
             "anyOf": [
               {
@@ -8500,6 +8522,17 @@
               }
             ],
             "title": "Forward"
+          },
+          "full_duplex": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Duplex"
           },
           "id": {
             "anyOf": [
@@ -8522,6 +8555,17 @@
               }
             ],
             "title": "Isolation"
+          },
+          "lldpmed_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lldpmed Enabled"
           },
           "name": {
             "anyOf": [
@@ -8555,6 +8599,17 @@
               }
             ],
             "title": "Poe Mode"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
           },
           "stormctrl_bcast_enabled": {
             "anyOf": [

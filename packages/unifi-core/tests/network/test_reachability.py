@@ -222,6 +222,50 @@ def test_mirroring_onto_the_operators_port_is_refused():
         assess_port_overrides(_topology(), _device(SW), _plan([], [entry], added=[3]))
 
 
+def _lag_uplink(**changes):
+    return {
+        "port_idx": 1,
+        "op_mode": "aggregate",
+        "aggregate_members": [1, 4],
+        "lag_idx": 1,
+        "name": "uplink LAG",
+        "setting_preference": "manual",
+        **changes,
+    }
+
+
+def _merged_write(current, *sent):
+    """The reachability block for ``sent`` merged into ``current``, the way the switch manager plans a write."""
+    from unifi_core.network.managers.switch_manager import SwitchManager
+
+    plan = SwitchManager._merge_port_overrides(current, [dict(entry) for entry in sent], None)
+    return assess_port_overrides(_topology(), _device(SW), plan)
+
+
+def test_a_lag_uplink_sent_back_unchanged_does_not_block_a_change_to_another_port():
+    # A client that reads the whole port list and writes it back with one port changed sends the LAG entry too.
+    current = [_lag_uplink(), {"port_idx": 3, "portconf_id": "pp-spare"}]
+    result = _merged_write(current, _lag_uplink(), {"port_idx": 3, "portconf_id": "pp-ap"})
+    assert result["affected_ports"] == [3]
+
+
+def test_a_mirror_entry_sent_back_unchanged_touches_nothing():
+    mirror = {"port_idx": 3, "op_mode": "mirror", "mirror_port_idx": "5"}
+    current = [mirror, {"port_idx": 7, "portconf_id": "pp-spare"}]
+    result = _merged_write(current, mirror, {"port_idx": 7, "portconf_id": "pp-ap"})
+    assert result["affected_ports"] == [7]
+
+
+def test_renaming_a_lag_uplink_passes_like_renaming_any_uplink_port():
+    result = _merged_write([_lag_uplink()], _lag_uplink(name="gateway LAG"))
+    assert result["affected_ports"] == []
+
+
+def test_changing_what_a_lag_uplink_forwards_is_still_refused():
+    with pytest.raises(ReachabilityRefusal, match="port 1"):
+        _merged_write([_lag_uplink()], _lag_uplink(portconf_id="pp-spare"))
+
+
 def test_an_ordinary_port_passes_and_lists_what_is_protected():
     result = assess_port_overrides(
         _topology(), _device(SW), _plan([], [{"port_idx": 3, "portconf_id": "x"}], added=[3])
