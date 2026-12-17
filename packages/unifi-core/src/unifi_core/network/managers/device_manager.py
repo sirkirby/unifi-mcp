@@ -1,13 +1,20 @@
 import copy
 import logging
+from dataclasses import replace
 from typing import Any, Dict, List, Optional
 
+from aiounifi.errors import Forbidden, NoPermission, TwoFaTokenRequired, Unauthorized
 from aiounifi.models.api import ApiRequest
 from aiounifi.models.device import Device
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import looks_like_mac, mac_equal, normalize_mac
-from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.connection_manager import (
+    ConnectionManager,
+    controller_error_code,
+    controller_failure_message,
+    response_status,
+)
 from unifi_core.network.managers.event_manager import _legacy_rows
 from unifi_core.network.models.devices import (
     OUTDOOR_MODES,
@@ -15,11 +22,19 @@ from unifi_core.network.models.devices import (
     device_disable_refusal,
     ip_settings_change,
     ip_settings_view,
+    management_network_change,
     normalize_radio_channel,
     normalize_radio_ht,
 )
-from unifi_core.network.reachability import assess_device_ip, assess_outlet, assess_radio, read_topology
+from unifi_core.network.reachability import (
+    assess_device_ip,
+    assess_management_network,
+    assess_outlet,
+    assess_radio,
+    read_topology,
+)
 from unifi_core.request_paths import object_id
+from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
 logger = logging.getLogger("unifi-network-mcp")
 
@@ -666,6 +681,125 @@ class DeviceManager:
         except Exception as e:
             logger.error("Error setting outdoor mode on device [redacted]: %s", type(e).__name__)
             raise
+
+    async def _management_network_change(
+        self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
+    ) -> tuple[Dict[str, Any], List[Dict[str, Any]], Dict[str, Any]]:
+        """Build a fresh preview and assess real changes against current topology."""
+        if not await self._connection.ensure_session_connected():
+            raise UniFiValidationError("Changing a device management network requires Network session authentication")
+        response = await self._connection.request(ApiRequest(method="get", path="/rest/networkconf"))
+        networks = response.get("data") if isinstance(response, dict) else response
+        if not isinstance(networks, list) or not all(isinstance(item, dict) for item in networks):
+            raise UniFiMalformedResponseError("Controller returned an invalid network list response")
+
+        # Keep the strictly validated inventory authoritative: tolerant topology
+        # reads must not turn malformed or missing network rows into "not found".
+        topology = replace(
+            await read_topology(self._connection, networks=False, port_profiles=True),
+            networks=networks,
+        )
+        device_raw = topology.device(device_mac)
+        if device_raw is None:
+            raise UniFiNotFoundError("device", device_mac)
+        try:
+            change = management_network_change(device_raw, networks, network_id, external_dhcp_ack=external_dhcp_ack)
+        except ValueError as exc:
+            raise UniFiValidationError(str(exc)) from None
+
+        preview = {
+            "mac": device_raw.get("mac", device_mac),
+            "name": device_raw.get("name") or device_raw.get("model"),
+            "model": device_raw.get("model"),
+            **change,
+        }
+        if change["unchanged"]:
+            return device_raw, networks, preview
+
+        preview["reachability"] = assess_management_network(topology, device_raw, change)
+        return device_raw, networks, preview
+
+    async def preview_device_management_network(
+        self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
+    ) -> Dict[str, Any]:
+        """Describe a management-network change without writing to the device."""
+        _, _, preview = await self._management_network_change(
+            device_mac, network_id, external_dhcp_ack=external_dhcp_ack
+        )
+        return preview
+
+    async def set_device_management_network(
+        self, device_mac: str, network_id: str, *, external_dhcp_ack: bool = False
+    ) -> WriteVerificationResult:
+        """Change only ``mgmt_network_id`` and verify the stored setting on a fresh read."""
+        verification = {"verification_scope": "controller_saved_setting", "device_reachability": "not_verified"}
+        try:
+            device_raw, networks, preview = await self._management_network_change(
+                device_mac, network_id, external_dhcp_ack=external_dhcp_ack
+            )
+        except (UniFiValidationError, UniFiNotFoundError) as exc:
+            return failed_write(str(exc), operation="update", mutation_applied=False)
+        except Exception as exc:
+            logger.error("Failed to prepare device management network update: %s", type(exc).__name__)
+            return failed_write(
+                "Failed to prepare device management network update; no changes were applied",
+                operation="update",
+                mutation_applied=False,
+            )
+        if preview["unchanged"]:
+            return noop_write(resource=preview["current"], metadata=verification)
+        device_id = device_raw.get("_id")
+        if not device_id:
+            return failed_write("Device record has no ID; no changes were applied", operation="update")
+
+        try:
+            await self._connection.request(
+                ApiRequest(
+                    method="put",
+                    path=f"/rest/device/{object_id(device_id, 'device')}",
+                    data={"mgmt_network_id": network_id},
+                )
+            )
+        except Exception as exc:
+            logger.error("Failed to update device management network: %s", type(exc).__name__)
+            if (
+                isinstance(exc, (Forbidden, NoPermission, TwoFaTokenRequired, Unauthorized))
+                or controller_error_code(exc) is not None
+                or response_status(exc) in {400, 401, 403, 404, 405, 409, 422, 429}
+            ):
+                return failed_write(
+                    controller_failure_message(exc, "device management network update"),
+                    operation="update",
+                    mutation_applied=False,
+                )
+            return failed_write(
+                "Device management network write outcome uncertain; inspect the device before another update",
+                operation="update",
+                mutation_applied=None,
+            )
+        finally:
+            self._connection._invalidate_cache(CACHE_PREFIX_DEVICES)
+
+        try:
+            after_device = await self.get_device_details(device_mac)
+            after_change = management_network_change(
+                after_device.raw, networks, network_id, external_dhcp_ack=external_dhcp_ack
+            )
+        except Exception as exc:
+            logger.error("Failed to read back device management network: %s", type(exc).__name__)
+            return failed_write(
+                "Device management network write outcome uncertain; readback failed",
+                operation="update",
+                mutation_applied=None,
+            )
+        result = verify_write(
+            operation="update",
+            requested={"mgmt_network_id": network_id},
+            before={"mgmt_network_id": preview["current"]["mgmt_network_id"]},
+            after={"mgmt_network_id": after_change["current"]["mgmt_network_id"]},
+            metadata=verification,
+        )
+        return replace(result, resource=after_change["current"])
 
     async def get_device_ip_settings(self, device_mac: str) -> Dict[str, Any]:
         """Return a device's IP settings as ``{mac, name, model, ip, ip_settings}``.
