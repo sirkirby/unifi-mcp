@@ -257,3 +257,51 @@ def diff_firewall_snapshots(
 
     result["has_changes"] = bool(result["engine_change"] or result["added"] or result["removed"] or result["changed"])
     return result
+
+
+def _record_name(record: dict[str, Any]) -> str | None:
+    name = record.get("name")
+    return name if isinstance(name, str) and name else None
+
+
+def compact_firewall_diff(diff: dict[str, Any]) -> dict[str, Any]:
+    """Cut a :func:`diff_firewall_snapshots` result down to what changed.
+
+    Added and removed records stay whole, since recreating a removed one needs
+    all of it. A changed record keeps its name and only the top-level fields
+    that differ, each as ``{"before": ..., "after": ...}`` (``None`` when the
+    field is absent on that side).
+    """
+    changed = []
+    for item in diff["changed"]:
+        before, after = item["before"], item["after"]
+        fields = {
+            key: {"before": before.get(key), "after": after.get(key)}
+            for key in sorted(before.keys() | after.keys())
+            if before.get(key) != after.get(key)
+        }
+        entry: dict[str, Any] = {"collection": item["collection"], "id": item["id"]}
+        name = _record_name(after) or _record_name(before)
+        if name:
+            entry["name"] = name
+        entry["fields"] = fields
+        changed.append(entry)
+
+    def whole(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = []
+        for item in items:
+            entry: dict[str, Any] = {"collection": item["collection"], "id": item["id"]}
+            name = _record_name(item["value"])
+            if name:
+                entry["name"] = name
+            entry["value"] = item["value"]
+            out.append(entry)
+        return out
+
+    return {
+        "has_changes": diff["has_changes"],
+        "engine_change": diff["engine_change"],
+        "added": whole(diff["added"]),
+        "removed": whole(diff["removed"]),
+        "changed": changed,
+    }
