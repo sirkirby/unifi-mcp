@@ -35,7 +35,7 @@ The key is wrong, revoked or expired, or it is a console's local key rather than
 
 ### "refused this request" (403)
 
-The key lacks the Site Manager scope, or the account cannot read that resource.
+The key lacks the Site Manager scope, or the account cannot read that resource. A key created with only **UniFi Applications** ticked gets 403 on every Site Manager request: create one with **Site Manager** ticked.
 
 ### A host or site is missing
 

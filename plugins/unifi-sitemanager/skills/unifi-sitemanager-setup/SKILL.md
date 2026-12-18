@@ -15,7 +15,10 @@ description: Configure the UniFi Site Manager plugin for Claude Code, Codex or O
    Python 3.13 or newer (uv can supply it); setup needs Python 3.11 or newer and
    falls back to uv. Internet access to Ubiquiti's `https://api.ui.com` is required.
 3. **Explain the scope.** A Site Manager API key grants visibility across the
-   whole UniFi account. Ask the user to create a cloud key in Site Manager and
+   whole UniFi account. Ask the user to create a cloud key in Site Manager with
+   **Site Manager** ticked and **UniFi Applications** unticked, and say why: the
+   default also lets the key read Network and Protect on consoles they own
+   through Ubiquiti's cloud, which this server never uses. Then have them
    choose exactly one source below. Never ask for the value in chat. This server
    has no console host, username, password, port, site or TLS setting and no
    permission or policy options. Never reuse or migrate `UNIFI_API_KEY` or a

@@ -361,7 +361,10 @@ console servers:
   `https://api.ui.com`, even over local stdio, and that the key reads every
   console on the account.
 - The only credential is one Site Manager API key, created at
-  [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys. Give it as
+  [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys, with **Site
+  Manager** ticked and **UniFi Applications** unticked (the default also grants
+  Network and Protect access to consoles the user owns, which the server never
+  uses). Give it as
   `UNIFI_SITEMANAGER_API_KEY_FILE` (a file only the user can read) or
   `UNIFI_SITEMANAGER_API_KEY_COMMAND`, exactly one of them. Do not ask for the
   key in chat, and never offer `UNIFI_API_KEY` or another console key in its
