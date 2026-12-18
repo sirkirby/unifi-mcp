@@ -489,6 +489,9 @@ class ClientManager:
         try:
             client = await self.get_client_details(client_mac)  # raises on miss
             if await self.lacks_user_record(client_mac):
+                if not name:
+                    # Without a record there is no name to clear.
+                    return True
                 await self._create_user_record(client_mac, name)
                 await self._confirm_user_record(client_mac, {"name": name})
                 return True

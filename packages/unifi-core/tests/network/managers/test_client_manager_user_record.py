@@ -186,6 +186,14 @@ async def test_a_rename_creates_the_missing_record():
 
 
 @pytest.mark.asyncio
+async def test_clearing_the_name_of_a_client_without_a_record_creates_nothing():
+    controller = FakeController()
+
+    assert await controller.manager().rename_client(MAC, "") is True
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
 async def test_a_client_with_a_record_is_still_updated_in_place():
     controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
     manager = controller.manager()
