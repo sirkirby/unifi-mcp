@@ -183,7 +183,7 @@ class SiteManagerConnectionManager:
         if not self.configured:
             raise SiteManagerNotConfiguredError(
                 f"No Site Manager API key is configured. Set {API_KEY_ENV_VAR} to a key created at "
-                "unifi.ui.com > Settings > API Keys."
+                "unifi.ui.com > Settings > API Keys, with Site Manager ticked and UniFi Applications unticked."
             )
         url = self._url(path)
         if params:
@@ -293,7 +293,8 @@ def _interpret(status: int, payload: Any, resource: tuple[str, str] | None, *, s
         )
     if status == 403:
         raise UniFiPermissionError(
-            "Site Manager API refused this request (403). The API key may lack the Site Manager scope, "
+            "Site Manager API refused this request (403). The API key may lack the Site Manager scope "
+            "(it needs Site Manager ticked; UniFi Applications is not needed), "
             f"or the account may not have access to the requested resource{suffix}."
         )
     if status == 404 and resource is not None:

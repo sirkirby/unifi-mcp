@@ -34,7 +34,10 @@ setup_permissioned_tool(
     gate_provider=None,
 )
 
-_KEY_SOURCE = "unifi.ui.com > Settings > API Keys."
+_KEY_SOURCE = (
+    "unifi.ui.com > Settings > API Keys. Keep Site Manager ticked and untick UniFi Applications: "
+    "this server never uses that access, so a leaked key can't reach your consoles."
+)
 
 
 async def main_async():
