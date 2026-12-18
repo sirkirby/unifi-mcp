@@ -265,7 +265,7 @@ from unifi_api.services.capability_cache import CapabilityCache
 from unifi_api.services.console_product import ConsoleProductAPIError
 from unifi_api.services.controllers import list_controllers
 from unifi_api.services.log_reader import LogReader
-from unifi_api.services.managers import ManagerFactory
+from unifi_api.services.managers import ControllerConsoleRefused, ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry
 from unifi_api.services.operation_gate import configure_gate_settings, hold_controller_read_slots
 from unifi_api.services.preview_tokens import PreviewTokenStore
@@ -510,6 +510,11 @@ def create_app(config: ApiConfig) -> FastAPI:
             content={"detail": {"kind": "controller_busy", "reason": exc.reason, "message": str(exc)}},
             headers={"Retry-After": str(exc.retry_after)},
         )
+
+    @app.exception_handler(ControllerConsoleRefused)
+    async def _console_refused(request: Request, exc: ControllerConsoleRefused):
+        """The controller's console is not the one recorded for it (or cannot be confirmed): nothing was sent."""
+        return JSONResponse(status_code=409, content={"detail": {"kind": "console_not_confirmed", "message": str(exc)}})
 
     @app.exception_handler(ServiceUnavailable)
     async def _controller_unavailable(request: Request, exc: ServiceUnavailable):

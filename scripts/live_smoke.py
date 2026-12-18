@@ -336,7 +336,7 @@ def parse_args() -> argparse.Namespace:
         ],
         default="safe",
         help=(
-            "'safe' runs readonly, preview, and named safe lifecycles. "
+            "'safe' runs readonly, preview, and lifecycles on objects the run creates. "
             "'support' explicitly authorizes read-only support connectivity probes over stdio "
             "in all registration modes. "
             "'approved' runs explicitly approved mutations. "
@@ -1046,10 +1046,10 @@ class LiveSmokeRunner:
 
     async def run_lifecycles(self) -> None:
         if self.server_key == "network":
+            # Only objects this run creates; changes to the console's own settings run in approved.
             await self.lifecycle_network_dns()
             await self.lifecycle_network_client_group()
             await self.lifecycle_network_firewall_group()
-            await self.lifecycle_network_gateway_settings()
         elif self.server_key == "access":
             await self.lifecycle_access_visitor()
         elif self.server_key == "innerspace":
@@ -1067,6 +1067,7 @@ class LiveSmokeRunner:
     async def run_approved(self) -> None:
         if self.server_key == "network":
             await self.run_lifecycles()
+            await self.lifecycle_network_gateway_settings()
             await self.lifecycle_network_acl_rule()
             await self.lifecycle_network_ap_group()
             await self.lifecycle_network_network()
@@ -1578,9 +1579,9 @@ class LiveSmokeRunner:
             self.report.cleaned_resources.append({"type": "dns_record", "id": record_id, "name": key})
 
     async def lifecycle_network_gateway_settings(self) -> None:
-        """Apply -> re-read -> verify -> revert a low-risk field on the usg singleton.
+        """Apply -> re-read -> verify -> revert a field on the console's own gateway settings (approved only).
 
-        Toggles ``broadcast_ping`` (a benign, instantly-reversible setting), confirms
+        Toggles ``broadcast_ping`` on the existing settings and reverts it, confirms
         the change persisted, asserts no sibling keys were dropped and the nested
         ``dns_verification`` object survived the partial update, then reverts. This
         exercises the full fetch-merge-put-verify path against the live controller.

@@ -1,9 +1,9 @@
 # Quick Start
 
 UniFi MCP ships independent MCP servers for Network, Protect, and Access, a
-read-only Site Manager server for a whole UniFi cloud account, a read-only
-InnerSpace server for a console's floor plans, a Drive server for the storage
-on a UniFi NAS, an HTTP API for custom
+read-only Site Manager server for a whole UniFi cloud account, an InnerSpace
+server for a console's floor plans that makes confirmed layout writes, a Drive
+server for the storage on a UniFi NAS, an HTTP API for custom
 applications, and optional Cloud Relay components for remote MCP clients.
 
 This guide starts with the MCP servers. If you are building software that
@@ -50,7 +50,10 @@ key. Every request goes to that fixed cloud address, even when your client runs
 the server locally over stdio.
 
 Create an API key at [unifi.ui.com](https://unifi.ui.com) under Settings > API
-Keys, save it in a file only you can read, and run the server:
+Keys with **Site Manager** ticked and **UniFi Applications** unticked. The
+default also grants Network and Protect access to consoles you own through
+Ubiquiti's cloud, which this server never uses. Save the key in a file only you
+can read, and run the server:
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY_FILE="$HOME/.config/unifi-mcp/sitemanager-api-key"

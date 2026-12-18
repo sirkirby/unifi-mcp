@@ -18,6 +18,7 @@ from unifi_core.access.models.events import (
     event_from_controller,
 )
 from unifi_core.exceptions import UniFiNotFoundError
+from unifi_mcp_shared.console_resources import resource_uri_for_call
 
 logger = logging.getLogger(__name__)
 
@@ -185,15 +186,17 @@ async def access_recent_events(
 async def access_subscribe_events() -> Dict[str, Any]:
     """Return subscription instructions for event streaming."""
     logger.info("access_subscribe_events called")
+    stream = resource_uri_for_call("access://events/stream")
+    summary = resource_uri_for_call("access://events/stream/summary")
     return {
         "success": True,
         "data": {
-            "resource_uri": "access://events/stream",
-            "summary_uri": "access://events/stream/summary",
+            "resource_uri": stream,
+            "summary_uri": summary,
             "instructions": (
                 "To monitor events in real-time:\n"
-                "1. Read the resource at 'access://events/stream' to get recent events as JSON\n"
-                "2. Read 'access://events/stream/summary' for a lightweight event count summary\n"
+                f"1. Read the resource at '{stream}' to get recent events as JSON\n"
+                f"2. Read '{summary}' for a lightweight event count summary\n"
                 "3. Or use the 'access_recent_events' tool for filtered buffer queries\n"
                 "4. Poll every 5-10 seconds for near-real-time updates\n"
                 "\n"

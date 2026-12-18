@@ -30,6 +30,7 @@ from unifi_core.core_model import describe_validation_failure
 from unifi_core.redaction import redaction_marker_paths
 
 from unifi_mcp_shared.call_arguments import recording_supplied_arguments
+from unifi_mcp_shared.console_targeting import CONSOLE_ARGUMENT, multi_console, targeted_tools
 from unifi_mcp_shared.permissioned_tool import preview_token_tools
 from unifi_mcp_shared.preview_token import PREVIEW_TOKEN_ARGUMENT
 
@@ -95,7 +96,8 @@ class StrictKwargFastMCP(MCPServer):
 
         - Tools not present in the manifest cache (stale manifest, dynamically
           registered, or empty cache) pass through to FastMCP unchanged so
-          its own "Unknown tool" path still works.
+          its own "Unknown tool" path still works, except with more than one
+          console configured, where they are refused.
         - Tools present in the cache with unknown kwargs raise ``ToolError``.
         - Any argument carrying the redaction marker at a sensitive key raises
           ``ToolError`` (write-back guard, see below).
@@ -109,12 +111,22 @@ class StrictKwargFastMCP(MCPServer):
         mutation tools need no per-field check. Mirrors the API-side guard in
         ``unifi_api.services.actions.dispatch_action``.
         """
+        if multi_console() and name not in self._allowed_kwargs:
+            # With more than one console, a call whose arguments cannot be
+            # checked is refused rather than passed through.
+            raise ToolError(
+                f"Invalid tool '{name}': it is not in this server's tool manifest, so its arguments cannot be "
+                "checked while more than one console is configured."
+            )
         if name in self._allowed_kwargs:
             allowed = self._allowed_kwargs[name]
             # Preview-token mode adds this argument at registration time; the
             # committed manifest is generated without it.
             if name in preview_token_tools():
                 allowed = allowed | {PREVIEW_TOKEN_ARGUMENT}
+            # So does console targeting.
+            if name in targeted_tools():
+                allowed = allowed | {CONSOLE_ARGUMENT}
             unknown = set(arguments.keys()) - allowed
             if unknown:
                 unknown_str = ", ".join(sorted(unknown))

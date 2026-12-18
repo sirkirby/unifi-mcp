@@ -46,6 +46,7 @@ Install these from the Claude Code, Codex or OpenClaw marketplace; [Quick Start]
 | `unifi-access` | The Access MCP server, its agent skills and guided setup |
 | `unifi-sitemanager` | The Site Manager MCP server for a whole UI account, its agent skills and guided key setup |
 | `unifi-drive` | The Drive MCP server for a UniFi NAS, its agent skills and guided setup |
+| `unifi-innerspace` | The InnerSpace MCP server for a console's floor plans and walls, its agent skills and guided setup |
 | `unifi-intelligence` | Cross-product investigations that use Network and Protect together, with every claim cited. Incident Investigation runs locally; Security Patrol and Visitor Audit need the [cloud worker](#cloud-relay). It requires the Network and Protect plugins |
 
 The [Agent Skills](#agent-skills) table lists every skill each plugin ships.
@@ -203,7 +204,7 @@ Register the UniFi MCP marketplace, then install the plugins from Codex's `/plug
 codex plugin marketplace add sirkirby/unifi-mcp
 ```
 
-Launch `codex`, run `/plugins`, open the UniFi MCP marketplace, and install `unifi-network`, `unifi-protect`, `unifi-access`, `unifi-sitemanager`, or `unifi-drive`. `unifi-intelligence` adds the cross-product skills; Codex does not install plugin dependencies, so install and set up `unifi-network` and `unifi-protect` before it. After installing, ask Codex to run the plugin's setup skill, for example:
+Launch `codex`, run `/plugins`, open the UniFi MCP marketplace, and install `unifi-network`, `unifi-protect`, `unifi-access`, `unifi-sitemanager`, `unifi-drive`, or `unifi-innerspace`. `unifi-intelligence` adds the cross-product skills; Codex does not install plugin dependencies, so install and set up `unifi-network` and `unifi-protect` before it. After installing, ask Codex to run the plugin's setup skill, for example:
 
 > Use the `unifi-network-setup` skill to configure this for Codex.
 
@@ -213,7 +214,7 @@ The setup skill saves your controller settings and credential provider reference
 
 The Network, Protect and Access servers authenticate to the local UniFi controller APIs with a local admin/service account. Do not use a Ubiquiti SSO cloud account for their setup. For Network MCP today, accounts that require SSO MFA or local 2FA are not supported through configuration; use a dedicated local admin account without MFA for the service account, scoped to the permissions you are comfortable giving the MCP server.
 
-The Site Manager server needs no console account. It uses a Site Manager API key created at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys, which reads every console the UI account can see.
+The Site Manager server needs no console account. It uses a Site Manager API key created at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys, which reads every console the UI account can see. When you create it, keep **Site Manager** ticked and untick **UniFi Applications**. By default the key also gets Network and Protect on all sites, which Ubiquiti describes as retrieving data and managing settings, and it can use them on consoles you own through Ubiquiti's cloud. This server never uses that access, so leave it off and a leaked key can't reach your consoles.
 
 The Drive server logs in to the NAS, not the gateway, with a local UniFi OS account on the NAS. A UI.com account with MFA cannot log in there.
 

@@ -1,0 +1,779 @@
+{
+  "console": "lake",
+  "expected": {
+    "budgets": {
+      "exhausted": [],
+      "limits": {
+        "calls": 10,
+        "elapsed_ms": 60000,
+        "events": 500,
+        "window_seconds": 7200
+      },
+      "usage": {
+        "calls": 2,
+        "elapsed_ms": 850,
+        "events": 0
+      }
+    },
+    "coverage_complete": false,
+    "mappings": null,
+    "overall": "partial",
+    "records": [
+      {
+        "attributes": {},
+        "conflict_group": "network.events.lake|str|evt-net-1301",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:10:01",
+            "id_kind": "mac",
+            "kind": "network_device",
+            "role": "ap"
+          }
+        ],
+        "event_type": "EVT_AP_Connected",
+        "evidence_id": "network.events.lake|str|evt-net-1301|version|310cb9e133e08af3418f5e48",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "lake",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-1301",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.lake",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786186800000,
+          "precision": "millisecond",
+          "status": "out_of_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T11:00:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {},
+        "conflict_group": "network.events.lake|str|evt-net-1301",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:10:01",
+            "id_kind": "mac",
+            "kind": "network_device",
+            "role": "ap"
+          }
+        ],
+        "event_type": "EVT_AP_Lost_Contact",
+        "evidence_id": "network.events.lake|str|evt-net-1301|version|5f6c839a5dfec44c73fcb167",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "lake",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-1301",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.lake",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786191000000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:10:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {},
+        "conflict_group": null,
+        "entities": [],
+        "event_type": "K",
+        "evidence_id": "network.events.lake|int|7",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "lake",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": 7,
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.lake",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786191600000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:20:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {},
+        "conflict_group": null,
+        "entities": [],
+        "event_type": "K",
+        "evidence_id": "network.events.lake|str|7",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": "lake",
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "7",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events.lake",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786191660000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:21:00.000000Z",
+          "utc_offset": null
+        }
+      }
+    ],
+    "requested_window": {
+      "end": "2026-08-08T13:00:00.000000Z",
+      "end_inclusive": false,
+      "start": "2026-08-08T12:00:00.000000Z",
+      "start_inclusive": true
+    },
+    "schema": "unifi-incident-evidence",
+    "schema_version": 1,
+    "sources": [
+      {
+        "api_family": "network_v2_controller",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 4,
+            "boundary_uncertain": 0,
+            "conflicting": 2,
+            "duplicates_dropped": 1,
+            "in_window": 3,
+            "malformed_dropped": 0,
+            "out_of_window": 1,
+            "received": 5,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": "2026-08-08T12:10:00.000000Z",
+          "observed_last_utc": "2026-08-08T12:21:00.000000Z",
+          "pagination": {
+            "cap": 100,
+            "has_more": false,
+            "interrupted": false,
+            "offset": 0,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 5,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:04:59.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T11:04:59.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "not_truncated",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/system-log/all",
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "conflicting_records"
+        ],
+        "product": "network",
+        "query": {
+          "categories": null,
+          "event_type": null,
+          "limit": 100,
+          "severities": null,
+          "start": 0,
+          "within_hours": 2
+        },
+        "scope": {
+          "controller_id": "lake",
+          "location_id": null,
+          "site": "default"
+        },
+        "source_id": "network.events.lake",
+        "source_tool": "unifi_list_events"
+      },
+      {
+        "api_family": "protect_private",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": true,
+          "counts": {
+            "accepted": 0,
+            "boundary_uncertain": 0,
+            "conflicting": 0,
+            "duplicates_dropped": 0,
+            "in_window": 0,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 0,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": null,
+          "observed_last_utc": null,
+          "pagination": {
+            "cap": 100,
+            "has_more": false,
+            "interrupted": false,
+            "offset": null,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 0,
+            "total_reported": null
+          },
+          "population_total": 0,
+          "queried_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "not_truncated",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/proxy/protect/api/events",
+        "failure": null,
+        "outcome": "empty",
+        "partial_reasons": [],
+        "product": "protect",
+        "query": {
+          "camera_id": null,
+          "end": "2026-08-08T13:00:00Z",
+          "event_type": null,
+          "limit": 100,
+          "start": "2026-08-08T12:00:00Z"
+        },
+        "scope": {
+          "controller_id": "lake",
+          "location_id": null,
+          "site": null
+        },
+        "source_id": "protect.events.lake",
+        "source_tool": "protect_list_events"
+      }
+    ]
+  },
+  "input": {
+    "budgets": {
+      "exhausted": [],
+      "limits": {
+        "calls": 10,
+        "elapsed_ms": 60000,
+        "events": 500,
+        "window_seconds": 7200
+      },
+      "usage": {
+        "calls": 2,
+        "elapsed_ms": 850,
+        "events": 0
+      }
+    },
+    "coverage_complete": false,
+    "mappings": null,
+    "overall": "partial",
+    "records": [
+      {
+        "attributes": {},
+        "conflict_group": "network.events|str|evt-net-1301",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:10:01",
+            "id_kind": "mac",
+            "kind": "network_device",
+            "role": "ap"
+          }
+        ],
+        "event_type": "EVT_AP_Connected",
+        "evidence_id": "network.events|str|evt-net-1301|version|310cb9e133e08af3418f5e48",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-1301",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786186800000,
+          "precision": "millisecond",
+          "status": "out_of_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T11:00:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {},
+        "conflict_group": "network.events|str|evt-net-1301",
+        "entities": [
+          {
+            "id": "aa:bb:cc:00:10:01",
+            "id_kind": "mac",
+            "kind": "network_device",
+            "role": "ap"
+          }
+        ],
+        "event_type": "EVT_AP_Lost_Contact",
+        "evidence_id": "network.events|str|evt-net-1301|version|5f6c839a5dfec44c73fcb167",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "evt-net-1301",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786191000000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:10:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {},
+        "conflict_group": null,
+        "entities": [],
+        "event_type": "K",
+        "evidence_id": "network.events|int|7",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": 7,
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786191600000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:20:00.000000Z",
+          "utc_offset": null
+        }
+      },
+      {
+        "attributes": {},
+        "conflict_group": null,
+        "entities": [],
+        "event_type": "K",
+        "evidence_id": "network.events|str|7",
+        "evidence_id_basis": "source_record_id",
+        "mapping": {
+          "confidence": null,
+          "matched_on": [],
+          "sources": [],
+          "status": "not_evaluated",
+          "targets": []
+        },
+        "provenance": {
+          "api_family": "network_v2_controller",
+          "collected_at": "2026-08-08T13:05:00.000000Z",
+          "endpoint": "/system-log/all",
+          "product": "network",
+          "query": {
+            "categories": null,
+            "event_type": null,
+            "limit": 100,
+            "severities": null,
+            "start": 0,
+            "within_hours": 2
+          },
+          "scope": {
+            "controller_id": null,
+            "location_id": null,
+            "site": "default"
+          },
+          "source_record_id": "7",
+          "source_record_id_field": "id",
+          "source_tool": "unifi_list_events"
+        },
+        "source_id": "network.events",
+        "summary": null,
+        "time": {
+          "boundary_uncertain": false,
+          "clock_uncertainty_ms": null,
+          "original_field": "time",
+          "original_format": "epoch_milliseconds",
+          "original_type": "integer",
+          "original_value": 1786191660000,
+          "precision": "millisecond",
+          "status": "in_window",
+          "timezone_basis": "epoch_utc",
+          "utc": "2026-08-08T12:21:00.000000Z",
+          "utc_offset": null
+        }
+      }
+    ],
+    "requested_window": {
+      "end": "2026-08-08T13:00:00.000000Z",
+      "end_inclusive": false,
+      "start": "2026-08-08T12:00:00.000000Z",
+      "start_inclusive": true
+    },
+    "schema": "unifi-incident-evidence",
+    "schema_version": 1,
+    "sources": [
+      {
+        "api_family": "network_v2_controller",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": false,
+          "counts": {
+            "accepted": 4,
+            "boundary_uncertain": 0,
+            "conflicting": 2,
+            "duplicates_dropped": 1,
+            "in_window": 3,
+            "malformed_dropped": 0,
+            "out_of_window": 1,
+            "received": 5,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": "2026-08-08T12:10:00.000000Z",
+          "observed_last_utc": "2026-08-08T12:21:00.000000Z",
+          "pagination": {
+            "cap": 100,
+            "has_more": false,
+            "interrupted": false,
+            "offset": 0,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 5,
+            "total_reported": null
+          },
+          "population_total": null,
+          "queried_window": {
+            "end": "2026-08-08T13:04:59.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T11:04:59.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "not_truncated",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/system-log/all",
+        "failure": null,
+        "outcome": "partial",
+        "partial_reasons": [
+          "conflicting_records"
+        ],
+        "product": "network",
+        "query": {
+          "categories": null,
+          "event_type": null,
+          "limit": 100,
+          "severities": null,
+          "start": 0,
+          "within_hours": 2
+        },
+        "scope": {
+          "controller_id": null,
+          "location_id": null,
+          "site": "default"
+        },
+        "source_id": "network.events",
+        "source_tool": "unifi_list_events"
+      },
+      {
+        "api_family": "protect_private",
+        "collected_at": "2026-08-08T13:05:00.000000Z",
+        "coverage": {
+          "complete": true,
+          "counts": {
+            "accepted": 0,
+            "boundary_uncertain": 0,
+            "conflicting": 0,
+            "duplicates_dropped": 0,
+            "in_window": 0,
+            "malformed_dropped": 0,
+            "out_of_window": 0,
+            "received": 0,
+            "untimed": 0
+          },
+          "filters": {},
+          "observed_first_utc": null,
+          "observed_last_utc": null,
+          "pagination": {
+            "cap": 100,
+            "has_more": false,
+            "interrupted": false,
+            "offset": null,
+            "post_filtered": false,
+            "requested_cap": 100,
+            "returned": 0,
+            "total_reported": null
+          },
+          "population_total": 0,
+          "queried_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "requested_window": {
+            "end": "2026-08-08T13:00:00.000000Z",
+            "end_inclusive": false,
+            "start": "2026-08-08T12:00:00.000000Z",
+            "start_inclusive": true
+          },
+          "retention_coverage": "unknown",
+          "truncation": "not_truncated",
+          "window_coverage": "covered"
+        },
+        "endpoint": "/proxy/protect/api/events",
+        "failure": null,
+        "outcome": "empty",
+        "partial_reasons": [],
+        "product": "protect",
+        "query": {
+          "camera_id": null,
+          "end": "2026-08-08T13:00:00Z",
+          "event_type": null,
+          "limit": 100,
+          "start": "2026-08-08T12:00:00Z"
+        },
+        "scope": {
+          "controller_id": null,
+          "location_id": null,
+          "site": null
+        },
+        "source_id": "protect.events",
+        "source_tool": "protect_list_events"
+      }
+    ]
+  }
+}

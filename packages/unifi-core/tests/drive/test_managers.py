@@ -41,6 +41,10 @@ TEST_HOSTNAMES = f"{V1}/nfs/test-hostnames"
 DRIVES = "/proxy/drive/api/v2/drives"
 SYSTEMS = "/proxy/drive/api/v2/systems"
 
+# The impatient clients wait 1 s, so requests a busy CI runner answers late
+# still finish in time; these replies come well after that.
+SLOW_REPLY = 3
+
 
 RSYNC = "/proxy/drive/api/v2/services/rsync/settings"
 SYSTEMS_INFO = "/proxy/drive/api/v1/systems/info"
@@ -973,7 +977,7 @@ async def test_concurrent_adds_through_the_operation_gate_both_land(files, conso
 @pytest.fixture
 async def impatient_files(console):
     """File services on a client whose own request timeout is far shorter than the console's slow replies."""
-    connection = DriveConnectionManager(HOST, USERNAME, PASSWORD, base_url=console.base_url, timeout_seconds=0.2)
+    connection = DriveConnectionManager(HOST, USERNAME, PASSWORD, base_url=console.base_url, timeout_seconds=1.0)
     yield FileServiceManager(connection, SharedDriveManager(connection))
     await connection.close()
 
@@ -986,7 +990,7 @@ async def test_an_unanswered_hostname_check_means_nothing_was_changed(impatient_
     console.reply("GET", DRIVES, fx.drives(), always=True)
     console.reply("GET", f"{V1}/nfs/settings", fx.service(True), always=True)
     console.reply("GET", NFS_ADVANCED, _existing(), always=True)
-    console.reply("POST", TEST_HOSTNAMES, {"err": None, "type": "single", "data": {"hostnames": []}}, delay=1)
+    console.reply("POST", TEST_HOSTNAMES, {"err": None, "type": "single", "data": {"hostnames": []}}, delay=SLOW_REPLY)
 
     with pytest.raises(DriveWriteNotSent, match="nothing was changed"):
         await impatient_files.add_nfs_connection(_add_client())
@@ -997,7 +1001,7 @@ async def test_an_unanswered_hostname_check_means_nothing_was_changed(impatient_
 async def test_an_unanswered_nfs_put_has_an_unknown_outcome(impatient_files, console):
     _script_add_lookups(console)
     console.reply("GET", NFS_ADVANCED, _existing(), always=True)
-    console.reply("PATCH", NFS_ADVANCED, {"err": None, "type": "single", "data": {}}, delay=1)
+    console.reply("PATCH", NFS_ADVANCED, {"err": None, "type": "single", "data": {}}, delay=SLOW_REPLY)
 
     with pytest.raises(DriveWriteOutcomeUnknown, match="whether it was applied is unknown"):
         await impatient_files.add_nfs_connection(_add_client())

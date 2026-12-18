@@ -63,6 +63,11 @@ class PortProfile:
     stormctrl_mcast_rate: int | None
     stormctrl_ucast_enabled: bool | None
     stormctrl_ucast_rate: int | None
+    autoneg: bool | None
+    speed: int | None
+    full_duplex: bool | None
+    flow_control_enabled: bool | None
+    lldpmed_enabled: bool | None
 
     @classmethod
     def render_hint(cls, kind: str) -> dict:
@@ -78,6 +83,7 @@ class PortProfile:
         if not isinstance(tagged, list):
             tagged = []
         excluded = _get(obj, "excluded_networkconf_ids")
+        speed = _get(obj, "speed")
         return cls(
             id=_get(obj, "_id") or _get(obj, "id"),
             name=_get(obj, "name"),
@@ -100,6 +106,11 @@ class PortProfile:
             stormctrl_mcast_rate=_get(obj, "stormctrl_mcast_rate"),
             stormctrl_ucast_enabled=_get(obj, "stormctrl_ucast_enabled"),
             stormctrl_ucast_rate=_get(obj, "stormctrl_ucast_rate"),
+            autoneg=_get(obj, "autoneg"),
+            speed=speed if isinstance(speed, int) else None,
+            full_duplex=_get(obj, "full_duplex"),
+            flow_control_enabled=_get(obj, "flow_control_enabled"),
+            lldpmed_enabled=_get(obj, "lldpmed_enabled"),
         )
 
     def to_dict(self) -> dict:

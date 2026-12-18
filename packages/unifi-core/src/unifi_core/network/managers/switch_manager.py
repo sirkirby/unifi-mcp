@@ -14,19 +14,35 @@ API endpoints:
 import asyncio
 import logging
 import weakref
-from typing import Any, Dict, List, Optional
+from dataclasses import replace
+from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from aiounifi.errors import RequestError
 from aiounifi.models.api import ApiRequest
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import canonical_mac, normalize_mac
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
-from unifi_core.network.reachability import assess_port_overrides, assess_port_profile, read_topology
+from unifi_core.network.models.switch import LINK_FIELDS, LINK_SPEEDS_MBPS, check_link_pin
+from unifi_core.network.reachability import (
+    Topology,
+    assess_port_overrides,
+    assess_port_profile,
+    effective_port,
+    profile_settings,
+    read_topology,
+)
 from unifi_core.request_paths import object_id
-from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
+from unifi_core.write_verification import (
+    READBACK_SETTLE_DELAYS_SECONDS,
+    WriteVerificationResult,
+    failed_write,
+    noop_write,
+    settle_readback,
+    verify_write,
+)
 
 logger = logging.getLogger("unifi-network-mcp")
 
@@ -43,12 +59,39 @@ _PORT_PROFILE_ABSENT_VALUE_DEFAULTS: Dict[str, Any] = {
 # build managers per request over one shared connection.
 _DEVICE_WRITE_LOCKS: "weakref.WeakKeyDictionary[Any, Dict[str, asyncio.Lock]]" = weakref.WeakKeyDictionary()
 
+# Waits for a write that pins a link: a switch takes about 17 seconds to apply it and report back. The total
+# stays under the 30 seconds a relayed call is allowed.
+LINK_SETTLE_DELAYS_SECONDS = (*READBACK_SETTLE_DELAYS_SECONDS, 2.0, 3.0, 5.0, 5.0, 4.0)
+_REMOVED, _PRESENT = "removed", "present"
+
+
+def _pinned_link(settings: Dict[str, Any]) -> Optional[tuple[Any, Any]]:
+    """The ``(speed, full_duplex)`` port settings fix the link at, or ``None`` when it negotiates."""
+    return (settings.get("speed"), settings.get("full_duplex")) if settings.get("autoneg") is False else None
+
+
+def _written_entries(plan: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
+    """``{port: entry}`` for the override entries a plan changes or adds."""
+    written = {*plan["changed_ports"], *plan["added_ports"]}
+    return {e["port_idx"]: e for e in plan["merged"] if isinstance(e, dict) and e.get("port_idx") in written}
+
 
 class SwitchManager:
     """Manages switch-related operations on the UniFi controller."""
 
-    def __init__(self, connection_manager: ConnectionManager):
+    def __init__(
+        self,
+        connection_manager: ConnectionManager,
+        *,
+        readback_sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+    ):
+        """Args:
+        connection_manager: The controller connection.
+        readback_sleep: How to wait between read-backs while a write
+            settles; tests pass a fake so they never sleep.
+        """
         self._connection = connection_manager
+        self._readback_sleep = readback_sleep
 
     def _device_write_lock(self, device_mac: str) -> asyncio.Lock:
         """The lock serializing read-modify-write updates of one switch's device record."""
@@ -339,11 +382,25 @@ class SwitchManager:
                 raise ValueError("Every port override needs an integer port_idx.")
             return port
 
+        stored = {entry.get("port_idx"): entry for entry in current if isinstance(entry, dict)}
         sent: Dict[int, Dict[str, Any]] = {}
         for entry in port_overrides:
             port = port_of(entry)
             if port in sent:
                 raise ValueError(f"Port {port} appears more than once in port_overrides.")
+            for key in ("autoneg", "full_duplex"):
+                if key in entry and not isinstance(entry[key], bool):
+                    raise ValueError(f"Port {port}: {key} must be true or false.")
+            if "speed" in entry and (not isinstance(entry["speed"], int) or isinstance(entry["speed"], bool)):
+                raise ValueError(f"Port {port}: speed must be an integer (Mbps).")
+            # Only a link setting this write changes is judged, so a stored entry can always be sent back.
+            before = stored.get(port) or {}
+            if any(entry.get(key) != before.get(key) for key in LINK_FIELDS):
+                if entry.get("speed") is not None and entry["speed"] not in LINK_SPEEDS_MBPS:
+                    listed = ", ".join(map(str, sorted(LINK_SPEEDS_MBPS)))
+                    raise ValueError(f"Port {port}: speed must be one of {listed} Mbps.")
+                if entry.get("autoneg") is False and entry.get("speed") is None:
+                    raise ValueError(f"Port {port}: autoneg=false pins the link and needs a speed (Mbps).")
             sent[port] = entry
         removed = list(dict.fromkeys(remove_port_idxs or []))
         if any(not isinstance(port, int) or isinstance(port, bool) for port in removed):
@@ -409,15 +466,206 @@ class SwitchManager:
             UniFiValidationError: The change touches an uplink port or the port
                 this server or the controller is plugged into.
         """
-        _, current, switch = await self._port_override_target(device_mac)
-        plan = self._merge_port_overrides(current, port_overrides, remove_port_idxs)
-        plan["reachability"] = await self._assess_overrides(switch, plan)
+        _, _, plan = await self._plan_overrides(device_mac, port_overrides, remove_port_idxs)
         return plan
 
-    async def _assess_overrides(self, switch: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
-        """:func:`assess_port_overrides` for ``switch``, the record :meth:`_port_override_target` read."""
-        topology = await read_topology(self._connection)
-        return assess_port_overrides(topology, topology.device(switch.get("mac")) or switch, plan)
+    async def _plan_overrides(
+        self,
+        device_mac: str,
+        port_overrides: List[Dict[str, Any]],
+        remove_port_idxs: Optional[List[int]],
+    ) -> tuple[str, Dict[str, Any], Dict[str, Any]]:
+        """``(device id, switch, plan)`` for an override change; raises when the change is refused."""
+        device_id, current, switch = await self._port_override_target(device_mac)
+        plan = self._merge_port_overrides(current, port_overrides, remove_port_idxs)
+        topology = await read_topology(self._connection, port_profiles=True)
+        plan = self._expand_profiles(plan, topology)
+        plan["reachability"] = assess_port_overrides(topology, topology.device(switch.get("mac")) or switch, plan)
+        return device_id, switch, plan
+
+    @staticmethod
+    def _expand_profiles(plan: Dict[str, Any], topology: Topology) -> Dict[str, Any]:
+        """Write a profile out into the override of each sent port that sets its link against it.
+
+        The controller does not store ``autoneg``, ``speed`` or ``full_duplex``
+        on a port that keeps a ``portconf_id``, so such a pin would be dropped
+        while the write reports ok. The entry becomes the profile's settings
+        with the sent keys on top and no ``portconf_id``, so the port forwards
+        as before. ``profile_expanded_ports`` names the profile for each.
+        """
+        written = _written_entries(plan)
+        expanded: Dict[int, str] = {}
+        merged: List[Dict[str, Any]] = []
+        for entry in plan["merged"]:
+            port = entry.get("port_idx") if isinstance(entry, dict) else None
+            profile_id = entry.get("portconf_id") if port in written else None
+            if profile_id:
+                profile = topology.port_profile(profile_id)
+                settings = effective_port(topology, entry)
+                if profile is None or settings is None:
+                    if _pinned_link(entry) is not None:
+                        raise UniFiValidationError(
+                            f"Port {port} pins its link, which needs the settings of its port profile '{profile_id}' "
+                            "written into the override, but that profile could not be read."
+                        )
+                elif _pinned_link(settings) != _pinned_link(profile_settings(profile)):
+                    entry = {"port_idx": port, **settings, "setting_preference": "manual"}
+                    expanded[port] = str(profile.get("name") or profile_id)
+            merged.append(entry)
+        return {**plan, "merged": merged, "profile_expanded_ports": expanded}
+
+    @staticmethod
+    def _requested_state(plan: Dict[str, Any]) -> Dict[str, Any]:
+        """What :meth:`_override_state` reads once the write has fully applied."""
+        requested: Dict[str, Any] = {f"port_overrides[{port}]": _REMOVED for port in plan["removed_ports"]}
+        for port, entry in _written_entries(plan).items():
+            requested |= {f"port_overrides[{port}].{k}": v for k, v in entry.items() if k != "port_idx"}
+            pinned = _pinned_link(entry)
+            if pinned is not None and pinned[0] is not None:
+                requested[f"port_table[{port}].speed"] = pinned[0]
+        return requested
+
+    @staticmethod
+    def _reports_links(device: Optional[Dict[str, Any]], before: Dict[str, Any], plan: Dict[str, Any]) -> bool:
+        """Whether ``device``'s port table is the switch's own report since the write.
+
+        The controller copies a pinned speed into ``port_table`` as soon as it
+        stores the override, while the link still runs as before. The table is
+        the switch's again once the switch is connected and its configuration
+        version matches the controller's, and has moved on unless the write
+        changed nothing stored. An unchanged pin can still be an earlier one
+        the switch is applying, so it needs the matching versions too.
+        """
+        device = device or {}
+
+        def stored(source: Dict[str, Any]) -> Dict[Any, Any]:
+            rows = source.get("port_overrides") or []
+            return {e.get("port_idx"): e for e in rows if isinstance(e, dict) and e.get("port_idx") in written}
+
+        written = _written_entries(plan)
+        version = device.get("cfgversion")
+        in_step = device.get("state") == 1 and bool(version) and version == device.get("known_cfgversion")
+        return in_step and (version != before.get("cfgversion") or stored(device) == stored(before))
+
+    @staticmethod
+    def _override_state(
+        device: Optional[Dict[str, Any]], plan: Dict[str, Any], *, links_reported: bool = True
+    ) -> Dict[str, Any]:
+        """The written ports' stored overrides and live link speeds, flattened for ``verify_write``.
+
+        Keys are ``port_overrides[<port>].<key>`` for each stored key,
+        ``port_overrides[<port>]`` (``removed``/``present``) for a removed
+        port, and ``port_table[<port>].speed`` for a port whose link is up,
+        left out when the port table is not the switch's report
+        (:meth:`_reports_links`).
+        """
+        device = device or {}
+        stored = {e.get("port_idx"): e for e in device.get("port_overrides") or [] if isinstance(e, dict)}
+        links = {e.get("port_idx"): e for e in device.get("port_table") or [] if isinstance(e, dict)}
+        state: Dict[str, Any] = {
+            f"port_overrides[{port}]": _PRESENT if port in stored else _REMOVED for port in plan["removed_ports"]
+        }
+        for port in _written_entries(plan):
+            state |= {f"port_overrides[{port}].{key}": value for key, value in stored.get(port, {}).items()}
+            link = links.get(port, {})
+            if links_reported and link.get("up") and "speed" in link:
+                state[f"port_table[{port}].speed"] = link["speed"]
+        return state
+
+    async def _verify_overrides(
+        self, device_mac: str, before: Dict[str, Any], plan: Dict[str, Any]
+    ) -> WriteVerificationResult:
+        """Read the switch back until it shows the write, and classify what it stored and how its links came up."""
+        requested = self._requested_state(plan)
+        link_keys = {key for key in requested if key.startswith("port_table[")}
+        metadata: Dict[str, Any] = {"device_mac": device_mac, "profile_expanded_ports": plan["profile_expanded_ports"]}
+
+        def shows_write(device: Optional[Dict[str, Any]]) -> bool:
+            # A pinned link that is down, or that the switch has not reported on yet, does not match: wait for it.
+            reported = self._reports_links(device, before, plan)
+            return verify_write(
+                operation="update",
+                requested=requested,
+                after=self._override_state(device, plan, links_reported=reported),
+            ).success
+
+        try:
+            settled = await settle_readback(
+                lambda: self._get_device_stat(device_mac),
+                shows_write,
+                delays=LINK_SETTLE_DELAYS_SECONDS if link_keys else READBACK_SETTLE_DELAYS_SECONDS,
+                sleep=self._readback_sleep,
+            )
+        except Exception as e:
+            logger.warning("Port overrides were written but the switch could not be re-read: %s", type(e).__name__)
+            return failed_write(
+                "Controller accepted the port override update but the switch could not be re-read to verify it "
+                f"({type(e).__name__}); read its ports before retrying.",
+                operation="update",
+                mutation_applied=None,
+                metadata=metadata,
+            )
+        reported = self._reports_links(settled.value, before, plan)
+        earlier = self._override_state(before, plan)
+        after = self._override_state(settled.value, plan, links_reported=reported)
+        # A switch can report the old speed once more after it applied the change, so another speed is no verdict.
+        running = {key: after.pop(key) for key in link_keys if key in after and after[key] != requested[key]}
+        result = verify_write(
+            operation="update",
+            requested=requested,
+            before=earlier,
+            after=after,
+            unverifiable_fields=link_keys - after.keys(),
+            metadata=metadata,
+        )
+        # Without a requested key in place the write may still have changed the port (a key it left out is gone).
+        overrides_before = {key: value for key, value in earlier.items() if key not in link_keys}
+        overrides_after = {key: value for key, value in after.items() if key not in link_keys}
+        if not result.success and not result.persisted_fields and overrides_before == overrides_after:
+            result = replace(
+                result,
+                mutation_applied=False,
+                error="Controller accepted the port override update but applied none of it: "
+                f"{', '.join(sorted({*result.dropped_fields, *result.coerced_fields}))}.",
+            )
+        link_errors, unconfirmed = [], {}
+        for port, entry in _written_entries(plan).items():
+            key = f"port_table[{port}].speed"
+            if key not in link_keys or key in after or f"port_overrides[{port}].speed" not in after:
+                continue
+            if reported and key in earlier and key not in running:
+                link_errors.append(
+                    f"Port {port}'s link was up before the write and is down {settled.waited_seconds:.0f}s after it; "
+                    "if it does not come back, the device cannot use this speed: revert the port."
+                )
+                continue
+            seen = f"it last reported {running[key]} Mbps" if key in running else "it has not reported back yet"
+            unconfirmed[str(port)] = (
+                f"The pin to {entry['speed']} Mbps is stored, but the switch has not confirmed the link ({seen}). Read "
+                f"the port's stats again in about a minute: if the link is down, revert the port."
+            )
+        if link_errors:
+            result = replace(result, success=False, error=" ".join([*filter(None, [result.error]), *link_errors]))
+        if unconfirmed:
+            result = replace(result, metadata={**result.metadata, "unconfirmed_links": unconfirmed})
+        return replace(result, resource=self._written_view(settled.value, plan, links_reported=reported))
+
+    @staticmethod
+    def _written_view(
+        device: Optional[Dict[str, Any]], plan: Dict[str, Any], *, links_reported: bool
+    ) -> Dict[str, Any]:
+        """The written ports as they now read: stored override, and the live link once the switch reported it."""
+        ports = {*_written_entries(plan), *plan["removed_ports"]}
+        device = device or {}
+
+        def rows(key: str) -> List[Dict[str, Any]]:
+            return [e for e in device.get(key) or [] if isinstance(e, dict) and e.get("port_idx") in ports]
+
+        link_keys = ("port_idx", "up", "speed", "full_duplex", "autoneg")
+        return {
+            "port_overrides": rows("port_overrides"),
+            "links": [{k: e[k] for k in link_keys if k in e} for e in rows("port_table") if links_reported],
+        }
 
     async def assess_port_profile_change(
         self, profile_id: str, update_data: Optional[Dict[str, Any]] = None
@@ -427,8 +675,16 @@ class SwitchManager:
         Raises:
             UniFiValidationError: A port using the profile is an uplink, or
                 carries this server or the controller, and the change is more
-                than a rename.
+                than a rename; or the change would leave the profile with a
+                half-set link pin.
         """
+        if LINK_FIELDS & set(update_data or {}):
+            stored = await self.get_port_profile_by_id(profile_id)
+            changes = {k: v for k, v in update_data.items() if stored.get(k) != v}
+            try:
+                check_link_pin({**stored, **changes}, changes)
+            except ValueError as e:
+                raise UniFiValidationError(str(e)) from None
         return assess_port_profile(await read_topology(self._connection), profile_id, update_data)
 
     async def set_port_overrides(
@@ -436,14 +692,21 @@ class SwitchManager:
         device_mac: str,
         port_overrides: List[Dict[str, Any]],
         remove_port_idxs: Optional[List[int]] = None,
-    ) -> bool:
+    ) -> WriteVerificationResult:
         """Change port overrides for a switch, keeping every port not named.
 
         The controller replaces the whole ``port_overrides`` array on write, so
         this reads the switch's current overrides and merges into them: each
         sent entry (matched by ``port_idx``) replaces that port's entry or is
         added, and other ports keep theirs. Pass ``remove_port_idxs`` to drop a
-        port's override so it reverts to defaults.
+        port's override so it reverts to defaults. A port that pins its link
+        against its profile has the profile written out into its override
+        (:meth:`_expand_profiles`).
+
+        The controller answers ok even when it drops keys, so the switch is
+        read back after the write (waiting briefly for it to settle) and each
+        sent key, each removal, and the live speed of each pinned link that is
+        up, is checked.
 
         Args:
             device_mac: MAC address of the switch.
@@ -451,23 +714,22 @@ class SwitchManager:
             remove_port_idxs: Ports whose override to remove.
 
         Returns:
-            True on success.
+            The verified outcome: ``success`` only when the switch shows every
+            change; dropped or different keys are named.
 
         Raises:
             ValueError: Unknown device, or changes that are empty or ambiguous.
             Exception: On API error.
         """
         async with self._device_write_lock(device_mac):
-            device_id, current, switch = await self._port_override_target(device_mac)
-            plan = self._merge_port_overrides(current, port_overrides, remove_port_idxs)
-            await self._assess_overrides(switch, plan)  # raises on refusal
+            device_id, switch, plan = await self._plan_overrides(device_mac, port_overrides, remove_port_idxs)
             api_request = ApiRequest(
                 method="put",
                 path=f"/rest/device/{object_id(device_id, 'device')}",
                 data={"port_overrides": plan["merged"]},
             )
             await self._connection.request(api_request)
-        return True
+            return await self._verify_overrides(device_mac, switch, plan)
 
     async def update_device_config(self, device_mac: str, config_data: Dict[str, Any]) -> bool:
         """Update device-level configuration (STP, jumbo frames, etc.).

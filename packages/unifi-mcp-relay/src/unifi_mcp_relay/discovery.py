@@ -20,11 +20,20 @@ from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 
 import aiohttp
+from unifi_core.targeting import (
+    CONSOLE_URI_VARIABLE,
+    FAN_OUT,
+    ConsoleIdentity,
+    TargetRefused,
+    is_console_handle,
+    is_valid_site,
+    split_console_resource_uri,
+)
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, mcp_icons_for_server
 from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
 
 from unifi_mcp_relay.policy import filter_relay_tools
-from unifi_mcp_relay.protocol import ToolInfo
+from unifi_mcp_relay.protocol import ResourceInfo, ServerConsoles, ToolInfo
 
 logger = logging.getLogger("unifi-mcp-relay")
 
@@ -38,7 +47,15 @@ SUPPORTED_MCP_PROTOCOL_REVISIONS = frozenset({DEFAULT_MCP_PROTOCOL_REVISION, LEG
 
 @dataclass
 class ServerInfo:
-    """Discovered server metadata and tool catalog."""
+    """Discovered server metadata and tool catalog.
+
+    ``key`` names the server to the worker, unique within this relay (the
+    server's own name, numbered when two servers share it). ``consoles`` is the
+    list the server's tool index publishes, or None when it publishes none (a
+    single console). ``console_error`` says why its consoles cannot be used.
+    ``legacy_console`` marks a server whose tools take ``console`` while its
+    index lists no consoles: one that predates console publishing.
+    """
 
     name: str
     url: str
@@ -46,6 +63,25 @@ class ServerInfo:
     protocol_version: str | None = None
     lazy_load_tool_name: str | None = None
     tools: list[ToolInfo] = field(default_factory=list)
+    consoles: tuple[dict, ...] | None = None
+    console_error: str | None = None
+    legacy_console: bool = False
+    key: str | None = None
+    resources: tuple[ResourceInfo, ...] = ()
+
+    @property
+    def server_key(self) -> str:
+        return self.key or self.name
+
+    def registration(self) -> ServerConsoles:
+        """This server as the worker sees it: its key and the consoles it serves."""
+        return ServerConsoles(
+            server=self.server_key,
+            consoles=self.consoles,
+            error=self.console_error,
+            legacy_console=self.legacy_console,
+            resources=self.resources,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -281,9 +317,16 @@ def _build_tools_from_index(index_result: dict, server_name: str) -> list[ToolIn
                 input_schema=input_schema,
                 annotations=entry.get("annotations"),
                 server_origin=server_name,
+                permission_action=_declared(entry.get("permission_action")),
+                risk=_declared(entry.get("risk")),
             )
         )
     return filter_relay_tools(tools)
+
+
+def _declared(value: object) -> str | None:
+    """A declared classification value as published; anything but text is no declaration."""
+    return value if isinstance(value, str) else None
 
 
 def _build_tools_from_list(tools_list: list[dict], server_name: str) -> list[ToolInfo]:
@@ -334,14 +377,197 @@ def _overlay_listed_metadata(
                 input_schema=indexed.input_schema or listed.input_schema,
                 annotations=annotations,
                 server_origin=indexed.server_origin,
+                permission_action=indexed.permission_action,
+                risk=indexed.risk,
             )
         )
     return merged_tools
 
 
+def _schema_console_handles(tools: list[ToolInfo]) -> set[str]:
+    """Every console handle the tools' ``console`` arguments accept, without the fan-out marker."""
+    handles: set[str] = set()
+
+    def collect(schema: object) -> None:
+        if not isinstance(schema, dict):
+            return
+        for value in schema.get("enum") or ():
+            if isinstance(value, str) and value != FAN_OUT:
+                handles.add(value)
+        for option in schema.get("anyOf") or ():
+            collect(option)
+        collect(schema.get("items"))
+
+    for tool in tools:
+        properties = (tool.input_schema or {}).get("properties")
+        if isinstance(properties, dict) and "console" in properties:
+            collect(properties["console"])
+    return handles
+
+
+def _schema_takes_console(tools: list[ToolInfo]) -> bool:
+    return any(
+        isinstance((tool.input_schema or {}).get("properties"), dict) and "console" in tool.input_schema["properties"]
+        for tool in tools
+    )
+
+
+def server_consoles(published: object, tools: list[ToolInfo]) -> tuple[tuple[dict, ...] | None, str | None]:
+    """The consoles a server serves, checked against its tool schemas: ``(consoles, error)``.
+
+    The tool index's ``consoles`` list is the source; the ``console`` argument
+    in the tool schemas is the cross-check. A server publishing more than one
+    console must accept exactly those handles; one publishing a single console
+    or none must take no ``console`` argument. Anything else is refused, never
+    guessed: the error is registered so the worker reports it. A server whose
+    index lists no consoles at all predates console publishing, which is not
+    an error (see :func:`legacy_console_server`).
+    """
+    takes_console = _schema_takes_console(tools)
+    if published is None:
+        return None, None
+    if not isinstance(published, list) or not published:
+        return None, "the server's tool index lists its consoles in a form the relay cannot read"
+    consoles: list[dict] = []
+    for entry in published:
+        if not isinstance(entry, dict) or not is_console_handle(entry.get("console")):
+            return None, "the server's tool index lists a console without a valid name"
+        handle = entry["console"]
+        if any(existing["console"] == handle for existing in consoles):
+            return None, f"the server's tool index lists console {handle!r} twice"
+        identity = entry.get("identity")
+        if identity is not None:
+            try:
+                identity = ConsoleIdentity.parse(identity).token
+            except (TypeError, ValueError):
+                return None, f"the server's tool index lists an invalid identity for console {handle!r}"
+        site = entry.get("default_site")
+        consoles.append(
+            {"console": handle, "identity": identity, "default_site": site if is_valid_site(site) else None}
+        )
+    handles = {entry["console"] for entry in consoles}
+    if len(consoles) > 1:
+        if _schema_console_handles(tools) != handles or not takes_console:
+            return None, "the consoles the server's tool index lists differ from the consoles its tools accept"
+    elif takes_console:
+        return None, "the server lists one console but its tools take a console argument"
+    return tuple(consoles), None
+
+
+def legacy_console_server(published: object, tools: list[ToolInfo]) -> bool:
+    """Whether a server's tools take ``console`` while its index lists no consoles.
+
+    Such a server predates console publishing: it serves its own consoles but
+    does not say which. The worker routes it unchanged while it is the only
+    console in a caller's view, and asks for an upgrade otherwise.
+    """
+    return published is None and _schema_takes_console(tools)
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
+
+# Enough pages for any server's resources; a server that keeps answering a
+# cursor past this is listed as far as it got.
+_MAX_LIST_PAGES = 20
+
+
+async def _list_pages(client: McpHttpClient, method: str, key: str) -> list[dict]:
+    """Every entry a paginated MCP list method returns, following nextCursor."""
+    entries: list[dict] = []
+    cursor: str | None = None
+    for _ in range(_MAX_LIST_PAGES):
+        result = await client.request(method, {"cursor": cursor} if cursor else None)
+        page = result.get(key) if isinstance(result, dict) else None
+        if isinstance(page, list):
+            entries.extend(entry for entry in page if isinstance(entry, dict))
+        cursor = result.get("nextCursor") if isinstance(result, dict) else None
+        if not isinstance(cursor, str) or not cursor:
+            break
+    return entries
+
+
+def _resource_entry(entry: dict, uri_key: str) -> tuple[str | None, ResourceInfo] | None:
+    """An entry by its own URI, and the console it named; None for one the worker could not serve."""
+    raw = entry.get(uri_key)
+    name = entry.get("name")
+    if not isinstance(raw, str) or not isinstance(name, str) or not name:
+        return None
+    try:
+        console, uri = split_console_resource_uri(raw)
+    except TargetRefused:
+        return None
+    if console is not None and console != CONSOLE_URI_VARIABLE:
+        # A concrete per-console entry carries its console after the name.
+        name = name.removesuffix(f" ({console})")
+
+    def text(key: str) -> str | None:
+        value = entry.get(key)
+        return value if isinstance(value, str) else None
+
+    def mapping(key: str) -> dict | None:
+        value = entry.get(key)
+        return value if isinstance(value, dict) else None
+
+    return console, ResourceInfo(
+        uri=uri,
+        name=name,
+        template="{" in uri,
+        title=text("title"),
+        description=text("description"),
+        mime_type=text("mimeType"),
+        annotations=mapping("annotations"),
+        meta=mapping("_meta"),
+    )
+
+
+def resources_by_own_uri(listed: list[dict], templates: list[dict]) -> tuple[ResourceInfo, ...]:
+    """A server's resources, one entry per resource by its own URI, in URI order.
+
+    A server with several consoles lists each fixed resource once per console
+    and every resource as a ``{console}`` template; they collapse to one entry.
+    An entry that names no console, or the template, describes the resource
+    best (its name carries no console), so it is preferred.
+    """
+    chosen: dict[str, tuple[bool, ResourceInfo]] = {}
+    entries = [_resource_entry(entry, "uri") for entry in listed]
+    entries += [_resource_entry(entry, "uriTemplate") for entry in templates]
+    for found in entries:
+        if found is None:
+            continue
+        console, resource = found
+        general = console is None or console == CONSOLE_URI_VARIABLE
+        current = chosen.get(resource.uri)
+        if current is None or (general and not current[0]):
+            chosen[resource.uri] = (general, resource)
+    return tuple(resource for _, resource in sorted(chosen.values(), key=lambda item: item[1].uri))
+
+
+async def _list_or_nothing(client: McpHttpClient, method: str, key: str, server_name: str) -> list[dict]:
+    """One list method's entries, or none when it fails: the other list still counts."""
+    try:
+        return await _list_pages(client, method, key)
+    except Exception as exc:
+        logger.info("[discovery] %s answered no %s (%s)", server_name, method, type(exc).__name__)
+        return []
+
+
+async def discover_resources(client: McpHttpClient, server_name: str) -> tuple[ResourceInfo, ...]:
+    """The resources a server serves, or none when it serves none or cannot list them.
+
+    Never fails discovery: a server's tools are registered whatever its
+    resources do. Fixed resources and templates are listed independently, so
+    one list failing keeps the other. URIs are not logged: some carry
+    identifiers.
+    """
+    listed = await _list_or_nothing(client, "resources/list", "resources", server_name)
+    templates = await _list_or_nothing(client, "resources/templates/list", "resourceTemplates", server_name)
+    resources = resources_by_own_uri(listed, templates)
+    if resources:
+        logger.info("[discovery] Discovered %d resource(s) from %s", len(resources), server_name)
+    return resources
 
 
 async def discover_tools(server_url: str) -> ServerInfo | None:
@@ -401,6 +627,7 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
         # presence cannot distinguish eager mode from a warmed lazy server.
         # Keep the index canonical whenever the server provides one.
         use_tool_index = tool_index_name is not None
+        index_data: dict | None = None
 
         if use_tool_index:
             # Lazy/meta-only mode: call the tool_index for the full catalog
@@ -413,6 +640,8 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
             content = call_result.get("content", [])
             if content and content[0].get("type") == "text":
                 index_data = json.loads(content[0]["text"])
+                if not isinstance(index_data, dict):
+                    raise RuntimeError("tool index response is not an object")
                 indexed_tools = _build_tools_from_index(index_data, server_name)
                 tools = _overlay_listed_metadata(indexed_tools, listed_tools, server_name)
             else:
@@ -423,6 +652,19 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
             logger.info("[discovery] No tool index found on %s, using tools/list directly", server_name)
             tools = _build_tools_from_list(listed_tools, server_name)
 
+        resources = await discover_resources(client, server_name)
+
+        published = index_data.get("consoles") if index_data is not None else None
+        consoles, console_error = server_consoles(published, tools)
+        legacy_console = legacy_console_server(published, tools)
+        if console_error is not None:
+            logger.error("[discovery] %s: %s", server_name, console_error)
+        elif legacy_console:
+            logger.warning(
+                "[discovery] %s takes a console argument but lists no consoles; upgrade it so the worker can "
+                "route to its consoles when an agent sees more than one",
+                server_name,
+            )
         info = ServerInfo(
             name=server_name,
             url=server_url,
@@ -430,6 +672,10 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
             protocol_version=client.protocol_version,
             lazy_load_tool_name=lazy_load_tool_name if use_tool_index else None,
             tools=tools,
+            consoles=consoles,
+            console_error=console_error,
+            legacy_console=legacy_console,
+            resources=resources,
         )
         logger.info("[discovery] Discovered %d tools from %s (%s)", len(tools), server_name, server_url)
         return info
@@ -473,5 +719,22 @@ async def discover_all(server_urls: list[str]) -> list[ServerInfo]:
         else:
             logger.warning("[discovery] Server %s returned no results", server_urls[i])
 
+    assign_server_keys(servers)
     logger.info("[discovery] Discovered %d/%d servers successfully", len(servers), len(server_urls))
     return servers
+
+
+def assign_server_keys(servers: list[ServerInfo]) -> None:
+    """Give each server a key unique within this relay and stamp it on its tools.
+
+    A server keeps its own name; a second server with the same name becomes
+    ``<name>#2``, in configuration order, so the worker can route a call to
+    exactly one of them.
+    """
+    seen: dict[str, int] = {}
+    for info in servers:
+        count = seen.get(info.name, 0) + 1
+        seen[info.name] = count
+        info.key = info.name if count == 1 else f"{info.name}#{count}"
+        for tool in info.tools:
+            tool.server_origin = info.key

@@ -10,6 +10,20 @@ export const TOOL_CALL_TIMEOUT_MS = 30_000;
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const HEARTBEAT_ACK_TIMEOUT_MS = 10_000;
 export const PROJECT_WEBSITE_URL = "https://github.com/sirkirby/unifi-mcp";
+/**
+ * Relay capability: tools carry permission_action and risk, registration lists
+ * each local server with the consoles it serves, and tool_call may name the
+ * server. A relay without it is routed as one unnamed console per server.
+ */
+export const CONSOLE_TARGETING_CAPABILITY = "console_targeting_v1";
+/**
+ * Relay capability: each registered server lists the MCP resources it serves,
+ * by their own URI, and the relay answers resource_read for one server. A
+ * relay without it contributes no resources.
+ */
+export const RESOURCES_CAPABILITY = "resources_v1";
+/** The argument a caller names its target console with, as the MCP servers take it */
+export const CONSOLE_ARGUMENT = "console";
 
 export interface IconInfo {
   src: string;
@@ -47,14 +61,19 @@ export interface Env {
 
 /** What an authenticated /mcp caller may do */
 export interface AgentScope {
-  /** Only tools annotated readOnlyHint=true at the target location may run */
+  /** Only tools annotated readOnlyHint=true, and not declared a write, at the target may run */
   readOnly: boolean;
   /** Location IDs the caller may see and call; null means every location */
   locations: string[] | null;
+  /** Who is calling, for binding worker preview tokens: the agent token's id, or "static" */
+  principal?: string;
 }
 
+/** The principal of the static AGENT_TOKEN */
+export const STATIC_PRINCIPAL = "static";
+
 /** The static AGENT_TOKEN: every tool at every location */
-export const FULL_AGENT_SCOPE: AgentScope = Object.freeze({ readOnly: false, locations: null });
+export const FULL_AGENT_SCOPE: AgentScope = Object.freeze({ readOnly: false, locations: null, principal: STATIC_PRINCIPAL });
 
 export const MAX_AGENT_TOKEN_NAME_LENGTH = 128;
 
@@ -78,6 +97,46 @@ export interface ToolInfo {
   annotations?: ToolAnnotations;
   serverOrigin?: string;
   server_origin?: string;
+  /** Declared classification from the server's tool index (console_targeting_v1 relays) */
+  permission_action?: string | null;
+  risk?: string | null;
+}
+
+/** One console a local server publishes in its tool index */
+export interface PublishedConsole {
+  console: string;
+  identity: string | null;
+  default_site?: string | null;
+}
+
+/**
+ * One MCP resource a local server serves, by the resource's own URI (never
+ * one naming a console). template: uri is an RFC 6570 template.
+ */
+export interface RelayResource {
+  uri: string;
+  name: string;
+  template: boolean;
+  title?: string;
+  description?: string;
+  mimeType?: string;
+  annotations?: Record<string, unknown>;
+  _meta?: Record<string, unknown>;
+}
+
+/**
+ * One local server behind a relay. consoles is null for a server that publishes
+ * none: a single console the worker names after the location. error says why
+ * its consoles cannot be used.
+ */
+export interface RelayServer {
+  server: string;
+  consoles: PublishedConsole[] | null;
+  error?: string;
+  /** Its tools take `console` but it publishes none: a server older than console publishing */
+  legacy_console?: boolean;
+  /** The MCP resources it serves (resources_v1 relays only) */
+  resources?: RelayResource[];
 }
 
 // ---------------------------------------------------------------------------
@@ -91,6 +150,7 @@ export interface RegisterMessage {
   location_name: string;
   tools: ToolInfo[];
   capabilities: string[];
+  servers?: RelayServer[];
 }
 
 export interface ToolCallResponse {
@@ -100,10 +160,19 @@ export interface ToolCallResponse {
   error?: string;
 }
 
+/** A relay's answer to a resource_read: the server's resources/read result, or why it failed */
+export interface ResourceResultMessage {
+  type: "resource_result";
+  call_id: string;
+  result?: unknown;
+  error?: string;
+}
+
 export interface CatalogUpdateMessage {
   type: "catalog_update";
   tools: ToolInfo[];
   capabilities: string[];
+  servers?: RelayServer[];
 }
 
 export interface HeartbeatMessage {
@@ -113,6 +182,7 @@ export interface HeartbeatMessage {
 export type InboundMessage =
   | RegisterMessage
   | ToolCallResponse
+  | ResourceResultMessage
   | CatalogUpdateMessage
   | HeartbeatMessage;
 
@@ -132,6 +202,17 @@ export interface ToolCallRequest {
   tool_name: string;
   arguments: Record<string, unknown>;
   timeout_ms: number;
+  /** The local server that must run the call; absent lets the relay pick by tool name */
+  server?: string;
+}
+
+/** Read one resource from one local server, with the URI that server serves */
+export interface ResourceReadRequest {
+  type: "resource_read";
+  call_id: string;
+  uri: string;
+  server: string;
+  timeout_ms: number;
 }
 
 export interface HeartbeatAckMessage {
@@ -147,6 +228,7 @@ export interface ErrorMessage {
 export type OutboundMessage =
   | RegisteredMessage
   | ToolCallRequest
+  | ResourceReadRequest
   | HeartbeatAckMessage
   | ErrorMessage;
 
@@ -193,6 +275,10 @@ export interface LocationInfo {
 export interface FanOutResult {
   location_id: string;
   location_name: string;
+  /** The console the entry ran on */
+  console?: string;
+  /** Whether the console's own call succeeded: it answered, and not with success false */
+  success?: boolean;
   data?: unknown;
   error?: string;
 }
@@ -203,12 +289,17 @@ export interface AggregatedResponse {
   partial: boolean;
   locations_total: number;
   locations_responded: number;
+  /** The consoles called, and how many of them succeeded; the MCP servers report the same two counts */
+  consoles_total?: number;
+  consoles_succeeded?: number;
 }
 
 export interface EvidenceTarget {
   location_id: string;
   product: "network" | "protect";
   available: boolean;
+  /** The console this source is read from, set when the caller names consoles (more than one in view) */
+  console?: string;
 }
 
 export type EvidenceDocument = Record<string, any>;

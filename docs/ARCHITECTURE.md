@@ -82,6 +82,7 @@ The UniFi Network MCP server. 223 tools covering firewall, clients, devices, net
   - `runtime.py` -- singleton factories (`@lru_cache`)
   - domain logic lives in `packages/unifi-core/src/unifi_core/network/managers/`
   - `tools/` -- thin tool wrappers (delegate to managers)
+  - `resources/` -- MCP resources (event stream)
   - `config/config.yaml` -- default configuration
   - `tools_manifest.json` -- pre-generated tool metadata
 - `tests/` -- unit and integration tests
@@ -197,7 +198,7 @@ A standalone Relay sidecar that acts as a pure MCP HTTP client and forwarder. It
 - `tests/` -- unit and integration tests (mock WebSocket worker)
 - `Dockerfile` -- container build
 
-The Relay does not import or depend on the individual MCP server app packages (`apps/network`, `apps/protect`, `apps/access`, `apps/sitemanager`, `apps/innerspace`, or `apps/drive`). It uses shared MCP protocol and metadata utilities from `unifi-mcp-shared`, and declares a `unifi-core` floor for controller credential redaction without importing it. It forwards every tool call, including the incident evidence tools; the worker provides `unifi_location_timeline`. The Relay-to-local-server leg is MCP over HTTP. The API server is not involved.
+The Relay does not import or depend on the individual MCP server app packages (`apps/network`, `apps/protect`, `apps/access`, `apps/sitemanager`, `apps/innerspace`, or `apps/drive`). It uses shared MCP protocol and metadata utilities from `unifi-mcp-shared`, and depends on `unifi-core` for its console targeting rules (`unifi_core.targeting`), which check the consoles and resources its servers publish. It forwards every tool call, including the incident evidence tools; the worker provides `unifi_location_timeline`. The Relay-to-local-server leg is MCP over HTTP. The API server is not involved.
 
 ### apps/worker
 
@@ -297,6 +298,6 @@ All servers share these patterns via `unifi-mcp-shared`:
 - **Config:** OmegaConf YAML with `${oc.env:VAR,default}` interpolation
 - **Tool response contract:** `{"success": bool, "data": ...}` or `{"success": false, "error": "..."}`
 
-### MCP Resources (Protect, Access and InnerSpace)
+### MCP Resources (Network, Protect, Access and InnerSpace)
 
-Servers may also register MCP resources via a `resources/` directory alongside `tools/`. Resources are ideal for data that benefits from polling rather than explicit tool calls (e.g., event streams, camera snapshots). Resource modules use `@server.resource()` decorators and are imported during startup in `main.py`. The Protect server (camera snapshots, event streams), the Access server (event streams) and the InnerSpace server (floor plan images, read on demand) use this pattern.
+Servers may also register MCP resources via a `resources/` directory alongside `tools/`. Resources are ideal for data that benefits from polling rather than explicit tool calls (e.g., event streams, camera snapshots). Resource modules register through `unifi_mcp_shared.console_resources.console_resource(server, uri, ...)` and are imported during startup in `main.py`, after the console registry is set. With one console a resource is registered exactly as written; with more than one its URI names the console after the scheme (`protect://consoles/<console>/events/stream`), resolved by Core before the read runs. Tools that hand out a resource URI build it with `resource_uri_for_call`. The cloud worker, routing for several consoles, labels the URIs a one-console server hands out with Core's `resource_uris_from_console`, so they read back through it as written. The Network server (event streams), the Protect server (camera snapshots, event streams), the Access server (event streams) and the InnerSpace server (floor plan images, read on demand) use this pattern.
