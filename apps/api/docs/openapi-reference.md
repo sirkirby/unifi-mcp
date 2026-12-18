@@ -1092,6 +1092,48 @@ Returns the user-defined firewall policy ordering for a source/destination zone 
 
 **Returns:** `Detail_FirewallRuleModel_`
 
+### `POST /v1/sites/{site_id}/firewall/snapshots` — Save Firewall Snapshot
+
+
+Read the whole firewall fresh (policies, zones, firewall groups, legacy rules) and keep it in this server's memory as a snapshot. Returns its snapshot_id and counts, not the records. Snapshots last 24 hours, up to 20 per controller, and none survive a restart.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+### `GET /v1/sites/{site_id}/firewall/snapshots/{snapshot_id}` — Get Firewall Snapshot
+
+
+A saved firewall snapshot's ID, counts and lifetime. The records stay on the server.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `snapshot_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `Detail_dict_`
+
+### `GET /v1/sites/{site_id}/firewall/snapshots/{snapshot_id}/changes` — Compare Firewall Snapshots
+
+
+What changed from the `since` snapshot to this one: records added and removed (whole), and for changed records just the fields that differ. Both snapshots must come from the same console and site.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `snapshot_id` (path) (required)
+- `since` (query) (required)
+- `controller` (query)
+
+
+**Returns:** `Detail_dict_`
+
 ### `GET /v1/sites/{site_id}/firewall/zones` — List Firewall Zones
 
 
