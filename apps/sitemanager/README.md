@@ -59,7 +59,7 @@ cd unifi-mcp
 uv sync
 ```
 
-Create an API key at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys. When you create it, keep **Site Manager** ticked and untick **UniFi Applications**. By default the key also gets Network and Protect on all sites, which Ubiquiti describes as retrieving data and managing settings, and it can use them on consoles you own through Ubiquiti's cloud. This server never uses that access, so leave it off and a leaked key can't reach your consoles. Save the key in a file only you can read, and start the server:
+Create an API key at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys. When you create it, keep **Site Manager** ticked and untick **UniFi Applications**. By default the key also gets Network and Protect on all sites, which Ubiquiti describes as retrieving data and managing settings, and it can use them on consoles you own through Ubiquiti's cloud. This server never uses that access, so leave it off: a leaked key then can't use Network or Protect on your consoles. Save the key in a file only you can read, and start the server:
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY_FILE="$HOME/.config/unifi-mcp/sitemanager-api-key"

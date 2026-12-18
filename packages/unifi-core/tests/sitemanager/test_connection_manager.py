@@ -83,7 +83,10 @@ async def test_unconfigured_client_makes_no_request(api):
     manager = SiteManagerConnectionManager("   ", base_url=api.base_url)
 
     assert manager.configured is False and await manager.initialize() is False
-    with pytest.raises(SiteManagerNotConfiguredError, match="UNIFI_SITEMANAGER_API_KEY"):
+    with pytest.raises(
+        SiteManagerNotConfiguredError,
+        match="UNIFI_SITEMANAGER_API_KEY.*Site Manager ticked and UniFi Applications unticked",
+    ):
         await manager.get("/v1/hosts")
     assert not api.requests
 
@@ -101,6 +104,15 @@ async def test_error_statuses_map_to_typed_errors_without_upstream_text(connecti
     assert "host-secret-id" not in str(raised.value)
     assert "tr-9" in str(raised.value)
     assert KEY not in str(raised.value)
+
+
+async def test_a_403_says_the_key_needs_site_manager_and_not_unifi_applications(connection, api):
+    api.reply("GET", "/v1/sites", {"traceId": "tr"}, status=403)
+
+    with pytest.raises(UniFiPermissionError) as raised:
+        await connection.get("/v1/sites")
+
+    assert "it needs Site Manager ticked; UniFi Applications is not needed" in str(raised.value)
 
 
 async def test_http_error_carries_status_and_code(connection, api):
