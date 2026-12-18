@@ -160,6 +160,7 @@ def _client_manager(client: dict, network: dict | None = None, error: Exception 
     manager.get_client_details = AsyncMock(return_value=SimpleNamespace(raw=client))
     manager.resolve_fixed_ip_network = AsyncMock(return_value=network, side_effect=error)
     manager.set_client_ip_settings = AsyncMock(return_value=True)
+    manager.lacks_user_record = AsyncMock(return_value=False)
     return manager
 
 
