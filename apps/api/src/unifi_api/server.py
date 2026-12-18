@@ -128,6 +128,7 @@ from unifi_api.routes.resources.network import (
 from unifi_api.routes.resources.network import (
     firewall_rules as net_firewall_routes,
 )
+from unifi_api.routes.resources.network import firewall_snapshots as net_firewall_snapshots_routes
 from unifi_api.routes.resources.network import (
     firewall_zones as net_firewall_zones_routes,
 )
@@ -721,6 +722,7 @@ def create_app(config: ApiConfig) -> FastAPI:
         net_threat_management_routes,
         net_threat_posture_routes,
         net_incident_evidence_routes,
+        net_firewall_snapshots_routes,
         # Cluster 6: stats / events / system. The network events router owns
         # the bare /events path for both products via a capability-aware
         # dispatcher; it must be included before protect_events_routes so the
