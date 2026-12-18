@@ -31,11 +31,11 @@ This is different from setup mode: with no key at all the server starts and list
 
 ### "rejected the API key" (401)
 
-The key is wrong, revoked or expired, or it is a console's local key rather than a Site Manager key. Create a new one at unifi.ui.com > Settings > API Keys.
+The key is wrong, revoked or expired, or it is a console's local key rather than a Site Manager key. Create a new one at unifi.ui.com > Settings > API Keys, with **Site Manager** ticked and **UniFi Applications** unticked.
 
 ### "refused this request" (403)
 
-The key lacks the Site Manager scope, or the account cannot read that resource. A key created with only **UniFi Applications** ticked gets 403 on every Site Manager request: create one with **Site Manager** ticked.
+The key lacks the Site Manager scope, or the account cannot read that resource. A key created with only **UniFi Applications** ticked gets 403 on every Site Manager request: create one with **Site Manager** ticked and **UniFi Applications** unticked.
 
 ### A host or site is missing
 
