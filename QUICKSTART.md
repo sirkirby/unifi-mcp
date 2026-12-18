@@ -50,7 +50,10 @@ key. Every request goes to that fixed cloud address, even when your client runs
 the server locally over stdio.
 
 Create an API key at [unifi.ui.com](https://unifi.ui.com) under Settings > API
-Keys, save it in a file only you can read, and run the server:
+Keys with **Site Manager** ticked and **UniFi Applications** unticked. The
+default also grants Network and Protect access to consoles you own through
+Ubiquiti's cloud, which this server never uses. Save the key in a file only you
+can read, and run the server:
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY_FILE="$HOME/.config/unifi-mcp/sitemanager-api-key"
