@@ -11,10 +11,6 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
-## 2026-12-17 — unifi-protect 1.13.1
-
-- Protect: the skill and tool reference explain historical snapshots. `protect_get_snapshot` with a `timestamp` returns the recorded frame nearest that time; it needs the media-read permission, comes back full size (1-2 MB) whatever `width` and `height` say, and an empty result means nothing was recorded then or the account lacks media permission. The reference no longer suggests `width`/`height` always shrink a snapshot.
-
 ## 2026-12-17 — unifi-network 1.25.0
 
 - Pins `unifi-network-mcp` [0.59.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.59.0).
