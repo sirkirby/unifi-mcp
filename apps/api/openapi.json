@@ -21496,6 +21496,218 @@
         ]
       }
     },
+    "/v1/sites/{site_id}/firewall/snapshots": {
+      "post": {
+        "description": "Read the whole firewall fresh (policies, zones, firewall groups, legacy rules) and keep it in this server's memory as a snapshot. Returns its snapshot_id and counts, not the records. Snapshots last 24 hours, up to 20 per controller, and none survive a restart.",
+        "operationId": "save_firewall_snapshot_v1_sites__site_id__firewall_snapshots_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Firewall Snapshot",
+        "tags": [
+          "network/firewall"
+        ]
+      }
+    },
+    "/v1/sites/{site_id}/firewall/snapshots/{snapshot_id}": {
+      "get": {
+        "description": "A saved firewall snapshot's ID, counts and lifetime. The records stay on the server.",
+        "operationId": "get_firewall_snapshot_v1_sites__site_id__firewall_snapshots__snapshot_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Firewall Snapshot",
+        "tags": [
+          "network/firewall"
+        ]
+      }
+    },
+    "/v1/sites/{site_id}/firewall/snapshots/{snapshot_id}/changes": {
+      "get": {
+        "description": "What changed from the `since` snapshot to this one: records added and removed (whole), and for changed records just the fields that differ. Both snapshots must come from the same console and site.",
+        "operationId": "compare_firewall_snapshots_v1_sites__site_id__firewall_snapshots__snapshot_id__changes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "snapshot_id of the earlier snapshot",
+            "in": "query",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "description": "snapshot_id of the earlier snapshot",
+              "title": "Since",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Firewall Snapshots",
+        "tags": [
+          "network/firewall"
+        ]
+      }
+    },
     "/v1/sites/{site_id}/firewall/zones": {
       "get": {
         "operationId": "list_firewall_zones_v1_sites__site_id__firewall_zones_get",
