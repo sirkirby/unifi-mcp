@@ -475,7 +475,7 @@ This is a monorepo with shared packages:
 
 ```
 apps/
-  network/          # UniFi Network MCP server (stable, 223 tools)
+  network/          # UniFi Network MCP server (stable, 225 tools)
   protect/          # UniFi Protect MCP server (stable, 72 tools)
   access/           # UniFi Access MCP server (stable, 38 tools)
   sitemanager/      # UniFi Site Manager MCP server (beta, cloud, read-only, 9 tools)
