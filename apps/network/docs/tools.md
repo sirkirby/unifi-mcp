@@ -1,6 +1,6 @@
 # Tool Catalog
 
-The UniFi Network MCP server exposes 223 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Network MCP server exposes 225 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
 Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `unifi_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_network_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; executing a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
@@ -19,7 +19,7 @@ In lazy mode, an additional meta-tool is available:
 
 - `unifi_load_tools` -- Load named tools into `tools/list` for direct calls
 
-## Firewall (20 tools)
+## Firewall (22 tools)
 
 - `unifi_list_firewall_policies` — List all firewall policies
 - `unifi_get_firewall_policy_details` — Get policy details by ID
@@ -41,6 +41,8 @@ In lazy mode, an additional meta-tool is available:
 - `unifi_create_firewall_group` — Create a new address or port group
 - `unifi_update_firewall_group` — Update an existing group
 - `unifi_delete_firewall_group` — Delete a group
+- `unifi_save_firewall_snapshot` — Read the whole firewall fresh and keep it on the server as a snapshot; returns its ID and counts
+- `unifi_compare_firewall_snapshots` — Compare two snapshots, or one against the firewall now, and return only what changed
 
 ## Gateway Settings (2 tools)
 

@@ -479,14 +479,18 @@ def test_repository_catalog_is_complete_with_documented_exclusions() -> None:
         "access_subscribe_events",
         "protect_get_incident_evidence",
         "protect_subscribe_events",
+        "unifi_compare_firewall_snapshots",
         "unifi_create_traffic_route",
         "unifi_get_incident_evidence",
+        "unifi_save_firewall_snapshot",
         "unifi_subscribe_events",
     ]
     excluded_by_name = {item["name"]: item["reason"] for item in payload["excluded"]}
     assert "controller-payload" in excluded_by_name["unifi_create_traffic_route"]
     assert "incident-evidence routes" in excluded_by_name["unifi_get_incident_evidence"]
     assert "incident-evidence routes" in excluded_by_name["protect_get_incident_evidence"]
+    for name in ("unifi_save_firewall_snapshot", "unifi_compare_firewall_snapshots"):
+        assert "firewall snapshots through dedicated routes" in excluded_by_name[name]
     by_name = {item["name"]: item for item in payload["actions"]}
     assert (by_name["unifi_list_events"]["manager_attr"], by_name["unifi_list_events"]["manager_method"]) == (
         "event_manager",

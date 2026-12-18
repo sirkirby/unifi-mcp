@@ -289,7 +289,13 @@ _INCIDENT_EVIDENCE_EXCLUSION_REASON = (
     "bounded multi-read evidence collection is served by dedicated incident-evidence routes; "
     "the action dispatcher invokes a single manager method"
 )
+_FIREWALL_SNAPSHOT_EXCLUSION_REASON = (
+    "keeps snapshots in the server process and compares them, which a single manager call cannot; "
+    "the API serves firewall snapshots through dedicated routes"
+)
 API_ACTION_EXCLUSIONS: dict[str, ActionExclusion] = {
+    "unifi_save_firewall_snapshot": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
+    "unifi_compare_firewall_snapshots": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
     "access_subscribe_events": ActionExclusion("access", _MCP_SUBSCRIPTION_EXCLUSION_REASON),
     "protect_subscribe_events": ActionExclusion("protect", _MCP_SUBSCRIPTION_EXCLUSION_REASON),
     "unifi_create_traffic_route": ActionExclusion("network", _TRAFFIC_ROUTE_CREATE_ACTION_EXCLUSION_REASON),
