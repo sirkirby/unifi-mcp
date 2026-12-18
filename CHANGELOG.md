@@ -10,6 +10,11 @@ Read the [plugin upgrade guide](docs/plugin-upgrade.md) before updating an
 existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
+
+## 2026-12-18 — unifi-sitemanager 1.1.11
+
+- Pins `unifi-sitemanager-mcp` [0.2.3](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.3).
+
 ## 2026-12-18 — unifi-sitemanager 1.1.10
 
 - Site Manager setup now tells you to create the API key with Site Manager ticked and UniFi Applications unticked. A key made with the page's defaults can also read Network and Protect on consoles you own through Ubiquiti's cloud, which the server never uses. If your current key has UniFi Applications, create a new one without it and revoke the old one.
