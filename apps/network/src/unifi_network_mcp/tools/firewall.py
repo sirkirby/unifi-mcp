@@ -1259,7 +1259,7 @@ async def _take_snapshot() -> StoredFirewallSnapshot:
         "firewall change and pass its ID to unifi_compare_firewall_snapshots after. Snapshots live in the "
         f"server's memory only: up to {firewall_snapshots.max_snapshots}, for 24 hours or until the server restarts."
     ),
-    annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def save_firewall_snapshot() -> Dict[str, Any]:
     try:
@@ -1278,7 +1278,7 @@ async def save_firewall_snapshot() -> Dict[str, Any]:
         "after_snapshot_id out to compare against the firewall as it is now; that snapshot is saved too and "
         "its ID returned. Both snapshots must come from the same console and site."
     ),
-    annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def compare_firewall_snapshots(
     before_snapshot_id: Annotated[str, Field(description="snapshot_id of the earlier snapshot")],

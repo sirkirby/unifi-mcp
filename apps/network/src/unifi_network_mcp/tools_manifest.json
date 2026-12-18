@@ -1039,7 +1039,7 @@
     },
     {
       "annotations": {
-        "idempotentHint": false,
+        "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
       },
@@ -19349,7 +19349,7 @@
     },
     {
       "annotations": {
-        "idempotentHint": false,
+        "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": true
       },
