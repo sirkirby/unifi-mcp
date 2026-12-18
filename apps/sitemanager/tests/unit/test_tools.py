@@ -9,7 +9,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError, UniFiValidationError
-from unifi_core.sitemanager.managers.isp_metrics_manager import IspMetricsQueryResult
+from unifi_core.sitemanager.managers.connection_manager import SiteManagerHttpError
+from unifi_core.sitemanager.managers.isp_metrics_manager import IspMetricsManager, IspMetricsQueryResult
 from unifi_core.sitemanager.models.devices import host_devices_from_api
 from unifi_core.sitemanager.models.hosts import host_from_api
 from unifi_core.sitemanager.models.isp_metrics import series_from_api
@@ -144,6 +145,41 @@ async def test_an_account_without_sdwan_configs_lists_none(sdwan_manager):
     sdwan_manager.list_configs.return_value = []
 
     assert await sdwan.sitemanager_list_sdwan_configs() == {"success": True, "data": {"configs": [], "count": 0}}
+
+
+@pytest.fixture
+def metrics_over_502(monkeypatch):
+    """The real metrics manager over a connection whose every request answers 502."""
+    connection = AsyncMock()
+    error = SiteManagerHttpError("Site Manager API error (502) (trace tr-1).", status=502, trace_id="tr-1")
+    connection.get.side_effect = error
+    connection.post.side_effect = error
+    monkeypatch.setattr(isp_metrics, "isp_metrics_manager", IspMetricsManager(connection))
+    return connection
+
+
+async def test_query_isp_metrics_502_tells_the_agent_to_check_the_site_ids(metrics_over_502):
+    result = await isp_metrics.sitemanager_query_isp_metrics([{"host_id": "host-9", "site_id": "site-9"}])
+
+    metrics_over_502.post.assert_awaited_once()
+    assert result == {
+        "success": False,
+        "error": (
+            "Failed to query ISP metrics: Site Manager API error (502): the account may not have access to any of "
+            "the requested sites, or the upstream failed. Check host_id and site_id against sitemanager_list_sites "
+            "(trace tr-1)."
+        ),
+    }
+
+
+async def test_get_isp_metrics_502_keeps_the_generic_error(metrics_over_502):
+    result = await isp_metrics.sitemanager_get_isp_metrics()
+
+    metrics_over_502.get.assert_awaited_once()
+    assert result == {
+        "success": False,
+        "error": "Failed to get ISP metrics: Site Manager API error (502) (trace tr-1).",
+    }
 
 
 CALLS = [

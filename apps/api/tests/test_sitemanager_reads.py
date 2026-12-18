@@ -21,6 +21,7 @@ from unifi_core.exceptions import (
     UniFiValidationError,
 )
 from unifi_core.sitemanager.managers.connection_manager import SiteManagerHttpError, SiteManagerNotConfiguredError
+from unifi_core.sitemanager.managers.isp_metrics_manager import SiteManagerQueryNoSiteAccessError
 
 from tests.sitemanager_data import CASES, SENSITIVE, TOKEN, bootstrap
 from tests.sitemanager_secrets import KEY
@@ -405,7 +406,9 @@ async def test_empty_native_pages_keep_cursor_on_all_surfaces(tmp_path, monkeypa
 @pytest.mark.parametrize("surface", ["rest", "graphql", "action"])
 async def test_query_502_keeps_upstream_kind_with_site_access_guidance(tmp_path, monkeypatch, surface):
     app, key, factory = await bootstrap(tmp_path, monkeypatch)
-    factory.bundle.isp_metrics_manager.query_metrics.side_effect = SiteManagerHttpError(UPSTREAM, status=502)
+    factory.bundle.isp_metrics_manager.query_metrics.side_effect = SiteManagerQueryNoSiteAccessError(
+        code=UPSTREAM, trace_id=UPSTREAM
+    )
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             response = await request_case(client, key, CASES[5], surface)
@@ -418,5 +421,27 @@ async def test_query_502_keeps_upstream_kind_with_site_access_guidance(tmp_path,
             message = response.json()["detail"]["message"]
         assert "Check access to the requested sites." in message
         assert UPSTREAM not in response.text
+    finally:
+        await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("surface", ["rest", "graphql", "action"])
+async def test_a_plain_502_gets_no_site_access_guidance_from_the_operation_label(tmp_path, monkeypatch, surface):
+    # The hint follows the error the manager raises, not the adapter label of the query operation.
+    app, key, factory = await bootstrap(tmp_path, monkeypatch)
+    factory.bundle.isp_metrics_manager.query_metrics.side_effect = SiteManagerHttpError(UPSTREAM, status=502)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await request_case(client, key, CASES[5], surface)
+        if surface == "graphql":
+            assert response.json()["errors"][0]["extensions"]["code"] == "UPSTREAM_ERROR"
+            message = response.json()["errors"][0]["message"]
+        else:
+            assert response.status_code == 502
+            assert response.json()["detail"]["kind"] == "sitemanager_upstream_error"
+            message = response.json()["detail"]["message"]
+        assert message.endswith("Check network connectivity and Site Manager API access.")
+        assert "Check access to the requested sites." not in message
     finally:
         await app.state.engine.dispose()
