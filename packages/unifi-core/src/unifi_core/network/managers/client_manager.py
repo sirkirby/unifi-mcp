@@ -1047,8 +1047,11 @@ class ClientManager:
                     await self._create_user_record(client_mac, None)
                     record = await self._confirm_user_record(client_mac, {})
                     path = f"/rest/user/{object_id(record['_id'], 'client')}"
+                    # The POST without a name was saved unnoted; mark it noted here, best effort:
+                    # some controllers keep a record unnoted and still honour its settings.
+                    settings = {**enabling, "noted": True}
                     try:
-                        await self._connection.request(ApiRequest(method="put", path=path, data=enabling))
+                        await self._connection.request(ApiRequest(method="put", path=path, data=settings))
                     except Exception as e:
                         reason = controller_error_code(e) or type(e).__name__
                         raise UniFiOperationError(

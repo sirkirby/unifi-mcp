@@ -111,8 +111,36 @@ async def test_a_fixed_ip_creates_the_missing_record_then_reserves(hostname):
 
     assert controller.writes == [
         ("post", "/rest/user", {"mac": MAC, "noted": True}),
-        ("put", "/rest/user/created", {"use_fixedip": True, "fixed_ip": "10.0.0.50", "network_id": "lan"}),
+        (
+            "put",
+            "/rest/user/created",
+            {"use_fixedip": True, "fixed_ip": "10.0.0.50", "network_id": "lan", "noted": True},
+        ),
     ]
+
+
+def _unnoted_without_a_name(body):
+    """The controller saves a POST without a name unnoted, although it asked for noted."""
+    return {**body, "noted": False} if "mac" in body and "name" not in body else body
+
+
+@pytest.mark.asyncio
+async def test_the_settings_write_marks_the_new_record_noted():
+    """A client with a fixed IP is noted everywhere else the tool sets one."""
+    controller = FakeController(store=_unnoted_without_a_name)
+
+    assert await controller.manager().set_client_ip_settings(MAC, use_fixedip=True, fixed_ip="10.0.0.50")
+    assert controller.record["noted"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_record_the_controller_keeps_unnoted_is_not_an_error():
+    """Marking it noted is best effort: some controllers keep it unnoted and still honour its settings."""
+    controller = FakeController(store=lambda body: {key: value for key, value in body.items() if key != "noted"})
+
+    assert await controller.manager().set_client_ip_settings(MAC, use_fixedip=True, fixed_ip="10.0.0.50")
+    assert controller.record["fixed_ip"] == "10.0.0.50"
+    assert "noted" not in controller.record
 
 
 @pytest.mark.asyncio
