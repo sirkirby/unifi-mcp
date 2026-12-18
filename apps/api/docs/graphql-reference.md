@@ -4224,6 +4224,11 @@ type Snapshot {
   url: String
   snapshotUrl: String
   imageBase64: String
+
+  """
+  The time a historical snapshot was requested for (ISO 8601, UTC), as the protect_get_snapshot action echoes it; the recorded frame is within a few seconds of it. Null for a live snapshot and from the snapshot query.
+  """
+  requestedTimestamp: String
 }
 
 """Controller SNMP settings."""
