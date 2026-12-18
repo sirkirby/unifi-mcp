@@ -37,6 +37,8 @@ def _assert_setup_mode(run) -> None:
     assert "no API key is set" in run.instructions
     assert "UNIFI_SITEMANAGER_API_KEY" in run.instructions
     assert "does not use UNIFI_API_KEY" in run.instructions
+    assert "Keep Site Manager ticked and untick UniFi Applications" in run.instructions
+    assert "can't use Network or Protect on your consoles" in run.instructions
     assert run.network_attempts == ""
 
 

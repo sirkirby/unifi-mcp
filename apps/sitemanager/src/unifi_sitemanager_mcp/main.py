@@ -36,7 +36,7 @@ setup_permissioned_tool(
 
 _KEY_SOURCE = (
     "unifi.ui.com > Settings > API Keys. Keep Site Manager ticked and untick UniFi Applications: "
-    "this server never uses that access, so a leaked key can't reach your consoles."
+    "this server never uses that access, so a leaked key can't use Network or Protect on your consoles."
 )
 
 
