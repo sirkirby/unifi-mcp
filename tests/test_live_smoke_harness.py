@@ -2932,6 +2932,27 @@ def test_innerspace_lifecycles_that_change_the_projects_own_objects_run_only_in_
         assert [name for name in names if mocks[name].await_count] == expected
 
 
+def test_the_network_gateway_settings_lifecycle_runs_only_in_the_approved_phase() -> None:
+    """The gateway settings exist before the run, so ``lifecycle`` and ``safe`` never change them."""
+    import live_smoke
+
+    own = ["lifecycle_network_dns", "lifecycle_network_client_group", "lifecycle_network_firewall_group"]
+    gateway = "lifecycle_network_gateway_settings"
+    for phase, expected in (("lifecycle", own), ("approved", [*own, gateway])):
+        runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase=phase, tool=[], delay=0))
+        mocks = {name: AsyncMock() for name in [*own, gateway]}
+        for name, mock in mocks.items():
+            setattr(runner, name, mock)
+        if phase == "approved":
+            for name in dir(runner):
+                if name.startswith("lifecycle_network_") and name not in mocks:
+                    setattr(runner, name, AsyncMock())
+            asyncio.run(runner.run_approved())
+        else:
+            asyncio.run(runner.run_lifecycles())
+        assert [name for name in mocks if mocks[name].await_count] == expected
+
+
 def test_a_wall_is_not_counted_gone_when_the_cleanup_list_was_cut_short() -> None:
     runner, _calls, walls = _innerspace_wall_runner(truncated_cleanup_list=True)
 
