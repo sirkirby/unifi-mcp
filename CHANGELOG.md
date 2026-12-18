@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-18 — unifi-network 1.26.0
+
+- Pins `unifi-network-mcp` [0.60.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.0).
+
+
 ## 2026-12-18 — unifi-sitemanager 1.1.11
 
 - Pins `unifi-sitemanager-mcp` [0.2.3](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.3).
