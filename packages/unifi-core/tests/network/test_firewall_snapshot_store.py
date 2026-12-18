@@ -57,8 +57,21 @@ def test_a_saved_snapshot_comes_back_by_its_id():
     stored = store.save(snapshot)
 
     assert stored.snapshot_id.startswith("fws_")
-    assert store.get(stored.snapshot_id).snapshot is snapshot
+    assert store.get(stored.snapshot_id).snapshot == snapshot
     assert stored.kept_until > datetime.now(timezone.utc)
+
+
+def test_changing_a_saved_or_read_snapshot_leaves_the_baseline_alone():
+    store = FirewallSnapshotStore()
+    snapshot = _snapshot(_policy("p1"))
+    stored = store.save(snapshot)
+
+    snapshot.policies.clear()
+    stored.snapshot.policies.clear()
+    store.get(stored.snapshot_id).snapshot.policies[0].action = "BLOCK"
+
+    baseline = store.get(stored.snapshot_id).snapshot
+    assert [(policy.id, policy.action) for policy in baseline.policies] == [("p1", "ALLOW")]
 
 
 def test_ids_are_not_reused():
@@ -74,7 +87,7 @@ def test_an_expired_snapshot_is_gone():
     stored = store.save(_snapshot())
 
     clock.now += 59
-    assert store.get(stored.snapshot_id) is stored
+    assert store.get(stored.snapshot_id).snapshot_id == stored.snapshot_id
     clock.now += 1
     with pytest.raises(UniFiNotFoundError, match="it expired"):
         store.get(stored.snapshot_id)
@@ -86,8 +99,8 @@ def test_saving_past_the_limit_drops_the_oldest():
 
     with pytest.raises(UniFiNotFoundError):
         store.get(first.snapshot_id)
-    assert store.get(second.snapshot_id) is second
-    assert store.get(third.snapshot_id) is third
+    assert store.get(second.snapshot_id).snapshot_id == second.snapshot_id
+    assert store.get(third.snapshot_id).snapshot_id == third.snapshot_id
 
 
 @pytest.mark.parametrize("snapshot_id", ["fws_unknown", "", None, 7])

@@ -2,7 +2,12 @@
 
 A snapshot holds private network details, so the store never writes one to
 disk: a snapshot lasts until it expires, is pushed out by newer ones, or the
-process stops.
+process stops. Expiry is checked whenever the store is used, so an expired
+snapshot can stay in memory until the next save or read; at most
+``max_snapshots`` are ever held.
+
+The store keeps its own copy of each snapshot and hands out copies, so a caller
+changing a snapshot it saved or read cannot change the saved baseline.
 """
 
 from __future__ import annotations
@@ -30,6 +35,12 @@ class StoredFirewallSnapshot:
     snapshot_id: str
     snapshot: FirewallSnapshot
     kept_until: datetime
+
+
+def _detached(stored: StoredFirewallSnapshot) -> StoredFirewallSnapshot:
+    return StoredFirewallSnapshot(
+        snapshot_id=stored.snapshot_id, snapshot=stored.snapshot.model_copy(deep=True), kept_until=stored.kept_until
+    )
 
 
 class FirewallSnapshotStore:
@@ -60,11 +71,13 @@ class FirewallSnapshotStore:
         self._drop_expired()
         snapshot_id = f"fws_{secrets.token_hex(8)}"
         kept_until = datetime.now(timezone.utc) + timedelta(seconds=self._ttl)
-        stored = StoredFirewallSnapshot(snapshot_id=snapshot_id, snapshot=snapshot, kept_until=kept_until)
+        stored = StoredFirewallSnapshot(
+            snapshot_id=snapshot_id, snapshot=snapshot.model_copy(deep=True), kept_until=kept_until
+        )
         self._entries[snapshot_id] = (self._clock() + self._ttl, stored)
         while len(self._entries) > self._max:
             self._entries.popitem(last=False)
-        return stored
+        return _detached(stored)
 
     def get(self, snapshot_id: str) -> StoredFirewallSnapshot:
         """The snapshot saved under ``snapshot_id``.
@@ -82,7 +95,7 @@ class FirewallSnapshotStore:
                 f"Firewall snapshot '{snapshot_id}' not found: it was never saved, it expired, newer snapshots "
                 "pushed it out, or the server restarted since.",
             )
-        return entry[1]
+        return _detached(entry[1])
 
     def _drop_expired(self) -> None:
         now = self._clock()
