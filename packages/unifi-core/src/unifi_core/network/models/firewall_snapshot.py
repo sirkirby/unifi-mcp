@@ -3,6 +3,10 @@
 Snapshots are reconstruction and change-verification artifacts, not native UniFi
 backup files. They contain the public configuration models rather than opaque
 controller state, and collection is fresh but not atomic across the four reads.
+
+A snapshot holds private network details (addresses, subnets, MACs, rule and
+group names) and the console's identity. Anyone saving one to disk should treat
+the file like any other private configuration.
 """
 
 from __future__ import annotations
@@ -10,7 +14,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, model_validator
 
 from unifi_core.core_model import CoreModel
 from unifi_core.network.models.firewall import (
@@ -23,6 +27,7 @@ from unifi_core.network.models.firewall import (
     from_controller,
     legacy_firewall_rule_from_controller,
 )
+from unifi_core.targeting.model import ConsoleIdentity
 
 FIREWALL_SNAPSHOT_SCHEMA_VERSION = 1
 _SNAPSHOT_COLLECTIONS = ("policies", "zones", "firewall_groups", "legacy_rules")
@@ -40,12 +45,18 @@ class FirewallSnapshotCounts(CoreModel):
 
 
 class FirewallSnapshot(CoreModel):
-    """A complete, versioned view of the firewall configuration reads."""
+    """A complete, versioned view of the firewall configuration reads.
+
+    Holds private network details; see the module docstring. Every load checks
+    record IDs and counts, whether the snapshot was just collected or read back
+    from a file.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = FIREWALL_SNAPSHOT_SCHEMA_VERSION
     captured_at: datetime
+    console: ConsoleIdentity
     site: str = Field(min_length=1)
     engine: Literal["zone-based", "legacy", "indeterminate"]
     policies: list[FirewallRule] = Field(default_factory=list)
@@ -53,6 +64,28 @@ class FirewallSnapshot(CoreModel):
     firewall_groups: list[FirewallGroup] = Field(default_factory=list)
     legacy_rules: list[LegacyFirewallRule] = Field(default_factory=list)
     counts: FirewallSnapshotCounts = Field(default_factory=FirewallSnapshotCounts)
+    unmodeled_keys: dict[Literal["policies", "zones", "firewall_groups", "legacy_rules"], list[str]] = Field(
+        default_factory=dict,
+        description=(
+            "Controller keys, per collection, that the snapshot does not keep (such as hit counters); "
+            "changes to them are not compared"
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _check_records(self) -> FirewallSnapshot:
+        for collection in _SNAPSHOT_COLLECTIONS:
+            records = getattr(self, collection)
+            _check_ids(collection, records)
+            if getattr(self.counts, collection) != len(records):
+                raise ValueError(
+                    f"Firewall snapshot counts {collection} as {getattr(self.counts, collection)}, "
+                    f"but holds {len(records)}"
+                )
+        missing = sorted(zone.id for zone in self.zones if zone.networks is None)
+        if missing:
+            raise ValueError(f"Firewall snapshot zones without a known membership: {', '.join(missing)}")
+        return self
 
 
 def _policy_sort_key(policy: FirewallRule) -> tuple[Any, ...]:
@@ -84,8 +117,36 @@ def _check_ids(collection: str, records: list[Any]) -> None:
         raise ValueError(f"Firewall snapshot {collection} contains duplicate IDs")
 
 
+class _ReadKeys(dict):
+    """A controller record that remembers which keys its model read."""
+
+    def __init__(self, record: dict[str, Any]) -> None:
+        super().__init__(record)
+        self.read: set[str] = set()
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        self.read.add(key)
+        return super().get(key, default)
+
+    def __getitem__(self, key: Any) -> Any:
+        self.read.add(key)
+        return super().__getitem__(key)
+
+
+def _shape(records: list[Any], shaper: Any, unmodeled: set[str]) -> list[Any]:
+    shaped = []
+    for record in records:
+        raw = record if isinstance(record, dict) else getattr(record, "raw", record)
+        tracked = _ReadKeys(raw) if isinstance(raw, dict) else raw
+        shaped.append(shaper(tracked))
+        if isinstance(tracked, _ReadKeys):
+            unmodeled.update(str(key) for key in tracked.keys() - tracked.read)
+    return shaped
+
+
 def firewall_snapshot_from_controller(
     *,
+    console: ConsoleIdentity,
     site: str,
     policies: list[Any],
     zones: list[dict[str, Any]],
@@ -94,22 +155,16 @@ def firewall_snapshot_from_controller(
     captured_at: datetime | None = None,
 ) -> FirewallSnapshot:
     """Normalize and deterministically order one fresh set of controller reads."""
-    shaped_policies = [from_controller(policy) for policy in policies]
-    shaped_zones = [firewall_zone_from_controller(zone) for zone in zones]
-    shaped_groups = [firewall_group_from_controller(group) for group in firewall_groups]
-    shaped_legacy = [legacy_firewall_rule_from_controller(rule) for rule in legacy_rules]
+    unmodeled: dict[str, set[str]] = {collection: set() for collection in _SNAPSHOT_COLLECTIONS}
+    shaped_policies = _shape(policies, from_controller, unmodeled["policies"])
+    shaped_zones = _shape(zones, firewall_zone_from_controller, unmodeled["zones"])
+    shaped_groups = _shape(firewall_groups, firewall_group_from_controller, unmodeled["firewall_groups"])
+    shaped_legacy = _shape(legacy_rules, legacy_firewall_rule_from_controller, unmodeled["legacy_rules"])
 
     shaped_policies.sort(key=_policy_sort_key)
     shaped_zones.sort(key=lambda zone: zone.id or "")
     shaped_groups.sort(key=lambda group: group.id or "")
     shaped_legacy.sort(key=_legacy_sort_key)
-    for collection, records in (
-        ("policies", shaped_policies),
-        ("zones", shaped_zones),
-        ("firewall_groups", shaped_groups),
-        ("legacy_rules", shaped_legacy),
-    ):
-        _check_ids(collection, records)
 
     if shaped_policies and shaped_zones:
         engine = "zone-based"
@@ -125,6 +180,7 @@ def firewall_snapshot_from_controller(
 
     return FirewallSnapshot(
         captured_at=captured_at.astimezone(timezone.utc),
+        console=console,
         site=site,
         engine=engine,
         policies=shaped_policies,
@@ -137,6 +193,7 @@ def firewall_snapshot_from_controller(
             firewall_groups=len(shaped_groups),
             legacy_rules=len(shaped_legacy),
         ),
+        unmodeled_keys={collection: sorted(keys) for collection, keys in unmodeled.items() if keys},
     )
 
 
@@ -159,11 +216,14 @@ def diff_firewall_snapshots(
 ) -> dict[str, Any]:
     """Return added, removed and changed records, ignoring timestamps and counts.
 
-    The two snapshots must describe the same site and use the supported schema.
-    Collection and record order in the source documents does not affect the result.
+    The two snapshots must describe the same site of the same console and use the
+    supported schema. Collection and record order in the source documents does not
+    affect the result. Keys listed in ``unmodeled_keys`` are not compared.
     """
     old = _validated_snapshot(before)
     new = _validated_snapshot(after)
+    if old.console != new.console:
+        raise ValueError("Firewall snapshots from different consoles cannot be compared")
     if old.site != new.site:
         raise ValueError("Firewall snapshots from different sites cannot be compared")
 

@@ -11,7 +11,10 @@ from unifi_core.network.models.firewall_snapshot import (
     diff_firewall_snapshots,
     firewall_snapshot_from_controller,
 )
+from unifi_core.targeting.model import ConsoleIdentity
 
+CONSOLE = ConsoleIdentity(kind="mac", value="00:00:5e:00:53:01")
+OTHER_CONSOLE = ConsoleIdentity(kind="mac", value="00:00:5e:00:53:02")
 CAPTURED_AT = datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc)
 
 
@@ -55,6 +58,7 @@ def _legacy(rule_id="legacy-a"):
 
 def _snapshot(**overrides):
     kwargs = {
+        "console": CONSOLE,
         "site": "default",
         "policies": [_policy(), _policy("policy-a", source="zone-a", destination="zone-b")],
         "zones": [_zone("zone-b"), _zone()],
@@ -184,6 +188,51 @@ def test_diff_accepts_serialized_snapshots():
 def test_diff_refuses_cross_site_comparison():
     with pytest.raises(ValueError, match="different sites"):
         diff_firewall_snapshots(_snapshot(), _snapshot(site="other"))
+
+
+def test_diff_refuses_snapshots_of_two_consoles_with_the_same_site_name():
+    with pytest.raises(ValueError, match="different consoles"):
+        diff_firewall_snapshots(_snapshot(), _snapshot(console=OTHER_CONSOLE))
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda payload: payload["policies"].append(dict(payload["policies"][0])), "policies contains duplicate IDs"),
+        (lambda payload: payload["zones"][0].pop("id"), "zones contains a record without an ID"),
+        (lambda payload: payload["counts"].update(firewall_groups=5), "counts firewall_groups as 5"),
+    ],
+    ids=["duplicate_id", "missing_id", "wrong_count"],
+)
+def test_a_snapshot_read_back_from_a_file_gets_the_same_checks(change, message):
+    payload = _snapshot().model_dump(mode="json", exclude_none=True)
+    change(payload)
+
+    with pytest.raises(ValidationError, match=message):
+        FirewallSnapshot.model_validate(payload)
+    with pytest.raises(ValidationError, match=message):
+        diff_firewall_snapshots(payload, _snapshot())
+
+
+def test_a_zone_whose_membership_could_not_be_read_is_refused():
+    with pytest.raises(ValueError, match="zones without a known membership: zone-b"):
+        _snapshot(zones=[_zone(), {"_id": "zone-b", "name": "zone-b"}])
+
+
+def test_keys_the_snapshot_does_not_keep_are_listed_and_left_out_of_the_comparison():
+    def counted(hits):
+        policy = _policy("policy-a", source="zone-a", destination="zone-b")
+        return policy | {"hits": hits, "last_hit": hits, "match_ip_sec_type": "ANY", "report_flow": False}
+
+    before = _snapshot(policies=[counted(1)], firewall_groups=[_group() | {"site_id": "s1"}])
+    after = _snapshot(policies=[counted(250)], firewall_groups=[_group() | {"site_id": "s1"}])
+
+    assert before.unmodeled_keys == {
+        "policies": ["hits", "last_hit", "match_ip_sec_type", "report_flow"],
+        "firewall_groups": ["site_id"],
+    }
+    assert diff_firewall_snapshots(before, after)["has_changes"] is False
+    assert FirewallSnapshot.model_validate(before.model_dump(mode="json")).unmodeled_keys == before.unmodeled_keys
 
 
 def test_snapshot_contract_rejects_unknown_top_level_fields():

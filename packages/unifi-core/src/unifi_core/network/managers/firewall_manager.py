@@ -38,7 +38,8 @@ from unifi_core.network.models.firewall import (
 from unifi_core.network.models.firewall_snapshot import FirewallSnapshot, firewall_snapshot_from_controller
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.request_paths import check_request_path, object_id
-from unifi_core.targeting.model import url_host
+from unifi_core.targeting.identity import read_console_identity
+from unifi_core.targeting.model import ConsoleIdentity, url_host
 from unifi_core.tls import CertificateVerificationError, certificate_failure, is_certificate_error
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -454,19 +455,37 @@ class FirewallManager:
         The four required reads run concurrently and any failure aborts the
         snapshot. Collection is not atomic: another client can change controller
         state between reads. No local files or controller backups are created.
+
+        The snapshot names the console (its recorded identity, or the one it
+        reports) and holds private network details: addresses, subnets, MACs
+        and rule names. Store it like any other private configuration.
         """
-        policies, zones, groups, legacy_rules = await asyncio.gather(
+        policies, zones, groups, legacy_rules, console = await asyncio.gather(
             self.get_firewall_policies(include_predefined=True, fresh=True),
             self.get_firewall_zones(fresh=True),
             self.get_firewall_groups(fresh=True),
             self.get_legacy_firewall_rules(fresh=True),
+            self._snapshot_console(),
         )
         return firewall_snapshot_from_controller(
+            console=console,
             site=self._connection.site,
             policies=policies,
             zones=zones,
             firewall_groups=groups,
             legacy_rules=legacy_rules,
+        )
+
+    async def _snapshot_console(self) -> ConsoleIdentity:
+        """The identity recorded for this console, or the one it reports. Sends no credentials."""
+        recorded = getattr(self._connection, "console_identity", None)
+        if isinstance(recorded, ConsoleIdentity):
+            return recorded
+        return await read_console_identity(
+            self._connection.host,
+            self._connection.port,
+            verify_ssl=self._connection.verify_ssl,
+            ssl_fingerprint=self._connection.ssl_fingerprint,
         )
 
     async def toggle_firewall_policy(self, policy_id: str) -> bool:
@@ -1342,7 +1361,7 @@ class FirewallManager:
                 )
                 api_request = ApiRequestV2(method="get", path="/firewall/zones")
                 resp = await self._connection.request(api_request)
-            data = resp if isinstance(resp, list) else resp.get("data", []) if isinstance(resp, dict) else []
+            data = _legacy_rows(resp, "/firewall/zone-matrix" if from_matrix else "/firewall/zones")
             # The zone-matrix endpoint includes a `data` field per zone that
             # contains the policy-count matrix to every other zone (O(N^2)
             # payload). For a zones listing we only want the zone metadata,
@@ -1350,21 +1369,22 @@ class FirewallManager:
             # available via a dedicated tool if needed.
             data = [{k: v for k, v in zone.items() if k != "data"} if isinstance(zone, dict) else zone for zone in data]
             if from_matrix:
-                await self._add_zone_network_ids(data)
+                await self._add_zone_network_ids(data, fresh=fresh)
             self._connection._update_cache(cache_key, data)
             return data
         except Exception as e:
             logger.error("Error fetching firewall zones: %s", e, exc_info=True)
             raise
 
-    async def _add_zone_network_ids(self, zones: List[Any]) -> None:
+    async def _add_zone_network_ids(self, zones: List[Any], fresh: bool = False) -> None:
         """Add each zone's ``network_ids`` to a ``/firewall/zone-matrix`` listing.
 
         The matrix carries no zone membership; ``/firewall/zone`` does. A
-        controller that cannot serve the membership still lists its zones.
+        controller that cannot serve the membership still lists its zones,
+        without ``network_ids``; a firewall snapshot refuses such zones.
         """
         try:
-            full_zones = await self._get_v2_zones_full()
+            full_zones = await self._get_v2_zones_full(fresh=fresh)
         except Exception as exc:
             logger.debug("Firewall zone membership unavailable (%s)", type(exc).__name__)
             return
@@ -1377,7 +1397,7 @@ class FirewallManager:
 
     # ---- Firewall Zone CRUD (integration API) ----
 
-    async def _get_v2_zones_full(self) -> List[Dict[str, Any]]:
+    async def _get_v2_zones_full(self, fresh: bool = False) -> List[Dict[str, Any]]:
         """Return the full V2 firewall-zone list (``/firewall/zone``).
 
         ``get_firewall_zones()`` reads ``/firewall/zone-matrix``, which strips
@@ -1387,7 +1407,7 @@ class FirewallManager:
         shape that carries ``external_id`` (== integration ``id``).
         """
         cache_key = f"{CACHE_PREFIX_FIREWALL_ZONES}_full_{self._connection.site}"
-        cached = self._connection.get_cached(cache_key)
+        cached = None if fresh else self._connection.get_cached(cache_key)
         if isinstance(cached, list):
             return cached
         if not await self._connection.ensure_connected():

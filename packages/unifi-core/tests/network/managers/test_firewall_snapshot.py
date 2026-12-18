@@ -7,12 +7,18 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiounifi.models.firewall_policy import FirewallPolicy
+from unifi_core.exceptions import UniFiMalformedResponseError
+from unifi_core.network.managers import firewall_manager as firewall_module
 from unifi_core.network.managers.firewall_manager import FirewallManager
+from unifi_core.targeting.model import ConsoleIdentity
+
+CONSOLE = ConsoleIdentity(kind="mac", value="00:00:5e:00:53:01")
 
 
 def _connection(cached=None):
     connection = MagicMock()
     connection.site = "default"
+    connection.console_identity = CONSOLE
     connection.ensure_connected = AsyncMock(return_value=True)
     connection.get_cached = MagicMock(return_value=cached)
     connection._update_cache = MagicMock()
@@ -109,6 +115,7 @@ async def test_snapshot_aggregates_all_four_fresh_reads():
     manager.get_firewall_groups.assert_awaited_once_with(fresh=True)
     manager.get_legacy_firewall_rules.assert_awaited_once_with(fresh=True)
     assert snapshot.engine == "zone-based"
+    assert snapshot.console == CONSOLE
     assert snapshot.counts.model_dump() == {
         "policies": 1,
         "zones": 1,
@@ -128,3 +135,64 @@ async def test_snapshot_propagates_a_required_read_failure_without_partial_succe
 
     with pytest.raises(RuntimeError, match="unavailable"):
         await manager.get_firewall_snapshot()
+
+
+@pytest.mark.asyncio
+async def test_a_fresh_zone_read_also_reads_zone_membership_fresh():
+    connection = _connection(cached=[{"_id": "zone-a", "network_ids": ["stale"]}])
+    connection.request.side_effect = [
+        [{"_id": "zone-a", "name": "Internal", "data": []}],
+        [{"_id": "zone-a", "name": "Internal", "network_ids": ["net-1"]}],
+    ]
+
+    zones = await FirewallManager(connection).get_firewall_zones(fresh=True)
+
+    assert [call.args[0].path for call in connection.request.await_args_list] == [
+        "/firewall/zone-matrix",
+        "/firewall/zone",
+    ]
+    connection.get_cached.assert_not_called()
+    assert zones == [{"_id": "zone-a", "name": "Internal", "network_ids": ["net-1"]}]
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_zone_reply_fails_instead_of_listing_no_zones():
+    connection = _connection()
+    connection.request.return_value = {"error": "not a zone list"}
+
+    with pytest.raises(UniFiMalformedResponseError):
+        await FirewallManager(connection).get_firewall_zones(fresh=True)
+
+
+@pytest.mark.asyncio
+async def test_a_snapshot_fails_when_zone_membership_cannot_be_read():
+    connection = _connection()
+    manager = FirewallManager(connection)
+    manager.get_firewall_policies = AsyncMock(return_value=[FirewallPolicy(_policy())])
+    manager.get_firewall_groups = AsyncMock(return_value=[])
+    manager.get_legacy_firewall_rules = AsyncMock(return_value=[])
+    connection.request.side_effect = [
+        [{"_id": "zone-a", "name": "Internal"}],
+        RuntimeError("membership unavailable"),
+    ]
+
+    with pytest.raises(ValueError, match="without a known membership: zone-a"):
+        await manager.get_firewall_snapshot()
+
+
+@pytest.mark.asyncio
+async def test_a_snapshot_asks_the_console_who_it_is_when_none_was_recorded(monkeypatch):
+    connection = _connection()
+    connection.console_identity = None
+    connection.host, connection.port, connection.verify_ssl, connection.ssl_fingerprint = "192.0.2.1", 443, True, None
+    reported = ConsoleIdentity(kind="controller", value="0c0e3a47-1b2c-4d5e-8f90-123456789abc")
+    read = AsyncMock(return_value=reported)
+    monkeypatch.setattr(firewall_module, "read_console_identity", read)
+    manager = FirewallManager(connection)
+    for name in ("get_firewall_policies", "get_firewall_zones", "get_firewall_groups", "get_legacy_firewall_rules"):
+        setattr(manager, name, AsyncMock(return_value=[]))
+
+    snapshot = await manager.get_firewall_snapshot()
+
+    read.assert_awaited_once_with("192.0.2.1", 443, verify_ssl=True, ssl_fingerprint=None)
+    assert snapshot.console == reported
