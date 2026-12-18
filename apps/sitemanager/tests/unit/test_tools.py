@@ -12,7 +12,7 @@ from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError, UniFiValid
 from unifi_core.sitemanager.managers.isp_metrics_manager import IspMetricsQueryResult
 from unifi_core.sitemanager.models.devices import host_devices_from_api
 from unifi_core.sitemanager.models.hosts import host_from_api
-from unifi_core.sitemanager.models.isp_metrics import series_from_api
+from unifi_core.sitemanager.models.isp_metrics import SiteManagerMetricsSiteInput, series_from_api
 from unifi_core.sitemanager.models.sdwan import sdwan_config_from_api, sdwan_status_from_api, sdwan_summary_from_api
 from unifi_core.sitemanager.models.sites import site_from_api
 from unifi_sitemanager_mcp.tools import devices, hosts, isp_metrics, sdwan, sites
@@ -105,23 +105,13 @@ async def test_get_isp_metrics_passes_the_window(metrics):
 @pytest.mark.parametrize(("message", "has_message"), [("2 sites were left out", True), (None, False)])
 async def test_query_isp_metrics_reports_partial_results(metrics, message, has_message):
     metrics.query_metrics.return_value = IspMetricsQueryResult(series=[SERIES], partial=True, message=message)
-    requested = [{"host_id": "host-1", "site_id": "site-1"}]
+    requested = [SiteManagerMetricsSiteInput(host_id="host-1", site_id="site-1")]
 
     result = await isp_metrics.sitemanager_query_isp_metrics(requested)
 
     metrics.query_metrics.assert_awaited_once_with("1h", [{"host_id": "host-1", "site_id": "site-1"}], period_limit=12)
     assert result["data"]["partial"] is True and result["data"]["count"] == 1
     assert ("message" in result["data"]) is has_message
-
-
-async def test_query_isp_metrics_refuses_a_misspelled_site_field(metrics):
-    requested = [{"host_id": "host-1", "site_id": "site-1", "beginTimestamp": "2026-01-01T00:00:00Z"}]
-
-    result = await isp_metrics.sitemanager_query_isp_metrics(requested)
-
-    assert result["success"] is False
-    assert "beginTimestamp" in result["error"] and "begin_timestamp" in result["error"]
-    metrics.query_metrics.assert_not_awaited()
 
 
 async def test_sdwan_tools_return_models(sdwan_manager):
@@ -154,7 +144,7 @@ CALLS = [
     (isp_metrics.sitemanager_get_isp_metrics, {}, "metrics", "get_metrics", "get ISP metrics"),
     (
         isp_metrics.sitemanager_query_isp_metrics,
-        {"sites": [{"host_id": "h", "site_id": "s"}]},
+        {"sites": [SiteManagerMetricsSiteInput(host_id="h", site_id="s")]},
         "metrics",
         "query_metrics",
         "query ISP metrics",

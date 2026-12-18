@@ -5,20 +5,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import ValidationError
+
+from unifi_core.core_model import describe_validation_failure
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
 from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager, path_segment
 from unifi_core.sitemanager.managers.inventory_manager import rfc3339
-from unifi_core.sitemanager.models._coerce import as_dict, text
+from unifi_core.sitemanager.models._coerce import text
 from unifi_core.sitemanager.models.isp_metrics import (
     DEFAULT_PERIOD_LIMIT,
     MAX_PERIODS,
     IspMetricSeries,
+    SiteManagerMetricsQueryInput,
     series_from_api,
 )
 
 # Windows the API accepts for each interval, first entry the default.
 DURATIONS: dict[str, tuple[str, ...]] = {"5m": ("24h",), "1h": ("7d", "30d")}
-MAX_QUERY_SITES = 50
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,31 +101,31 @@ class IspMetricsManager:
         """Metrics for named sites, each optionally with its own time range.
 
         Each entry of ``sites`` needs ``host_id`` and ``site_id`` and may give
-        ``begin_timestamp`` and ``end_timestamp``.
+        ``begin_timestamp`` and ``end_timestamp``, as
+        :class:`SiteManagerMetricsQueryInput` defines for the REST and GraphQL path.
         """
-        interval = _interval(metric_type)
-        limit = _period_limit(period_limit)
-        if not isinstance(sites, list) or not 1 <= len(sites) <= MAX_QUERY_SITES:
-            raise UniFiValidationError(f"sites must list between 1 and {MAX_QUERY_SITES} sites")
+        try:
+            query = SiteManagerMetricsQueryInput.model_validate(
+                {"sites": sites, "metric_type": metric_type, "period_limit": period_limit}
+            )
+        except ValidationError as error:
+            raise UniFiValidationError(f"Invalid ISP metrics query: {describe_validation_failure(error)}") from None
         body_sites: list[dict[str, str]] = []
-        for site in sites:
-            entry = as_dict(site)
-            host_id, site_id = text(entry.get("host_id")), text(entry.get("site_id"))
-            if host_id is None or site_id is None:
-                raise UniFiValidationError("Each site needs host_id and site_id")
-            item = {"hostId": host_id, "siteId": site_id}
-            for field, api_field in (("begin_timestamp", "beginTimestamp"), ("end_timestamp", "endTimestamp")):
-                if entry.get(field) is not None:
-                    item[api_field] = rfc3339(entry[field], field)
+        for site in query.sites:
+            item = {"hostId": site.host_id, "siteId": site.site_id}
+            if site.begin_timestamp is not None:
+                item["beginTimestamp"] = site.begin_timestamp
+            if site.end_timestamp is not None:
+                item["endTimestamp"] = site.end_timestamp
             body_sites.append(item)
         response = await self._connection.post(
-            f"/v1/isp-metrics/{path_segment(interval, 'metric type')}/query", json_body={"sites": body_sites}
+            f"/v1/isp-metrics/{path_segment(query.metric_type, 'metric type')}/query", json_body={"sites": body_sites}
         )
         data = response.data
         if not isinstance(data, dict) or not isinstance(data.get("metrics"), list):
             raise UniFiMalformedResponseError("Site Manager API returned unreadable ISP metrics.")
         return IspMetricsQueryResult(
-            series=_series(data["metrics"], limit),
+            series=_series(data["metrics"], query.period_limit),
             partial=text(data.get("status")) == "partialSuccess",
             message=text(data.get("message")),
         )

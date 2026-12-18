@@ -133,3 +133,26 @@ def test_a_tool_call_reports_an_unreachable_api_without_the_key(tmp_path):
     assert payload["error"].startswith("Failed to list hosts: ")
     assert KEY not in json.dumps(run.calls) + run.stderr
     assert "Traceback" not in run.stderr
+
+
+@pytest.mark.parametrize(
+    ("site", "field"),
+    [
+        ({"host_id": "host-1", "site_id": "site-1", "beginTimestamp": "2026-01-01T00:00:00Z"}, "beginTimestamp"),
+        ({"host_id": " ", "site_id": "site-1"}, "host_id"),
+        ({"host_id": "host-1", "site_id": "site-1", "end_timestamp": "later"}, "end_timestamp"),
+    ],
+)
+def test_query_isp_metrics_refuses_a_bad_site_entry_before_any_request(tmp_path, site, field):
+    run = run_server(
+        tmp_path,
+        {"UNIFI_SITEMANAGER_API_KEY": KEY},
+        calls=(("sitemanager_query_isp_metrics", {"sites": [site]}),),
+    )
+
+    assert run.calls[0]["isError"] is True
+    assert f"sites.0.{field}" in run.calls[0]["content"][0]["text"]
+    assert run.network_attempts == ""
+    listed = {tool["name"]: tool for tool in run.tools}
+    entry = json.dumps(listed["sitemanager_query_isp_metrics"]["inputSchema"])
+    assert '"additionalProperties": false' in entry and '"begin_timestamp"' in entry
