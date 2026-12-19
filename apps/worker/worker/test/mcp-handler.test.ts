@@ -109,8 +109,13 @@ describe("tools/list", () => {
 
     expect(response!.result).toEqual({
       tools: [
-        { ...tools[0], inputSchema: { type: "object" } },
-        { ...tools[1], inputSchema: legacySchema },
+        { name: "list_clients", description: "List all clients", inputSchema: { type: "object" } },
+        {
+          name: "get_client",
+          description: "Get a client",
+          input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+          inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        },
       ],
     });
   });
