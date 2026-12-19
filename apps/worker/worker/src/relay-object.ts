@@ -402,13 +402,13 @@ function requestedConsole(args: Record<string, unknown>): unknown {
 }
 
 function locationDenied(locationId: string): Record<string, unknown> {
-  return { success: false, error: `Location not available to this agent token: ${locationId}` };
+  return { success: false, error: `Location not available to this connection: ${locationId}` };
 }
 
 function readOnlyDenied(toolName: string): Record<string, unknown> {
   return {
     success: false,
-    error: `Tool ${toolName} is not read-only and this agent token is read-only`,
+    error: `Tool ${toolName} is not read-only and this connection is read-only`,
   };
 }
 

@@ -321,8 +321,12 @@ CLI, including your custom domain if configured. The second command prints
 a one-time code that expires in 10 minutes. Keep it out of chats and logs.
 
 1. Add the server in your client. Your workspace may require an administrator.
-   - **[ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)** — Open **Plugins**, select **+ → Add custom MCP server**, name it and enter the connector URL under **Connection**. Choose OAuth, review the warning and select **Create as a plugin**. In the older Apps interface, create a custom app with the same URL and authentication.
-   - **[Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)** — Open **Connectors → + Add → Add custom connector**, paste the connector URL and continue. Select OAuth and use Claude’s OAuth client (CIMD) or automatic registration (DCR). Add the connector and choose **Connect**.
+   - **[ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)** — Open **Plugins → Add → Add custom MCP server**, name it and enter the connector URL under **Connection**. ChatGPT discovers the OAuth settings and selects OAuth. Accept the warning, select **Create as a plugin**, then **Continue**.
+   - **ChatGPT desktop app and Codex** — Under **Plugins → MCPs**, add a custom MCP with type **Streamable HTTP** and the connector URL. Leave the bearer token and headers empty. Save, then select **Authenticate** on the server. From a terminal, `codex mcp login <name>` does the same.
+   - **[Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)** — Open **Connectors → + Add → Add custom connector**, paste the connector URL, add it and choose **Connect**. Its tools appear under the name you gave the connector.
+
+   Each client registers itself by publishing its own client metadata (CIMD),
+   so you never enter a client ID or secret.
 2. The client opens your Worker’s `/authorize` page. Check the address before
    pasting the pairing code. Select **Review access**.
 3. Verify the client ID, the publishing domain or self-asserted client name,
