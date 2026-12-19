@@ -58,7 +58,7 @@ Always available, regardless of registration mode.
 <!-- /AUTO:tools:cameras -->
 
 **Tips:**
-- `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline — useful for quick visual checks
+- `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline — useful for quick visual checks. Pass `timestamp` (ISO 8601, in the past; a time without an offset is UTC) for the recorded frame nearest that time, for example to see what an event showed. It needs `include_image=true` and the media-read permission and comes back at full resolution. If it comes back empty, nothing was recorded then or the account lacks media permission.
 - `protect_get_camera_streams` gives RTSP URL metadata for video player integration. Raw aliases and URLs are redacted by default and require redaction policy to be disabled for a trusted local process before sharing.
 - Camera settings use a dict: `settings={"ir_led_mode": "auto", "hdr_mode": true, "mic_enabled": true}`
 - PTZ pan/tilt uses `protect_ptz_move`; PTZ zoom uses `protect_ptz_zoom`; saved positions use `protect_ptz_preset`
@@ -305,4 +305,4 @@ protect_batch(operations=[
 2. **Recording deletion** — Managed by NVR retention policy, not per-request.
 3. **PTZ pan/tilt** — Only zoom is supported via the API. For pan/tilt control, use saved preset positions via `protect_ptz_preset`.
 4. **Video data** — `protect_export_clip` returns metadata about the exported clip, not the video bytes (too large for MCP responses).
-5. **Snapshot size** — Base64 snapshots can be large. Use width/height params to resize, or use `include_image=false` for just the reference URI.
+5. **Snapshot size** — Base64 snapshots can be large. `width`/`height` are requests the controller may ignore: they can shrink a live snapshot, but not a recorded frame (`timestamp`) or a `high_quality` one, which come back at full resolution. Fetch historical frames one at a time, and use `include_image=false` for just the live reference URI.

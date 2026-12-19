@@ -86,7 +86,7 @@ All tools return: `{"success": true, "data": ...}`, `{"success": false, "error":
 
 ## Key Capabilities
 
-- **Snapshots:** `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline
+- **Snapshots:** `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline. Add `timestamp` (ISO 8601, in the past) for the recorded frame nearest that time. It needs `include_image=true` and the media-read permission and comes back at full resolution (`width`/`height` are ignored). An empty historical result means nothing was recorded then or the account lacks media permission.
 - **RTSP streams:** `protect_get_camera_streams` gives stream URL metadata for video player integration; raw URLs require redaction policy to be disabled for a trusted local process
 - **Smart detections:** `protect_list_smart_detections` filters by type (person, vehicle, animal, package, face, licensePlate). These are the highest-signal events — prioritize over raw motion.
 - **Find Anything search:** use `protect_detection_search_labels` to discover controller-supported label values, then pass those values to `protect_search_detections` for richer searches by vehicle type, color, device, or other Protect labels.
