@@ -7,7 +7,8 @@ import { promisify } from "node:util";
 import chalk from "chalk";
 import { loadConfig, getConfigDir } from "../lib/config.mjs";
 import { resolveCommand } from "../lib/command.mjs";
-import { showStatus, showError } from "../lib/display.mjs";
+import { oauthStatus } from "../lib/api.mjs";
+import { showStatus, showOAuthStatus, showError } from "../lib/display.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -19,6 +20,7 @@ export async function run() {
   }
 
   showStatus(config);
+  showOAuthStatus(await oauthStatus(config).catch(() => null));
 
   const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
   const currentVersion = JSON.parse(readFileSync(pkgPath, "utf8")).version;

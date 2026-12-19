@@ -8,7 +8,8 @@ import prompts from "prompts";
 import chalk from "chalk";
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { ensureWrangler, checkWranglerAuth } from "../lib/prerequisites.mjs";
-import { deploy, login } from "../lib/wrangler.mjs";
+import { checkRemoteOAuth } from "../lib/api.mjs";
+import { deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
 import { showError } from "../lib/display.mjs";
 import { resolveCommand } from "../lib/command.mjs";
 
@@ -92,11 +93,9 @@ export async function run(flags) {
   }
 
   try {
+    const target = config ?? await checkRemoteOAuth(null, flags, workerName);
     console.log(`\nUpgrading worker "${workerName}"...`);
-    await deploy(workerName, {
-      customDomain: config?.custom_domain,
-      observability: config?.observability || false,
-    });
+    await deploy(workerName, deploymentOptions(target));
 
     if (config) {
       config.last_upgraded = new Date().toISOString();

@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-11-12
+**Last updated:** 2026-12-19
 
 ## Summary
 
@@ -80,9 +80,33 @@ If you choose to enable the [cloud relay](packages/unifi-mcp-relay/), your tool 
 **In relay mode:**
 - The Cloudflare Worker processes tool calls in transit but does not store them
 - Communication is encrypted (WSS/TLS)
-- Access is scoped by a token you generate and control
+- Access is scoped by an agent token or an OAuth grant you control
 - No inbound ports are exposed on your network
-- You can revoke relay access at any time by rotating or deleting your token
+- Rotate or delete a token to stop access through that token. OAuth connections have separate grants.
+
+#### Optional OAuth connections
+
+When you [enable OAuth](apps/worker/README.md#connecting-chatgpt-and-claude),
+your Cloudflare account stores the following data:
+
+- The Worker’s Durable Object stores a hash of each single-use pairing code,
+  its label and permissions. Codes expire after 10 minutes. The Worker also
+  stores short-lived browser consent records and hashes client IP addresses
+  for rate limiting.
+- A grant records the client ID, optional label, allowed locations, write
+  permission, state, and creation, last-use and end times. The Worker tracks
+  refresh token hashes to detect reuse. Grants allow up to 30 days of access.
+  The Worker keeps ended, expired and revoked grant records for 90 days.
+- The OAuth provider uses Workers KV for client registrations, consent and
+  grant data, and hashed token identifiers. Access tokens last one hour.
+  The local CLI saves the public origin, enablement state and namespace ID
+  alongside your existing deployment credentials. It does not save pairing codes.
+
+Run `unifi-mcp-worker oauth grants` to find a grant key, then
+`unifi-mcp-worker oauth revoke <key>` to stop that connection on the next
+request. `unifi-mcp-worker oauth disable` revokes all grants and voids open
+pairings. It retains the namespace. `unifi-mcp-worker destroy` removes the
+Worker and its namespace.
 
 ### Trace Export (optional)
 
@@ -99,7 +123,7 @@ If you set an OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`), the MCP servers sen
 |---------|-----------|-------------|
 | **Your UniFi Controller** | Network, Protect, Access, InnerSpace and Drive servers | Tool requests (queries, mutations) over your local network; for InnerSpace, the console login, read requests and confirmed layout writes; for Drive, the NAS login and its requests |
 | **Ubiquiti Site Manager API (`api.ui.com`)** | Only if you run the Site Manager server | Your Site Manager API key and every read request it makes, over HTTPS |
-| **Cloudflare Workers** | Only if you enable relay mode | Tool calls in transit (encrypted, not stored) |
+| **Cloudflare Workers** | Only if you enable relay mode | Encrypted tool calls in transit and relay access records, including [OAuth data](#optional-oauth-connections) when enabled |
 | **Your OTLP collector** | Only if you set an OTLP endpoint | Trace spans: MCP method, tool name, request ID, timing, error messages of failed requests |
 | **PyPI** | Only during installation | Standard package download (pip/uv install) |
 | **GitHub** | Only during plugin installation | Plugin source code download |
