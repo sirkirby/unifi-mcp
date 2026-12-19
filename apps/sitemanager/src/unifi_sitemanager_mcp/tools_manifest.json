@@ -1259,6 +1259,8 @@
             },
             "sites": {
               "description": "1-50 sites. Each entry needs host_id and site_id (Site Manager ids) and may give begin_timestamp and end_timestamp as RFC 3339 strings.",
+              "maxItems": 50,
+              "minItems": 1,
               "type": "array"
             }
           },

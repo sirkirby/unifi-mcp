@@ -6,12 +6,10 @@ from typing import Annotated, Any, Dict, Literal
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from unifi_core.exceptions import UniFiValidationError
+from unifi_core.sitemanager.models.isp_metrics import SiteManagerMetricsSiteInput
 from unifi_sitemanager_mcp.runtime import isp_metrics_manager, server, tool_failure, tool_success
 
 logger = logging.getLogger(__name__)
-
-_SITE_FIELDS = frozenset({"host_id", "site_id", "begin_timestamp", "end_timestamp"})
 
 MetricType = Annotated[
     Literal["5m", "1h"],
@@ -85,12 +83,14 @@ async def sitemanager_get_isp_metrics(
 )
 async def sitemanager_query_isp_metrics(
     sites: Annotated[
-        list[dict[str, Any]],
+        list[SiteManagerMetricsSiteInput],
         Field(
+            min_length=1,
+            max_length=50,
             description=(
                 "1-50 sites. Each entry needs host_id and site_id (Site Manager ids) and may give "
                 "begin_timestamp and end_timestamp as RFC 3339 strings."
-            )
+            ),
         ),
     ],
     metric_type: MetricType = "1h",
@@ -99,16 +99,9 @@ async def sitemanager_query_isp_metrics(
     """Get ISP metrics for named sites."""
     logger.info("sitemanager_query_isp_metrics tool called")
     try:
-        # The manager reads only the fields it knows, so a misspelled range
-        # would silently query the default window.
-        for site in sites:
-            unknown = sorted(set(site) - _SITE_FIELDS) if isinstance(site, dict) else []
-            if unknown:
-                raise UniFiValidationError(
-                    f"Unknown field in a site entry: {', '.join(map(str, unknown))}. "
-                    f"Allowed: {', '.join(sorted(_SITE_FIELDS))}."
-                )
-        result = await isp_metrics_manager.query_metrics(metric_type, sites, period_limit=period_limit)
+        # Dicts, not the models: a manager from an older unifi-core reads dicts.
+        entries = [site.model_dump(exclude_none=True) for site in sites]
+        result = await isp_metrics_manager.query_metrics(metric_type, entries, period_limit=period_limit)
         data: Dict[str, Any] = {
             "sites": [entry.model_dump(exclude_none=True) for entry in result.series],
             "count": len(result.series),

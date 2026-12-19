@@ -378,6 +378,8 @@ async def test_metrics_query_with_no_metrics_for_a_site_is_empty_and_complete(me
         [{"host_id": "h"}],
         [{"host_id": "h", "site_id": "s", "end_timestamp": "later"}],
         [{"host_id": "h", "site_id": "s"}] * 51,
+        [{"host_id": " ", "site_id": "s"}],
+        [{"host_id": "h", "site_id": "s", "beginTimestamp": "2026-01-01T00:00:00Z"}],
     ],
 )
 async def test_metrics_query_sites_are_validated(metrics, api, sites):
