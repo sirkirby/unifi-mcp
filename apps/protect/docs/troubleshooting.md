@@ -153,6 +153,24 @@ Or pass `min_confidence` parameter directly to `protect_list_smart_detections` o
 3. Try fetching via the tool (`protect_get_snapshot`) with `include_image=true`
 4. Check server logs for specific error messages
 
+### Historical snapshot (`timestamp`) fails or comes back empty
+
+A `timestamp` reads the recorded frame nearest that time; it needs `include_image=true` and a past time. The NVR returns no image for one of two reasons:
+
+1. **No recording at that time.** The camera was not recording (recording mode, an outage, or footage past retention). Check with `protect_list_recordings` for that camera and time.
+2. **No media permission.** The Protect account needs the media-read (`READ_MEDIA`) permission on that camera, which is separate from live-view access. When the account's role says it lacks it, the tool says so; otherwise the NVR can refuse quietly and the error names both causes. Grant the account access to recordings for that camera in UniFi OS.
+
+Recorded frames come back at full size (often 1-2 MB per frame) and the NVR ignores `width` and `height` for them.
+
+### `high_quality` snapshot returns an error
+
+`high_quality` fetches the live frame from the Protect public API and needs a Protect API key (`UNIFI_PROTECT_API_KEY`). It never falls back to the default live snapshot, so a failure is an error rather than a smaller image. The error names the likely cause:
+
+1. **The API key was rejected.** A refused request says so and names the key setting. A rejected or revoked key can also come back as no image at all, so "returned no image" names the key setting too. Check the key has public API access.
+2. **The camera has no full-HD snapshot.** When `high_quality=true` returns no image and the camera does not report full-HD snapshot support, the error says so. Retry with `high_quality=false`, or leave `high_quality` unset for the default live snapshot.
+
+Any other failure names only the error type.
+
 ## HTTP Transport Issues
 
 ### HTTP endpoint not starting
