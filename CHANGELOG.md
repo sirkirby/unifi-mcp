@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-19 — unifi-sitemanager 1.1.12
+
+- Pins `unifi-sitemanager-mcp` [0.2.4](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.4).
+
+
 ## 2026-12-19 — unifi-protect 1.15.0
 
 - The Protect skill and tool reference explain historical snapshots: `protect_get_snapshot` with a `timestamp` returns the recorded frame nearest that time. It needs `include_image=true` and the media-read permission, and comes back at full resolution whatever `width` and `height` say. An empty result means nothing was recorded then or the account lacks media permission. Wording by @beezly.
