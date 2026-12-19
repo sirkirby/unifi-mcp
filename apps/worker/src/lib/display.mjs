@@ -9,7 +9,7 @@ export function showInstallSuccess({ workerUrl, agentToken, adminToken, relayTok
   console.log(`  Worker URL: ${chalk.cyan(workerUrl)}`);
   console.log("");
   console.log(`  ${chalk.yellow("AGENT_TOKEN")}: ${agentToken}`);
-  console.log(`    ${chalk.dim("→ Configure this in your AI agent (Claude, ChatGPT, n8n)")}`);
+  console.log(`    ${chalk.dim("→ For bearer-token clients. For ChatGPT or Claude connectors, run unifi-mcp-worker oauth enable.")}`);
   console.log("");
   console.log(`  ${chalk.yellow("ADMIN_TOKEN")}: ${adminToken}`);
   console.log(`    ${chalk.dim("→ Save this — needed to manage locations")}`);
@@ -94,4 +94,15 @@ export function showRotatedToken(name, configKey, token, nextStep) {
 
 export function showError(message) {
   console.error(chalk.red(`  Error: ${message}`));
+}
+
+export function showOAuthStatus(status) {
+  if (!status) {
+    console.log("  Deployed OAuth: unknown (could not read /api/oauth/status)");
+    return;
+  }
+  const counts = ["active", "pending", "revoked", "ended", "expired"]
+    .map(state => state + " " + (status.counts?.[state] ?? "unknown")).join(", ");
+  console.log(`  Deployed OAuth: ${status.enabled ? "on" : "off"} (binding ${status.configured ? "present" : "absent"})`);
+  console.log("  Grants: " + counts);
 }

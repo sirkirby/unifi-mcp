@@ -10,7 +10,7 @@ Cloud agents communicate with your local UniFi MCP server through a two-leg rela
 
 ```
 Cloud Agent (Claude, n8n, etc.)
-        |  HTTPS POST /mcp  (Bearer AGENT_TOKEN)
+        |  HTTPS POST /mcp (agent token) or /oauth/mcp (OAuth access token)
         v
 Cloudflare Worker  ──────────────────────────────────  Durable Object (RelayObject)
                                                                 |
@@ -52,11 +52,32 @@ The CLI will:
 3. Generate and set authentication tokens
 4. Display your tokens and next steps
 
+A fresh install checks the Worker name in your Cloudflare account. If the
+name is already in use or Wrangler cannot confirm it is available, restore
+the existing config or choose a new name.
+
 ### Upgrade
 
 ```bash
 unifi-mcp-worker upgrade
 ```
+
+Before an upgrade, observability change or `oauth enable`, the CLI checks
+the deployed OAuth state. If OAuth is active and the saved config cannot
+preserve its namespace, restore the config from the enabled installation.
+An older Worker without the status route can still be upgraded with its
+saved config.
+Keep a private backup of `~/.unifi-mcp-worker/config.json`. It holds credentials
+and the ID of the OAuth KV namespace. The CLI reads older configs with OAuth
+off and writes version 2 on the next save.
+
+If the file is missing, restore it before upgrading. A config-free `upgrade`
+or `install --force` needs `--worker-name`, `--worker-url` and `--admin-token`
+to check the existing Worker. It stops if OAuth is enabled or the check fails.
+With a saved config, `install --force` reinstalls the same Worker, replacing its
+credentials after checking OAuth. Read the new tokens from the saved config
+and update the affected clients and relay. If interrupted, run `unifi-mcp-worker install`
+again to resume. Use a separate `UNIFI_MCP_WORKER_CONFIG_DIR` for another Worker.
 
 ### Add a Location
 
@@ -79,6 +100,8 @@ unifi-mcp-worker status
 unifi-mcp-worker destroy
 ```
 
+This deletes the Worker and its OAuth KV namespace, including a namespace retained after disabling OAuth.
+
 ---
 
 ## Configuration Reference
@@ -97,6 +120,7 @@ Secrets are set automatically by the CLI and can be rotated with `unifi-mcp-work
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `TOOL_REGISTRATION_MODE` | `lazy` | Tool registration mode sent to relay clients. `lazy` registers only meta-tools (~200 tokens); `eager` registers all tools upfront (~5,000 tokens) |
+| `OAUTH_PUBLIC_ORIGIN` | unset | Canonical HTTPS origin. The CLI deploys this with the `OAUTH_KV` namespace when you enable OAuth. |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated browser origins (for example `https://app.example.com,http://localhost:5173`) allowed to read Worker responses cross-origin. Unset or empty echoes any request Origin; set it to restrict browser access to the listed origins |
 
 Variables are set in `wrangler.toml` under `[vars]` or overridden via the Cloudflare dashboard. `wrangler deploy` (and so `unifi-mcp-worker upgrade`) replaces dashboard variables with `wrangler.toml`, so set `CORS_ALLOWED_ORIGINS` as a secret, which survives deploys:
@@ -107,6 +131,10 @@ echo "https://app.example.com" | wrangler secret put CORS_ALLOWED_ORIGINS --name
 
 Once the list is set, only an origin on it gets `Access-Control-Allow-Origin`; any other origin, a missing Origin, and the opaque `null` origin, including on a preflight, get no CORS headers and the browser refuses the response. Allowed origins may send the Streamable HTTP `Mcp-Session-Id` and `MCP-Protocol-Version` headers and read `Mcp-Session-Id` back.
 
+The consent page uses browser navigation. It sends no CORS headers. A form
+submission must come from the Worker’s own public origin, independently of
+the API allowlist.
+
 ---
 
 ## API Reference
@@ -115,12 +143,27 @@ Once the list is set, only an origin on it gets `Access-Control-Allow-Origin`; a
 |-------|--------|------|---------|
 | `/health` | GET | None | Health check — returns `{"status":"ok"}` |
 | `/mcp` | POST | `AGENT_TOKEN` or a scoped agent token | MCP JSON-RPC endpoint for cloud agents |
+| `/oauth/mcp` | POST | OAuth access token for this resource with scope `mcp` | MCP JSON-RPC for connectors |
+| `/.well-known/oauth-protected-resource/oauth/mcp` | GET, HEAD | Public | Discover the protected resource and authorization server |
+| `/.well-known/oauth-authorization-server` | GET, HEAD | Public | Discover OAuth endpoints |
+| `/authorize` | GET, POST | Browser and pairing code | Review and approve or deny a connection |
+| `/token` | POST | OAuth client and grant | Exchange a code, refresh or revoke a token |
+| `/register` | POST | Public | Register an OAuth client dynamically |
 | `/ws` | GET | `relay_token` | WebSocket upgrade for relay client connections |
 | `/api/locations` | GET | `ADMIN_TOKEN` | List registered locations and connection status |
 | `/api/locations/token` | POST | `ADMIN_TOKEN` | Generate a relay token for a new location |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |
 | `/api/agent-tokens/<token_id or name>` | DELETE | `ADMIN_TOKEN` | Revoke a scoped agent token |
+| `/api/oauth/status` | GET | `ADMIN_TOKEN` | Read enablement, binding status, generation and counts |
+| `/api/oauth/enable` | POST | `ADMIN_TOKEN` | Enable OAuth after deploying the bindings |
+| `/api/oauth/disable` | POST | `ADMIN_TOKEN` | Disable OAuth, void pairings and revoke grants |
+| `/api/oauth/pairings` | POST | `ADMIN_TOKEN` | Issue a one-time pairing code |
+| `/api/oauth/grants` | GET | `ADMIN_TOKEN` | List grants, with optional `cursor` and `limit` |
+| `/api/oauth/grants/<key>` | DELETE | `ADMIN_TOKEN` | Revoke a single grant |
+
+OAuth is off by default. Its public routes and `/oauth/mcp` return 404 until enabled.
+Both MCP routes use the same transport and version negotiation. Their credentials are separate.
 
 ### MCP Endpoint
 
@@ -269,7 +312,57 @@ Use a client that supports MCP JSON-RPC over HTTP POST and a custom bearer autho
 
 Configure the bearer header explicitly in your client. MCP support alone does not establish compatibility with this relay's authentication and transport.
 
-ChatGPT cannot connect to this authenticated relay as currently implemented: it requires OAuth for authenticated MCP servers and cannot send a custom API key. The Worker currently uses a static bearer token and does not implement OAuth. See [OpenAI's authentication requirements](https://developers.openai.com/plugins/build/auth) and [the relay OAuth tracking issue](https://github.com/sirkirby/unifi-mcp/issues/256).
+### Connecting ChatGPT and Claude
+
+Start with a deployed Worker and a connected relay. Run these commands where
+you installed the Worker. Use a separate code for each connection.
+
+```bash
+unifi-mcp-worker oauth enable
+unifi-mcp-worker oauth pair --name "Home assistant"
+```
+
+The first command creates a KV namespace, deploys the binding and enables
+OAuth. Copy the printed connector URL, such as
+`https://relay.example.com/oauth/mcp`. Use the exact origin printed by the
+CLI, including your custom domain if configured. The second command prints
+a one-time code that expires in 10 minutes. Keep it out of chats and logs.
+
+1. Add the server in your client. Your workspace may require an administrator.
+   - **[ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)** — Open **Plugins → Add → Add custom MCP server**, name it and enter the connector URL under **Connection**. ChatGPT discovers the OAuth settings and selects OAuth. Accept the warning, select **Create as a plugin**, then **Continue**.
+   - **ChatGPT desktop app and Codex** — Under **Plugins → MCPs**, add a custom MCP with type **Streamable HTTP** and the connector URL. Leave the bearer token and headers empty. Save, then select **Authenticate** on the server. From a terminal, `codex mcp login <name>` does the same.
+   - **[Claude](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)** — Open **Connectors → + Add → Add custom connector**, paste the connector URL, add it and choose **Connect**. Its tools appear under the name you gave the connector.
+
+   Each client registers itself by publishing its own client metadata (CIMD),
+   so you never enter a client ID or secret.
+2. The client opens your Worker’s `/authorize` page. Check the address before
+   pasting the pairing code. Select **Review access**.
+3. Verify the client ID, the publishing domain or self-asserted client name,
+   the redirect hostname, the locations and write access. A loopback redirect
+   sends access to a local app. Deny unexpected requests.
+4. Select **Approve** to return to the client. The client exchanges the
+   authorization code with the Worker and discovers tools. Try a read such
+   as listing devices. If the pairing code expired, run `oauth pair` again.
+
+Pairing grants read-only access to all locations by default. To narrow it,
+pass `--locations home,office` with comma-separated location names or IDs.
+Add `--allow-writes` only for a client that needs to change settings.
+
+```bash
+unifi-mcp-worker oauth status
+unifi-mcp-worker oauth grants
+unifi-mcp-worker oauth revoke <key>
+unifi-mcp-worker oauth disable
+```
+
+Use the grant key from `oauth grants` to stop one connection on its next
+request. Rotating agent tokens leaves OAuth grants intact. Access tokens
+last an hour and grants last at most 30 days. Pair again when needed.
+
+`oauth disable` revokes all grants and voids unused codes before redeploying
+without the binding. It keeps the namespace for reuse. Enabling again does
+not restore old access. If enable or disable is interrupted, check
+`oauth status` and rerun the same command to finish.
 
 ### Console Targeting
 
@@ -422,7 +515,7 @@ a URI the server registered changes; prose that mentions one is left as sent.
 - **CORS allowlist** — set `CORS_ALLOWED_ORIGINS` to let browsers read responses only from the listed origins; unset, any origin is echoed
 - **Per-location isolation** — each relay client is identified by its own relay token and location ID; locations cannot access each other's data
 - **HTTPS/WSS transport** — all traffic is encrypted in transit; Cloudflare terminates TLS at the edge
-- **No credentials in config** — tokens and secrets are managed via the CLI or `wrangler secret put`, never committed to source
+- **Private CLI config** — the CLI saves credentials in a mode `0600` file. Keep this file out of source control.
 
 ---
 

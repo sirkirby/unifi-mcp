@@ -1051,7 +1051,7 @@ describe("scoped agent tokens: enforcement", () => {
       { readOnly: false, locations: ["loc-a", "loc-b"] },
     );
 
-    expect(result).toEqual({ success: false, error: expect.stringContaining("not available to this agent token") });
+    expect(result).toEqual({ success: false, error: expect.stringContaining("not available to this connection") });
     expect(relay.sendToolCall).not.toHaveBeenCalled();
   });
 
@@ -1070,7 +1070,7 @@ describe("scoped agent tokens: enforcement", () => {
       ["an unknown location", "loc-z"],
     ])("refuses a write, a read and a batched call naming %s", async (_label, location) => {
       const relay = twoLocationRelay();
-      const denied = { success: false, error: `Location not available to this agent token: ${location}` };
+      const denied = { success: false, error: `Location not available to this connection: ${location}` };
 
       const write = await relay.handleToolCall("unifi_execute", { tool: "restart_device", __location: location }, scope);
       const read = await relay.handleToolCall("unifi_execute", { tool: "list_clients", __location: location }, scope);
@@ -1353,7 +1353,7 @@ describe("an explicit __location", () => {
         { readOnly: false, locations: ["loc-a"] },
       );
 
-      expect(result).toEqual({ success: false, error: "Location not available to this agent token: " });
+      expect(result).toEqual({ success: false, error: "Location not available to this connection: " });
       expect(relay.sendToolCall).not.toHaveBeenCalled();
     });
 
