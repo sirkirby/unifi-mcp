@@ -11,6 +11,10 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-18 — unifi-network 1.27.0
+
+- The firewall-manager skill now snapshots the firewall on the server with `unifi_save_firewall_snapshot` before a change, and checks the change with `unifi_compare_firewall_snapshots`, which returns only what changed. It no longer writes snapshot files to disk.
+
 ## 2026-12-18 — unifi-network 1.26.0
 
 - Pins `unifi-network-mcp` [0.60.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.0).
