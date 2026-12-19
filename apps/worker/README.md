@@ -124,7 +124,9 @@ Once the list is set, only an origin on it gets `Access-Control-Allow-Origin`; a
 
 ### MCP Endpoint
 
-The `/mcp` endpoint accepts standard MCP JSON-RPC requests:
+The `/mcp` endpoint accepts MCP JSON-RPC requests over POST. GET and other unsupported methods return 405 with `Allow: POST, OPTIONS`. OPTIONS handles CORS preflight. When `CORS_ALLOWED_ORIGINS` is configured, a present Origin outside the list gets 403 on requests other than preflight.
+
+The endpoint negotiates MCP versions `2025-03-26`, `2025-06-18`, and `2025-11-25`. It returns the requested version on `initialize` if supported and the newest supported version otherwise. Send the negotiated version in the `MCP-Protocol-Version` header on later requests. A missing header defaults to `2025-03-26`. An unsupported header gets 400 after bearer authentication.
 
 ```bash
 curl -X POST https://your-worker.workers.dev/mcp \

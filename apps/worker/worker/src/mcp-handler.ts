@@ -1,6 +1,13 @@
 // src/mcp-handler.ts
 import type { JsonRpcRequest, JsonRpcResponse, ToolInfo, AggregatedResponse, AgentScope } from "./types";
-import { FULL_AGENT_SCOPE, PROJECT_WEBSITE_URL, RELAY_SERVER_ICONS } from "./types";
+import {
+  FULL_AGENT_SCOPE,
+  MCP_LATEST_PROTOCOL_VERSION,
+  MCP_SUPPORTED_PROTOCOL_VERSIONS,
+  PROJECT_WEBSITE_URL,
+  RELAY_SERVER_ICONS,
+} from "./types";
+import { toolInputSchema } from "./tool-info";
 
 /** A resource as resources/list presents it */
 export interface McpResource {
@@ -63,8 +70,12 @@ export async function handleMcpRequest(
   const { method, params, id } = body;
 
   if (method === "initialize") {
+    const requestedVersion = params?.protocolVersion;
+    const protocolVersion = typeof requestedVersion === "string" && MCP_SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion)
+      ? requestedVersion
+      : MCP_LATEST_PROTOCOL_VERSION;
     return jsonRpcResult(id, {
-      protocolVersion: "2025-03-26",
+      protocolVersion,
       serverInfo: {
         name: "unifi-mcp-relay",
         version: "1.0.0",
@@ -79,7 +90,12 @@ export async function handleMcpRequest(
     const multiLocation = await stub.isMultiLocation(scope);
     const effectiveMode = multiLocation ? "lazy" : mode;
     const tools = await stub.getToolList(effectiveMode, scope);
-    return jsonRpcResult(id, { tools });
+    return jsonRpcResult(id, {
+      tools: tools.map((tool) => ({
+        ...tool,
+        inputSchema: toolInputSchema(tool) ?? { type: "object" },
+      })),
+    });
   }
 
   if (method === "tools/call") {
