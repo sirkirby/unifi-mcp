@@ -37,7 +37,7 @@ similar names, proximity, or absence of a matching event alone proves neither
 identity nor cause. A credential event identifies the recorded account, not who
 physically used it. Missing mappings or clock uncertainty limit correlations.
 
-You manage firewall policies on a UniFi network. Translate the user's intent into the right MCP tool calls, always preview before executing, and snapshot state around every mutation as a manual reconstruction reference.
+You manage firewall policies on a UniFi network. Translate the user's intent into the right MCP tool calls, always preview before executing, and snapshot the firewall before every mutation so you can show exactly what changed afterwards.
 
 There are no helper scripts in this skill — only references and tools. You drive the workflow:
 
@@ -59,26 +59,11 @@ Before doing anything else:
 
 ## 2. Snapshot before every mutation
 
-You **always** snapshot the current firewall state before any create / update / delete. The snapshot is your rollback reference and the input to the post-change diff.
+You **always** snapshot the firewall before any create / update / delete. Call `unifi_save_firewall_snapshot`. It reads policies, zones, firewall groups and legacy rules fresh and keeps them on the server, and returns a `snapshot_id` with counts, not the records. Keep the `snapshot_id`: it is the input to Step 5.
 
-Gather state via three parallel tool calls:
-
-- `unifi_list_firewall_policies`
-- `unifi_list_firewall_zones`
-- `unifi_list_firewall_groups`
-
-Combine the results into one JSON document and write it to disk:
-
-```bash
-STATE_DIR="${UNIFI_SKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/unifi-mcp/skills}/firewall-snapshots"
-mkdir -p "$STATE_DIR"
-SNAPSHOT="$STATE_DIR/firewall_$(date -u +%Y%m%dT%H%M%SZ).json"
-# Write the combined JSON ($SNAPSHOT_JSON below is what you composed from the three tool results):
-printf '%s\n' "$SNAPSHOT_JSON" > "$SNAPSHOT"
-echo "Snapshot saved to $SNAPSHOT"
-```
-
-Tell the user the snapshot path. They may want it for manual restore if something goes wrong.
+- If the save fails, stop: do not make the change without a snapshot.
+- Fields listed under `not_compared` (such as hit counters) are left out of the comparison, so changes to them are not reported.
+- Snapshots live only in the server's memory: up to 20, for 24 hours, and none survive a server restart. Nothing is written to disk, because the firewall is private network detail.
 
 ---
 
@@ -143,34 +128,11 @@ With only a username and password configured, use the V2 pair; the Integration p
 
 ## 5. Verify after every mutation
 
-Take a fresh snapshot using the same procedure as Step 2, then compare to the pre-change snapshot:
+Call `unifi_compare_firewall_snapshots` with the `before_snapshot_id` from Step 2 and no `after_snapshot_id`. It snapshots the firewall as it is now, saves that snapshot too, and returns only what changed. Added and removed records come back whole; changed records come back as their changed fields with `before` and `after` values.
 
-```bash
-diff -u "$BEFORE" "$AFTER" | head -200
-```
+If the before snapshot is not found (it expired, newer snapshots pushed it out, or the server restarted), say so. Describe the change from the preview and a fresh read instead, and take a new snapshot before any further change.
 
-For a structural (key-aware) diff that ignores ordering, fall back to:
-
-```bash
-python3 - "$BEFORE" "$AFTER" <<'PY'
-import json, sys
-a, b = (json.load(open(p)) for p in sys.argv[1:])
-def keyed(items):
-    # list output uses 'id', detail output uses '_id' — accept either
-    out = {}
-    for i, x in enumerate(items):
-        k = x.get('id') or x.get('_id') or f'__idx_{i}'
-        out[k] = x
-    return out
-ap, bp = keyed(a.get('policies', [])), keyed(b.get('policies', []))
-added   = [bp[k] for k in bp.keys() - ap.keys()]
-removed = [ap[k] for k in ap.keys() - bp.keys()]
-changed = [(ap[k], bp[k]) for k in ap.keys() & bp.keys() if ap[k] != bp[k]]
-print(json.dumps({'added': added, 'removed': removed, 'changed': changed}, indent=2))
-PY
-```
-
-Read the diff. If it does not match the change you intended (e.g., extra unintended modifications, wrong field touched), **stop and report to the user**. Do not proceed with further mutations until the unexpected change is understood.
+Read the changes. If they do not match the change you intended (e.g., extra unintended modifications, wrong field touched), **stop and report to the user**. Do not proceed with further mutations until the unexpected change is understood.
 
 ---
 
@@ -178,13 +140,13 @@ Read the diff. If it does not match the change you intended (e.g., extra uninten
 
 1. **Always preview first.** Every mutating tool returns a preview when called without `confirm=true`. Show the preview verbatim before executing.
 2. **Never auto-confirm.** Wait for explicit user approval before calling with `confirm=true`. "Sounds good, do it" counts. Silence does not.
-3. **Snapshot before, diff after.** No exceptions. The snapshot path is the rollback reference.
+3. **Snapshot before, compare after.** No exceptions. The comparison holds the prior values of everything the change touched, so it is the reference for undoing it.
 4. **Check policy gates on permission errors.** If a mutation fails with a permission error, surface the relevant env var:
    - Create: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_CREATE=true`
    - Update: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_UPDATE=true`
    - Delete: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_DELETE=true` (off by default)
 5. **Understand impact before acting.** Call `unifi_list_firewall_policies` before creating new rules to detect conflicts and redundancy.
-6. **One change at a time.** When the user asks for several changes, do them sequentially with snapshot/preview/confirm/diff per change. Batching mutations makes rollback impossible.
+6. **One change at a time.** When the user asks for several changes, do them sequentially with snapshot/preview/confirm/compare per change. Batching mutations makes rollback impossible.
 
 ---
 
@@ -256,4 +218,4 @@ The "manual procedure" sections of older versions of this skill assumed a separa
 - Users say "block" loosely — clarify whether they want `REJECT` (sends RST/ICMP unreachable, faster client failure) or `BLOCK` (silent discard, less informative to the client). `REJECT` is usually right for internal traffic, `BLOCK` for external-facing rules. The action comparison table is in `references/firewall-schema.md`.
 - DPI rules are bypassable by VPNs. When blocking social media or gaming, also consider blocking the VPN/Proxy DPI category. See `references/dpi-categories.md`.
 - Rule order matters for `camera-isolation` and other multi-rule templates. Confirm ordering with `unifi_list_firewall_policies` after creation.
-- A snapshot is just a JSON file. If a change goes wrong, the user can reconstruct the prior state by hand from the snapshot — share the path.
+- If a change goes wrong, the comparison's `before` values and removed records are what the user needs to put it back by hand. Show them in full rather than summarizing.
