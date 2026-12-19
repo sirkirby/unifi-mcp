@@ -1,4 +1,5 @@
 // src/relay-object.ts
+import { OAuthState } from "./oauth-state";
 import { DurableObject } from "cloudflare:workers";
 import type { McpResource, McpResourceTemplate, RelayStub } from "./mcp-handler";
 import { handleMcpRequest, ResourceReadError } from "./mcp-handler";
@@ -7,6 +8,7 @@ import { collectIncidentEvidence } from "./incident-evidence";
 import { buildToolIndexResponse, TOOL_INDEX_META_TOOL, toolInputSchema, toolServerOrigin } from "./tool-info";
 import type {
   Env,
+  OAuthAction,
   ToolInfo,
   ToolAnnotations,
   RegisterMessage,
@@ -437,7 +439,16 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   // SQLite schema
   // -------------------------------------------------------------------------
 
+  private get oauth() {
+    return new OAuthState(this.ctx.storage, this.env);
+  }
+
+  async alarm() {
+    await this.oauth.alarm();
+  }
+
   private async ensureTables(): Promise<void> {
+    this.oauth.initialize();
     this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS locations (
         location_id TEXT PRIMARY KEY,
@@ -602,11 +613,23 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const url = new URL(request.url);
     const path = url.pathname;
 
+    // The Worker forwards external URLs only for /ws and /api/*. Match
+    // private paths literally, without decoding, suffix or header routing.
+    if (path === "/_oauth/state" && request.method === "POST") {
+      return this.oauth.command(await request.json<OAuthAction>());
+    }
+    if (path === "/_oauth/mcp" && request.method === "POST") {
+      const key = request.headers.get("X-OAuth-Grant") ?? "";
+      return this.handleMcp(request, this.oauth.scope(key));
+    }
+    if (path.startsWith("/api/oauth/")) {
+      return this.oauth.admin(request, value => this.resolveLocationIds(value));
+    }
     if (path === "/ws") {
       return this.handleWebSocketUpgrade(request);
     }
     if (path === "/mcp" && request.method === "POST") {
-      return this.handleMcp(request);
+      return this.handleMcp(request, await this.resolveAgentScope(request));
     }
     if (path === "/api/locations" && request.method === "GET") {
       return this.handleGetLocations();
@@ -672,10 +695,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   // MCP handler
   // -------------------------------------------------------------------------
 
-  private async handleMcp(request: Request): Promise<Response> {
+  private async handleMcp(request: Request, scope: AgentScope | null): Promise<Response> {
     // Authenticate before reading the body, so an unauthenticated caller
     // learns nothing from parse errors.
-    const scope = await this.resolveAgentScope(request);
     if (!scope) {
       return new Response("Unauthorized", { status: 401 });
     }

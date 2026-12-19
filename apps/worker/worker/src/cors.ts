@@ -35,14 +35,28 @@ export function isOriginAllowed(origin: string, env: Env): boolean {
  * sent and browsers refuse the cross-origin read. A missing Origin and the
  * opaque "null" Origin never match a list.
  */
-export function corsHeaders(request: Request, env: Env): Record<string, string> {
+export function corsHeaders(request: Request, env: Env, oauth = false): Record<string, string> {
   const headers: Record<string, string> = { Vary: "Origin" };
   const origin = request.headers.get("Origin");
   if (origin && isOriginAllowed(origin, env)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
     headers["Access-Control-Allow-Headers"] = `Content-Type, Authorization, Mcp-Session-Id, ${MCP_PROTOCOL_VERSION_HEADER}`;
-    headers["Access-Control-Expose-Headers"] = "Mcp-Session-Id";
+    headers["Access-Control-Expose-Headers"] = oauth ? "Mcp-Session-Id, WWW-Authenticate" : "Mcp-Session-Id";
   }
   return headers;
+}
+
+export function checkTransport(request: Request, env: Env, methods: string[]): Response | null {
+  const origin = request.headers.get("Origin");
+  if (origin !== null && !isOriginAllowed(origin, env)) {
+    return new Response("Forbidden", { status: 403, headers: corsHeaders(request, env) });
+  }
+  if (!methods.includes(request.method)) {
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: { ...corsHeaders(request, env), Allow: [...methods, "OPTIONS"].join(", ") },
+    });
+  }
+  return null;
 }
