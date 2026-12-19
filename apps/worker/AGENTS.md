@@ -63,6 +63,10 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 ### 3.5 Protocol
 
 - The relay uses JSON-RPC 2.0 for the MCP interface (POST `/mcp`).
+- `MCP_SUPPORTED_PROTOCOL_VERSIONS` in `worker/src/types.ts` defines the supported MCP revisions. Initialize returns the requested revision if supported and the newest supported revision otherwise.
+- `GET /mcp` and other unsupported methods return 405 with `Allow: POST, OPTIONS`. The CORS preflight continues to handle OPTIONS.
+- On `/mcp` requests other than OPTIONS, a present Origin outside a configured allowlist returns 403 before authentication or body handling.
+- After bearer authentication, an unsupported `MCP-Protocol-Version` returns 400 with a JSON-RPC error. An absent header defaults to `2025-03-26`.
 - WebSocket messages between relay clients and the Durable Object use the typed message format defined in `worker/src/types.ts` (`InboundMessage`, `OutboundMessage`).
 - Protocol constants (`PROTOCOL_VERSION`, `TOOL_CALL_TIMEOUT_MS`, etc.) MUST be defined in `worker/src/types.ts`, not hardcoded elsewhere.
 

@@ -1,5 +1,6 @@
 // src/cors.ts
 import type { Env } from "./types";
+import { MCP_PROTOCOL_VERSION_HEADER } from "./types";
 
 /** Parse CORS_ALLOWED_ORIGINS into serialized origins, skipping invalid entries */
 export function parseAllowedOrigins(value: string | undefined): Set<string> {
@@ -22,6 +23,11 @@ function allowlistConfigured(value: string | undefined): boolean {
   return (value ?? "").split(",").some((entry) => entry.trim() !== "");
 }
 
+/** Whether the configured allowlist permits a present Origin header */
+export function isOriginAllowed(origin: string, env: Env): boolean {
+  return !allowlistConfigured(env.CORS_ALLOWED_ORIGINS) || parseAllowedOrigins(env.CORS_ALLOWED_ORIGINS).has(origin);
+}
+
 /**
  * CORS headers for a request. With CORS_ALLOWED_ORIGINS unset or empty the
  * request's Origin is echoed. Once it names any entry, the Origin is echoed
@@ -32,13 +38,10 @@ function allowlistConfigured(value: string | undefined): boolean {
 export function corsHeaders(request: Request, env: Env): Record<string, string> {
   const headers: Record<string, string> = { Vary: "Origin" };
   const origin = request.headers.get("Origin");
-  if (!origin) return headers;
-  const allowed =
-    !allowlistConfigured(env.CORS_ALLOWED_ORIGINS) || parseAllowedOrigins(env.CORS_ALLOWED_ORIGINS).has(origin);
-  if (allowed) {
+  if (origin && isOriginAllowed(origin, env)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
-    headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version";
+    headers["Access-Control-Allow-Headers"] = `Content-Type, Authorization, Mcp-Session-Id, ${MCP_PROTOCOL_VERSION_HEADER}`;
     headers["Access-Control-Expose-Headers"] = "Mcp-Session-Id";
   }
   return headers;

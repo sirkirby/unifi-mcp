@@ -24,16 +24,22 @@ function req(method: string, params?: Record<string, unknown>): JsonRpcRequest {
 // initialize
 // ---------------------------------------------------------------------------
 describe("initialize", () => {
-  it("returns server info with protocol version", async () => {
+  it.each([
+    ["2025-03-26", "2025-03-26"],
+    ["2025-06-18", "2025-06-18"],
+    ["2025-11-25", "2025-11-25"],
+    ["2026-01-01", "2025-11-25"],
+    [undefined, "2025-11-25"],
+  ])("returns server info and negotiates requested version %j as %s", async (requested, expected) => {
     const stub = mockStub();
-    const response = await handleMcpRequest(req("initialize"), stub, "lazy");
+    const response = await handleMcpRequest(req("initialize", { protocolVersion: requested }), stub, "lazy");
 
     expect(response!.jsonrpc).toBe("2.0");
     expect(response!.id).toBe(1);
     expect(response!.error).toBeUndefined();
 
     const result = response!.result as Record<string, unknown>;
-    expect(result.protocolVersion).toBe("2025-03-26");
+    expect(result.protocolVersion).toBe(expected);
     const serverInfo = result.serverInfo as Record<string, unknown>;
     expect(serverInfo.name).toBe("unifi-mcp-relay");
     expect(serverInfo.version).toBe("1.0.0");
@@ -74,7 +80,7 @@ describe("notifications", () => {
 describe("tools/list", () => {
   it("calls stub.getToolList with the provided mode when single-location", async () => {
     const tools: ToolInfo[] = [
-      { name: "list_clients", title: "List Clients", description: "List all clients" },
+      { name: "list_clients", title: "List Clients", description: "List all clients", inputSchema: { type: "object" } },
     ];
     const stub = mockStub({
       getToolList: vi.fn().mockResolvedValue(tools),
@@ -89,6 +95,24 @@ describe("tools/list", () => {
     const result = response!.result as Record<string, unknown>;
     expect(result.tools).toEqual(tools);
     expect(response!.error).toBeUndefined();
+  });
+
+  it("supplies the required inputSchema for catalog entries without a canonical schema", async () => {
+    const legacySchema = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
+    const tools: ToolInfo[] = [
+      { name: "list_clients", description: "List all clients" },
+      { name: "get_client", description: "Get a client", input_schema: legacySchema },
+    ];
+    const response = await handleMcpRequest(req("tools/list"), mockStub({
+      getToolList: vi.fn().mockResolvedValue(tools),
+    }), "eager");
+
+    expect(response!.result).toEqual({
+      tools: [
+        { ...tools[0], inputSchema: { type: "object" } },
+        { ...tools[1], inputSchema: legacySchema },
+      ],
+    });
   });
 
   it("forces lazy mode when multi-location regardless of mode param", async () => {

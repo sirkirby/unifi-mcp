@@ -6,6 +6,14 @@
 // ---------------------------------------------------------------------------
 
 export const PROTOCOL_VERSION = 1;
+export const MCP_PROTOCOL_VERSION_HEADER = "MCP-Protocol-Version";
+export const MCP_DEFAULT_PROTOCOL_VERSION = "2025-03-26";
+export const MCP_LATEST_PROTOCOL_VERSION = "2025-11-25";
+export const MCP_SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = [
+  MCP_DEFAULT_PROTOCOL_VERSION,
+  "2025-06-18",
+  MCP_LATEST_PROTOCOL_VERSION,
+];
 export const TOOL_CALL_TIMEOUT_MS = 30_000;
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 export const HEARTBEAT_ACK_TIMEOUT_MS = 10_000;
@@ -51,7 +59,7 @@ export interface Env {
   AGENT_TOKEN: string;
   ADMIN_TOKEN: string;
   TOOL_REGISTRATION_MODE: string;
-  /** Comma-separated browser origins allowed to call the Worker (unset: none) */
+  /** Comma-separated browser origins allowed by CORS and /mcp (unset: any) */
   CORS_ALLOWED_ORIGINS?: string;
 }
 

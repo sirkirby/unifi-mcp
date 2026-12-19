@@ -31,6 +31,9 @@ import {
   CONSOLE_ARGUMENT,
   CONSOLE_TARGETING_CAPABILITY,
   FULL_AGENT_SCOPE,
+  MCP_DEFAULT_PROTOCOL_VERSION,
+  MCP_PROTOCOL_VERSION_HEADER,
+  MCP_SUPPORTED_PROTOCOL_VERSIONS,
   STATIC_PRINCIPAL,
   MAX_AGENT_TOKEN_NAME_LENGTH,
   PROTOCOL_VERSION,
@@ -675,6 +678,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const scope = await this.resolveAgentScope(request);
     if (!scope) {
       return new Response("Unauthorized", { status: 401 });
+    }
+
+    const protocolVersion = request.headers.get(MCP_PROTOCOL_VERSION_HEADER) ?? MCP_DEFAULT_PROTOCOL_VERSION;
+    if (!MCP_SUPPORTED_PROTOCOL_VERSIONS.includes(protocolVersion)) {
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: null,
+        error: { code: -32600, message: `Unsupported ${MCP_PROTOCOL_VERSION_HEADER}` },
+      }, 400);
     }
 
     let body: JsonRpcRequest;
