@@ -34,6 +34,19 @@ export class OAuthState {
     // listUserGrants requires a user id. Keep the keys to reconcile even
     // if their records disappear, without ever enumerating provider KV.
     this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_cleanup (key TEXT PRIMARY KEY)");
+    for (const [table, columns] of [
+      ["oauth_grants", ["activated_at", "missing_since"]],
+      ["oauth_cleanup", ["empty_since"]],
+    ] as const) {
+      const existing = this.sql.exec(`PRAGMA table_info(${table})`).toArray();
+      for (const column of columns) {
+        if (!existing.some(row => row.name === column)) {
+          this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER`);
+        }
+      }
+    }
+    // Older records have an approval time only. Give them a full grace period.
+    this.sql.exec("UPDATE oauth_grants SET activated_at=? WHERE state='active' AND activated_at IS NULL", Date.now());
     this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_refresh (
       hash TEXT PRIMARY KEY, key TEXT NOT NULL REFERENCES oauth_grants(key) ON DELETE CASCADE,
       accepted_at INTEGER NOT NULL)`);
@@ -139,7 +152,7 @@ export class OAuthState {
   scope(key: string): AgentScope | null {
     if (!oauthOrigin(this.env) || !this.config().enabled) return null;
     const row = this.record(key);
-    if (!row) this.sql.exec("INSERT OR IGNORE INTO oauth_cleanup VALUES (?)", key);
+    if (!row) this.sql.exec("INSERT OR IGNORE INTO oauth_cleanup (key) VALUES (?)", key);
     if (row?.state !== "active") return null;
     this.sql.exec("UPDATE oauth_grants SET last_used_at=? WHERE key=?", Date.now(), key);
     return { principal: "oauth:" + key, readOnly: !!row.read_only, locations: locationsOf(row.locations) };
@@ -200,7 +213,7 @@ export class OAuthState {
           const key = crypto.randomUUID();
           this.sql.exec(`INSERT INTO oauth_grants (key,client_id,name,read_only,locations,created_at,state)
             VALUES (?,?,?,?,?,?,'pending')`, key, input.clientId, row.name, row.read_only, row.locations, now);
-          this.sql.exec("INSERT INTO oauth_cleanup VALUES (?)", key);
+          this.sql.exec("INSERT INTO oauth_cleanup (key) VALUES (?)", key);
           return Response.json({ key });
         });
       case "exchange": {
@@ -214,7 +227,8 @@ export class OAuthState {
           if (row.state !== "active" || row.provider_id !== input.providerId) return refused();
         } else {
           if (row.state !== "pending") return error("Exchange already admitted", 409);
-          this.sql.exec("UPDATE oauth_grants SET state='active', provider_id=? WHERE key=?", input.providerId, input.key);
+          this.sql.exec("UPDATE oauth_grants SET state='active', provider_id=?, activated_at=? WHERE key=?",
+            input.providerId, now, input.key);
         }
         break;
       }
@@ -278,20 +292,42 @@ export class OAuthState {
             // completeAuthorization stores the code in this very grant. A
             // listing or alarm during the redirect must leave it exchangeable.
             const current = this.record(key);
-            if (!current || current.terminal_at !== null) await api.revokeGrant(grant.id, key);
-            else if (current.provider_id === grant.id) found = true;
+            if (!current || current.terminal_at !== null) {
+              // A positive observation breaks the absence even if cleanup fails.
+              this.sql.exec("UPDATE oauth_cleanup SET empty_since=NULL WHERE key=? AND empty_since IS NOT NULL", key);
+              await api.revokeGrant(grant.id, key);
+            } else if (current.provider_id === grant.id) {
+              found = true;
+              if (current.missing_since !== null) {
+                this.sql.exec("UPDATE oauth_grants SET missing_since=NULL WHERE key=?", key);
+              }
+            }
           }
         } while (cursor);
-        // A missing list entry is not a reason to skip the known grant id.
-        if (empty && before?.terminal_at && before.provider_id) {
+        // A terminal decision is local. Revoke a known id immediately even
+        // when the list is stale, and retry if revocation throws.
+        if (empty && before?.terminal_at != null && before.provider_id) {
           await api.revokeGrant(String(before.provider_id), key);
         }
-        if (before?.state === "active" && !found && this.record(key)?.state === "active") this.finish(key, "ended");
-        // A delayed list may miss an in-flight write. Keep checking terminal
-        // grants until a later sweep sees no backing grant after the grace period.
-        if (empty && (!before || (before.terminal_at !== null &&
-            Number(before.terminal_at) + OAUTH_TRANSACTION_MS <= Date.now()))) {
-          this.sql.exec("DELETE FROM oauth_cleanup WHERE key=?", key);
+
+        // Only a complete listing can establish absence. Re-read after KV I/O
+        // in case another sweep cleared the marker or the grant changed state.
+        const observed = Date.now();
+        const cutoff = observed - OAUTH_TRANSACTION_MS;
+        if (before?.state === "active" && !found) {
+          const current = this.record(key);
+          if (current?.state !== "active") continue;
+          if (current.missing_since === null) {
+            this.sql.exec("UPDATE oauth_grants SET missing_since=? WHERE key=?", observed, key);
+          } else if (Number(current.missing_since) <= cutoff && Number(current.activated_at) <= cutoff) {
+            this.finish(key, "ended");
+          }
+        }
+
+        if (empty && (!before || before.terminal_at !== null)) {
+          // Even an old terminal record or an orphan needs two empty sweeps.
+          this.sql.exec("UPDATE oauth_cleanup SET empty_since=? WHERE key=? AND empty_since IS NULL", observed, key);
+          this.sql.exec("DELETE FROM oauth_cleanup WHERE key=? AND empty_since<=?", key, cutoff);
         }
       } catch {
         // An unavailable provider is not evidence of revocation. Retry on the next alarm.

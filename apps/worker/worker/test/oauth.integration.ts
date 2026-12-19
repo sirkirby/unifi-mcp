@@ -4,7 +4,7 @@ import { env as bindings } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OAuthState } from "../src/oauth-state";
 import { generateToken } from "../src/auth";
-import type { Env } from "../src/types";
+import { OAUTH_TRANSACTION_MS, type Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
@@ -13,7 +13,7 @@ const prm = "/.well-known/oauth-protected-resource/oauth/mcp";
 const metadata = "/.well-known/oauth-authorization-server";
 const redirect = "https://client.example/cb";
 const stub = () => env.RELAY.get(env.RELAY.idFromName("singleton"));
-const sql = (query: string, ...args: string[]) =>
+const sql = (query: string, ...args: (string | number)[]) =>
   runInDurableObject(stub(), (_, state) => state.storage.sql.exec(query, ...args).toArray());
 
 afterEach(reset);
@@ -320,10 +320,14 @@ describe("grant lifecycle", () => {
     const c = await client();
     const first = await c.login();
     expect((await c.token({ token: first.refresh_token, token_type_hint: "refresh_token" })).status).toBe(200);
-    expect((await grants())[0].state).toBe("ended");
+    expect((await grants())[0].state).toBe("active");
+    expect((await mcp(first.access_token)).status).toBe(401);
     const code = await c.approve();
     await json(c.exchange(code));
     expect((await c.exchange(code)).status).toBe(400);
+    expect((await grants()).map((g: any) => g.state)).toEqual(["active", "active"]);
+    await sql("UPDATE oauth_grants SET activated_at=activated_at-?, missing_since=missing_since-?",
+      OAUTH_TRANSACTION_MS, OAUTH_TRANSACTION_MS);
     await c.approve();
     await sql("UPDATE oauth_grants SET created_at=created_at-601000 WHERE state='pending'");
     await runDurableObjectAlarm(stub());
@@ -557,16 +561,114 @@ it("refuses ambiguous pairing options and reports counts without exposing creden
   expect(Number(rows[0].expires_at) - Date.now()).toBeGreaterThan(590000);
 });
 
+// Hide only grant enumeration. The provider can still verify issued tokens.
+function hideProviderGrants() {
+  const proto = Object.getPrototypeOf(env.OAUTH_KV);
+  const original = proto.list;
+  return vi.spyOn(proto, "list").mockImplementation(async function(this: KVNamespace, ...args: unknown[]) {
+    if ((args[0] as KVNamespaceListOptions).prefix?.startsWith("grant:")) return { keys: [], list_complete: true };
+    return original.apply(this, args);
+  });
+}
+
+describe("eventually consistent provider listings", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("upgrades existing grant tables repeatedly without losing active records", async () => {
+    await enable();
+    const session = await (await client()).login();
+    await runInDurableObject(stub(), (_, state) => {
+      const db = state.storage.sql;
+      for (const [table, column] of [
+        ["oauth_grants", "activated_at"], ["oauth_grants", "missing_since"], ["oauth_cleanup", "empty_since"],
+      ]) {
+        if (db.exec(`PRAGMA table_info(${table})`).toArray().some(row => row.name === column)) {
+          db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+        }
+      }
+      const oauth = new OAuthState(state.storage, env);
+      oauth.initialize();
+      oauth.initialize();
+      expect(db.exec("SELECT activated_at FROM oauth_grants").one().activated_at).toBeGreaterThan(0);
+      expect(db.exec("SELECT missing_since FROM oauth_grants").one().missing_since).toBeNull();
+      expect(db.exec("SELECT empty_since FROM oauth_cleanup").one().empty_since).toBeNull();
+    });
+    await json(mcp(session.access_token, "initialize"));
+  });
+
+  it("keeps a working grant usable after a miss and clears the marker when found", async () => {
+    await enable();
+    const session = await (await client()).login();
+    const hidden = hideProviderGrants();
+    expect((await grants())[0].state).toBe("active");
+    await json(mcp(session.access_token, "initialize"));
+    expect((await sql("SELECT missing_since FROM oauth_grants"))[0].missing_since).toBeGreaterThan(0);
+    hidden.mockRestore();
+    expect((await grants())[0].state).toBe("active");
+    expect((await sql("SELECT missing_since FROM oauth_grants"))[0].missing_since).toBeNull();
+    // A new miss, even much later in the grant lifetime, starts over.
+    await sql("UPDATE oauth_grants SET activated_at=activated_at-?", OAUTH_TRANSACTION_MS);
+    hideProviderGrants();
+    expect((await grants())[0].state).toBe("active");
+  });
+
+  it("ends a grant only after consecutive misses spanning the grace period", async () => {
+    await enable();
+    const session = await (await client()).login();
+    hideProviderGrants();
+    expect((await grants())[0].state).toBe("active");
+    await sql("UPDATE oauth_grants SET activated_at=activated_at-?", OAUTH_TRANSACTION_MS);
+    expect((await grants())[0].state).toBe("active");
+    await sql("UPDATE oauth_grants SET missing_since=missing_since-?", OAUTH_TRANSACTION_MS);
+    expect(await runDurableObjectAlarm(stub())).toBe(true);
+    expect((await sql("SELECT state FROM oauth_grants"))[0].state).toBe("ended");
+    expect((await mcp(session.access_token)).status).toBe(401);
+  });
+
+  it("also requires a full grace period since activation, independent of approval", async () => {
+    await enable();
+    await (await client()).login();
+    hideProviderGrants();
+    expect((await grants())[0].state).toBe("active");
+    await sql("UPDATE oauth_grants SET created_at=created_at-?, missing_since=missing_since-?",
+      OAUTH_TRANSACTION_MS, OAUTH_TRANSACTION_MS);
+    expect((await grants())[0].state).toBe("active");
+  });
+
+  it.each(["terminal", "orphan"])("retains %s cleanup until absence persists across sweeps", async kind => {
+    await enable();
+    const c = await client();
+    await c.approve();
+    const [{ key }] = await grants();
+    const hidden = hideProviderGrants();
+    if (kind === "terminal") {
+      // Age the pending code so expiry and the first empty observation occur together.
+      await sql("UPDATE oauth_grants SET created_at=created_at-?", OAUTH_TRANSACTION_MS);
+      await grants();
+      await sql("UPDATE oauth_grants SET terminal_at=terminal_at-?", OAUTH_TRANSACTION_MS);
+    } else {
+      await sql("DELETE FROM oauth_grants");
+    }
+    await grants();
+    expect(await sql("SELECT key FROM oauth_cleanup")).toEqual([{ key }]);
+    // A late write must still be found and revoked. Seeing it resets the clock.
+    hidden.mockRestore();
+    await grants();
+    expect((await env.OAUTH_KV.list({ prefix: "grant:" })).keys.length).toBe(0);
+    expect(await sql("SELECT empty_since FROM oauth_cleanup")).toEqual([{ empty_since: null }]);
+    await grants();
+    expect(await sql("SELECT key FROM oauth_cleanup")).toEqual([{ key }]);
+    await sql("UPDATE oauth_cleanup SET empty_since=empty_since-?", OAUTH_TRANSACTION_MS);
+    await runDurableObjectAlarm(stub());
+    expect(await sql("SELECT key FROM oauth_cleanup")).toEqual([]);
+  });
+});
+
 it("cleans a known grant even if KV enumeration is temporarily stale", async () => {
   await enable();
   await (await client()).login();
   const [{ key }] = await grants();
-  const proto = Object.getPrototypeOf(env.OAUTH_KV);
-  const original = proto.list;
-  const spy = vi.spyOn(proto, "list").mockImplementation(async function(this: KVNamespace, ...args: unknown[]) {
-    if ((args[0] as KVNamespaceListOptions).prefix?.startsWith("grant:")) return { keys: [], list_complete: true };
-    return original.apply(this, args);
-  });
+  const spy = hideProviderGrants();
   try {
     expect((await admin("oauth/grants/" + key, "DELETE")).status).toBe(204);
   } finally {
