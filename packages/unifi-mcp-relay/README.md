@@ -1,6 +1,6 @@
 # UniFi MCP Relay
 
-A sidecar process that bridges locally-hosted MCP servers to the [Cloudflare Worker relay gateway](https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker), enabling cloud agents (Claude, ChatGPT connectors, n8n, etc.) to access your UniFi MCP tools without exposing local ports.
+The relay connects locally hosted MCP servers to the [Cloudflare Worker gateway](https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker) without opening local ports. [ChatGPT and Claude connectors](https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker#connecting-chatgpt-and-claude) use the Worker’s optional OAuth endpoint at `/oauth/mcp`. Clients that supply an agent token use `/mcp`.
 
 ## How It Works
 

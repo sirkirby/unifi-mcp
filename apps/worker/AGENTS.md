@@ -53,6 +53,9 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 - `bin/cli.mjs` — Entry point. Parses args and dispatches to command modules. MUST NOT contain business logic.
 - `src/commands/*.mjs` — One file per CLI command. Each MUST export a `run(options)` function.
 - `src/lib/*.mjs` — Shared utilities (config, API helpers, Wrangler wrappers, display, tokens, prerequisites).
+- `src/commands/oauth.mjs` — `oauth enable|disable|status|pair|grants|revoke <key>`. Pass positional arguments through the entry point. Print a pairing code once to the operator and never save it.
+- Config version 2 adds `oauth.enabled`, `oauth.public_origin` and `oauth.kv_namespace_id`. Load version 1 as OAuth off and migrate on save. Keep the namespace ID through interrupts and disable. Only destroy deletes the namespace.
+- Every deployment MUST use `deploymentOptions` in `src/lib/wrangler.mjs`. Deploy the binding before enabling. Revoke through the disable route before removing the binding. Verify deployed OAuth state before config-free upgrades and forced installs.
 
 ### 3.4 Authentication
 

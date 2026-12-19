@@ -5,7 +5,7 @@ import prompts from "prompts";
 import chalk from "chalk";
 import { loadConfig, deleteConfig } from "../lib/config.mjs";
 import { ensureWrangler, checkWranglerAuth, isGhAvailable } from "../lib/prerequisites.mjs";
-import { deleteWorker, login } from "../lib/wrangler.mjs";
+import { deleteNamespace, deleteWorker, login } from "../lib/wrangler.mjs";
 import { showError } from "../lib/display.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -50,6 +50,11 @@ export async function run(flags) {
       } else {
         throw err;
       }
+    }
+
+    if (config.oauth.kv_namespace_id) {
+      await deleteNamespace(config.oauth.kv_namespace_id);
+      console.log("OAuth KV namespace deleted.");
     }
 
     if (config.auto_update_repo) {

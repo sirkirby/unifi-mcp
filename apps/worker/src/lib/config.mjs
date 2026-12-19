@@ -1,23 +1,43 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, readFileSync, writeFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 
 const CONFIG_DIR = process.env.UNIFI_MCP_WORKER_CONFIG_DIR || join(homedir(), ".unifi-mcp-worker");
 const CONFIG_FILE = join(CONFIG_DIR, "config.json");
-const CURRENT_CONFIG_VERSION = 1;
+const CURRENT_CONFIG_VERSION = 2;
+
+export function publicOrigin(config) {
+  const value = config.custom_domain ? `https://${config.custom_domain}` : config.worker_url;
+  const url = URL.canParse(value) && new URL(value);
+  if (!url || url.protocol !== "https:" || url.username || url.password || url.href !== url.origin + "/") {
+    throw new Error("Expected the deployment's HTTPS origin without a path or credentials.");
+  }
+  return url.origin;
+}
+
+function normalize(data) {
+  const oauth = { enabled: false, kv_namespace_id: null, ...data.oauth, public_origin: publicOrigin(data) };
+  return { ...data, config_version: CURRENT_CONFIG_VERSION, oauth };
+}
 
 export function loadConfig() {
   if (!existsSync(CONFIG_FILE)) return null;
   const raw = readFileSync(CONFIG_FILE, "utf8");
-  return JSON.parse(raw);
+  return normalize(JSON.parse(raw));
 }
 
 export function saveConfig(data) {
-  if (!existsSync(CONFIG_DIR)) {
-    mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  const config = normalize(data);
+  mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  chmodSync(CONFIG_DIR, 0o700);
+  // Keep the previous identity recoverable even if saving a checkpoint is interrupted.
+  const temp = join(CONFIG_DIR, `config-${crypto.randomUUID()}.tmp`);
+  try {
+    writeFileSync(temp, JSON.stringify(config, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(temp, CONFIG_FILE);
+  } finally {
+    if (existsSync(temp)) unlinkSync(temp);
   }
-  data.config_version = CURRENT_CONFIG_VERSION;
-  writeFileSync(CONFIG_FILE, JSON.stringify(data, null, 2) + "\n", { mode: 0o600 });
 }
 
 export function deleteConfig() {
