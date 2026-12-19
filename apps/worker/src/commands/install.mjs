@@ -3,7 +3,7 @@ import prompts from "prompts";
 import { loadConfig, saveConfig, publicOrigin } from "../lib/config.mjs";
 import { generateToken } from "../lib/tokens.mjs";
 import { ensureWrangler, checkWranglerAuth } from "../lib/prerequisites.mjs";
-import { deploy, deploymentOptions, putSecret, login } from "../lib/wrangler.mjs";
+import { assertWorkerAbsent, deploy, deploymentOptions, putSecret, login } from "../lib/wrangler.mjs";
 import { checkRemoteOAuth, createLocationToken } from "../lib/api.mjs";
 import { showInstallSuccess, showRotatedToken, showError } from "../lib/display.mjs";
 
@@ -82,25 +82,31 @@ export async function run(flags) {
     process.exit(1);
   }
 
-  const agentToken = resuming?.agent_token ?? generateToken();
-  const adminToken = resuming?.admin_token ?? generateToken();
-  // Stage replacement credentials separately until the new admin token has
-  // successfully minted a relay token. Keep the original identity on disk.
+  // Once both secrets have been applied, rotations and recovery use the
+  // same top-level credentials as every other command.
+  const credentials = resumeFrom === "location" ? existing : resuming;
+  const agentToken = credentials?.agent_token ?? generateToken();
+  const adminToken = credentials?.admin_token ?? generateToken();
+  const tokens = { agent_token: agentToken, admin_token: adminToken };
   function checkpoint(step) {
-    const pending = {
-      _resume_step: step, _location_name: locationName, _reinstall: reinstall,
-      agent_token: agentToken, admin_token: adminToken, observability,
-    };
-    saveConfig(replacing ? { ...existing, pending_install: pending }
-      : { ...deployment, ...pending, setup_incomplete: true });
+    const pending = { _resume_step: step, _location_name: locationName, _reinstall: reinstall, observability };
+    if (!replacing) {
+      saveConfig({ ...deployment, ...tokens, ...pending, setup_incomplete: true });
+    } else if (step === "secrets") {
+      saveConfig({ ...existing, pending_install: { ...pending, ...tokens } });
+    } else {
+      saveConfig({ ...existing, ...tokens, pending_install: pending });
+    }
   }
 
   const deployment = { ...existing, worker_name: workerName, custom_domain: customDomain || null, observability };
   try {
     if (resumeFrom === "deploy") {
-      if (flags.force || replacing) {
+      if (flags.force || existing) {
         const target = await checkRemoteOAuth(existing, flags, workerName);
         deployment.custom_domain = target.custom_domain;
+      } else {
+        await assertWorkerAbsent(workerName);
       }
       console.log(`\nDeploying worker "${workerName}"...`);
       const result = await deploy(workerName, deploymentOptions(deployment));
@@ -130,7 +136,7 @@ export async function run(flags) {
     const { pending_install, setup_incomplete, _resume_step, _location_name, _reinstall, ...complete } = deployment;
     const now = new Date().toISOString();
     saveConfig({
-      ...complete, agent_token: agentToken, admin_token: adminToken,
+      ...complete, ...tokens,
       locations: [
         ...(deployment.locations ?? []).filter(row => row.location_id !== loc.locationId),
         { location_name: locationName, relay_token: loc.relayToken, location_id: loc.locationId, created_at: now },

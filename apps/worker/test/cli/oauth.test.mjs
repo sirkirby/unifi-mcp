@@ -63,7 +63,7 @@ for (const fail of ["deploy", enable]) {
     assert.equal(first.calls.find(c => c.step === "deploy").oauth.kv_namespace_id, id);
     const retry = run("oauth enable");
     assert.equal(retry.exit, 0);
-    assert.deepEqual(retry.steps, ["deploy", enable]);
+    assert.deepEqual(retry.steps, [status, "deploy", enable]);
     bound(retry, id);
     assert.equal(retry.config.oauth.enabled, true);
     assert.ok(retry.stdout.includes(origin + "/oauth/mcp") && retry.stdout.includes("oauth pair"));
@@ -81,7 +81,9 @@ it("closes the deployment before removing the binding and reuses the namespace",
   assert.equal(interrupted.config.oauth.kv_namespace_id, id);
   assert.doesNotMatch(interrupted.calls[1].toml, /OAUTH_/);
   assert.equal(run("oauth disable").exit, 0);
-  bound(run("oauth enable"), id);
+  const reenabled = run("oauth enable", { enabled: false });
+  assert.deepEqual(reenabled.steps, [status, "deploy", enable]);
+  bound(reenabled, id);
 });
 
 it("prints a read-only pairing once without persisting it, and supports scoped writes", t => {
@@ -130,22 +132,31 @@ for (const cmd of ["upgrade", "observability --enable", "install --force", "inst
     assert.equal(result.config.oauth.kv_namespace_id, id);
     if (cmd === "install --force") {
       assert.equal(result.steps[0], status);
-      assert.equal(result.calls.find(c => c.step === location).old, true);
+      assert.equal(result.calls.find(c => c.step === "ADMIN_TOKEN").old, true);
+      assert.equal(result.calls.find(c => c.step === location).promoted, true);
     }
   });
 }
 
-it("keeps the original identity until a forced install finishes, including resume", t => {
+it("promotes both secrets before requesting a location and resumes with the current credentials", t => {
   const { run, id, initial } = fixture(t, { enabled: true });
   const interrupted = run("install --force", { fail: location });
   assert.equal(interrupted.exit, 1);
-  assert.ok(interrupted.config.admin_token === initial.admin_token);
+  assert.ok(interrupted.config.admin_token !== initial.admin_token);
+  assert.equal(interrupted.calls.at(-1).promoted, true);
+  assert.equal("admin_token" in interrupted.config.pending_install, false);
+  assert.equal("agent_token" in interrupted.config.pending_install, false);
   assert.equal(interrupted.config.oauth.kv_namespace_id, id);
-  const resumed = run("install");
+  const current = interrupted.config.admin_token;
+  const revoke = run("oauth revoke " + randomUUID(), { original: current });
+  assert.equal(revoke.calls[0].authorized, true);
+  const rotated = run("rotate-tokens --token admin").config.admin_token;
+  const resumed = run("install", { original: rotated });
   assert.equal(resumed.exit, 0);
   assert.deepEqual(resumed.steps, [location]);
   assert.equal(resumed.config.oauth.kv_namespace_id, id);
-  assert.ok(resumed.config.admin_token !== initial.admin_token);
+  assert.equal(resumed.calls[0].authorized, true);
+  assert.ok(resumed.config.admin_token === rotated);
 });
 
 for (const cmd of ["upgrade", "install --force"]) {
@@ -189,20 +200,20 @@ it("destroys the worker first and keeps config until namespace deletion succeeds
 it("keeps the namespace after a successful deploy interrupted before the enable call", t => {
   const { run, id } = fixture(t);
   const first = run("oauth enable", { stopAfterDeploy: true });
-  assert.deepEqual(first.steps, ["namespace create", "deploy"]);
+  assert.deepEqual(first.steps, [status, "namespace list", "namespace create", "deploy"]);
   assert.equal(first.config.oauth.kv_namespace_id, id);
   assert.equal(first.config.oauth.enabled, false);
   bound(run("upgrade"), id);
   const retry = run("oauth enable");
-  assert.deepEqual(retry.steps, ["deploy", enable]);
+  assert.deepEqual(retry.steps, [status, "deploy", enable]);
   assert.equal(retry.config.oauth.enabled, true);
 });
 
-it("keeps the previous identity on unverified location responses and masks rotated secrets", t => {
+it("keeps live credentials on unverified location responses and masks rotated secrets", t => {
   const { run, initial } = fixture(t, { enabled: true });
   const failed = run("install --force --observability", { invalidLocation: true });
   assert.equal(failed.exit, 1);
-  assert.ok(failed.config.admin_token === initial.admin_token);
+  assert.ok(failed.config.admin_token !== initial.admin_token);
   const replacement = run("install");
   assert.equal(replacement.exit, 0);
   assert.equal(replacement.config.observability, true);
@@ -225,4 +236,121 @@ it("rotates an agent token independently of OAuth", t => {
   assert.equal(result.exit, 0);
   assert.deepEqual(result.steps, ["AGENT_TOKEN"]);
   assert.deepEqual(result.config.oauth, initial.oauth);
+});
+
+const lookup = "A request to the Cloudflare API (/accounts/test/workers/scripts/relay/versions?deployable=true) failed.";
+
+it("refuses a fresh install when the named Worker exists, even with no deployable versions", t => {
+  const { run } = fixture(t, { configured: false });
+  const result = run("install --worker-name relay");
+  assert.deepEqual(result.steps, ["versions"]);
+  assert.equal(result.exit, 1);
+  assert.match(result.stderr, /restore.*config.*install --force.*--worker-url.*--admin-token/i);
+  assert.equal(result.config, null);
+});
+
+it("requires a confirmed missing Worker for a fresh install", t => {
+  const { run } = fixture(t, { configured: false });
+  const result = run("install --worker-name relay", {
+    origin: "https://relay.account.workers.dev",
+    workerError: lookup + "\nThe specified script does not exist. [code: 10007]",
+  });
+  assert.equal(result.exit, 0);
+  assert.deepEqual(result.steps, ["versions", "deploy", "AGENT_TOKEN", "ADMIN_TOKEN", location]);
+  assert.ok(result.calls[0].args.join(" ").includes("--name relay"));
+  assert.equal(result.config.oauth.enabled, false);
+});
+
+it("stops fresh install on inconclusive or unrelated Wrangler errors", t => {
+  const { run } = fixture(t, { configured: false });
+  for (const workerError of ["timeout", lookup + " Authentication error [code: 10000]", "unrelated [code: 10007]"]) {
+    const result = run("install --worker-name relay", { workerError });
+    assert.equal(result.exit, 1);
+    assert.deepEqual(result.steps, ["versions"]);
+  }
+});
+
+for (const cmd of ["upgrade", "observability --enable", "oauth enable"]) {
+  it(cmd + " stops on a restored v1 config when deployed OAuth is active", t => {
+    const { run, save, initial } = fixture(t);
+    const { oauth, ...legacy } = initial;
+    save({ ...legacy, config_version: 1 });
+    const result = run(cmd, { enabled: true });
+    assert.equal(result.exit, 1);
+    assert.deepEqual(result.steps, [status]);
+    assert.match(result.stderr, /namespace/);
+  });
+
+  it(cmd + " accepts a pre-OAuth 404 from the saved deployment", t => {
+    const { run } = fixture(t);
+    const result = run(cmd, { statusError: 404 });
+    assert.equal(result.exit, 0);
+    assert.equal(result.steps[0], status);
+    assert.ok(result.steps.includes("deploy"));
+  });
+
+  it(cmd + " stops on failed remote verification before changing any resources", t => {
+    const { run } = fixture(t);
+    for (const scenario of [{ statusError: 401 }, { statusError: 503 }, { fail: status }]) {
+      const result = run(cmd, scenario);
+      assert.deepEqual(result.steps, [status]);
+      assert.equal(result.exit, 1);
+      assert.match(result.stderr, /Cannot verify deployed OAuth state/);
+    }
+  });
+}
+
+it("does not repeat a completed namespace deletion if repository cleanup fails", t => {
+  const { run, save, initial } = fixture(t, { enabled: true });
+  save({ ...initial, auto_update_repo: "test/updates" });
+  const interrupted = run("destroy", { fail: "repo delete" });
+  assert.equal(interrupted.exit, 1);
+  assert.equal(interrupted.config.oauth.kv_namespace_id, null);
+  assert.equal(interrupted.calls.at(-1).oauth.kv_namespace_id, null);
+  const retry = run("destroy", { workerDeleted: true });
+  assert.deepEqual(retry.steps, ["delete", "repo delete"]);
+  assert.equal(retry.exit, 0);
+  assert.equal(retry.config, null);
+});
+
+it("accepts an already missing namespace only on verified absence", t => {
+  const { run, id } = fixture(t, { enabled: true });
+  const deleteError = "KV namespace not found.";
+  const stillPresent = run("destroy", { deleteError, list: JSON.stringify([{ title: "relay-oauth", id }]) });
+  assert.equal(stillPresent.exit, 1);
+  assert.equal(stillPresent.config.oauth.kv_namespace_id, id);
+  const denied = run("destroy", { deleteError: "Authentication error [code: 10000]" });
+  assert.equal(denied.exit, 1);
+  assert.equal(denied.config.oauth.kv_namespace_id, id);
+  const malformed = run("destroy", { deleteError, list: JSON.stringify([{ title: "relay-oauth", id: 123 }]) });
+  assert.equal(malformed.exit, 1);
+  assert.equal(malformed.config.oauth.kv_namespace_id, id);
+  const absent = run("destroy", { deleteError });
+  assert.equal(absent.exit, 0);
+  assert.equal(absent.config, null);
+});
+
+it("recovers an exact namespace title after a lost create response and saves before deployment", t => {
+  const { run, id } = fixture(t);
+  const list = JSON.stringify([
+    { title: "relay-oauth-backup", id: randomUUID().replaceAll("-", "") },
+    { title: "relay-oauth", id },
+  ]);
+  const result = run("oauth enable", { list, fail: "deploy" });
+  assert.deepEqual(result.steps, [status, "namespace list", "deploy"]);
+  assert.equal(result.config.oauth.kv_namespace_id, id);
+  assert.equal(result.calls.at(-1).oauth.kv_namespace_id, id);
+  bound(result, id);
+});
+
+it("creates a namespace only when a valid listing has no exact title match", t => {
+  const { run, id } = fixture(t);
+  const malformed = run("oauth enable", { list: "not JSON" });
+  assert.deepEqual(malformed.steps, [status, "namespace list"]);
+  assert.equal(malformed.exit, 1);
+  const list = JSON.stringify([{ title: "other-oauth", id: randomUUID().replaceAll("-", "") }]);
+  const created = run("oauth enable", { list });
+  assert.deepEqual(created.steps, [status, "namespace list", "namespace create", "deploy", enable]);
+  assert.ok(created.calls[2].args.includes("relay-oauth"));
+  assert.equal(created.config.oauth.kv_namespace_id, id);
 });

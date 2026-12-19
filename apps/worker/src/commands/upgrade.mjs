@@ -93,7 +93,7 @@ export async function run(flags) {
   }
 
   try {
-    const target = config ?? await checkRemoteOAuth(null, flags, workerName);
+    const target = await checkRemoteOAuth(config, flags, workerName);
     console.log(`\nUpgrading worker "${workerName}"...`);
     await deploy(workerName, deploymentOptions(target));
 

@@ -1,7 +1,7 @@
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
-import { createNamespace, deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
-import { oauthRequest, oauthStatus } from "../lib/api.mjs";
+import { ensureNamespace, deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
+import { checkRemoteOAuth, oauthRequest, oauthStatus } from "../lib/api.mjs";
 import { showError, showOAuthStatus } from "../lib/display.mjs";
 
 async function configure(config, enable) {
@@ -18,7 +18,8 @@ async function configure(config, enable) {
   if (!await ensureWrangler()) throw new Error("Wrangler is required to deploy.");
   if (!await checkWranglerAuth()) await login();
   if (enable) {
-    oauth.kv_namespace_id ??= await createNamespace(name);
+    await checkRemoteOAuth(config);
+    oauth.kv_namespace_id ??= await ensureNamespace(name);
     // Preserve bindings on any intervening redeploy, including a lost enable response.
     oauth.enabling = true;
     saveConfig(config);

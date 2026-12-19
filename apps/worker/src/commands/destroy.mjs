@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import prompts from "prompts";
 import chalk from "chalk";
-import { loadConfig, deleteConfig } from "../lib/config.mjs";
+import { loadConfig, saveConfig, deleteConfig } from "../lib/config.mjs";
 import { ensureWrangler, checkWranglerAuth, isGhAvailable } from "../lib/prerequisites.mjs";
 import { deleteNamespace, deleteWorker, login } from "../lib/wrangler.mjs";
 import { showError } from "../lib/display.mjs";
@@ -54,6 +54,10 @@ export async function run(flags) {
 
     if (config.oauth.kv_namespace_id) {
       await deleteNamespace(config.oauth.kv_namespace_id);
+      config.oauth.kv_namespace_id = null;
+      config.oauth.enabled = false;
+      delete config.oauth.enabling;
+      saveConfig(config);
       console.log("OAuth KV namespace deleted.");
     }
 

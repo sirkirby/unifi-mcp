@@ -52,13 +52,21 @@ The CLI will:
 3. Generate and set authentication tokens
 4. Display your tokens and next steps
 
+A fresh install checks the Worker name in your Cloudflare account. If the
+name is already in use or Wrangler cannot confirm it is available, restore
+the existing config or choose a new name.
+
 ### Upgrade
 
 ```bash
 unifi-mcp-worker upgrade
 ```
 
-Upgrade and observability changes reuse the saved domain and OAuth settings.
+Before an upgrade, observability change or `oauth enable`, the CLI checks
+the deployed OAuth state. If OAuth is active and the saved config cannot
+preserve its namespace, restore the config from the enabled installation.
+An older Worker without the status route can still be upgraded with its
+saved config.
 Keep a private backup of `~/.unifi-mcp-worker/config.json`. It holds credentials
 and the ID of the OAuth KV namespace. The CLI reads older configs with OAuth
 off and writes version 2 on the next save.

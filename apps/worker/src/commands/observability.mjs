@@ -4,6 +4,7 @@ import prompts from "prompts";
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { ensureWrangler, checkWranglerAuth } from "../lib/prerequisites.mjs";
 import { deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
+import { checkRemoteOAuth } from "../lib/api.mjs";
 import { showError } from "../lib/display.mjs";
 
 export async function run(flags) {
@@ -58,6 +59,7 @@ export async function run(flags) {
 
   try {
     console.log(`\n${enabling ? "Enabling" : "Disabling"} observability for "${config.worker_name}"...`);
+    await checkRemoteOAuth(config);
     config.observability = enabling;
     await deploy(config.worker_name, deploymentOptions(config));
     config.last_upgraded = new Date().toISOString();

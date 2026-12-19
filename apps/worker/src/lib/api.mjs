@@ -60,7 +60,7 @@ export async function oauthRequest(config, path, method = "GET", body) {
       : res.status === 401 ? " Check the admin token."
       : res.status === 404 ? " Check the deployment URL and Worker version."
       : res.status === 400 && path === "pairings" ? " Check the pairing name and locations." : "";
-    throw new Error(`OAuth admin request failed (HTTP ${res.status}).${hint}`);
+    throw Object.assign(new Error(`OAuth admin request failed (HTTP ${res.status}).${hint}`), { status: res.status });
   }
   if (res.status === 204) return;
   // Do not include a response body (which could contain a pairing code) in errors.
@@ -73,7 +73,8 @@ export async function oauthStatus(config) {
   return status;
 }
 
-// A missing status route, access denial or outage is not proof that OAuth is off.
+// Only an installation's saved origin can identify a pre-OAuth deployment
+// by a missing status route. Config-free replacements require a positive answer.
 export async function checkRemoteOAuth(config, flags, workerName) {
   let target = config;
   if (!target) {
@@ -91,7 +92,8 @@ export async function checkRemoteOAuth(config, flags, workerName) {
       admin_token: flags["admin-token"],
     };
   }
-  const status = await oauthStatus(target).catch(() => {
+  const status = await oauthStatus(target).catch(err => {
+    if (config && err.status === 404) return { enabled: false };
     throw new Error("Cannot verify deployed OAuth state. Check the Worker URL and admin token or restore the deployment config.");
   });
   if (status.enabled && !(config?.oauth.kv_namespace_id && (config.oauth.enabled || config.oauth.enabling))) {
