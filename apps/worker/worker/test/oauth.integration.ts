@@ -1,0 +1,651 @@
+/// <reference types="@cloudflare/vitest-pool-workers/types" />
+import { SELF, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env as bindings } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { OAuthState } from "../src/oauth-state";
+import { generateToken } from "../src/auth";
+import type { Env } from "../src/types";
+
+const env = bindings as unknown as Required<Env>;
+const origin = "https://worker.example";
+const resource = origin + "/oauth/mcp";
+const prm = "/.well-known/oauth-protected-resource/oauth/mcp";
+const metadata = "/.well-known/oauth-authorization-server";
+const redirect = "https://client.example/cb";
+const stub = () => env.RELAY.get(env.RELAY.idFromName("singleton"));
+const sql = (query: string, ...args: string[]) =>
+  runInDurableObject(stub(), (_, state) => state.storage.sql.exec(query, ...args).toArray());
+
+afterEach(reset);
+
+function send(path: string, init: RequestInit = {}) {
+  return SELF.fetch(origin + path, { redirect: "manual", ...init });
+}
+
+function admin(path: string, method = "GET", body?: unknown) {
+  return send("/api/" + path, {
+    method, headers: { Authorization: "Bearer " + env.ADMIN_TOKEN, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function json(response: Promise<Response>, status = 200) {
+  const res = await response;
+  expect(res.status).toBe(status);
+  return res.json<any>();
+}
+
+const enable = () => json(admin("oauth/enable", "POST"));
+const grants = async () => (await json(admin("oauth/grants"))).grants;
+const pair = async (options = {}) => (await json(admin("oauth/pairings", "POST", options), 201)).code as string;
+const register = (overrides = {}) => send("/register", {
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ client_name: "<test>", redirect_uris: [redirect], token_endpoint_auth_method: "none", ...overrides }),
+});
+
+function form(path: string, fields: Record<string, string>, cookie = "") {
+  return send(path, { method: "POST", headers: { Cookie: cookie, Origin: origin }, body: new URLSearchParams(fields) });
+}
+
+async function client(clientId?: string, redirectUri = redirect) {
+  const client_id = clientId ?? (await json(register({ redirect_uris: [redirectUri] }), 201)).client_id;
+  const code_verifier = generateToken();
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code_verifier));
+  const code_challenge = btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").slice(0, -1);
+  const auth = (overrides = {}) => send("/authorize?" + new URLSearchParams({
+    client_id, redirect_uri: redirectUri, response_type: "code", resource, scope: "mcp", state: "example",
+    code_challenge_method: "S256", code_challenge, ...overrides,
+  }));
+  async function begin() {
+    const first = await auth();
+    expect(first.status).toBe(200);
+    const cookie = first.headers.get("Set-Cookie")!.split(";")[0];
+    const handle = (await first.text()).match(/name="handle" value="([^"]+)"/)![1];
+    const submit = (decision: string, extra = {}, browser = cookie) =>
+      form("/authorize", { handle, decision, ...extra }, browser);
+    const check = (code: string, browser = cookie) => submit("check", { code }, browser);
+    return { check, submit };
+  }
+  async function approve(scope = {}) {
+    const page = await begin();
+    expect((await page.check(await pair(scope))).status).toBe(200);
+    const res = await page.submit("approve");
+    expect(res.status).toBe(302);
+    const params = new URL(res.headers.get("Location")!).searchParams;
+    expect(params.get("iss")).toBe(origin);
+    expect(params.get("state")).toBe("example");
+    return params.get("code")!;
+  }
+  const token = (fields: Record<string, string>) => form("/token", { client_id, ...fields });
+  const exchange = (code: string, extra = {}) => token({
+    grant_type: "authorization_code", redirect_uri: redirectUri, code_verifier, code, resource, ...extra,
+  });
+  const refresh = (refresh_token: string) => token({ grant_type: "refresh_token", refresh_token });
+  const login = async (scope = {}) => json(exchange(await approve(scope)));
+  return { auth, begin, approve, exchange, login, token, refresh };
+}
+
+function mcp(token: string, method = "ping", params = {}, headers = {}, path = "/oauth/mcp") {
+  return send(path, {
+    method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", ...headers },
+    body: JSON.stringify({ jsonrpc: "2.0", id: method.startsWith("notifications/") ? undefined : 1, method, params }),
+  });
+}
+
+it("preserves an unexchanged grant through listing and an alarm, then admits the exchange", async () => {
+  await enable();
+  const c = await client();
+  const code = await c.approve();
+  expect(await grants()).toMatchObject([{ state: "pending" }]);
+  expect(await runDurableObjectAlarm(stub())).toBe(true);
+  await json(c.exchange(code));
+  expect(await grants()).toMatchObject([{ state: "active" }]);
+  expect(await sql("SELECT count(*) AS n FROM oauth_grants WHERE provider_id IS NOT NULL")).toEqual([{ n: 1 }]);
+});
+
+describe("OAuth boundaries", () => {
+  it("starts closed, publishes canonical metadata only when enabled and owns CORS", async () => {
+    const paths = [metadata, prm, "/token", "/register", "/authorize", "/oauth/mcp"];
+    for (const path of paths) expect((await send(path)).status).toBe(404);
+    expect(await json(admin("oauth/status"))).toMatchObject({ enabled: false, generation: 0 });
+    expect((await send("/api/oauth/enable", { method: "POST" })).status).toBe(401);
+    await enable();
+    expect(await json(send(metadata))).toMatchObject({
+      issuer: origin, token_endpoint: origin + "/token", authorization_endpoint: origin + "/authorize",
+      registration_endpoint: origin + "/register", scopes_supported: ["mcp"],
+      token_endpoint_auth_methods_supported: expect.arrayContaining(["none"]),
+      client_id_metadata_document_supported: true, authorization_response_iss_parameter_supported: true,
+      code_challenge_methods_supported: ["S256"],
+    });
+    expect(await json(send(prm))).toMatchObject({ resource, authorization_servers: [origin], scopes_supported: ["mcp"] });
+    for (const path of paths) {
+      expect((await send(path + "/child")).status).toBe(404);
+      const headers = { Origin: "https://other.example" };
+      const refused = await send(path, { headers });
+      expect(refused.status).toBe(403);
+      expect(refused.headers.has("Access-Control-Allow-Origin")).toBe(false);
+      const preflight = await send(path, { method: "OPTIONS", headers: { Origin: origin } });
+      expect(preflight.status).toBe(204);
+      expect(preflight.headers.get("Access-Control-Expose-Headers")).toContain("WWW-Authenticate");
+    }
+    expect((await SELF.fetch("https://other.example" + metadata)).status).toBe(404);
+    for (const path of [metadata, "/token", "/register", "/oauth/mcp"]) {
+      const res = await send(path, { method: path === metadata ? "GET" : "POST", headers: { Origin: origin } });
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+      expect(res.headers.get("Access-Control-Expose-Headers")).toContain("WWW-Authenticate");
+    }
+    const probe = await send("/oauth/mcp");
+    expect(probe.status).toBe(405);
+    expect(probe.headers.get("Allow")).toBe("POST, OPTIONS");
+  });
+
+  it("separates bearers, enforces protocol versions, and leaves public and admin routes intact", async () => {
+    await enable();
+    const { access_token } = await (await client()).login();
+    for (const bearer of [env.AGENT_TOKEN, env.ADMIN_TOKEN, generateToken()]) {
+      const res = await mcp(bearer);
+      expect(res.status).toBe(401);
+      expect(res.headers.get("WWW-Authenticate")).toContain('resource_metadata="' + origin + prm + '"');
+    }
+    const legacy = await mcp(access_token, "initialize", {}, {}, "/mcp");
+    expect(legacy.status).toBe(401);
+    expect(legacy.headers.has("WWW-Authenticate")).toBe(false);
+    await json(mcp(env.AGENT_TOKEN, "initialize", {}, {}, "/mcp"));
+    expect((await send("/ws", { headers: { Upgrade: "websocket", Authorization: "Bearer " + access_token } })).status).toBe(401);
+    expect((await send("/api/locations", { headers: { Authorization: "Bearer " + access_token } })).status).toBe(401);
+    expect(await json(send("/health"))).toEqual({ status: "ok" });
+    expect((await mcp(access_token, "initialize", {}, { "MCP-Protocol-Version": "invalid" })).status).toBe(400);
+    for (const version of ["2025-03-26", "2025-06-18", "2025-11-25", "other"]) {
+      const out = await json(mcp(access_token, "initialize", { protocolVersion: version }));
+      expect(out.result.protocolVersion).toBe(version === "other" ? "2025-11-25" : version);
+    }
+    expect((await mcp(access_token, "notifications/initialized")).status).toBe(202);
+    expect((await grants())[0].last_used_at).toBeGreaterThan(0);
+  });
+
+  it("refuses tokens for other resources and challenges insufficient scope", async () => {
+    await enable();
+    const c = await client();
+    const code = await c.approve();
+    expect((await c.exchange(code, { resource: origin + "/other" })).status).toBe(400);
+    const { access_token } = await json(c.exchange(code));
+    // Model another issuer configuration sharing KV with this resource.
+    const key = (await env.OAUTH_KV.list({ prefix: "token:" })).keys[0].name;
+    const record = (await env.OAUTH_KV.get<any>(key, "json"))!;
+    await env.OAUTH_KV.put(key, JSON.stringify({ ...record, scope: [] }));
+    const challenge = await mcp(access_token);
+    expect(challenge.status).toBe(403);
+    expect(challenge.headers.get("WWW-Authenticate")).toContain("insufficient_scope");
+    await env.OAUTH_KV.put(key, JSON.stringify({ ...record, audience: [origin + "/other"] }));
+    expect((await mcp(access_token)).status).toBe(401);
+    expect((await grants())[0].last_used_at).toBeNull();
+  });
+});
+
+describe("pairing and consent", () => {
+  it("uses CIMD, verifies the client domain and exchanges a code", async () => {
+    await enable();
+    const c = await client("https://app.example/client.json");
+    const page = await c.begin();
+    const html = await (await page.check(await pair())).text();
+    expect(html).toContain("<strong>app.example</strong>");
+    expect(html).toContain("client.example");
+    const approved = await page.submit("approve");
+    await json(c.exchange(new URL(approved.headers.get("Location")!).searchParams.get("code")!));
+  });
+
+  it("escapes DCR data, binds both steps to one browser, warns for loopback and supports denial", async () => {
+    await enable();
+    const c = await client(undefined, "http://127.0.0.1:8765/cb");
+    const code = await pair();
+    const page = await c.begin();
+    expect((await page.check(code, "")).status).toBe(400);
+    const check = await page.check(code);
+    expect(check.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    const html = await check.text();
+    expect(html).not.toContain(code);
+    expect(html).not.toContain("<test>");
+    for (const value of ["self-asserted", "127.0.0.1", "local app", "Read only"]) expect(html).toContain(value);
+    expect((await page.submit("approve", {}, "")).status).toBe(400);
+    const denied = await page.submit("deny");
+    expect(new URL(denied.headers.get("Location")!).searchParams.get("error")).toBe("access_denied");
+    expect((await page.submit("approve")).status).toBe(400);
+    expect(await grants()).toEqual([]);
+  });
+
+  it("rejects wrong, agent, expired and reused codes, including competing confirmations", async () => {
+    await enable();
+    const c = await client();
+    const scoped = await json(admin("agent-tokens", "POST", { name: "token" }), 201);
+    const a = await c.begin();
+    const b = await c.begin();
+    const expired = await pair();
+    await sql("UPDATE oauth_pairings SET expires_at = 0");
+    for (const value of [generateToken(), env.AGENT_TOKEN, scoped.token, expired]) {
+      expect((await a.check(value)).status).toBe(400);
+    }
+    const code = await pair({ read_only: false, name: "test" });
+    expect(code).toMatch(/^[A-Z2-7]{4}(-[A-Z2-7]{4}){3,}$/);
+    expect((await a.check(code)).status).toBe(200);
+    expect(await (await b.check(code)).text()).toContain("Writes allowed");
+    const results = await Promise.all([a.submit("approve"), b.submit("approve")]);
+    expect(results.map(r => r.status).sort()).toEqual([302, 400]);
+    expect((await (await c.begin()).check(code)).status).toBe(400);
+    expect(await grants()).toMatchObject([{ name: "test", read_only: false }]);
+  });
+
+  it("requires exact redirects and S256 including confidential clients", async () => {
+    await enable();
+    for (const method of ["none", "client_secret_basic"]) {
+      const id = (await json(register({ token_endpoint_auth_method: method }), 201)).client_id;
+      const c = await client(id);
+      const mismatch = await c.auth({ redirect_uri: redirect + "/other" });
+      expect(mismatch.status).toBe(400);
+      expect(mismatch.headers.has("Location")).toBe(false);
+      for (const params of [{ code_challenge_method: "plain" }, { code_challenge: "", code_challenge_method: "" }]) {
+        const response = await c.auth(params);
+        expect([302, 400]).toContain(response.status);
+        if (response.status === 302) expect(response.headers.get("Location")).toContain("error=");
+      }
+    }
+  });
+
+  it.each(["authorize", "register", "check"])("limits %s per IP and across the deployment", async (kind) => {
+    await enable();
+    const c = await client();
+    const page = await c.begin();
+    const attempt = () => kind === "authorize" ? c.auth() : kind === "register" ? register() : page.check(generateToken());
+    await attempt();
+    for (const bucket of ["ip", "global"]) {
+      await sql("UPDATE oauth_limits SET hits=CASE WHEN bucket=? THEN 10000 ELSE 0 END WHERE action=?", bucket, kind);
+      expect((await attempt()).status).toBe(429);
+    }
+  });
+});
+
+describe("grant lifecycle", () => {
+  it("rotates, permits concurrent retries and revokes on late reuse even after rotation", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login();
+    const initial = session.refresh_token;
+    const first = await json(c.refresh(initial));
+    expect(first.refresh_token !== initial).toBe(true);
+    const concurrent = await Promise.all([c.refresh(initial), c.refresh(initial)]);
+    expect(concurrent.map(r => r.status)).toEqual([200, 200]);
+    expect(await sql("SELECT count(*) n FROM oauth_refresh")).toEqual([{ n: 1 }]);
+    const retries = await Promise.all(concurrent.map(r => r.json<any>()));
+    const current = await c.refresh(retries[1].refresh_token);
+    const next = current.ok ? await current.json<any>() : await json(c.refresh(retries[0].refresh_token));
+    const bogus = initial.slice(0, initial.lastIndexOf(":") + 1) + generateToken();
+    expect((await c.refresh(bogus)).status).toBe(400);
+    await sql("UPDATE oauth_refresh SET accepted_at = accepted_at - 61000");
+    expect((await c.refresh(bogus)).status).toBe(400);
+    expect((await grants())[0].state).toBe("active");
+    expect((await c.refresh(initial)).status).toBe(400);
+    expect((await grants())[0].state).toBe("revoked");
+    expect((await mcp(next.access_token)).status).toBe(401);
+    expect((await c.refresh(next.refresh_token)).status).toBe(400);
+  });
+
+  it("ends the grant on late reuse while the previous token is still valid at the provider", async () => {
+    await enable();
+    const c = await client();
+    const first = await c.login();
+    await json(c.refresh(first.refresh_token));
+    await sql("UPDATE oauth_refresh SET accepted_at = accepted_at - 61000");
+    expect((await c.refresh(first.refresh_token)).status).toBe(400);
+    expect((await grants())[0].state).toBe("revoked");
+  });
+
+  it("keeps revocation authoritative even when KV still serves the grant and its tokens", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login();
+    const code = await c.approve();
+    const rows = await grants();
+    const kv = env.OAUTH_KV;
+    const saved = await Promise.all((await kv.list()).keys.map(async ({ name }) => [name, (await kv.get(name))!] as const));
+    for (const row of rows) expect((await admin("oauth/grants/" + row.key, "DELETE")).status).toBe(204);
+    for (const [name, value] of saved) await kv.put(name, value);
+    expect((await mcp(session.access_token)).status).toBe(401);
+    expect((await c.refresh(session.refresh_token)).status).toBe(400);
+    expect((await c.exchange(code)).status).toBe(400);
+    expect((await grants()).map((g: any) => g.state)).toEqual(["revoked", "revoked"]);
+    expect((await kv.list({ prefix: "grant:" })).keys.length).toBe(0);
+  });
+
+  it("reconciles client revocation and replay, expires pending codes and prunes after 90 days", async () => {
+    await enable();
+    const c = await client();
+    const first = await c.login();
+    expect((await c.token({ token: first.refresh_token, token_type_hint: "refresh_token" })).status).toBe(200);
+    expect((await grants())[0].state).toBe("ended");
+    const code = await c.approve();
+    await json(c.exchange(code));
+    expect((await c.exchange(code)).status).toBe(400);
+    await c.approve();
+    await sql("UPDATE oauth_grants SET created_at=created_at-601000 WHERE state='pending'");
+    await runDurableObjectAlarm(stub());
+    expect((await grants()).map((g: any) => g.state).sort()).toEqual(["ended", "ended", "expired"]);
+    await sql("UPDATE oauth_grants SET terminal_at=terminal_at-7776000001");
+    await runDurableObjectAlarm(stub());
+    expect(await grants()).toEqual([]);
+  });
+
+  it("disable closes in-flight consent, exchange and existing grants across re-enable", async () => {
+    expect((await enable()).generation).toBe(1);
+    const c = await client();
+    const active = await c.login();
+    const pending = await c.approve();
+    const page = await c.begin();
+    const code = await pair();
+    await page.check(code);
+    for (let i = 0; i < 2; i++) await json(admin("oauth/disable", "POST"));
+    expect((await page.submit("approve")).status).toBe(404);
+    expect((await c.exchange(pending)).status).toBe(404);
+    for (const path of [metadata, prm, "/authorize", "/register", "/token", "/oauth/mcp"]) {
+      expect((await send(path)).status).toBe(404);
+    }
+    expect((await enable()).generation).toBe(2);
+    expect((await page.submit("approve")).status).toBe(400);
+    expect((await (await c.begin()).check(code)).status).toBe(400);
+    expect((await c.exchange(pending)).status).toBe(400);
+    expect((await c.refresh(active.refresh_token)).status).toBe(400);
+    expect((await mcp(active.access_token)).status).toBe(401);
+    expect((await grants()).map((g: any) => g.state)).toEqual(["revoked", "revoked"]);
+  });
+
+  it("paginates without exposing secrets and keeps grants independent of agent-token changes", async () => {
+    await enable();
+    const c = await client();
+    const active = await c.login({ name: "first" });
+    await c.approve({ name: "second" });
+    const before = await grants();
+    const page = await json(admin("oauth/grants?limit=1"));
+    const rest = await json(admin("oauth/grants?limit=1&cursor=" + page.cursor));
+    expect([...page.grants, ...rest.grants]).toEqual(before);
+    expect(Object.keys(page.grants[0]).sort()).toEqual(
+      ["key", "name", "client_id", "read_only", "locations", "created_at", "last_used_at", "state", "terminal_at"].sort(),
+    );
+    const old = await json(admin("agent-tokens", "POST", { name: "first" }), 201);
+    await json(admin("agent-tokens", "POST", { name: "first", read_only: false }), 201);
+    expect((await mcp(old.token, "initialize", {}, {}, "/mcp")).status).toBe(401);
+    expect((await admin("agent-tokens/first", "DELETE")).status).toBe(204);
+    await json(admin("agent-tokens", "POST", { name: "first" }), 201);
+    expect(await grants()).toEqual(before);
+    await json(mcp(active.access_token, "initialize"));
+  });
+});
+
+// Real relay socket. Answer unexpected dispatches too so a regression fails on
+// the recorded messages instead of hanging until a relay timeout.
+async function attach(name: string) {
+  const { token, location_id } = await json(admin("locations/token", "POST", { location_name: name }), 201);
+  const res = await send("/ws", { headers: { Upgrade: "websocket", Authorization: "Bearer " + token } });
+  const ws = res.webSocket!;
+  ws.accept();
+  const calls: string[] = [];
+  const ready = new Promise<void>((resolve, reject) => {
+    ws.addEventListener("message", event => {
+      const msg = JSON.parse(String(event.data));
+      if (msg.type === "registered") return resolve();
+      if (msg.type === "error") return reject(new Error("Registration failed"));
+      calls.push(msg.type);
+      ws.send(JSON.stringify({
+        type: "tool_result", call_id: msg.call_id,
+        result: { success: true, requires_confirmation: true, preview: {}, contents: [] },
+      }));
+    });
+  });
+  const server = "unifi-network-mcp";
+  ws.send(JSON.stringify({
+    type: "register", token, protocol_version: 1, location_name: name,
+    capabilities: ["console_targeting_v1", "resources_v1"],
+    servers: [{
+      server, consoles: [{ console: name, identity: "mac:02:00:00:00:00:0" + (name === "home" ? "1" : "2") }],
+      resources: [{ uri: "network://" + name, name, template: false }],
+    }],
+    tools: ["read", "write", "unifi_get_incident_evidence"].map(tool => ({
+      name: tool, description: tool, server_origin: server, annotations: { readOnlyHint: tool === "read" },
+      permission_action: tool === "read" ? "read" : "update", risk: tool === "read" ? null : "none",
+      input_schema: { type: "object", properties: { confirm: { type: "boolean" } } },
+    })),
+  }));
+  await ready;
+  return { calls, location_id, ws };
+}
+
+async function call(token: string, name: string, args: object) {
+  const out = await json(mcp(token, "tools/call", { name, arguments: args }));
+  return JSON.parse(out.result.content[0].text);
+}
+
+it.each(["single", "restricted", "multi"])("enforces %s grant scope before relay dispatch", async mode => {
+  await enable();
+  const c = await client();
+  const home = await attach("home");
+  const away = mode === "single" ? undefined : await attach("away");
+  const restricted = mode === "restricted";
+  const { access_token: bearer } = await c.login(restricted ? { locations: ["home"], read_only: false } : {});
+  const target = restricted ? "away" : "home";
+  const args = { console: target, confirm: false };
+  const write = { tool: "write", arguments: args };
+  expect((await call(bearer, "write", args)).success).toBe(false);
+  expect((await call(bearer, "write", { ...args, confirm: true })).success).toBe(false);
+  expect((await call(bearer, "unifi_execute", write)).success).toBe(false);
+  const batch = await call(bearer, "unifi_batch", { calls: [write] });
+  expect(batch.data.results[0].result.success).toBe(false);
+  if (restricted) {
+    expect((await call(bearer, "read", { __location: away!.location_id })).success).toBe(false);
+    expect(JSON.stringify(await call(bearer, "unifi_tool_index", {}))).not.toContain("away");
+  }
+  const resourceList = (await json(mcp(bearer, "resources/list"))).result.resources;
+  expect(resourceList.length).toBe(mode === "multi" ? 2 : 1);
+  if (restricted) expect(JSON.stringify(resourceList)).not.toContain("away");
+  const uri = "network://consoles/" + (restricted ? "away/away" : "unknown/home");
+  expect((await json(mcp(bearer, "resources/read", { uri }))).error).toBeDefined();
+  const timeline = await call(bearer, "unifi_location_timeline", {
+    console: target, start: "2026-01-01T00:00:00Z", end: "2026-01-01T00:01:00Z",
+  });
+  expect(JSON.stringify(timeline)).toMatch(/permission_denied|unknown_console|console_unknown|not found|not configured/i);
+  expect(home.calls).toEqual([]);
+  expect(away?.calls ?? []).toEqual([]);
+  await call(bearer, "read", { console: "home" });
+  expect(home.calls).toEqual(["tool_call"]);
+  if (mode === "multi") {
+    const one = await c.login({ read_only: false });
+    const two = await c.login({ read_only: false });
+    const preview = await call(one.access_token, "write", args);
+    expect(typeof preview.preview_token).toBe("string");
+    const confirm = { ...args, confirm: true, preview_token: preview.preview_token };
+    expect((await call(two.access_token, "write", confirm)).success).toBe(false);
+    expect(home.calls.length).toBe(2);
+    // A refusal spends the preview, even for a different principal.
+    confirm.preview_token = (await call(one.access_token, "write", args)).preview_token;
+    expect((await call(one.access_token, "write", confirm)).success).toBe(true);
+    expect(home.calls.length).toBe(4);
+  }
+  home.ws.close();
+  away?.ws.close();
+});
+
+it.each(["approval", "exchange"])("disable during %s suppresses the in-flight response", async phase => {
+  await enable();
+  const c = await client();
+  const page = await c.begin();
+  await page.check(await pair());
+  const submit = () => page.submit("approve");
+  const code = phase === "exchange" ? new URL((await submit()).headers.get("Location")!).searchParams.get("code")! : "";
+  let intercepted = false;
+  const original = Object.getPrototypeOf(env.OAUTH_KV).put;
+  // Pause the provider at the actual KV write, after the local transaction or
+  // exchange admission. The admin request runs through the public Worker.
+  const spy = vi.spyOn(Object.getPrototypeOf(env.OAUTH_KV), "put").mockImplementation(
+    async function(this: KVNamespace, ...args: unknown[]) {
+      if (!intercepted && String(args[0]).startsWith("grant:")) {
+        intercepted = true;
+        const rows = await sql("SELECT state FROM oauth_grants");
+        expect(rows).toEqual([{ state: phase === "approval" ? "pending" : "active" }]);
+        await json(admin("oauth/disable", "POST"));
+      }
+      return original.apply(this, args);
+    },
+  );
+  let res: Response;
+  try {
+    res = await (phase === "approval" ? submit() : c.exchange(code));
+  } finally {
+    spy.mockRestore();
+  }
+  expect(intercepted).toBe(true);
+  expect(res.status).toBe(404);
+  expect(res.headers.has("Location")).toBe(false);
+  await enable();
+  expect(await grants()).toMatchObject([{ state: "revoked" }]);
+  expect((await env.OAUTH_KV.list({ prefix: "grant:" })).keys.length).toBe(0);
+});
+
+it("cleans an orphan identified by a verified resource request", async () => {
+  await enable();
+  const session = await (await client()).login();
+  await sql("DELETE FROM oauth_grants");
+  expect((await mcp(session.access_token)).status).toBe(401);
+  await runDurableObjectAlarm(stub());
+  expect((await env.OAUTH_KV.list({ prefix: "grant:" })).keys.length).toBe(0);
+});
+
+it("does not expose a grant or consume a pairing on a failed validation", async () => {
+  await enable();
+  const c = await client();
+  const code = await pair();
+  const first = await c.begin();
+  expect((await first.check(code)).status).toBe(200);
+  expect(await grants()).toEqual([]);
+  await sql("UPDATE oauth_pairings SET expires_at=0");
+  expect((await first.submit("approve")).status).toBe(400);
+  expect(await grants()).toEqual([]);
+});
+
+it("keeps a disabled deployment indistinguishable from an unknown route including preflight", async () => {
+  for (const method of ["OPTIONS", "POST"]) {
+    const init = { method, headers: { Origin: origin } };
+    const other = await send("/unknown", init);
+    const off = await send("/oauth/mcp", init);
+    expect(off.status).toBe(other.status);
+    expect(await off.text()).toBe(await other.text());
+    expect([...off.headers]).toEqual([...other.headers]);
+  }
+  await enable();
+  const challenge = await send("/oauth/mcp", { method: "POST" });
+  expect(challenge.status).toBe(401);
+  expect(challenge.headers.get("WWW-Authenticate")).toContain('resource_metadata="' + origin + prm + '"');
+});
+
+it("refuses ambiguous pairing options and reports counts without exposing credentials", async () => {
+  await enable();
+  for (const options of [{ location: "home" }, { locations: [] }, { locations: ["absent"] }, { read_only: 0 }]) {
+    expect((await admin("oauth/pairings", "POST", options)).status).toBe(400);
+  }
+  const code = await pair();
+  const status = await json(admin("oauth/status"));
+  expect(status).toMatchObject({ generation: 1, enabled: true, counts: { pairings: 1, pending: 0, active: 0 } });
+  expect(JSON.stringify(status).includes(code)).toBe(false);
+  const rows = await sql("SELECT * FROM oauth_pairings");
+  expect(JSON.stringify(rows).includes(code)).toBe(false);
+  expect(rows[0].hash).toMatch(/^[0-9a-f]{64}$/);
+  expect(Number(rows[0].expires_at) - Date.now()).toBeGreaterThan(590000);
+});
+
+it("cleans a known grant even if KV enumeration is temporarily stale", async () => {
+  await enable();
+  await (await client()).login();
+  const [{ key }] = await grants();
+  const proto = Object.getPrototypeOf(env.OAUTH_KV);
+  const original = proto.list;
+  const spy = vi.spyOn(proto, "list").mockImplementation(async function(this: KVNamespace, ...args: unknown[]) {
+    if ((args[0] as KVNamespaceListOptions).prefix?.startsWith("grant:")) return { keys: [], list_complete: true };
+    return original.apply(this, args);
+  });
+  try {
+    expect((await admin("oauth/grants/" + key, "DELETE")).status).toBe(204);
+  } finally {
+    spy.mockRestore();
+  }
+  expect((await env.OAUTH_KV.list({ prefix: "grant:" })).keys.length).toBe(0);
+});
+
+it("expires and prunes locally even if the provider binding has been removed", async () => {
+  await enable();
+  await (await client()).approve();
+  await sql("UPDATE oauth_grants SET created_at=created_at-601000");
+  await runInDurableObject(stub(), async (_, state) => {
+    const unbound = new OAuthState(state.storage, { ...env, OAUTH_KV: undefined });
+    await unbound.alarm();
+    expect(state.storage.sql.exec("SELECT state FROM oauth_grants").one().state).toBe("expired");
+    state.storage.sql.exec("UPDATE oauth_grants SET terminal_at=terminal_at-7776000001");
+    await unbound.alarm();
+    expect(state.storage.sql.exec("SELECT key FROM oauth_cleanup").toArray()).toEqual([]);
+  });
+});
+
+it("does not count a provider failure after refresh admission", async () => {
+  await enable();
+  const c = await client();
+  const first = await c.login();
+  const proto = Object.getPrototypeOf(env.OAUTH_KV);
+  const original = proto.put;
+  const spy = vi.spyOn(proto, "put").mockImplementation(async function(this: KVNamespace, ...args: unknown[]) {
+    if (String(args[0]).startsWith("token:")) throw new Error("Simulated KV failure");
+    return original.apply(this, args);
+  });
+  try {
+    expect((await c.refresh(first.refresh_token)).status).toBe(503);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(await sql("SELECT count(*) n FROM oauth_refresh")).toEqual([{ n: 0 }]);
+  await json(c.refresh(first.refresh_token));
+  expect(await sql("SELECT count(*) n FROM oauth_refresh")).toEqual([{ n: 1 }]);
+});
+
+it("shows the registered location on review, ignores submitted scope, and trusts only verified grant props", async () => {
+  await enable();
+  const c = await client();
+  const home = await attach("home");
+  const page = await c.begin();
+  const code = await pair({ locations: ["home"] });
+  const html = await (await page.check(code)).text();
+  expect(html.includes("home")).toBe(true);
+  const approval = await page.submit("approve", { read_only: "false", locations: "*" });
+  const limited = await json(c.exchange(new URL(approval.headers.get("Location")!).searchParams.get("code")!));
+  await c.login({ name: "writer", read_only: false });
+  const writer = (await grants()).find((g: any) => g.name === "writer");
+  const request = { name: "write", arguments: { confirm: true } };
+  const out = await json(mcp(limited.access_token, "tools/call", request, { "X-OAuth-Grant": writer.key }));
+  expect(JSON.parse(out.result.content[0].text).success).toBe(false);
+  expect(home.calls).toEqual([]);
+  home.ws.close();
+});
+
+it("preserves pending and active records across a static bearer rotation", async () => {
+  await enable();
+  const c = await client();
+  const active = await c.login();
+  await c.approve();
+  const before = await grants();
+  const replacement = generateToken();
+  const rotate = (token: string) => runInDurableObject(stub(), instance => {
+    const relay = instance as unknown as { env: Env };
+    relay.env = { ...relay.env, AGENT_TOKEN: token };
+  });
+  try {
+    await rotate(replacement);
+    expect((await mcp(env.AGENT_TOKEN, "initialize", {}, {}, "/mcp")).status).toBe(401);
+    await json(mcp(replacement, "initialize", {}, {}, "/mcp"));
+    expect(await grants()).toEqual(before);
+    await json(mcp(active.access_token, "initialize"));
+  } finally {
+    await rotate(env.AGENT_TOKEN);
+  }
+});

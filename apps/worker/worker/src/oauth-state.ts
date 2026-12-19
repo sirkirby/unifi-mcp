@@ -1,0 +1,305 @@
+import { oauthOrigin, pairingCode, pairingHash, timingSafeEqual } from "./auth";
+import type { AgentScope, Env, OAuthAction, OAuthReview } from "./types";
+import {
+  MAX_AGENT_TOKEN_NAME_LENGTH, OAUTH_RATE_LIMITS, OAUTH_RETENTION_MS, OAUTH_RETRY_MS, OAUTH_TRANSACTION_MS,
+} from "./types";
+
+const error = (message: string, status = 400) => Response.json({ error: message }, { status });
+const refused = () => error("Invalid or expired authorization. Start again.");
+const missing = () => new Response("Not Found", { status: 404 });
+
+/** Owned by RelayObject. State transitions are synchronous, including the
+ * final checks after an await. KV cleanup never decides local admission. */
+export class OAuthState {
+  private readonly sql: SqlStorage;
+
+  constructor(private readonly storage: DurableObjectStorage, private readonly env: Env) {
+    this.sql = storage.sql;
+  }
+
+  initialize() {
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_config (
+      id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL, generation INTEGER NOT NULL)`);
+    this.sql.exec("INSERT OR IGNORE INTO oauth_config VALUES (1,0,0)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_pairings (
+      hash TEXT PRIMARY KEY, name TEXT, read_only INTEGER NOT NULL, locations TEXT,
+      expires_at INTEGER NOT NULL, state TEXT NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_consent (
+      handle TEXT PRIMARY KEY, browser TEXT NOT NULL, details TEXT NOT NULL, expires_at INTEGER NOT NULL,
+      pairing TEXT)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_grants (
+      key TEXT PRIMARY KEY, provider_id TEXT, client_id TEXT NOT NULL, name TEXT,
+      read_only INTEGER NOT NULL, locations TEXT, created_at INTEGER NOT NULL,
+      last_used_at INTEGER, state TEXT NOT NULL, terminal_at INTEGER)`);
+    // listUserGrants requires a user id. Keep the keys to reconcile even
+    // if their records disappear, without ever enumerating provider KV.
+    this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_cleanup (key TEXT PRIMARY KEY)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_refresh (
+      hash TEXT PRIMARY KEY, key TEXT NOT NULL REFERENCES oauth_grants(key) ON DELETE CASCADE,
+      accepted_at INTEGER NOT NULL)`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS oauth_refresh_key ON oauth_refresh(key)");
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_limits (
+      action TEXT, bucket TEXT, address TEXT, hits INTEGER, expires_at INTEGER,
+      PRIMARY KEY(action,bucket,address))`);
+  }
+
+  private config() {
+    const row = this.sql.exec("SELECT enabled,generation FROM oauth_config").one();
+    return { enabled: !!row.enabled, generation: Number(row.generation) };
+  }
+
+  private status() {
+    const counts = this.sql.exec(`SELECT state, COUNT(*) n FROM oauth_grants GROUP BY state`).toArray();
+    const pairings = this.sql.exec(`SELECT COUNT(*) n FROM oauth_pairings WHERE state='open' AND expires_at>?`, Date.now()).one().n;
+    return Response.json({
+      ...this.config(), configured: !!oauthOrigin(this.env),
+      counts: {
+        pairings, pending: 0, active: 0, revoked: 0, ended: 0, expired: 0,
+        ...Object.fromEntries(counts.map(r => [r.state, r.n])),
+      },
+    });
+  }
+
+  private finish(key: string, state: "revoked" | "ended" | "expired") {
+    this.sql.exec(`UPDATE oauth_grants SET state=?, terminal_at=? WHERE key=? AND terminal_at IS NULL`, state, Date.now(), key);
+    this.sql.exec("DELETE FROM oauth_refresh WHERE key=?", key);
+  }
+
+  async admin(request: Request, resolve: (input: unknown) => { ids: string[] } | { error: string }) {
+    const url = new URL(request.url);
+    const route = request.method + " " + url.pathname;
+    if (route === "GET /api/oauth/status") return this.status();
+    if (route === "POST /api/oauth/enable") {
+      if (!oauthOrigin(this.env)) return error("Configure OAUTH_KV and a canonical HTTPS OAUTH_PUBLIC_ORIGIN first.");
+      await this.schedule();
+      this.sql.exec("UPDATE oauth_config SET enabled=1, generation=generation+1 WHERE enabled=0");
+      return this.status();
+    }
+    if (route === "POST /api/oauth/disable") {
+      this.storage.transactionSync(() => {
+        this.sql.exec("UPDATE oauth_config SET enabled=0");
+        this.sql.exec("UPDATE oauth_pairings SET state='void' WHERE state='open'");
+        this.sql.exec("DELETE FROM oauth_consent");
+        this.sql.exec("UPDATE oauth_grants SET state='revoked', terminal_at=? WHERE terminal_at IS NULL", Date.now());
+        this.sql.exec("DELETE FROM oauth_refresh");
+      });
+      await this.reconcile();
+      return this.status();
+    }
+    if (route === "POST /api/oauth/pairings") {
+      const generation = this.config().generation;
+      const body = await request.json<Record<string, unknown>>().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body)) return error("Invalid JSON body");
+      if (Object.keys(body).some(field => !["name", "read_only", "locations"].includes(field))) {
+        return error("Pairings accept only name, read_only and locations");
+      }
+      const { name = null, read_only = true, locations = null } = body;
+      if (name !== null && (typeof name !== "string" || !name.trim() || name.length > MAX_AGENT_TOKEN_NAME_LENGTH)) {
+        return error("Invalid pairing name");
+      }
+      if (typeof read_only !== "boolean") return error("read_only must be a boolean");
+      const targets = locations === null ? { ids: null } : resolve(locations);
+      if ("error" in targets) return error(targets.error);
+      const code = pairingCode();
+      const hash = await pairingHash(code);
+      const current = this.config();
+      if (!oauthOrigin(this.env) || !current.enabled || current.generation !== generation) return error("Enable OAuth first", 409);
+      const expires_at = Date.now() + OAUTH_TRANSACTION_MS;
+      this.sql.exec("INSERT INTO oauth_pairings VALUES (?,?,?,?,?,'open')",
+        hash, name, Number(read_only), targets.ids && JSON.stringify(targets.ids), expires_at);
+      return Response.json({ code, expires_at, name, read_only, locations: targets.ids },
+        { status: 201, headers: { "Cache-Control": "no-store" } });
+    }
+    if (route === "GET /api/oauth/grants") {
+      const limit = Number(url.searchParams.get("limit") ?? 50);
+      const cursor = url.searchParams.get("cursor") ?? "";
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) return error("limit must be 1 to 100");
+      await this.reconcile();
+      const rows = this.sql.exec(`SELECT key,client_id,name,read_only,locations,created_at,last_used_at,state,terminal_at
+        FROM oauth_grants WHERE key>? ORDER BY key LIMIT ?`, cursor, limit + 1).toArray();
+      const grants = rows.slice(0, limit).map(row => ({
+        ...row, read_only: !!row.read_only, locations: locationsOf(row.locations),
+      }));
+      return Response.json({ grants, cursor: rows.length > limit ? rows[limit - 1].key : null });
+    }
+    const key = url.pathname.match(/^\/api\/oauth\/grants\/([a-f0-9-]+)$/)?.[1];
+    if (request.method === "DELETE" && key) {
+      if (!this.record(key)) return missing();
+      this.finish(key, "revoked");
+      await this.reconcile(key);
+      return new Response(null, { status: 204 });
+    }
+    return missing();
+  }
+
+  private record(key: string) {
+    return this.sql.exec("SELECT * FROM oauth_grants WHERE key=?", key).toArray()[0];
+  }
+
+  scope(key: string): AgentScope | null {
+    if (!oauthOrigin(this.env) || !this.config().enabled) return null;
+    const row = this.record(key);
+    if (!row) this.sql.exec("INSERT OR IGNORE INTO oauth_cleanup VALUES (?)", key);
+    if (row?.state !== "active") return null;
+    this.sql.exec("UPDATE oauth_grants SET last_used_at=? WHERE key=?", Date.now(), key);
+    return { principal: "oauth:" + key, readOnly: !!row.read_only, locations: locationsOf(row.locations) };
+  }
+
+  /** Private Worker-to-object commands. No network waits while authorizing. */
+  command(input: OAuthAction): Response {
+    const config = this.config();
+    if (!oauthOrigin(this.env) || !config.enabled) return missing();
+    const now = Date.now();
+    switch (input.op) {
+      case "enabled":
+        return Response.json(config);
+      case "rate": {
+        const limits = OAUTH_RATE_LIMITS[input.action];
+        for (const bucket of ["global", "ip"] as const) {
+          const row = this.sql.exec(`INSERT INTO oauth_limits VALUES (?,?,?,1,?)
+            ON CONFLICT(action,bucket,address) DO UPDATE SET
+              hits=CASE WHEN expires_at<=? THEN 1 ELSE hits+1 END,
+              expires_at=CASE WHEN expires_at<=? THEN excluded.expires_at ELSE expires_at END RETURNING hits`,
+            input.action, bucket, bucket === "global" ? "" : input.ip, now + 60000, now, now).one();
+          if (Number(row.hits) > limits[bucket]) return error("Too many requests", 429);
+        }
+        break;
+      }
+      case "begin":
+        if (config.generation !== input.generation) return refused();
+        this.sql.exec("INSERT INTO oauth_consent VALUES (?,?,?,?,NULL)",
+          input.handle, input.browser, JSON.stringify(input.details), now + OAUTH_TRANSACTION_MS);
+        break;
+      case "check": {
+        const tx = this.sql.exec("SELECT * FROM oauth_consent WHERE handle=? AND expires_at>? AND pairing IS NULL",
+          input.handle, now).toArray()[0];
+        if (!tx || !input.browsers.some(b => timingSafeEqual(b, String(tx.browser)))) return refused();
+        const row = this.sql.exec("SELECT * FROM oauth_pairings WHERE hash=? AND state='open' AND expires_at>?",
+          input.hash, now).toArray()[0];
+        if (!row || !timingSafeEqual(input.hash, String(row.hash))) return refused();
+        this.sql.exec("UPDATE oauth_consent SET pairing=? WHERE handle=?", input.hash, input.handle);
+        const locations = locationsOf(row.locations)?.map(id => {
+          const location = this.sql.exec("SELECT location_name FROM locations WHERE location_id=?", id).toArray()[0];
+          return location ? location.location_name + " (" + id + ")" : id;
+        }) ?? null;
+        return Response.json({
+          details: JSON.parse(String(tx.details)), readOnly: !!row.read_only, locations,
+        } satisfies OAuthReview);
+      }
+      case "deny":
+        this.sql.exec("DELETE FROM oauth_consent WHERE handle=?", input.handle);
+        break;
+      case "approve":
+        return this.storage.transactionSync(() => {
+          const tx = this.sql.exec("DELETE FROM oauth_consent WHERE handle=? AND expires_at>? RETURNING *",
+            input.handle, now).toArray()[0];
+          if (!tx?.pairing || JSON.parse(String(tx.details)).clientId !== input.clientId) return refused();
+          const row = this.sql.exec(`UPDATE oauth_pairings SET state='used'
+            WHERE hash=? AND state='open' AND expires_at>? RETURNING *`, tx.pairing, now).toArray()[0];
+          if (!row) return refused();
+          const key = crypto.randomUUID();
+          this.sql.exec(`INSERT INTO oauth_grants (key,client_id,name,read_only,locations,created_at,state)
+            VALUES (?,?,?,?,?,?,'pending')`, key, input.clientId, row.name, row.read_only, row.locations, now);
+          this.sql.exec("INSERT INTO oauth_cleanup VALUES (?)", key);
+          return Response.json({ key });
+        });
+      case "exchange": {
+        const row = this.record(input.key);
+        if (!row || row.terminal_at !== null || row.client_id !== input.clientId) return refused();
+        if (row.state === "pending" && Number(row.created_at) + OAUTH_TRANSACTION_MS <= now) {
+          this.finish(input.key, "expired");
+          return refused();
+        }
+        if (input.refresh) {
+          if (row.state !== "active" || row.provider_id !== input.providerId) return refused();
+        } else {
+          if (row.state !== "pending") return error("Exchange already admitted", 409);
+          this.sql.exec("UPDATE oauth_grants SET state='active', provider_id=? WHERE key=?", input.providerId, input.key);
+        }
+        break;
+      }
+      case "issued":
+        if (this.record(input.key)?.state !== input.expected) return error("invalid_grant");
+        break;
+      case "retry": {
+        const row = this.sql.exec("SELECT * FROM oauth_refresh WHERE hash=?", input.hash).toArray()[0];
+        if (row && now - Number(row.accepted_at) > OAUTH_RETRY_MS) {
+          this.finish(String(row.key), "revoked");
+          return error("invalid_grant");
+        }
+        break;
+      }
+      case "accepted":
+        if (this.record(input.key)?.state !== "active") return error("invalid_grant");
+        this.sql.exec("INSERT OR IGNORE INTO oauth_refresh VALUES (?,?,?)", input.hash, input.key, now);
+        break;
+    }
+    return new Response(null, { status: 204 });
+  }
+
+  private async schedule() {
+    if (await this.storage.getAlarm() === null) await this.storage.setAlarm(Date.now() + OAUTH_TRANSACTION_MS);
+  }
+
+  async alarm() {
+    const now = Date.now();
+    for (const table of ["oauth_pairings", "oauth_limits", "oauth_consent"]) {
+      this.sql.exec(`DELETE FROM ${table} WHERE expires_at<=?`, now);
+    }
+    await this.reconcile();
+    // Retention exceeds the provider's absolute grant lifetime. Do not keep
+    // identifiers forever after a deployment has removed its KV binding.
+    const cutoff = now - OAUTH_RETENTION_MS;
+    this.sql.exec("DELETE FROM oauth_cleanup WHERE key IN (SELECT key FROM oauth_grants WHERE terminal_at<=?)", cutoff);
+    this.sql.exec("DELETE FROM oauth_grants WHERE terminal_at<=?", cutoff);
+    const work = this.sql.exec("SELECT 1 FROM oauth_grants UNION ALL SELECT 1 FROM oauth_cleanup LIMIT 1");
+    if (this.config().enabled || work.toArray().length) await this.schedule();
+  }
+
+  async reconcile(only?: string) {
+    const now = Date.now();
+    this.sql.exec(`UPDATE oauth_grants SET state='expired', terminal_at=?
+      WHERE state='pending' AND created_at<=?`, now, now - OAUTH_TRANSACTION_MS);
+    if (!oauthOrigin(this.env)) return;
+    const { providerHelpers } = await import("./oauth");
+    const api = providerHelpers(this.env);
+    const keys = only ? [only] : this.sql.exec("SELECT key FROM oauth_cleanup").toArray().map(r => String(r.key));
+    for (const key of keys) {
+      const before = this.record(key);
+      try {
+        let cursor: string | undefined;
+        let found = false;
+        let empty = true;
+        do {
+          const page = await api.listUserGrants(key, { cursor });
+          cursor = page.cursor;
+          for (const grant of page.items) {
+            empty = false;
+            // completeAuthorization stores the code in this very grant. A
+            // listing or alarm during the redirect must leave it exchangeable.
+            const current = this.record(key);
+            if (!current || current.terminal_at !== null) await api.revokeGrant(grant.id, key);
+            else if (current.provider_id === grant.id) found = true;
+          }
+        } while (cursor);
+        // A missing list entry is not a reason to skip the known grant id.
+        if (empty && before?.terminal_at && before.provider_id) {
+          await api.revokeGrant(String(before.provider_id), key);
+        }
+        if (before?.state === "active" && !found && this.record(key)?.state === "active") this.finish(key, "ended");
+        // A delayed list may miss an in-flight write. Keep checking terminal
+        // grants until a later sweep sees no backing grant after the grace period.
+        if (empty && (!before || (before.terminal_at !== null &&
+            Number(before.terminal_at) + OAUTH_TRANSACTION_MS <= Date.now()))) {
+          this.sql.exec("DELETE FROM oauth_cleanup WHERE key=?", key);
+        }
+      } catch {
+        // An unavailable provider is not evidence of revocation. Retry on the next alarm.
+      }
+    }
+  }
+}
+
+function locationsOf(value: SqlStorageValue): string[] | null {
+  return typeof value === "string" ? JSON.parse(value) : null;
+}

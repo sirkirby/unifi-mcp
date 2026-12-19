@@ -55,6 +55,8 @@ export const RELAY_SERVER_ICONS: IconInfo[] = [
 // ---------------------------------------------------------------------------
 
 export interface Env {
+  OAUTH_KV?: KVNamespace;
+  OAUTH_PUBLIC_ORIGIN?: string;
   RELAY: DurableObjectNamespace;
   AGENT_TOKEN: string;
   ADMIN_TOKEN: string;
@@ -311,3 +313,34 @@ export interface EvidenceTarget {
 }
 
 export type EvidenceDocument = Record<string, any>;
+
+// OAuth state lives in the singleton. Only the provider owns OAUTH_KV.
+export const OAUTH_RESOURCE = "/oauth/mcp";
+export const OAUTH_METADATA = "/.well-known/oauth-protected-resource" + OAUTH_RESOURCE;
+export const OAUTH_TRANSACTION_MS = 10 * 60_000;
+export const OAUTH_RETRY_MS = 60_000;
+export const OAUTH_RETENTION_MS = 90 * 86400_000;
+export const OAUTH_RATE_LIMITS = {
+  authorize: { ip: 60, global: 600 },
+  check: { ip: 10, global: 100 },
+  register: { ip: 10, global: 100 },
+};
+export type OAuthAction =
+  | { op: "enabled" }
+  | { op: "rate"; action: keyof typeof OAUTH_RATE_LIMITS; ip: string }
+  | { op: "begin"; handle: string; browser: string; details: OAuthDetails; generation: number }
+  | { op: "check"; handle: string; browsers: string[]; hash: string }
+  | { op: "deny"; handle: string }
+  | { op: "approve"; handle: string; clientId: string }
+  | { op: "exchange"; key: string; providerId: string; clientId: string; refresh: boolean }
+  | { op: "issued"; key: string; expected: "pending" | "active" }
+  | { op: "retry"; hash: string }
+  | { op: "accepted"; hash: string; key: string };
+
+export type OAuthDetails = Pick<import("@cloudflare/workers-oauth-provider").ConsentDescription,
+  "clientName" | "clientId" | "clientDomain" | "redirectHost" | "redirectIsLoopback">;
+export interface OAuthReview {
+  details: OAuthDetails;
+  readOnly: boolean;
+  locations: string[] | null;
+}
