@@ -3437,3 +3437,44 @@ def test_an_untargeted_api_actions_run_selects_everything():
 
     assert sample == live_smoke.API_ACTIONS_SAMPLE
     assert derived == live_smoke.API_ACTION_DERIVED_READS
+
+
+def test_compare_firewall_snapshots_runs_after_save_with_its_snapshot_id():
+    import live_smoke
+
+    manifest = {
+        "tools": [
+            {"name": name, "annotations": {"readOnlyHint": True}, "schema": {"input": schema}}
+            for name, schema in (
+                ("unifi_compare_firewall_snapshots", {"type": "object", "required": ["before_snapshot_id"]}),
+                ("unifi_save_firewall_snapshot", {"type": "object"}),
+            )
+        ]
+    }
+    runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase="readonly", tool=[], delay=0))
+    runner.manifest = manifest
+    calls = []
+
+    async def call(name, args, phase):
+        calls.append((name, args))
+        if name == "unifi_save_firewall_snapshot":
+            runner.cache.remember(name, {"success": True, "snapshot_id": "fws_abc"})
+
+    runner.call = call
+    asyncio.run(runner.run_readonly())
+
+    assert calls == [
+        ("unifi_save_firewall_snapshot", {}),
+        ("unifi_compare_firewall_snapshots", {"before_snapshot_id": "fws_abc"}),
+    ]
+
+
+def test_compare_firewall_snapshots_is_skipped_when_save_failed():
+    import live_smoke
+
+    runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase="readonly", tool=[], delay=0))
+    runner.cache.remember("unifi_save_firewall_snapshot", {"success": False, "error": "unreachable"})
+
+    args, reason = runner.args_for_tool("unifi_compare_firewall_snapshots", ["before_snapshot_id"])
+
+    assert (args, reason) == (None, "could not discover required argument before_snapshot_id")

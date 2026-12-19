@@ -524,6 +524,13 @@ def find_int_by_key(value: Any, keys: tuple[str, ...]) -> int | None:
     return None
 
 
+# Read tools whose required argument only another read tool returns:
+# {tool: {param: (source tool, key in its successful result)}}.
+READ_ARGUMENT_SOURCES: dict[str, dict[str, tuple[str, str]]] = {
+    "unifi_compare_firewall_snapshots": {"before_snapshot_id": ("unifi_save_firewall_snapshot", "snapshot_id")},
+}
+
+
 class ResourceCache:
     def __init__(self) -> None:
         self.by_collection: dict[str, list[dict[str, Any]]] = {}
@@ -963,7 +970,9 @@ class LiveSmokeRunner:
         return seed_names
 
     async def run_readonly(self) -> None:
-        for tool in self.selected_tools():
+        # A read whose argument only another read returns runs after that read.
+        tools = sorted(self.selected_tools(), key=lambda tool: tool["name"] in READ_ARGUMENT_SOURCES)
+        for tool in tools:
             name = tool["name"]
             if not is_read_only(tool):
                 continue
@@ -1118,6 +1127,10 @@ class LiveSmokeRunner:
         return args, ""
 
     def value_for_param(self, name: str, param: str) -> Any:
+        if name in READ_ARGUMENT_SOURCES and param in READ_ARGUMENT_SOURCES[name]:
+            source, key = READ_ARGUMENT_SOURCES[name][param]
+            result = self.cache.by_tool.get(source)
+            return result.get(key) if isinstance(result, dict) and result.get("success") is True else None
         if param in {"mac_address", "client_mac"}:
             if name == "unifi_get_device_radio":
                 return self.cache.device_mac("ap")
