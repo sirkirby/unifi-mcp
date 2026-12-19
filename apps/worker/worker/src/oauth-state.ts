@@ -262,6 +262,9 @@ export class OAuthState {
           if (input.parent) {
             this.sql.exec("INSERT OR IGNORE INTO oauth_refresh VALUES (?,?,?)", input.parent, input.key, now);
           }
+          // A successful issue proves the provider grant exists, whatever an
+          // earlier listing missed.
+          this.sql.exec("UPDATE oauth_grants SET missing_since=NULL WHERE key=?", input.key);
           this.sql.exec("INSERT INTO oauth_issued (hash,key,parent_hash) VALUES (?,?,?)",
             input.issued, input.key, input.parent);
         });

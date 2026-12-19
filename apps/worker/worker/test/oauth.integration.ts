@@ -816,6 +816,18 @@ describe("eventually consistent provider listings", () => {
     expect((await grants())[0].state).toBe("active");
   });
 
+  it("clears the missing marker when a refresh succeeds", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login();
+    const hidden = hideProviderGrants();
+    expect((await grants())[0].state).toBe("active");
+    expect((await sql("SELECT missing_since FROM oauth_grants"))[0].missing_since).toBeGreaterThan(0);
+    hidden.mockRestore();
+    expect((await c.refresh(session.refresh_token)).status).toBe(200);
+    expect((await sql("SELECT missing_since FROM oauth_grants"))[0].missing_since).toBeNull();
+  });
+
   it("ends a grant only after consecutive misses spanning the grace period", async () => {
     await enable();
     const session = await (await client()).login();
