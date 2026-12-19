@@ -68,13 +68,14 @@ export function providerHelpers(env: Env) {
 }
 
 export async function dispatchOAuth(request: Request, env: Env, ctx: ExecutionContext) {
+  const consent = new URL(request.url).pathname === "/authorize";
   let response: Response;
   try {
     const enabled = await state(env, { op: "enabled" });
     if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders(request, env, enabled.ok) });
+      return new Response(null, { status: 204, headers: consent ? {} : corsHeaders(request, env, enabled.ok) });
     }
-    if (enabled.status === 404) return new Response("Not Found", { status: 404, headers: corsHeaders(request, env) });
+    if (enabled.status === 404) return new Response("Not Found", { status: 404, headers: consent ? {} : corsHeaders(request, env) });
     if (!enabled.ok) throw new Error("OAuth state unavailable");
     const { generation } = await enabled.json<{ generation: number }>();
     response = await dispatch(request, env, ctx, generation);
@@ -86,17 +87,35 @@ export async function dispatchOAuth(request: Request, env: Env, ctx: ExecutionCo
   for (const name of [...headers.keys()]) {
     if (name.toLowerCase().startsWith("access-control-")) headers.delete(name);
   }
-  for (const [name, value] of Object.entries(corsHeaders(request, env, true))) headers.set(name, value);
+  if (!consent) {
+    for (const [name, value] of Object.entries(corsHeaders(request, env, true))) headers.set(name, value);
+  }
   headers.set("Cache-Control", "no-store");
-  headers.set("Referrer-Policy", "no-referrer");
+  // no-referrer also serializes a form POST's Origin as "null". Send
+  // only the origin on the two form pages, never the authorization URL.
+  headers.set("Referrer-Policy", consent && response.status === 200 ? "strict-origin" : "no-referrer");
+  if (consent && response.status >= 400) {
+    const message = response.status === 429 ? "Too many attempts. Try again later."
+      : response.status >= 500 ? "Authorization is temporarily unavailable. Try again later."
+      : "Invalid or expired authorization. Start again.";
+    return consentHtml("<p>" + message + "</p>", headers, response.status);
+  }
   return new Response(response.body, { status: response.status, headers });
 }
 
 async function dispatch(request: Request, env: Env, ctx: ExecutionContext, generation: number) {
   const path = new URL(request.url).pathname;
-  const methods = path.startsWith("/.well-known/") ? ["GET", "HEAD"] : path === "/authorize" ? ["GET", "POST"] : ["POST"];
-  const refused = checkTransport(request, env, methods);
-  if (refused) return refused;
+  if (path === "/authorize") {
+    // A browser navigates here from a third party, then posts back to this origin.
+    if (request.method === "POST") {
+      if (request.headers.get("Origin") !== env.OAUTH_PUBLIC_ORIGIN) return new Response(null, { status: 403 });
+    } else if (request.method !== "GET") {
+      return new Response(null, { status: 405, headers: { Allow: "GET, POST, OPTIONS" } });
+    }
+  } else {
+    const refused = checkTransport(request, env, path.startsWith("/.well-known/") ? ["GET", "HEAD"] : ["POST"]);
+    if (refused) return refused;
+  }
   if (path === "/register" || path === "/authorize") {
     const limit = await rate(request, env, path === "/register" ? "register" : "authorize");
     if (!limit.ok) return limit;
@@ -120,10 +139,15 @@ async function dispatch(request: Request, env: Env, ctx: ExecutionContext, gener
   const provider = new OAuthProvider(options(env, generation, key => { acceptedKey = key; }));
   const response = await provider.fetch(request, { ...env }, ctx);
   if (response.status === 200 && acceptedKey) {
-    const recorded = await state(env, hash
-      ? { op: "accepted", hash, key: acceptedKey }
-      : { op: "issued", expected: "active", key: acceptedKey });
+    const { refresh_token } = await response.clone().json<{ refresh_token: string }>();
+    if (!refresh_token) throw new Error("Missing refresh token");
+    const recorded = await state(env, {
+      op: "accepted", key: acceptedKey, issued: await hashToken(refresh_token), parent: hash ?? null,
+    });
     if (!recorded.ok) return recorded;
+  } else if (hash && response.status === 400) {
+    const failure = await response.clone().json<{ error: string }>();
+    if (failure.error === "invalid_grant") await state(env, { op: "rejected", hash });
   }
   return response;
 }
@@ -131,10 +155,15 @@ async function dispatch(request: Request, env: Env, ctx: ExecutionContext, gener
 const escape = (value: string) => value.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const invalid = () => new Response("Invalid or expired authorization. Start again.", { status: 400 });
 
-function page(handle: string, headers: Headers, review?: OAuthReview) {
+function consentHtml(body: string, headers: Headers, status = 200) {
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
   headers.set("X-Frame-Options", "DENY");
+  return new Response(`<!doctype html><meta charset="utf-8"><title>Authorize UniFi MCP</title>
+    <h1>Authorize UniFi MCP</h1>${body}`, { status, headers });
+}
+
+function page(handle: string, headers: Headers, review?: OAuthReview) {
   let body = `<label>One-time pairing code <input name="code" autocomplete="off" required></label>
     <button name="decision" value="check">Review access</button>`;
   if (review) {
@@ -149,9 +178,8 @@ function page(handle: string, headers: Headers, review?: OAuthReview) {
       <button name="decision" value="approve">Approve</button>
       <button name="decision" value="deny">Deny</button>`;
   }
-  return new Response(`<!doctype html><meta charset="utf-8"><title>Authorize UniFi MCP</title>
-    <h1>Authorize UniFi MCP</h1><form action="/authorize" method="post">
-    <input type="hidden" name="handle" value="${escape(handle)}">${body}</form>`, { headers });
+  return consentHtml(`<form action="/authorize" method="post">
+    <input type="hidden" name="handle" value="${escape(handle)}">${body}</form>`, headers);
 }
 
 async function authorize(request: Request, env: Env, api: OAuthHelpers, generation: number): Promise<Response> {
@@ -176,15 +204,21 @@ async function authorize(request: Request, env: Env, api: OAuthHelpers, generati
     const handle = form?.get("handle");
     const decision = form?.get("decision");
     if (typeof handle !== "string" || !handle) return invalid();
+    // The client is fixed by the validated request. The form carries only
+    // the transaction handle, the decision and (during review) the code.
+    if (form?.has("client_id") || new URL(request.url).searchParams.has("client_id")) return invalid();
     const digest = await hashToken(handle);
     if (decision === "check") {
       const limit = await rate(request, env, "check");
       if (!limit.ok) return limit;
       const code = form?.get("code");
       if (typeof code !== "string" || code.length > 64) return invalid();
-      const cookies = (request.headers.get("Cookie") ?? "").split(";").map(c => c.trim());
-      const browsers = await Promise.all(cookies.filter(c => c.startsWith("__Host-oauth-consent-")).map(hashToken));
-      const checked = await state(env, { op: "check", handle: digest, browsers, hash: await pairingHash(code) });
+      // Match transactionCookieName in workers-oauth-provider 1.5.0.
+      const prefix = "__Host-oauth-consent-" + digest.slice(0, 16) + "=";
+      const cookies = (request.headers.get("Cookie") ?? "").split(";").map(c => c.trim()).filter(c => c.startsWith(prefix));
+      if (cookies.length !== 1) return invalid();
+      const browser = await hashToken(cookies[0]);
+      const checked = await state(env, { op: "check", handle: digest, browser, hash: await pairingHash(code) });
       return checked.ok ? page(handle, new Headers(), await checked.json<OAuthReview>()) : checked;
     }
     if (decision === "deny") {
@@ -201,7 +235,7 @@ async function authorize(request: Request, env: Env, api: OAuthHelpers, generati
       request: approved.request, scope: approved.request.scope, userId: key, props: { key }, metadata: {},
     });
     // Disable or revoke may have won while the provider was writing KV.
-    const issued = await state(env, { op: "issued", key, expected: "pending" });
+    const issued = await state(env, { op: "codeIssued", key });
     if (!issued.ok) return issued;
     approved.headers.set("Location", redirectTo);
     return new Response(null, { status: 302, headers: approved.headers });

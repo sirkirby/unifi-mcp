@@ -1,9 +1,10 @@
 /// <reference types="@cloudflare/vitest-pool-workers/types" />
-import { SELF, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { SELF, createExecutionContext, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index";
 import { OAuthState } from "../src/oauth-state";
-import { generateToken } from "../src/auth";
+import { generateToken, hashToken } from "../src/auth";
 import { OAUTH_TRANSACTION_MS, type Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
@@ -38,8 +39,8 @@ async function json(response: Promise<Response>, status = 200) {
 const enable = () => json(admin("oauth/enable", "POST"));
 const grants = async () => (await json(admin("oauth/grants"))).grants;
 const pair = async (options = {}) => (await json(admin("oauth/pairings", "POST", options), 201)).code as string;
-const register = (overrides = {}) => send("/register", {
-  method: "POST", headers: { "Content-Type": "application/json" },
+const register = (overrides = {}, headers = {}) => send("/register", {
+  method: "POST", headers: { "Content-Type": "application/json", ...headers },
   body: JSON.stringify({ client_name: "<test>", redirect_uris: [redirect], token_endpoint_auth_method: "none", ...overrides }),
 });
 
@@ -52,10 +53,11 @@ async function client(clientId?: string, redirectUri = redirect) {
   const code_verifier = generateToken();
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code_verifier));
   const code_challenge = btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").slice(0, -1);
-  const auth = (overrides = {}) => send("/authorize?" + new URLSearchParams({
+  const authPath = (overrides = {}) => "/authorize?" + new URLSearchParams({
     client_id, redirect_uri: redirectUri, response_type: "code", resource, scope: "mcp", state: "example",
     code_challenge_method: "S256", code_challenge, ...overrides,
-  }));
+  });
+  const auth = (overrides = {}) => send(authPath(overrides));
   async function begin() {
     const first = await auth();
     expect(first.status).toBe(200);
@@ -64,7 +66,7 @@ async function client(clientId?: string, redirectUri = redirect) {
     const submit = (decision: string, extra = {}, browser = cookie) =>
       form("/authorize", { handle, decision, ...extra }, browser);
     const check = (code: string, browser = cookie) => submit("check", { code }, browser);
-    return { check, submit };
+    return { check, submit, cookie, handle };
   }
   async function approve(scope = {}) {
     const page = await begin();
@@ -82,7 +84,7 @@ async function client(clientId?: string, redirectUri = redirect) {
   });
   const refresh = (refresh_token: string) => token({ grant_type: "refresh_token", refresh_token });
   const login = async (scope = {}) => json(exchange(await approve(scope)));
-  return { auth, begin, approve, exchange, login, token, refresh };
+  return { auth, authPath, begin, approve, exchange, login, token, refresh };
 }
 
 function mcp(token: string, method = "ping", params = {}, headers = {}, path = "/oauth/mcp") {
@@ -120,6 +122,7 @@ describe("OAuth boundaries", () => {
     expect(await json(send(prm))).toMatchObject({ resource, authorization_servers: [origin], scopes_supported: ["mcp"] });
     for (const path of paths) {
       expect((await send(path + "/child")).status).toBe(404);
+      if (path === "/authorize") continue;
       const headers = { Origin: "https://other.example" };
       const refused = await send(path, { headers });
       expect(refused.status).toBe(403);
@@ -183,6 +186,88 @@ describe("OAuth boundaries", () => {
 });
 
 describe("pairing and consent", () => {
+  it.each(["https://connector.example", undefined])(
+    "isolates browser navigation and form submissions from the API allowlist %s", async allowed => {
+      await enable();
+      const c = await client();
+      const browser = (path: string, init: RequestInit) => worker.fetch(
+        new Request(origin + path, { redirect: "manual", ...init }),
+        { ...env, CORS_ALLOWED_ORIGINS: allowed }, createExecutionContext(),
+      );
+      const navigation = await browser(c.authPath(), { headers: { Origin: "https://elsewhere.example" } });
+      expect(navigation.status).toBe(200);
+      const cookie = navigation.headers.get("Set-Cookie")!.split(";")[0];
+      const handle = (await navigation.text()).match(/name="handle" value="([^"]+)"/)![1];
+      const post = (decision: string, from: string | null, extra = {}) => browser("/authorize", {
+        method: "POST", headers: { Cookie: cookie, ...(from === null ? {} : { Origin: from }) },
+        body: new URLSearchParams({ handle, decision, ...extra }),
+      });
+      const code = await pair();
+      const foreign = await post("check", "https://connector.example", { code });
+      expect(foreign.status).toBe(403);
+      expect((await post("check", null, { code })).status).toBe(403);
+      const checked = await post("check", origin, { code });
+      expect(checked.status).toBe(200);
+      expect((await post("approve", "https://connector.example")).status).toBe(403);
+      const approved = await post("approve", origin);
+      expect(approved.status).toBe(302);
+      for (const form of [navigation, checked]) {
+        expect(form.headers.get("Referrer-Policy")).toBe("strict-origin");
+      }
+      expect(approved.headers.get("Referrer-Policy")).toBe("no-referrer");
+      const options = await browser("/authorize", { method: "OPTIONS", headers: { Origin: "https://connector.example" } });
+      expect(options.status).toBe(204);
+      for (const res of [navigation, foreign, checked, approved, options]) {
+        expect([...res.headers.keys()].filter(k => k.toLowerCase().startsWith("access-control-"))).toEqual([]);
+      }
+      const api = await browser(metadata, { headers: { Origin: origin } });
+      expect(api.status).toBe(allowed ? 403 : 200);
+      expect(api.headers.get("Access-Control-Allow-Origin")).toBe(allowed ? null : origin);
+    },
+  );
+
+  it("refuses a changed client id between pairing and approval", async () => {
+    await enable();
+    const c = await client();
+    const other = await json(register(), 201);
+    const page = await c.begin();
+    expect((await page.check(await pair())).status).toBe(200);
+    const changed = await page.submit("approve", { client_id: other.client_id });
+    expect(changed.status).toBe(400);
+    expect(changed.headers.has("Location")).toBe(false);
+    expect(await grants()).toEqual([]);
+  });
+
+  it("rejects duplicate binding cookies but allows unrelated consent tabs", async () => {
+    await enable();
+    const c = await client();
+    const one = await c.begin();
+    const two = await c.begin();
+    const code = await pair();
+    expect((await one.check(code, one.cookie + "; " + one.cookie)).status).toBe(400);
+    expect((await one.check(code, two.cookie + "; " + one.cookie)).status).toBe(200);
+  });
+
+  it("renders browser errors with the consent page protections", async () => {
+    await enable();
+    const page = await (await client()).begin();
+    const res = await page.check(generateToken());
+    expect(res.status).toBe(400);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+    expect(res.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    expect(res.headers.get("X-Frame-Options")).toBe("DENY");
+    expect((await res.text()).startsWith("<!doctype html>")).toBe(true);
+    expect(res.headers.has("Access-Control-Allow-Origin")).toBe(false);
+  });
+
+  it("does not queue cleanup for an empty principal", async () => {
+    await enable();
+    await runInDurableObject(stub(), (_, state) => {
+      expect(new OAuthState(state.storage, env).scope("")).toBeNull();
+      expect(state.storage.sql.exec("SELECT key FROM oauth_cleanup").toArray()).toEqual([]);
+    });
+  });
+
   it("uses CIMD, verifies the client domain and exchanges a code", async () => {
     await enable();
     const c = await client("https://app.example/client.json");
@@ -250,6 +335,17 @@ describe("pairing and consent", () => {
     }
   });
 
+  it("does not charge IP-limited requests against the deployment registration limit", async () => {
+    await enable();
+    for (let i = 0; i < 100; i++) {
+      const res = await register({}, { "CF-Connecting-IP": "192.0.2.1" });
+      expect(res.status).toBe(i < 10 ? 201 : 429);
+      await res.text();
+    }
+    expect((await register({}, { "CF-Connecting-IP": "192.0.2.2" })).status).toBe(201);
+    expect(await sql("SELECT hits FROM oauth_limits WHERE action='register' AND bucket='global'")).toEqual([{ hits: 11 }]);
+  });
+
   it.each(["authorize", "register", "check"])("limits %s per IP and across the deployment", async (kind) => {
     await enable();
     const c = await client();
@@ -264,28 +360,77 @@ describe("pairing and consent", () => {
 });
 
 describe("grant lifecycle", () => {
-  it("rotates, permits concurrent retries and revokes on late reuse even after rotation", async () => {
+  it("revokes within the retry window once the successor was redeemed", async () => {
     await enable();
     const c = await client();
-    const session = await c.login();
-    const initial = session.refresh_token;
-    const first = await json(c.refresh(initial));
-    expect(first.refresh_token !== initial).toBe(true);
-    const concurrent = await Promise.all([c.refresh(initial), c.refresh(initial)]);
-    expect(concurrent.map(r => r.status)).toEqual([200, 200]);
-    expect(await sql("SELECT count(*) n FROM oauth_refresh")).toEqual([{ n: 1 }]);
-    const retries = await Promise.all(concurrent.map(r => r.json<any>()));
-    const current = await c.refresh(retries[1].refresh_token);
-    const next = current.ok ? await current.json<any>() : await json(c.refresh(retries[0].refresh_token));
-    const bogus = initial.slice(0, initial.lastIndexOf(":") + 1) + generateToken();
-    expect((await c.refresh(bogus)).status).toBe(400);
-    await sql("UPDATE oauth_refresh SET accepted_at = accepted_at - 61000");
+    const first = await c.login();
+    const second = await json(c.refresh(first.refresh_token));
+    // Even if the provider still sees the earlier state, the object's
+    // redemption history must independently refuse the ancestor.
+    const kv = env.OAUTH_KV;
+    const key = (await kv.list({ prefix: "grant:" })).keys[0].name;
+    const delayed = (await kv.get(key))!;
+    const third = await json(c.refresh(second.refresh_token));
+    await kv.put(key, delayed);
+    expect(await json(c.refresh(first.refresh_token), 400)).toMatchObject({ error: "invalid_grant" });
+    expect((await grants())[0].state).toBe("revoked");
+    expect((await mcp(third.access_token)).status).toBe(401);
+    expect((await c.refresh(third.refresh_token)).status).toBe(400);
+  });
+
+  it("revokes both branches when the provider rejects an issued sibling", async () => {
+    await enable();
+    const c = await client();
+    const first = await c.login();
+    const second = await json(c.refresh(first.refresh_token));
+    const sibling = await json(c.refresh(first.refresh_token));
+    expect(await json(c.refresh(second.refresh_token), 400)).toMatchObject({ error: "invalid_grant" });
+    expect((await grants())[0].state).toBe("revoked");
+    expect((await mcp(sibling.access_token)).status).toBe(401);
+    expect((await c.refresh(sibling.refresh_token)).status).toBe(400);
+  });
+
+  it("keeps a genuine lost-response retry usable, including its replacement", async () => {
+    await enable();
+    const c = await client();
+    const first = await c.login();
+    const lost = await json(c.refresh(first.refresh_token));
+    const retry = await json(c.refresh(first.refresh_token));
+    expect(retry.refresh_token !== lost.refresh_token).toBe(true);
+    const next = await json(c.refresh(retry.refresh_token));
+    await json(mcp(next.access_token, "initialize"));
+    expect((await grants())[0].state).toBe("active");
+  });
+
+  it("ignores invalid_grant for garbage and unissued tokens with the correct grant prefix", async () => {
+    await enable();
+    const c = await client();
+    const first = await c.login();
+    const second = await json(c.refresh(first.refresh_token));
+    const bogus = first.refresh_token.slice(0, first.refresh_token.lastIndexOf(":") + 1) + generateToken();
+    for (const value of [generateToken(), bogus]) {
+      expect(await json(c.refresh(value), 400)).toMatchObject({ error: "invalid_grant" });
+    }
+    await sql("UPDATE oauth_refresh SET accepted_at=accepted_at-61000");
     expect((await c.refresh(bogus)).status).toBe(400);
     expect((await grants())[0].state).toBe("active");
-    expect((await c.refresh(initial)).status).toBe(400);
-    expect((await grants())[0].state).toBe("revoked");
-    expect((await mcp(next.access_token)).status).toBe(401);
-    expect((await c.refresh(next.refresh_token)).status).toBe(400);
+    await json(c.refresh(second.refresh_token));
+  });
+
+  it("records both concurrent replacements and only one first redemption", async () => {
+    await enable();
+    const c = await client();
+    const initial = (await c.login()).refresh_token;
+    const concurrent = await Promise.all([json(c.refresh(initial)), json(c.refresh(initial))]);
+    expect(concurrent[0].refresh_token !== concurrent[1].refresh_token).toBe(true);
+    expect(await sql("SELECT count(*) n FROM oauth_refresh")).toEqual([{ n: 1 }]);
+    const parent = await hashToken(initial);
+    expect(await sql("SELECT count(*) n FROM oauth_issued WHERE hash=? AND parent_hash IS NULL", parent)).toEqual([{ n: 1 }]);
+    for (const response of concurrent) {
+      expect(await sql("SELECT count(*) n FROM oauth_issued WHERE hash=? AND parent_hash=?",
+        await hashToken(response.refresh_token), parent)).toEqual([{ n: 1 }]);
+    }
+    expect((await grants())[0].state).toBe("active");
   });
 
   it("ends the grant on late reuse while the previous token is still valid at the provider", async () => {
@@ -384,7 +529,7 @@ describe("grant lifecycle", () => {
 
 // Real relay socket. Answer unexpected dispatches too so a regression fails on
 // the recorded messages instead of hanging until a relay timeout.
-async function attach(name: string) {
+async function attach(name: string, consoles = [name]) {
   const { token, location_id } = await json(admin("locations/token", "POST", { location_name: name }), 201);
   const res = await send("/ws", { headers: { Upgrade: "websocket", Authorization: "Bearer " + token } });
   const ws = res.webSocket!;
@@ -407,12 +552,17 @@ async function attach(name: string) {
     type: "register", token, protocol_version: 1, location_name: name,
     capabilities: ["console_targeting_v1", "resources_v1"],
     servers: [{
-      server, consoles: [{ console: name, identity: "mac:02:00:00:00:00:0" + (name === "home" ? "1" : "2") }],
-      resources: [{ uri: "network://" + name, name, template: false }],
+      server, consoles: consoles.map(console => ({
+        console, identity: "mac:02:00:00:00:00:0" + (console === "home" ? "1" : "2"),
+      })),
+      resources: [
+        { uri: "network://" + name, name, template: false },
+        { uri: "network://" + name + "/{device}", name: name + " device", template: true },
+      ],
     }],
-    tools: ["read", "write", "unifi_get_incident_evidence"].map(tool => ({
-      name: tool, description: tool, server_origin: server, annotations: { readOnlyHint: tool === "read" },
-      permission_action: tool === "read" ? "read" : "update", risk: tool === "read" ? null : "none",
+    tools: ["read", "write", "unifi_get_incident_evidence", name + "_read"].map(tool => ({
+      name: tool, description: tool, server_origin: server, annotations: { readOnlyHint: tool !== "write" },
+      permission_action: tool === "write" ? "update" : "read", risk: tool === "write" ? "none" : null,
       input_schema: { type: "object", properties: { confirm: { type: "boolean" } } },
     })),
   }));
@@ -424,6 +574,35 @@ async function call(token: string, name: string, args: object) {
   const out = await json(mcp(token, "tools/call", { name, arguments: args }));
   return JSON.parse(out.result.content[0].text);
 }
+
+function setMode(registration: string) {
+  return runInDurableObject(stub(), instance => {
+    const relay = instance as unknown as { env: Env };
+    relay.env = { ...relay.env, TOOL_REGISTRATION_MODE: registration };
+  });
+}
+
+it("lists eager reads with both consoles when a grant sees one multi-console location", async () => {
+  await enable();
+  const home = await attach("home", ["home", "barn"]);
+  const c = await client();
+  const { access_token } = await c.login();
+  try {
+    await setMode("eager");
+    const tools = (await json(mcp(access_token, "tools/list"))).result.tools;
+    const names = tools.map((tool: { name: string }) => tool.name);
+    expect(names).not.toContain("write");
+    for (const name of ["read", "unifi_get_incident_evidence", "unifi_location_timeline"]) {
+      const schema = tools[names.indexOf(name)].inputSchema;
+      expect(schema.required).toContain("console");
+      expect(schema.properties.console.anyOf[0].enum).toEqual(["barn", "home", "*"]);
+    }
+    expect(home.calls).toEqual([]);
+  } finally {
+    await setMode(env.TOOL_REGISTRATION_MODE);
+    home.ws.close();
+  }
+});
 
 it.each(["single", "restricted", "multi"])("enforces %s grant scope before relay dispatch", async mode => {
   await enable();
@@ -444,15 +623,35 @@ it.each(["single", "restricted", "multi"])("enforces %s grant scope before relay
     expect((await call(bearer, "read", { __location: away!.location_id })).success).toBe(false);
     expect(JSON.stringify(await call(bearer, "unifi_tool_index", {}))).not.toContain("away");
   }
-  const resourceList = (await json(mcp(bearer, "resources/list"))).result.resources;
-  expect(resourceList.length).toBe(mode === "multi" ? 2 : 1);
-  if (restricted) expect(JSON.stringify(resourceList)).not.toContain("away");
+  const meta = ["unifi_tool_index", "unifi_batch", "unifi_execute", "unifi_location_timeline"];
+  try {
+    for (const registration of ["lazy", "eager"]) {
+      await setMode(registration);
+      const tools = (await json(mcp(bearer, "tools/list"))).result.tools;
+      // Several visible locations force lazy discovery, even in eager mode.
+      const expected = registration === "lazy" || mode === "multi" ? meta :
+        [...meta, "home_read", "read", "unifi_get_incident_evidence", ...(restricted ? ["write"] : [])];
+      expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([...expected].sort());
+      if (restricted) expect(JSON.stringify(tools)).not.toContain("away");
+    }
+  } finally {
+    await setMode(env.TOOL_REGISTRATION_MODE);
+  }
+  const resources = (await json(mcp(bearer, "resources/list"))).result.resources;
+  const templates = (await json(mcp(bearer, "resources/templates/list"))).result.resourceTemplates;
+  expect(resources.map((r: { uri: string }) => r.uri).sort()).toEqual(mode === "multi"
+    ? ["network://consoles/away/away", "network://consoles/home/home"] : ["network://home"]);
+  expect(templates.map((t: { uriTemplate: string }) => t.uriTemplate).sort()).toEqual(mode === "multi"
+    ? ["network://consoles/{console}/away", "network://consoles/{console}/away/{device}",
+       "network://consoles/{console}/home", "network://consoles/{console}/home/{device}"]
+    : ["network://home/{device}"]);
   const uri = "network://consoles/" + (restricted ? "away/away" : "unknown/home");
-  expect((await json(mcp(bearer, "resources/read", { uri }))).error).toBeDefined();
+  expect((await json(mcp(bearer, "resources/read", { uri }))).error.code).toBe(restricted ? -32002 : -32602);
+  const window = { start: "2026-01-01T00:00:00Z", end: "2026-01-01T00:01:00Z", products: ["network"] };
   const timeline = await call(bearer, "unifi_location_timeline", {
-    console: target, start: "2026-01-01T00:00:00Z", end: "2026-01-01T00:01:00Z",
+    ...window, ...(mode === "multi" ? {} : { console: restricted ? "away" : "unknown" }),
   });
-  expect(JSON.stringify(timeline)).toMatch(/permission_denied|unknown_console|console_unknown|not found|not configured/i);
+  expect(timeline).toMatchObject({ success: false, refused: mode === "multi" ? "target_required" : "unknown_console" });
   expect(home.calls).toEqual([]);
   expect(away?.calls ?? []).toEqual([]);
   await call(bearer, "read", { console: "home" });
@@ -463,13 +662,18 @@ it.each(["single", "restricted", "multi"])("enforces %s grant scope before relay
     const preview = await call(one.access_token, "write", args);
     expect(typeof preview.preview_token).toBe("string");
     const confirm = { ...args, confirm: true, preview_token: preview.preview_token };
-    expect((await call(two.access_token, "write", confirm)).success).toBe(false);
+    expect(await call(two.access_token, "write", confirm)).toMatchObject({ success: false, refused: "preview_required" });
     expect(home.calls.length).toBe(2);
     // A refusal spends the preview, even for a different principal.
     confirm.preview_token = (await call(one.access_token, "write", args)).preview_token;
     expect((await call(one.access_token, "write", confirm)).success).toBe(true);
     expect(home.calls.length).toBe(4);
   }
+  // Positive control: incident evidence is a read, including for read-only grants.
+  const before = home.calls.length;
+  await call(bearer, "unifi_location_timeline", { ...window, console: "home" });
+  expect(home.calls.length).toBe(before + 1);
+  expect(away?.calls ?? []).toEqual([]);
   home.ws.close();
   away?.ws.close();
 });

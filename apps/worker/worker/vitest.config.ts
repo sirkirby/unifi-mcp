@@ -28,7 +28,15 @@ export default defineConfig(async () => {
               },
             },
           })],
-          test: { name: "runtime", include: ["test/*.integration.ts"] },
+          test: { name: "runtime", include: ["test/*.integration.ts"], exclude: ["test/unconfigured.integration.ts"] },
+        },
+        {
+          plugins: [cloudflareTest({
+            wrangler: { configPath: "./wrangler.toml" },
+            remoteBindings: false,
+            miniflare: { bindings: { ADMIN_TOKEN: randomUUID(), AGENT_TOKEN: randomUUID() } },
+          })],
+          test: { name: "unconfigured", include: ["test/unconfigured.integration.ts"] },
         },
       ],
     },

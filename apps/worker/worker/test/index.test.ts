@@ -2,9 +2,13 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
-import worker from "../src/index";
+import entrypoint from "../src/index";
 import { RelayObject } from "../src/relay-object";
 import type { Env } from "../src/types";
+
+const worker = {
+  fetch: (request: Request, env: Env) => entrypoint.fetch(request, env, {} as ExecutionContext),
+};
 
 function fakeEnv(doResponse: Response, allowed?: string): { env: Env; doFetch: ReturnType<typeof vi.fn> } {
   const doFetch = vi.fn(async (_request: Request) => doResponse.clone());

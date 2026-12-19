@@ -329,13 +329,14 @@ export type OAuthAction =
   | { op: "enabled" }
   | { op: "rate"; action: keyof typeof OAUTH_RATE_LIMITS; ip: string }
   | { op: "begin"; handle: string; browser: string; details: OAuthDetails; generation: number }
-  | { op: "check"; handle: string; browsers: string[]; hash: string }
+  | { op: "check"; handle: string; browser: string; hash: string }
   | { op: "deny"; handle: string }
   | { op: "approve"; handle: string; clientId: string }
   | { op: "exchange"; key: string; providerId: string; clientId: string; refresh: boolean }
-  | { op: "issued"; key: string; expected: "pending" | "active" }
+  | { op: "codeIssued"; key: string }
   | { op: "retry"; hash: string }
-  | { op: "accepted"; hash: string; key: string };
+  | { op: "rejected"; hash: string }
+  | { op: "accepted"; key: string; issued: string; parent: string | null };
 
 export type OAuthDetails = Pick<import("@cloudflare/workers-oauth-provider").ConsentDescription,
   "clientName" | "clientId" | "clientDomain" | "redirectHost" | "redirectIsLoopback">;

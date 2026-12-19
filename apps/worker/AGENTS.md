@@ -43,7 +43,7 @@ Two workspaces live in one repo:
 - `worker/src/oauth-state.ts` — SQLite pairing, grant, redemption, rate limit and reconciliation logic owned by the singleton RelayObject.
 - `worker/src/mcp-handler.ts` — MCP JSON-RPC dispatch. Pure function, no side effects beyond calling the `RelayStub` interface.
 - `worker/src/auth.ts` — Token generation, hashing, and validation. All auth primitives live here.
-- `worker/src/cors.ts` — The `CORS_ALLOWED_ORIGINS` allowlist. Responses MUST take CORS headers from `corsHeaders`; never echo an `Origin` outside it. An unset or empty allowlist echoes any Origin; a set one narrows to its entries.
+- `worker/src/cors.ts` — The API allowlist is `CORS_ALLOWED_ORIGINS`. API responses MUST take CORS headers from `corsHeaders`. An unset or empty allowlist echoes any Origin. A configured list allows only its entries.
 - `worker/src/types.ts` — All TypeScript interfaces and protocol constants. Shared types MUST be defined here, not inline.
 
 New Worker source files SHOULD be added to `worker/src/` only when they represent a clearly distinct concern. Do not fragment into deep directory trees.
@@ -57,10 +57,12 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 ### 3.4 Authentication
 
 - Public endpoints are `/health` and, only when configured and enabled, OAuth discovery, `/authorize`, `/token` and `/register`. The provider validates OAuth clients and browser consent. OPTIONS preflight needs no credentials. All other public routes require Bearer authentication.
+- `/authorize` is a browser navigation surface. Never send CORS headers on it. GET allows cross-origin navigation. POST requires an Origin exactly matching `OAUTH_PUBLIC_ORIGIN`, independent of the API allowlist.
 - `/api/*` requires `ADMIN_TOKEN`, including OAuth administration. `/ws` requires a relay token.
 - `/oauth/mcp` accepts only a provider-verified access token for the canonical resource with scope `mcp`. Pass only the verified grant key from provider props to the private Durable Object route. Never forward external requests to private routes.
 - The Durable Object MUST check enabled state and grant admission on exchange, refresh and every OAuth MCP call. Resolve the active record to an explicit `AgentScope` with principal `oauth:<grant key>` for every listing, tool, batch, resource, timeline and preview. Never default an OAuth request to full scope. Agent token changes are independent of grants.
-- Pairing codes and refresh redemptions are stored only as SHA-256 hashes. A pairing defaults to read-only. Consume it and create the pending grant in one transaction before completing authorization.
+- Store only SHA-256 hashes of pairing codes and refresh tokens. Track issuance and redemption separately. Track each replacement against its parent. A retry is valid only within 60 seconds of first redemption and before any replacement is redeemed. A provider rejection with `invalid_grant` revokes the local grant only for a refresh token we issued.
+- A pairing defaults to read-only. Consume it and create the pending grant in one transaction before completing authorization.
 - `/mcp` accepts the static `AGENT_TOKEN` (full scope) or a scoped agent token from the `agent_tokens` table. The Durable Object resolves the bearer to an `AgentScope` before parsing the body, and every tool listing and routing path MUST take that scope. A new route to a relay client that skips it is a scope bypass.
 - Token comparison MUST use the constant-time `timingSafeEqual` function from `worker/src/auth.ts`.
 - Relay tokens and scoped agent tokens MUST be stored as SHA-256 hashes (via `hashToken`), never plaintext.

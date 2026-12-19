@@ -12,15 +12,20 @@ function jsonResponse(data: unknown, request: Request, env: Env, status = 200): 
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     const oauth = [OAUTH_METADATA, "/.well-known/oauth-authorization-server", "/authorize", "/token",
       "/register", OAUTH_RESOURCE].includes(url.pathname) && oauthOrigin(env) === url.origin;
 
-    if (oauth && ctx) {
+    if (oauth) {
       const { dispatchOAuth } = await import("./oauth");
       return dispatchOAuth(request, env, ctx);
+    }
+
+    // Even without bindings, never opt the browser sign-in path into API CORS.
+    if (url.pathname === "/authorize") {
+      return request.method === "OPTIONS" ? new Response(null, { status: 204 }) : new Response("Not Found", { status: 404 });
     }
 
     // CORS preflight

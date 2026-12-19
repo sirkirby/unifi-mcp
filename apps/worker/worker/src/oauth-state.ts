@@ -51,6 +51,12 @@ export class OAuthState {
       hash TEXT PRIMARY KEY, key TEXT NOT NULL REFERENCES oauth_grants(key) ON DELETE CASCADE,
       accepted_at INTEGER NOT NULL)`);
     this.sql.exec("CREATE INDEX IF NOT EXISTS oauth_refresh_key ON oauth_refresh(key)");
+    // A lost-response retry can produce more than one child. Keep every
+    // issued hash, including siblings the provider has already overwritten.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_issued (
+      hash TEXT PRIMARY KEY, key TEXT NOT NULL REFERENCES oauth_grants(key) ON DELETE CASCADE,
+      parent_hash TEXT)`);
+    this.sql.exec("CREATE INDEX IF NOT EXISTS oauth_issued_parent ON oauth_issued(key, parent_hash)");
     this.sql.exec(`CREATE TABLE IF NOT EXISTS oauth_limits (
       action TEXT, bucket TEXT, address TEXT, hits INTEGER, expires_at INTEGER,
       PRIMARY KEY(action,bucket,address))`);
@@ -76,6 +82,7 @@ export class OAuthState {
   private finish(key: string, state: "revoked" | "ended" | "expired") {
     this.sql.exec(`UPDATE oauth_grants SET state=?, terminal_at=? WHERE key=? AND terminal_at IS NULL`, state, Date.now(), key);
     this.sql.exec("DELETE FROM oauth_refresh WHERE key=?", key);
+    this.sql.exec("DELETE FROM oauth_issued WHERE key=?", key);
   }
 
   async admin(request: Request, resolve: (input: unknown) => { ids: string[] } | { error: string }) {
@@ -95,6 +102,7 @@ export class OAuthState {
         this.sql.exec("DELETE FROM oauth_consent");
         this.sql.exec("UPDATE oauth_grants SET state='revoked', terminal_at=? WHERE terminal_at IS NULL", Date.now());
         this.sql.exec("DELETE FROM oauth_refresh");
+        this.sql.exec("DELETE FROM oauth_issued");
       });
       await this.reconcile();
       return this.status();
@@ -150,7 +158,7 @@ export class OAuthState {
   }
 
   scope(key: string): AgentScope | null {
-    if (!oauthOrigin(this.env) || !this.config().enabled) return null;
+    if (!key || !oauthOrigin(this.env) || !this.config().enabled) return null;
     const row = this.record(key);
     if (!row) this.sql.exec("INSERT OR IGNORE INTO oauth_cleanup (key) VALUES (?)", key);
     if (row?.state !== "active") return null;
@@ -168,7 +176,7 @@ export class OAuthState {
         return Response.json(config);
       case "rate": {
         const limits = OAUTH_RATE_LIMITS[input.action];
-        for (const bucket of ["global", "ip"] as const) {
+        for (const bucket of ["ip", "global"] as const) {
           const row = this.sql.exec(`INSERT INTO oauth_limits VALUES (?,?,?,1,?)
             ON CONFLICT(action,bucket,address) DO UPDATE SET
               hits=CASE WHEN expires_at<=? THEN 1 ELSE hits+1 END,
@@ -186,7 +194,7 @@ export class OAuthState {
       case "check": {
         const tx = this.sql.exec("SELECT * FROM oauth_consent WHERE handle=? AND expires_at>? AND pairing IS NULL",
           input.handle, now).toArray()[0];
-        if (!tx || !input.browsers.some(b => timingSafeEqual(b, String(tx.browser)))) return refused();
+        if (!tx || !timingSafeEqual(input.browser, String(tx.browser))) return refused();
         const row = this.sql.exec("SELECT * FROM oauth_pairings WHERE hash=? AND state='open' AND expires_at>?",
           input.hash, now).toArray()[0];
         if (!row || !timingSafeEqual(input.hash, String(row.hash))) return refused();
@@ -232,23 +240,47 @@ export class OAuthState {
         }
         break;
       }
-      case "issued":
-        if (this.record(input.key)?.state !== input.expected) return error("invalid_grant");
+      case "codeIssued":
+        if (this.record(input.key)?.state !== "pending") return error("invalid_grant");
         break;
-      case "retry": {
-        const row = this.sql.exec("SELECT * FROM oauth_refresh WHERE hash=?", input.hash).toArray()[0];
-        if (row && now - Number(row.accepted_at) > OAUTH_RETRY_MS) {
-          this.finish(String(row.key), "revoked");
-          return error("invalid_grant");
-        }
+      case "retry":
+        if (this.reused(input.hash, now)) return error("invalid_grant");
+        break;
+      case "rejected": {
+        // Only a hash we issued can establish a competing branch. Never
+        // derive the grant to revoke from the presented token's prefix.
+        const issued = this.sql.exec("SELECT key FROM oauth_issued WHERE hash=?", input.hash).toArray()[0];
+        if (issued) this.finish(String(issued.key), "revoked");
         break;
       }
       case "accepted":
         if (this.record(input.key)?.state !== "active") return error("invalid_grant");
-        this.sql.exec("INSERT OR IGNORE INTO oauth_refresh VALUES (?,?,?)", input.hash, input.key, now);
+        // Recheck after provider I/O in case a successor was redeemed while
+        // this request was in flight. Record both sides before releasing it.
+        if (input.parent && this.reused(input.parent, now)) return error("invalid_grant");
+        this.storage.transactionSync(() => {
+          if (input.parent) {
+            this.sql.exec("INSERT OR IGNORE INTO oauth_refresh VALUES (?,?,?)", input.parent, input.key, now);
+          }
+          this.sql.exec("INSERT INTO oauth_issued (hash,key,parent_hash) VALUES (?,?,?)",
+            input.issued, input.key, input.parent);
+        });
         break;
     }
     return new Response(null, { status: 204 });
+  }
+
+  /** A retry is plausible only until a replacement was used, and at most
+   * 60 seconds from the first successful exchange of this token. */
+  private reused(hash: string, now: number): boolean {
+    const row = this.sql.exec(`SELECT r.key FROM oauth_refresh r
+      WHERE r.hash=? AND (r.accepted_at<? OR EXISTS (
+        SELECT 1 FROM oauth_issued child JOIN oauth_refresh used ON used.hash=child.hash
+        WHERE child.key=r.key AND child.parent_hash=r.hash
+      ))`, hash, now - OAUTH_RETRY_MS).toArray()[0];
+    if (!row) return false;
+    this.finish(String(row.key), "revoked");
+    return true;
   }
 
   private async schedule() {
