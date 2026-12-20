@@ -64,7 +64,13 @@ Current Network and Protect read surfaces include Network Traffic Flows
 (`GET /v1/sites/{site_id}/traffic-flows`, `network.trafficFlows`, with the MCP tool's filters, e.g.
 `?risk=medium&risk=high&destination_region=NL`; each flow carries endpoint regions and matched policies; an unknown parameter is refused) and Protect
 Find Anything detection search (`GET /v1/sites/{site_id}/detection-search`,
-`protect.searchDetections`).
+`protect.searchDetections`). Network firewall snapshots
+(`POST /v1/sites/{site_id}/firewall/snapshots`, then
+`GET .../firewall/snapshots/{snapshot_id}` and
+`GET .../firewall/snapshots/{snapshot_id}/changes?since=<id>`) are kept in the
+API process's memory, one bounded store per controller, never on disk: they
+are gone after a restart, and a snapshot is found only under the controller
+and site it was taken from.
 
 First GraphQL query:
 
@@ -128,7 +134,7 @@ The REST action surface is loaded from the packaged
 `unifi_api/action_catalog.json`. Product MCP manifests and tool source are
 inputs only when that catalog is generated in a repository checkout; at
 runtime the API depends on the shared managers and models in `unifi-core`, not
-on the Network, Protect, or Access MCP app packages.
+on any MCP app package.
 
 ### Custom orchestration and MCP adapters
 
@@ -339,7 +345,7 @@ The API server serves the nine reads and the 15 write actions of the
 declares the `innerspace` product. It reaches the console's InnerSpace
 application through a console login session, through the same `unifi-core`
 managers as the MCP server. The reads need `unifi-api-server` 0.34.2 or later,
-and the write actions 0.34.4 or later.
+and the write actions 0.35.0 or later.
 
 ### Register the controller
 
@@ -503,9 +509,9 @@ The API server serves the eighteen reads and the five preview-first writes of th
 product. A UNAS is its own UniFi OS console, so its controller record points
 at the NAS, not the gateway. It reads and writes the NAS's UniFi Drive
 application through a console login session, through the same `unifi-core`
-managers as the MCP server. Run the API from a source checkout
-([Quickstart A](#a-local-clone-developing-or-testing-changes)) to use it before
-the next API release.
+managers as the MCP server. The reads and the first four writes need
+`unifi-api-server` 0.37.0 or later, and `drive_create_shared_drive` 0.41.0 or
+later.
 
 ### Register the controller
 
@@ -696,24 +702,27 @@ namespace for the API and its future ecosystem (planned: `unifi-api-python-sdk`,
 
 ## Configuration
 
-Two layers — environment variables override `config.yaml`. Defaults work for a
-standard local install; override only what you need.
+Two layers — environment variables override `config.yaml`. Any
+`UNIFI_API_<SECTION>_<KEY>` variable sets that key of the YAML (`UNIFI_API_DB_PATH`
+sets `db.path`). Defaults work for a standard local install; override only what
+you need.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `UNIFI_API_DB_KEY` | _auto-generated on first boot_ | Encrypts controller credentials at rest. Auto-generated and persisted to `<state_dir>/.db_encryption_key` if unset. **Not a login credential** — set explicitly in production via secret manager so the key lives outside the volume. |
-| `UNIFI_API_STATE_DIR` | `/var/lib/unifi-api` | Where the SQLite state DB lives |
-| `UNIFI_API_HTTP_HOST` | `127.0.0.1` | Bind address (set to `0.0.0.0` for non-localhost access) |
-| `UNIFI_API_HTTP_PORT` | `8080` | Listen port |
-| `UNIFI_API_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `UNIFI_API_DB_PATH` | `/var/lib/unifi-api/state.db` | The SQLite state DB. The auto-generated encryption key and the bootstrap admin key file are written in its directory |
+| `UNIFI_API_HTTP_HOST` | `0.0.0.0` | Bind address; `unifi-api-server serve --host` overrides it. Use `127.0.0.1` to accept local connections only |
+| `UNIFI_API_HTTP_PORT` | `8080` | Listen port; `serve --port` overrides it |
+| `UNIFI_API_LOGGING_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `UNIFI_API_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-looking response fields (falls back to `UNIFI_REDACT_SENSITIVE_FIELDS`); see [Sensitive response fields](#sensitive-response-fields) |
 | `UNIFI_API_GATE_WRITE_HOLD_SECONDS` | `120` | How long one write to a controller application may hold its turn (10 to 3600) before requests queued behind it are refused as busy |
 | `UNIFI_API_GATE_CALL_WAIT_SECONDS` | `25` | How long a request waits for its turn before it is refused as busy (1 to 3600) |
 | `UNIFI_API_GATE_READ_CONCURRENCY` | `8` | Reads per controller application that may run at once (1 to 64) |
 
 ### Controller operation gate
 
-Writes to one controller application (a stored controller's Network, Protect
-or Access) run one at a time, in the order they arrive: a confirmed action
+Writes to one controller application (a stored controller's Network, Protect,
+Access, InnerSpace or Drive) run one at a time, in the order they arrive: a confirmed action
 holds the write turn for the manager call, so two clients never interleave a
 read-modify-write. Reads (read actions, resource routes, GraphQL) share a
 capped number of slots per controller application and never wait behind
@@ -790,8 +799,9 @@ If your controller has MFA enabled, you'll need either:
 - A long-lived API token (UniFi Network and Protect both support this on recent
   firmware)
 
-This is the same constraint the MCP servers (`unifi-network-mcp`,
-`unifi-protect-mcp`, `unifi-access-mcp`) inherit. See issue #150 for context.
+This is the same constraint the console MCP servers inherit. InnerSpace and Drive
+controllers log in with a username and password only, so they always need a
+local account without MFA.
 
 ## Documentation
 
@@ -811,14 +821,15 @@ This is the same constraint the MCP servers (`unifi-network-mcp`,
 
 ## Development
 
-The project uses an `uv` workspace covering `apps/api/` plus the shared
-`packages/unifi-core/` and the six MCP apps. Common development commands:
+The project uses an `uv` workspace covering every app under `apps/` except the
+Cloudflare Worker, and every package under `packages/` (`unifi-core`,
+`unifi-mcp-shared` and the relay). Common development commands:
 
 ```bash
 # Install everything once
 uv sync --all-packages
 
-# Run the unifi-api-server test suite (~700 tests)
+# Run the unifi-api-server test suite
 uv run --package unifi-api-server pytest apps/api/tests
 
 # Run live smoke against real controllers (requires .env)

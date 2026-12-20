@@ -65,7 +65,7 @@ write tool is routine (`none`): none erases data or needs a destructive gate.
 
 ## Meta-tools and read-only clients
 
-In `lazy` mode the server lists only its meta-tools, like the Network, Protect and Access servers. `drive_tool_index` and `drive_batch_status` are marked read-only; `drive_execute`, `drive_batch`, `drive_batch_cancel` and `drive_load_tools` are not, because they can run a write. A client that approves only read-only tools without asking therefore asks before every Drive call made through `drive_execute`. To have the reads listed directly, use `eager` mode, optionally with `UNIFI_ENABLED_CATEGORIES=system,storage,shared_drives`.
+In `lazy` mode the server lists only its meta-tools; no Drive read is listed directly. `drive_tool_index` and `drive_batch_status` are marked read-only; `drive_execute`, `drive_batch`, `drive_batch_cancel` and `drive_load_tools` are not, because they can run a write. A client that approves only read-only tools without asking therefore asks before every Drive call made through `drive_execute`. To have the reads listed directly, use `eager` mode, optionally with `UNIFI_ENABLED_CATEGORIES=system,storage,shared_drives`.
 
 ## Common scenarios
 
