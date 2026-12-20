@@ -1,50 +1,63 @@
 # Using UniFi Network MCP with Claude Desktop
 
-Claude Desktop has built-in code execution capabilities that work seamlessly with the UniFi Network MCP server's tool index and async jobs features.
+Claude Desktop calls the UniFi Network MCP server's tools directly: it finds
+tools with the tool index, runs them, and starts batch jobs for several
+operations at once. [`claude_desktop_meta_only.json`](claude_desktop_meta_only.json)
+is an example configuration.
 
 ## How It Works
 
 ### 1. Tool Discovery
 
-Claude Desktop automatically uses the tool index:
+In the default `lazy` mode, Claude starts with the meta-tools
+(`unifi_tool_index`, `unifi_execute`, `unifi_batch`, `unifi_batch_status`,
+`unifi_batch_cancel`, `unifi_load_tools`, `unifi_get_support_bundle`) and two
+read-only tools listed directly (`unifi_get_incident_evidence`,
+`unifi_get_client_details`).
 
 ```
 You: "What UniFi tools are available?"
 ```
 
-Claude internally calls `unifi_tool_index` and presents a categorized list.
+Claude calls `unifi_tool_index` and presents a categorized list. The modes are
+compared in [Context Optimization Comparison](../docs/context-optimization-comparison.md).
 
-### 2. Code-Based Data Processing
+### 2. Keeping Results Small
 
-Claude can write and execute code to process UniFi data:
-
-```
-You: "Show me the top 10 wireless clients by traffic"
-```
-
-Claude's workflow:
-1. Calls `unifi_list_clients` to get all clients
-2. Writes Python code to filter wireless clients
-3. Sorts by traffic and takes top 10
-4. Presents formatted results
-
-**Token savings:** Only the top 10 results are in Claude's context, not all 500+ clients.
-
-### 3. Async Operations
-
-Claude can manage long-running operations:
+Every tool result Claude receives enters its context, so ask for what you
+need and let the tool do the filtering:
 
 ```
-You: "Upgrade the firmware on all my access points"
+You: "Show me the top 10 clients by traffic over the last day"
 ```
 
 Claude's workflow:
-1. Discovers tools with `unifi_tool_index`
-2. Lists devices with `unifi_execute` → `unifi_list_devices`
-3. Filters for access points
-4. Starts batch upgrade with `unifi_batch`
-5. Polls status with `unifi_batch_status`
-6. Reports progress and results
+1. Finds `unifi_get_top_clients` with `unifi_tool_index`
+2. Runs it through `unifi_execute` with `limit: 10` and `duration: "daily"`
+3. Presents formatted results
+
+Most list tools take filters that shrink the result before it reaches Claude:
+`unifi_list_clients` takes `filter_type` (`wired`, `wireless`), `search`,
+`limit` and `fields`; `unifi_list_devices` takes `device_type`, `status`,
+`search`, `limit` and `fields`.
+
+### 3. Batch Operations
+
+Claude can run several operations as background jobs:
+
+```
+You: "Get the details of every access point"
+```
+
+Claude's workflow:
+1. Lists access points with `unifi_execute` → `unifi_list_devices` (`device_type: "ap"`)
+2. Starts one `unifi_get_device_details` job per device with `unifi_batch`
+3. Polls with `unifi_batch_status`
+4. Reports the results
+
+Reads in a batch run concurrently; writes run one at a time in submission
+order. Changes that can cut a device off from the controller or erase data
+are refused in a batch and must be previewed one by one.
 
 ---
 
@@ -53,20 +66,16 @@ Claude's workflow:
 ### Network Analysis
 
 ```
-You: "Analyze my network traffic and tell me which clients are using
-      the most bandwidth. Focus on wireless clients only."
+You: "Which wireless clients are on the guest network?"
 ```
 
 What Claude does:
-```python
-# Claude writes and executes this internally
-clients = unifi_list_clients()
-wireless = [c for c in clients if c.get("is_wireless")]
-sorted_by_traffic = sorted(wireless, key=lambda c: c["tx_bytes"] + c["rx_bytes"], reverse=True)
-top_10 = sorted_by_traffic[:10]
+```text
+unifi_execute(tool="unifi_list_clients",
+              arguments={"filter_type": "wireless", "fields": "mac,name,essid,ip"})
 ```
 
-Result: Claude shows you a formatted table of the top 10 clients, with human-readable traffic amounts.
+Then it picks out the guest SSID's clients and shows them as a table.
 
 ---
 
@@ -77,85 +86,63 @@ You: "Find all offline devices and tell me when they were last seen"
 ```
 
 What Claude does:
-```python
-# Claude writes and executes this internally
-devices = unifi_list_devices()
-offline = [d for d in devices if d.get("state") != 1]
-
-results = []
-for device in offline:
-    last_seen = device.get("last_seen")
-    results.append({"name": device["name"], "model": device["model"], "last_seen": format_timestamp(last_seen)})
+```text
+unifi_execute(tool="unifi_list_devices", arguments={"status": "offline"})
 ```
 
-Result: Clean list of offline devices with formatted timestamps.
+Result: a list of offline devices with their last-seen times.
 
 ---
 
-### Bulk Operations
+### Changes
 
 ```
-You: "Block all clients that haven't been active in 30 days,
-      but show me the list first for confirmation"
+You: "Block the client named old-laptop, but show me what will change first"
 ```
 
 What Claude does:
-1. Gets all clients
-2. Filters by last activity date (in code)
-3. Shows you the list
-4. Waits for your confirmation
-5. Runs async jobs to block each client
-6. Monitors progress and reports results
+1. Finds the client's MAC address
+2. Calls `unifi_block_client` with `confirm: false`, which returns a preview and changes nothing
+3. Shows you the preview and waits for your answer
+4. Repeats the call with `confirm: true`
 
-**Note:** Claude will NEVER execute mutations without the `confirm: true` parameter, and will always ask you first.
+In the default `confirm` permission mode the server previews every change
+before it applies it; Claude asking you first is the client's part.
 
 ---
 
 ## Best Practices
 
-### 1. Be Specific About Data Processing
+### 1. Be Specific
 
-❌ Vague:
+Vague:
 ```
 "Show me clients"
 ```
 
-✅ Specific:
+Specific:
 ```
-"Show me wireless clients sorted by download traffic,
- excluding guest networks, top 20 only"
-```
-
-Claude can filter, sort, and limit the data in code before showing you results.
-
-### 2. Use Async Jobs for Long Operations
-
-❌ Don't:
-```
-"Reboot all 50 access points" (synchronously)
+"Show me wireless clients on the main SSID, name and IP only, top 20"
 ```
 
-✅ Do:
+Specific requests let Claude pass `filter_type`, `fields` and `limit` instead
+of reading every client.
+
+### 2. Use Batch Jobs for Many Reads
+
 ```
-"Start async jobs to reboot all access points and monitor progress"
+"Get the uplink details of every switch"
 ```
 
-Claude will use `unifi_batch` and poll with `unifi_batch_status`.
+Claude uses `unifi_batch` and polls with `unifi_batch_status`.
 
-### 3. Leverage Data Aggregation
+### 3. Ask for Summaries
 
-❌ Inefficient:
 ```
-"What's the total bandwidth usage?"
-(gets all clients, sends to LLM to sum)
+"How many clients are on each SSID?"
 ```
 
-✅ Efficient:
-```
-"Calculate total bandwidth across all clients"
-```
-
-Claude sums in code, sends only the result.
+Claude can count from a narrow `fields` projection rather than full records.
 
 ---
 
@@ -167,7 +154,7 @@ Claude sums in code, sends only the result.
 You: "List all firewall-related tools"
 ```
 
-Claude queries the tool index and filters by name/description.
+Claude calls `unifi_tool_index` with `category` or `search`.
 
 ### Schema Inspection
 
@@ -175,7 +162,8 @@ Claude queries the tool index and filters by name/description.
 You: "Show me what parameters the unifi_create_firewall_policy tool accepts"
 ```
 
-Claude looks up the tool schema from the index.
+Claude calls `unifi_tool_index` with `name: "unifi_create_firewall_policy"` and
+`include_schemas: true`.
 
 ### Dynamic Capabilities
 
@@ -191,96 +179,53 @@ Claude uses the tool index to generate a capabilities summary.
 
 ### Single Operations
 
-```
-You: "List my network clients"
-```
-
-Claude:
-```python
-result = unifi_execute(tool="unifi_list_clients", arguments={})
-# Returns: result directly
+```text
+unifi_execute(tool="unifi_list_clients", arguments={})
+# Returns the tool's result directly
 ```
 
 ### Batch Operations
 
-```
-You: "Get details for multiple devices at once"
-```
-
-Claude:
-```python
-batch = unifi_batch(
-    operations=[
-        {"tool": "unifi_get_device_details", "arguments": {"mac": "AA:BB:CC:DD:EE:FF"}},
-        {"tool": "unifi_get_device_details", "arguments": {"mac": "11:22:33:44:55:66"}},
-    ]
-)
-# Returns: job IDs for each operation
+```text
+unifi_batch(operations=[
+    {"tool": "unifi_get_device_details", "arguments": {"mac_address": "<device MAC>"}},
+    {"tool": "unifi_get_device_details", "arguments": {"mac_address": "<device MAC>"}},
+])
+# Returns a job ID for each operation
 ```
 
 ### Monitoring Batch Progress
 
-```
-You: "Check the status of my batch jobs"
-```
-
-Claude:
-```python
-status = unifi_batch_status(jobIds=["abc123", "def456"])
-# Shows: status of each job (queued with its position, running, done, error, cancelled)
+```text
+unifi_batch_status(jobIds=["<job id>", "<job id>"])
+# Status of each job: queued (with its position), running, done, error or cancelled
 ```
 
-### Batch Upgrades
-
-```
-You: "Upgrade all access points, show me progress every 30 seconds"
-```
-
-Claude:
-1. Discovers tools with `unifi_tool_index`
-2. Gets device list via `unifi_execute`
-3. Starts batch upgrade with `unifi_batch`
-4. Polls status with `unifi_batch_status`
-5. Reports completion/failures
+`unifi_batch_cancel` withdraws jobs that are still queued.
 
 ---
 
 ## Security Notes
 
-### Mutations Require Confirmation
+### Changes Preview First
 
-All state-changing operations require `confirm: true`:
+In `confirm` mode (the default), a change called without `confirm: true`
+returns a preview and changes nothing. `UNIFI_TOOL_PERMISSION_MODE=bypass`
+skips the preview, except for changes that can cut a device off or erase data,
+which always preview.
 
-```
-You: "Block client AA:BB:CC:DD:EE:FF"
-```
+### Policy Gates
 
-Claude will:
-1. Show you what it's about to do
-2. Ask for confirmation
-3. Only then call with `confirm: true`
+Environment variables turn whole actions off, for example:
 
-### Read-Only by Default
-
-Safe operations work immediately:
-
-```
-You: "Show me network statistics"
+```bash
+UNIFI_POLICY_NETWORK_CREATE=false
+UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_UPDATE=false
+UNIFI_READ_ONLY=true    # denies every action that is not a read
 ```
 
-No confirmation needed - read-only operation.
-
-### Permission System
-
-Your config controls what Claude can access:
-
-```yaml
-# config.yaml
-permissions:
-  firewall_policies:
-    list: true      # ✓ Claude can list
-    create: false   # ✗ Claude cannot create
-```
+A denied tool stays listed and returns an error naming the variable. See
+[Permissions](../docs/permissions.md).
 
 ---
 
@@ -295,12 +240,10 @@ You: "Find devices with old firmware, create a report,
 
 Claude:
 1. Lists devices
-2. Filters by firmware version (in code)
-3. Generates markdown report
-4. Shows you the report
-5. Asks for approval
-6. Starts async upgrade jobs
-7. Monitors progress
+2. Compares firmware versions
+3. Writes a markdown report
+4. Asks for approval
+5. Previews and confirms each upgrade with `unifi_upgrade_device`
 
 ### Data Transformation
 
@@ -309,10 +252,9 @@ You: "Export my network topology as a diagram"
 ```
 
 Claude:
-1. Gets devices, networks, clients
-2. Processes relationships in code
-3. Generates Mermaid diagram syntax
-4. Renders the diagram
+1. Gets devices and their uplinks
+2. Works out the relationships
+3. Writes Mermaid diagram syntax
 
 ### Scheduled Operations
 
@@ -320,28 +262,17 @@ Claude:
 You: "Check network health every hour and alert me of issues"
 ```
 
-Claude can't schedule natively, but will:
-1. Write a Python script that uses the MCP client
-2. Include cron/schedule instructions
-3. You run it outside Claude Desktop
-
----
-
-## Tips & Tricks
-
-1. **Ask for summaries**: "Summarize" instead of "Show all"
-2. **Use filters**: "Only show..." to process data in code
-3. **Request formats**: "as CSV", "as JSON", "as table"
-4. **Batch with async**: "Start jobs for..." with progress tracking
-5. **Verify first**: Ask Claude to show the plan before executing
+Claude Desktop does not schedule tasks. It can write a script that uses the MCP
+client, like the [Python examples](python/), for you to run from cron or
+another scheduler.
 
 ---
 
 ## Limitations
 
-- Claude Desktop executes code in its own sandbox (not your machine)
-- Async jobs run on the server, not in Claude's execution environment
-- Very large datasets may still hit token limits (but much higher than without code execution)
+- Tool results enter Claude's context; very large results can still hit its limits.
+- Batch jobs run in the server process, not in Claude Desktop.
+- Claude Desktop's own code execution runs in a sandbox that cannot call MCP tools.
 
 ---
 
@@ -349,4 +280,4 @@ Claude can't schedule natively, but will:
 
 - [Python Examples](python/) - Programmatic usage from Python
 - [Main README](../README.md) - Server setup and configuration
-- [Tool Catalog](../README.md#-tool-catalog) - All available tools
+- [Tool Catalog](../apps/network/docs/tools.md) - All Network tools

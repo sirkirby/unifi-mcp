@@ -115,9 +115,9 @@ Raw credentials belong only in private stdin input, never command arguments.
 
 ## Claude Code plugin options
 
-In Claude Code, each console product plugin keeps its settings as plugin
-options (`userConfig`) rather than environment settings (the Site Manager
-server has no released plugin yet):
+In Claude Code, each product plugin keeps its settings as plugin options
+(`userConfig`) rather than environment settings. The Site Manager plugin has
+only its three API key options and none of the safety options below:
 
 - Non-secret options, including `password_file`, `password_command`,
   `api_key_file` and `api_key_command`, are saved in the user's
@@ -232,6 +232,10 @@ other path-valued setting does; give it an absolute path anyway.
 
 Prefer an absolute path. A bare name is convenient but depends on the `PATH`
 your MCP client happened to export, which is often not your shell's `PATH`.
+
+On POSIX the server logs a warning when the resolved helper, or the directory
+that holds it, is writable by group or others (a sticky directory such as
+`/tmp` excepted): whoever can rewrite it chooses what runs as the server.
 
 ## Process lifecycle
 

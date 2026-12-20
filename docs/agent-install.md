@@ -1,6 +1,6 @@
 # Install UniFi MCP with an agent
 
-Last reviewed: 2026-11-12
+Last reviewed: 2026-12-20
 
 This guide is written for both people and coding agents. It separates three
 things that are easy to confuse:
@@ -110,7 +110,8 @@ In Claude Code:
 /unifi-network:unifi-network-setup
 ```
 
-Replace `unifi-network` with `unifi-protect` or `unifi-access` as needed.
+Replace `unifi-network` with `unifi-protect` or `unifi-access` as needed; Site
+Manager, Drive and InnerSpace have their own sections below.
 `/plugin install` of a product plugin opens its options dialog straight away
 (plugins installed as dependencies open none; run their setup skills). Fill it in
 there, or press Esc and run the setup skill, which asks for each setting and
@@ -390,7 +391,9 @@ server in each client has not been verified yet. See
 ## Drive (UniFi NAS)
 
 Install the `unifi-drive` plugin from the same marketplace as the other
-products (`/plugin install unifi-drive@unifi-plugins` in Claude Code) and run
+products (`/plugin install unifi-drive@unifi-plugins` in Claude Code, `/plugins`
+in Codex, `openclaw plugins install unifi-drive --marketplace
+https://github.com/sirkirby/unifi-mcp` in OpenClaw) and run
 its setup skill, or register the `unifi-drive-mcp` package manually. Setup
 differs from the other console servers:
 

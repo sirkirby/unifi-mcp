@@ -24,12 +24,15 @@ See: [Python Examples README](python/README.md)
 
 ### Claude Desktop Guide (`CLAUDE_DESKTOP.md`)
 
-Complete guide showing how Claude Desktop uses the tool index and async jobs features automatically:
+How Claude Desktop uses the tool index and batch jobs:
 
 - How Claude discovers and uses tools
-- Code-based data processing for token efficiency
-- Async job management in conversations
+- Keeping tool results small with the tools' own filters
+- Batch job management in conversations
 - Best practices and example prompts
+
+`claude_desktop_meta_only.json` is a matching Claude Desktop configuration in
+`meta_only` mode.
 
 See: [Claude Desktop Guide](CLAUDE_DESKTOP.md)
 
@@ -40,13 +43,13 @@ See: [Claude Desktop Guide](CLAUDE_DESKTOP.md)
 ### Python Examples
 
 ```bash
-# Install dependencies
-pip install mcp
+# Install the MCP client library and the server (the scripts run `unifi-network-mcp`)
+pip install mcp unifi-network-mcp
 
-# Set environment variables
-export UNIFI_HOST="192.168.1.1"
-export UNIFI_USERNAME="admin"
-export UNIFI_PASSWORD="yourpassword"
+# Set environment variables; the scripts pass their environment to the server
+export UNIFI_NETWORK_HOST="192.0.2.1"
+export UNIFI_NETWORK_USERNAME="unifi-mcp"
+export UNIFI_NETWORK_PASSWORD_FILE="/absolute/path/to/password-file"
 
 # Run examples
 python examples/python/query_tool_index.py
@@ -56,15 +59,17 @@ python examples/python/programmatic_client.py
 
 ### Claude Desktop
 
-Just use the server with Claude Desktop - it automatically uses the tool index and async jobs features.
+Add the server to Claude Desktop (see `claude_desktop_meta_only.json`). In the
+default `lazy` mode Claude starts with the meta-tools and a few read-only tools,
+and finds the rest with the tool index.
 
 Example prompt:
 ```
-Show me the top 10 wireless clients by traffic,
-excluding guest networks
+Show me the top 10 clients by traffic over the last day
 ```
 
-Claude will query the tool index, fetch clients, filter in code, and show results.
+Claude looks up the right tool with `unifi_tool_index`, then runs
+`unifi_get_top_clients` with `limit: 10` through `unifi_execute`.
 
 ---
 
@@ -78,9 +83,10 @@ Programmatically discover available tools:
 from mcp import ClientSession, stdio_client
 
 result = await session.call_tool("unifi_tool_index", {})
-# Returns: {"tools": [{"name": "...", "description": "..."}, ...], "categories": [...]}
+# Returns: {"tools": [{"name": "...", "description": "...", ...}, ...], "count": ..., "categories": [...]}
 # Pass {"include_schemas": True} for full parameter schemas
 # Pass {"category": "clients"} or {"search": "firewall"} to filter
+# Pass {"name": "unifi_list_clients", "include_schemas": True} for one tool
 ```
 
 **Use cases:**
@@ -102,8 +108,8 @@ batch = await session.call_tool(
     "unifi_batch",
     {
         "operations": [
-            {"tool": "unifi_get_client_details", "arguments": {"mac": "..."}},
-            {"tool": "unifi_get_device_details", "arguments": {"mac": "..."}},
+            {"tool": "unifi_get_client_details", "arguments": {"mac_address": "..."}},
+            {"tool": "unifi_get_device_details", "arguments": {"mac_address": "..."}},
         ]
     },
 )
@@ -120,24 +126,22 @@ status = await session.call_tool("unifi_batch_status", {"jobIds": [job["jobId"] 
 
 ### 3. Code-Based Processing
 
-Process data in code instead of sending through LLM:
+A script can process results before anything reaches a model:
 
 ```python
-# Fetch all clients
-clients = await get_clients()
+# Fetch wireless clients, only the fields needed
+result = await session.call_tool(
+    "unifi_execute",
+    {"tool": "unifi_list_clients", "arguments": {"filter_type": "wireless", "fields": "mac,name,essid"}},
+)
 
-# Filter, sort, aggregate in code
-wireless = [c for c in clients if c["is_wireless"]]
-top_10 = sorted(wireless, key=lambda c: c["tx_bytes"])[:10]
-
-# Send only the summary to LLM
+# Filter, group and count in code, then pass only the summary on
 ```
 
 **Benefits:**
-- 98% token reduction
-- Faster processing
-- More complex transformations
-- Lower costs
+- Smaller model inputs
+- Transformations a model would do slowly or unreliably
+- Repeatable results
 
 ---
 
@@ -193,6 +197,6 @@ can expose tools while using `unifi-api-server` as its backend.
 ## See Also
 
 - [Main README](../README.md) - Server setup and configuration
-- [Tool Catalog](../README.md#-tool-catalog) - All available tools
+- [Tool Catalog](../apps/network/docs/tools.md) - All Network tools
 - [Python Examples](python/README.md) - Detailed Python usage
 - [Claude Desktop Guide](CLAUDE_DESKTOP.md) - Using with Claude Desktop
