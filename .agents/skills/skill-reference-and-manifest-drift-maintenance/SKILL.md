@@ -135,14 +135,14 @@ never finds them. This must be caught in review, not by the pipeline.
 The fourth MCP app is `apps/sitemanager` (`unifi-sitemanager-mcp`, tag namespace
 `sitemanager/v*`, hatch-vcs `--match sitemanager/v*`). Its plugin reference is
 `plugins/unifi-sitemanager/skills/unifi-sitemanager/references/sitemanager-tools.md`.
-Use the multiword H1 title `# Site Manager Server Tool Reference (9 read-only domain tools, plus 5 meta-tools)`.
+Use the multiword H1 title `# Site Manager Server Tool Reference (9 read-only domain tools, plus 6 meta-tools)`.
 The generator accepts this title and replaces the counts from the pinned manifest:
 domain count is `len(module_map)` (nine initially), and meta count is the remaining
 manifest entries (five initially). The other three products retain their released
 manifest-total count convention unchanged.
 
 In the main `skills/unifi-sitemanager/SKILL.md`, use the same count phrase:
-`It provides 9 read-only domain tools, plus 5 meta-tools`; the generator keeps both
+`It provides 9 read-only domain tools, plus 6 meta-tools`; the generator keeps both
 counts at the pinned manifest's. Name the meta-tools separately, as the pinned
 manifest has them: `sitemanager_tool_index`, `sitemanager_execute`, `sitemanager_batch`,
 `sitemanager_batch_status`, `sitemanager_load_tools`, and `sitemanager_batch_cancel`

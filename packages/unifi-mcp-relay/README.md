@@ -81,7 +81,7 @@ Before running the relay, you need:
    ```
    This deploys the relay gateway and generates your authentication tokens.
 
-2. **Local MCP servers** running with HTTP transport enabled (`UNIFI_MCP_HTTP_ENABLED=true`). The relay sends no bearer token to the local servers, so leave the servers' HTTP auth token unset, or give the relay a pinned address and list it in each server's [trusted networks](../../apps/network/docs/transports.md#trusted-networks). Keep the backend on loopback or a trusted container network. Docker Compose publishes backend ports on host loopback while the relay uses service names on the container network. Only the authenticated Worker gateway should be reachable by remote clients; see the [transport security model](../../SECURITY.md#mcp-transport-trust-boundary).
+2. **Local MCP servers** running with HTTP transport enabled (`UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true` when the server is not a container's main process; see [HTTP deployment](../../apps/network/docs/transports.md#http-deployment-security)). The relay sends no bearer token to the local servers, so leave the servers' HTTP auth token unset, or give the relay a pinned address and list it in each server's [trusted networks](../../apps/network/docs/transports.md#trusted-networks). Keep the backend on loopback or a trusted container network. Docker Compose publishes backend ports on host loopback while the relay uses service names on the container network. Only the authenticated Worker gateway should be reachable by remote clients; see the [transport security model](../../SECURITY.md#mcp-transport-trust-boundary).
 
 ## Multi-Location Support
 

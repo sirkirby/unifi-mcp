@@ -65,12 +65,9 @@ Pin the controller's certificate by fingerprint, or turn on verification, so the
 Keep the controller password and API key out of the MCP client's environment with the `_FILE` and `_COMMAND` spellings, and the contract the command provider runs under: supported platforms, executable resolution, and process lifecycle.
 
 #### [Context Optimization Comparison](context-optimization-comparison.md)
-Visual guide comparing eager vs lazy vs meta-only modes:
-- Side-by-side token usage diagrams
-- Real-world cost calculations
-- When to use each mode
+Measured `tools/list` sizes for eager, lazy and meta-only modes, and when to use each.
 
-**TLDR:** Lazy mode = 96% token savings + seamless UX = best of both worlds!
+**TLDR:** Lazy mode (the default) lists 9 tools instead of 224 and loads the rest on first use.
 
 #### [MCP Discovery and Lazy-Loading Meta-Tools](tool-index.md)
 Documentation for standard MCP discovery and the UniFi meta-tool extension path:
@@ -181,21 +178,7 @@ Use `make sync` in a source checkout to install both the Python workspace and wo
 
 ## 📊 Performance & Metrics
 
-### Token Savings
-
-| Mode | Initial Context | After Query | Savings |
-|------|----------------|-------------|---------|
-| eager | 5,000 tokens | 5,000 | 0% |
-| meta_only | 225 tokens | 525 | 89% |
-| **lazy** | **225 tokens** | **225** | **96%** ⭐ |
-
-### Cost Savings (1,000 conversations/day)
-
-- **Eager mode:** $450/month
-- **Lazy mode:** $180/month
-- **Savings:** $270/month (60%)
-
-See [Context Optimization Comparison](context-optimization-comparison.md) for detailed analysis.
+The Network server's `tools/list` is about 48k tokens in eager mode (224 tools), about 2k in lazy mode (9 tools) and about 1k in meta-only mode (6 tools). See [Context Optimization Comparison](context-optimization-comparison.md) for how these were measured.
 
 ---
 
