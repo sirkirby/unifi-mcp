@@ -449,6 +449,32 @@ async def test_a_left_out_key_the_switch_still_stores_is_named():
 
 
 @pytest.mark.asyncio
+async def test_a_read_back_with_no_switch_record_is_retried_then_left_unknown():
+    """Clearing a port to only its index would otherwise read as every stored key removed."""
+    manager, _, _, sleep = _controller()
+    original_request = manager._connection.request.side_effect
+    calls = {"put": False}
+
+    async def empty_after_put(api_request):
+        if api_request.method == "put":
+            calls["put"] = True
+            return {}
+        if calls["put"] and api_request.path.startswith("/stat/device/"):
+            return []
+        return await original_request(api_request)
+
+    manager._connection.request.side_effect = empty_after_put
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2}])
+
+    assert result.success is False
+    assert result.mutation_applied is None
+    assert "no record" in result.error
+    assert "removed_override_keys" not in result.metadata
+    assert sleep.await_count > 0
+
+
+@pytest.mark.asyncio
 async def test_resending_a_whole_stored_entry_expects_nothing_removed():
     manager, _, _, sleep = _controller()
 

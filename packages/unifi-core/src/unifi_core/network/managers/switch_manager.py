@@ -617,6 +617,9 @@ class SwitchManager:
         metadata: Dict[str, Any] = {"device_mac": device_mac, "profile_expanded_ports": plan["profile_expanded_ports"]}
 
         def shows_write(device: Optional[Dict[str, Any]]) -> bool:
+            # No switch record is no evidence: a missing record would read as every left-out key removed.
+            if not device:
+                return False
             # A pinned link that is down, or that the switch has not reported on yet, does not match: wait for it.
             reported = self._reports_links(device, before, plan)
             return verify_write(
@@ -637,6 +640,15 @@ class SwitchManager:
             return failed_write(
                 "Controller accepted the port override update but the switch could not be re-read to verify it "
                 f"({type(e).__name__}); read its ports before retrying.",
+                operation="update",
+                mutation_applied=None,
+                metadata=metadata,
+            )
+        if not settled.value:
+            logger.warning("Port overrides were written but the switch read back no record")
+            return failed_write(
+                "Controller accepted the port override update but the switch read back no record to verify it; "
+                "read its ports before retrying.",
                 operation="update",
                 mutation_applied=None,
                 metadata=metadata,
