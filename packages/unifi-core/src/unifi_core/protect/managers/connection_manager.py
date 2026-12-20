@@ -123,6 +123,17 @@ def _hint_forbidden(error: BaseException) -> None:
         append_exception_hint(error, _FORBIDDEN_HINT)
 
 
+def _is_uuid(value: Any) -> bool:
+    """Whether ``value`` is text the SDK can parse as a UUID; a number or a list is not."""
+    if not isinstance(value, str):
+        return False
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _drop_malformed_anonymous_device_ids(client: ProtectApiClient) -> None:
     """Drop each bootstrap device's ``anonymousDeviceId`` that is not a UUID before the SDK parses it.
 
@@ -143,11 +154,10 @@ def _drop_malformed_anonymous_device_ids(client: ProtectApiClient) -> None:
             for device in value if isinstance(value, list) else (value,):
                 if not isinstance(device, dict) or not device.get("anonymousDeviceId"):
                     continue
-                try:
-                    UUID(device["anonymousDeviceId"])
-                except ValueError:
-                    del device["anonymousDeviceId"]
-                    logger.debug("[protect-cm] Ignored a malformed anonymousDeviceId on a %s", device.get("modelKey"))
+                if _is_uuid(device["anonymousDeviceId"]):
+                    continue
+                del device["anonymousDeviceId"]
+                logger.debug("[protect-cm] Ignored a malformed anonymousDeviceId on a %s", device.get("modelKey"))
         return data
 
     client.api_request_obj = cleaned_fetch

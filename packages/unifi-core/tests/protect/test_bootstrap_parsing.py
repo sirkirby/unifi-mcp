@@ -47,7 +47,7 @@ BOOTSTRAP = {
 }
 
 
-def _bootstrap(*viewer_ids: str) -> dict:
+def _bootstrap(*viewer_ids: object) -> dict:
     bootstrap = copy.deepcopy(BOOTSTRAP)
     bootstrap["viewers"] = [
         {"id": f"fixture-viewer-{index}", "modelKey": "viewer", "anonymousDeviceId": anonymous_id}
@@ -81,8 +81,9 @@ async def _connect(nvr: TestServer, monkeypatch) -> pcm.ProtectConnectionManager
 
 
 @pytest.mark.asyncio
-async def test_a_viewer_with_a_malformed_anonymous_device_id_still_connects(monkeypatch):
-    console = _FakeConsole(_bootstrap("not-a-uuid", VALID_ID))
+@pytest.mark.parametrize("malformed", ["not-a-uuid", 12345, ["not", "text"]], ids=["text", "number", "list"])
+async def test_a_viewer_with_a_malformed_anonymous_device_id_still_connects(monkeypatch, malformed):
+    console = _FakeConsole(_bootstrap(malformed, VALID_ID))
     app = web.Application()
     app.router.add_route("*", "/{tail:.*}", console.serve)
     async with TestServer(app) as nvr:
