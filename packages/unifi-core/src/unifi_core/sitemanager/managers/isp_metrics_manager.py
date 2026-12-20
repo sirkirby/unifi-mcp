@@ -9,8 +9,7 @@ from pydantic import ValidationError
 
 from unifi_core.core_model import describe_validation_failure
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
-from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager, path_segment
-from unifi_core.sitemanager.managers.inventory_manager import rfc3339
+from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager
 from unifi_core.sitemanager.models._coerce import text
 from unifi_core.sitemanager.models.isp_metrics import (
     DEFAULT_PERIOD_LIMIT,
@@ -19,9 +18,8 @@ from unifi_core.sitemanager.models.isp_metrics import (
     SiteManagerMetricsQueryInput,
     series_from_api,
 )
-
-# Windows the API accepts for each interval, first entry the default.
-DURATIONS: dict[str, tuple[str, ...]] = {"5m": ("24h",), "1h": ("7d", "30d")}
+from unifi_core.sitemanager.validation import DURATIONS as DURATIONS
+from unifi_core.sitemanager.validation import path_segment, rfc3339
 
 
 @dataclass(frozen=True, slots=True)
