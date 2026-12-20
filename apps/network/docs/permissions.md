@@ -30,6 +30,10 @@ Actions: `CREATE`, `UPDATE`, `DELETE`
 
 Accepted values: `true`, `1`, `yes`, `on` (case-insensitive). Unset means the next less-specific rule applies.
 
+## Read-Only Mode
+
+`UNIFI_NETWORK_READ_ONLY=true` (or the global `UNIFI_READ_ONLY=true`) denies every create, update and delete on this server, previews included, whatever the policy gates say. Every tool stays listed. The server variable wins over the global one; an unrecognized value turns read-only mode on. See [Read-Only Mode](../../../docs/permissions.md#read-only-mode).
+
 ## Network Categories
 
 The `<CATEGORY>` segment is the config key in the left column. `tools_manifest.json`
@@ -226,6 +230,8 @@ When `UNIFI_NETWORK_TOOL_PERMISSION_MODE=confirm` (default), mutating tools foll
 
 This applies even when a policy gate permits the action.
 
+With `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true` (or the global `UNIFI_REQUIRE_PREVIEW_TOKEN=true`), each preview returns a `preview_token`, and the call with `confirm=true` must send it back with the same arguments. A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` (default 300). With more than one console configured, every change needs the token from its own preview whatever this setting says. See [Preview Tokens](../../../docs/permissions.md#preview-tokens-opt-in).
+
 ## Meta-tools and read-only clients
 
 `unifi_execute` and `unifi_batch` run any Network tool by name, so they are
@@ -261,4 +267,4 @@ The following deprecated variables are still accepted but will be removed in a f
 | `UNIFI_AUTO_CONFIRM=true` | `UNIFI_TOOL_PERMISSION_MODE=bypass` |
 | `UNIFI_PERMISSIONS_<CAT>_<ACTION>=true` | `UNIFI_POLICY_NETWORK_<CAT>_<ACTION>=true` |
 
-Deprecated variables are resolved before new-style variables and have lower priority if both are set.
+A deprecated variable is read only when no new-style variable for the same setting is set, and the server logs a deprecation warning at startup.

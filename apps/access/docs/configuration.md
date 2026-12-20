@@ -54,7 +54,7 @@ The Access server has two independent auth paths. At least one must be configure
 
 ### Path 1: API Key (port 12445)
 
-Uses the `py-unifi-access` library to connect to the dedicated Access API port. Best for read-only queries and device listing.
+Uses the `py-unifi-access` library to connect to the dedicated Access API port. Visitor passes and the real-time event websocket need it. Door, device and system reads and door lock/unlock use it when it is configured and fall back to the proxy session otherwise.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -95,12 +95,13 @@ Logs name a console by its handle, never by its address; the server also rewrite
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Logging level |
-| `UNIFI_AUTO_CONFIRM` | `false` | Skip preview-then-confirm for mutations (for automation) |
+| `UNIFI_AUTO_CONFIRM` | unset | Deprecated. `true` acts as `UNIFI_TOOL_PERMISSION_MODE=bypass` when no permission mode is set, and logs a warning at startup; use the permission mode instead |
 | `UNIFI_TOOL_REGISTRATION_MODE` | `lazy` | Tool loading: `lazy`, `eager`, or `meta_only` |
 | `UNIFI_ENABLED_CATEGORIES` | -- | Comma-separated tool categories to load (eager mode only) |
 | `UNIFI_ENABLED_TOOLS` | -- | Comma-separated tool names to register (eager mode only) |
 | `CONFIG_PATH` | -- | Path to a custom config YAML file |
 | `UNIFI_SETTINGS_FILE` | -- | Absolute path to a per-user file of `UNIFI_*` settings, read at startup; the process environment wins ([details](../../../README.md#configuration)) |
+| `UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS` / `UNIFI_REDACT_SENSITIVE_FIELDS` | `true` | Redact credential `token` and `pin_code` values and other secret-bearing fields in responses; set `false` only for a trusted local process ([details](../README.md#secret-redaction)) |
 
 ## MCP Response Content
 
@@ -141,6 +142,13 @@ HTTP is disabled by default. The stdio transport is recommended for most MCP cli
 | `UNIFI_MCP_HTTP_AUTH_TRUSTED_NETWORKS` | unset | IP addresses or CIDR networks whose requests skip the bearer token: the pinned address of an authenticating proxy in front of the server, never a whole container network. `UNIFI_ACCESS_MCP_HTTP_AUTH_TRUSTED_NETWORKS` replaces it for this server, and empty there turns the exemption off. Docker Compose passes it from `.env`. See [Trusted networks](../../network/docs/transports.md#trusted-networks) |
 
 **Note:** The Access server defaults to port 3002 (vs. 3000 for Network, 3001 for Protect) to allow running all servers simultaneously.
+
+## Security
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `UNIFI_MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Allowed hostnames (for reverse proxy setups) |
+| `UNIFI_MCP_ENABLE_DNS_REBINDING_PROTECTION` | `true` | DNS rebinding protection |
 
 ## Diagnostics
 
@@ -186,6 +194,9 @@ Authorization is enforced at call time. All tools remain visible regardless of p
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_ACCESS_TOOL_PERMISSION_MODE` / `UNIFI_TOOL_PERMISSION_MODE` | `confirm` | `confirm` (preview-then-confirm flow) or `bypass` (skip confirmations) |
+| `UNIFI_ACCESS_READ_ONLY` / `UNIFI_READ_ONLY` | `false` | Deny every create, update and delete, whatever the policy gates say; an unrecognized value turns it on |
+| `UNIFI_ACCESS_REQUIRE_PREVIEW_TOKEN` / `UNIFI_REQUIRE_PREVIEW_TOKEN` | `false` | `confirm=true` also needs the `preview_token` from that request's preview; an unrecognized value turns it on |
+| `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | `300` | Preview token lifetime, clamped to 10 to 3600 |
 
 Policy gates follow the pattern `UNIFI_POLICY_ACCESS_<CATEGORY>_<ACTION>` (most specific) down to `UNIFI_POLICY_<ACTION>` (global). Most specific wins.
 
@@ -226,7 +237,7 @@ execution, batch orchestration, and optional direct registration. See [MCP Disco
 
 ## YAML Config Reference
 
-The full config file lives at `src/unifi_access_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence:
+The full config file lives at `src/unifi_access_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence. Permissions are not in the YAML file; they come only from the environment variables in [Permissions](#permissions).
 
 ```yaml
 unifi:
@@ -236,6 +247,8 @@ unifi:
   port: ${oc.env:UNIFI_ACCESS_PORT,443}
   site: ${oc.env:UNIFI_ACCESS_SITE,default}
   verify_ssl: ${oc.env:UNIFI_ACCESS_VERIFY_SSL,false}
+  ssl_fingerprint: ""
+  api_ssl_fingerprint: ""
   api_key: ${oc.env:UNIFI_ACCESS_API_KEY,""}
 
 server:
@@ -243,6 +256,23 @@ server:
   port: ${oc.env:UNIFI_MCP_PORT,3002}
   log_level: INFO
   tool_registration_mode: ${oc.env:UNIFI_TOOL_REGISTRATION_MODE,lazy}
+  enabled_categories: ${oc.env:UNIFI_ENABLED_CATEGORIES,null}
+  enabled_tools: ${oc.env:UNIFI_ENABLED_TOOLS,null}
+  http:
+    enabled: ${oc.env:UNIFI_MCP_HTTP_ENABLED,false}
+    force: ${oc.env:UNIFI_MCP_HTTP_FORCE,false}
+    transport: ${oc.env:UNIFI_MCP_HTTP_TRANSPORT,streamable-http}
+    auth_token: ${oc.env:UNIFI_MCP_HTTP_AUTH_TOKEN,""}
+  diagnostics:
+    enabled: ${oc.env:UNIFI_MCP_DIAGNOSTICS,false}
+    log_tool_args: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_ARGS,true}
+    log_tool_result: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_RESULT,true}
+    max_payload_chars: ${oc.env:UNIFI_MCP_DIAG_MAX_PAYLOAD,2000}
+
+policy:
+  response:
+    redact_sensitive_fields: ${oc.env:UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS,true}
+    mcp_content_mode: ${oc.env:UNIFI_ACCESS_MCP_CONTENT_MODE,adaptive}
 
 access:
   api_port: ${oc.env:UNIFI_ACCESS_API_PORT,12445}
@@ -250,12 +280,6 @@ access:
     buffer_size: ${oc.env:ACCESS_EVENT_BUFFER_SIZE,100}
     buffer_ttl_seconds: ${oc.env:ACCESS_EVENT_BUFFER_TTL,300}
     websocket_enabled: ${oc.env:ACCESS_WEBSOCKET_ENABLED,true}
-
-permissions:
-  default:
-    create: false
-    update: false
-    delete: false
 ```
 
 You can override the config file location with `CONFIG_PATH=/absolute/path/to/config.yaml` in the process environment. Relative paths are rejected. The server never automatically loads `config/config.yaml` from the working directory; existing custom YAML deployments must select their trusted file explicitly.

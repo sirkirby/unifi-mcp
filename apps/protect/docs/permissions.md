@@ -30,9 +30,13 @@ Actions: `CREATE`, `UPDATE`, `DELETE`
 
 Accepted values: `true`, `1`, `yes`, `on` (case-insensitive). Unset means the next less-specific rule applies.
 
+## Read-Only Mode
+
+`UNIFI_PROTECT_READ_ONLY=true` (or the global `UNIFI_READ_ONLY=true`) denies every create, update and delete on this server, previews included, whatever the policy gates say. Every tool stays listed. The server variable wins over the global one; an unrecognized value turns read-only mode on. See [Read-Only Mode](../../../docs/permissions.md#read-only-mode).
+
 ## Protect Categories
 
-Protect defaults all mutations to denied because operations directly affect physical security hardware.
+No gate is set by default, so every mutation is allowed and goes through preview-then-confirm. Operations affect physical security hardware, so consider denying the categories you do not use.
 
 The `<CATEGORY>` segment is the config key in the left column. `tools_manifest.json`
 records a singular shorthand per tool (`camera`, `light`, `chime`) that the server maps
@@ -43,16 +47,16 @@ the exact variable to set.
 | Category | Create | Update | Delete | Notes |
 |----------|--------|--------|--------|-------|
 | `ai` | — | `UNIFI_POLICY_PROTECT_AI_UPDATE` | — | NVR-wide AI policy switches (object indexing, AI summary, speech to text, face and plate recognition) |
-| `alarm` | `UNIFI_POLICY_PROTECT_ALARM_CREATE` | `UNIFI_POLICY_PROTECT_ALARM_UPDATE` | `UNIFI_POLICY_PROTECT_ALARM_DELETE` | Arm/disarm profiles and create/update/delete alarm rules |
-| `cameras` | — | `UNIFI_POLICY_PROTECT_CAMERAS_UPDATE` | — | IR, HDR, recording, PTZ, reboot |
+| `alarm` | `UNIFI_POLICY_PROTECT_ALARM_CREATE` | `UNIFI_POLICY_PROTECT_ALARM_UPDATE` | `UNIFI_POLICY_PROTECT_ALARM_DELETE` | Arm/disarm profiles, create/update/delete alarm rules, fire webhook alarms |
+| `cameras` | — | `UNIFI_POLICY_PROTECT_CAMERAS_UPDATE` | — | IR, HDR, recording, RTSP, detection area names, PTZ, reboot |
 | `chimes` | — | `UNIFI_POLICY_PROTECT_CHIMES_UPDATE` | — | Volume, repeat, trigger |
 | `events` | — | `UNIFI_POLICY_PROTECT_EVENTS_UPDATE` | — | Acknowledge/favorite |
 | `lights` | — | `UNIFI_POLICY_PROTECT_LIGHTS_UPDATE` | — | Brightness, sensitivity, duration |
 | `liveviews` | `UNIFI_POLICY_PROTECT_LIVEVIEWS_CREATE` | — | `UNIFI_POLICY_PROTECT_LIVEVIEWS_DELETE` | Not supported by uiprotect API |
-| `recognition` | — | `UNIFI_POLICY_PROTECT_RECOGNITION_UPDATE` | `UNIFI_POLICY_PROTECT_RECOGNITION_DELETE` | Known Face rename, merge, delete |
+| `recognition` | — | `UNIFI_POLICY_PROTECT_RECOGNITION_UPDATE` | `UNIFI_POLICY_PROTECT_RECOGNITION_DELETE` | Known Face and Known License Plate update, merge, delete |
 | `recordings` | — | — | `UNIFI_POLICY_PROTECT_RECORDINGS_DELETE` | Not supported by API |
-| `sensors` | — | `UNIFI_POLICY_PROTECT_SENSORS_UPDATE` | — | Hardware devices |
-| `system` | — | `UNIFI_POLICY_PROTECT_SYSTEM_UPDATE` | — | NVR system settings |
+| `sensors` | — | `UNIFI_POLICY_PROTECT_SENSORS_UPDATE` | — | Sensor name and detection settings |
+| `system` | — | `UNIFI_POLICY_PROTECT_SYSTEM_UPDATE` | — | Viewer name and liveview |
 
 Read-only tools (list, get, snapshots, streams, analytics) are always available with no policy configuration required.
 
@@ -132,6 +136,8 @@ When `UNIFI_PROTECT_TOOL_PERMISSION_MODE=confirm` (default), mutating tools foll
 
 This applies even when a policy gate permits the action.
 
+With `UNIFI_PROTECT_REQUIRE_PREVIEW_TOKEN=true` (or the global `UNIFI_REQUIRE_PREVIEW_TOKEN=true`), each preview returns a `preview_token`, and the call with `confirm=true` must send it back with the same arguments. A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` (default 300). With more than one console configured, every change needs the token from its own preview whatever this setting says. See [Preview Tokens](../../../docs/permissions.md#preview-tokens-opt-in).
+
 ## Meta-tools and read-only clients
 
 `protect_execute` and `protect_batch` run any Protect tool by name, so they are
@@ -165,4 +171,4 @@ The following deprecated variables are still accepted but will be removed in a f
 | `UNIFI_AUTO_CONFIRM=true` | `UNIFI_TOOL_PERMISSION_MODE=bypass` |
 | `UNIFI_PERMISSIONS_<CAT>_<ACTION>=true` | `UNIFI_POLICY_PROTECT_<CAT>_<ACTION>=true` |
 
-Deprecated variables are resolved before new-style variables and have lower priority if both are set.
+A deprecated variable is read only when no new-style variable for the same setting is set, and the server logs a deprecation warning at startup.

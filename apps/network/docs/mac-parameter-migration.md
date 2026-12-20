@@ -1,6 +1,6 @@
 # MAC parameter migration
 
-The next minor Network and API releases rename the subject MAC parameter on 18 tools to `mac_address`. Update MCP tool calls and `/v1/actions/{tool_name}` request `args` together. The old names are rejected; there is no alias period. Other parameters, including `ap_mac` on RF scan tools, keep their existing meanings.
+Network server 0.34.0 and API server 0.18.0 renamed the subject MAC parameter on 18 tools to `mac_address`. Update stored MCP tool calls and `/v1/actions/{tool_name}` request `args` together. The old names are rejected; there was no alias period. Other parameters, including `ap_mac` on RF scan tools, keep their existing meanings.
 
 | Old parameter | Tools | New parameter |
 | --- | --- | --- |
@@ -10,6 +10,6 @@ The next minor Network and API releases rename the subject MAC parameter on 18 t
 
 For example, call `unifi_get_switch_ports(mac_address="aa:bb:cc:dd:ee:ff")` or send `{"args":{"mac_address":"aa:bb:cc:dd:ee:ff"}}` to `/v1/actions/unifi_get_switch_ports`. `mac_address` remains optional on `unifi_get_client_sessions` and `unifi_recent_events`; omitting it keeps the all-clients or all-events behavior.
 
-MCP rejection messages suggest `mac_address`. HTTP actions return the generic action-failure response for old names; the server audit log records the missing or unknown argument. Update stored action requests before upgrading.
+MCP rejection messages suggest `mac_address`. HTTP actions return the generic action-failure response for old names; the server audit log records the missing or unknown argument. Update stored action requests before upgrading from an earlier release.
 
 Confirmation previews for `unifi_locate_device`, `unifi_force_provision_device`, `unifi_set_device_led`, and `unifi_toggle_device` also rename `resource_data.device_mac` to `resource_data.mac_address`. Ordinary result fields named `device_mac` or `client_mac` retain their names.

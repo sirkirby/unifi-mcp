@@ -2,72 +2,59 @@
 
 ## generate_tool_manifest.py
 
-Generates a static tool manifest (`src/tools_manifest.json`) for lazy loading mode.
+Generates the static tool manifest, `src/unifi_network_mcp/tools_manifest.json`.
 
 ### Purpose
 
-In lazy mode, only 3 meta-tools are registered with MCP initially. To allow LLMs to discover all available tools without loading them, we generate a static manifest at build time that lists all tools with their **complete schemas** including parameter definitions.
+In `lazy` and `meta_only` modes most domain tools are not registered with the MCP client at startup. `unifi_tool_index` answers from this manifest instead, and the lazy loader uses its `module_map` to find the module that registers a tool on first use. The manifest is committed and packaged with the wheel; it is not regenerated during the build.
 
 ### Usage
 
-```bash
-# Generate manifest manually
-uv run python scripts/generate_tool_manifest.py
+From `apps/network`:
 
-# Or during package build (automatic)
-python -m build
+```bash
+make manifest
 ```
+
+Or from the repository root:
+
+```bash
+uv run --package unifi-network-mcp python apps/network/scripts/generate_tool_manifest.py
+```
+
+Regenerate it after adding, removing or changing a tool (name, description, parameters, permission category or action, risk class), and commit the result. `make pre-commit` runs it too.
 
 ### How It Works
 
-1. Forces eager mode to load all tools and populate TOOL_REGISTRY
-2. Imports main.py to trigger the permissioned_tool decorator monkey-patch
-3. Calls auto_load_tools() to execute all @server.tool decorators
-4. Extracts full schemas with parameter definitions from TOOL_REGISTRY
-5. Generates a JSON manifest with complete tool metadata
-6. Writes to `src/tools_manifest.json`
-7. At runtime, `unifi_tool_index` reads this file in lazy mode
+The script is a thin wrapper around `generate_and_write` in `unifi_mcp_shared.manifest_generator`, which every server shares:
+
+1. Forces eager registration mode
+2. Registers the meta-tools and imports every module under `unifi_network_mcp.tools`, so each tool decorator records its metadata
+3. Writes each tool's metadata, sorted by name, plus a `module_map` from tool name to module
 
 ### Output
 
 ```json
 {
-  "count": 64,
-  "generated_by": "scripts/generate_tool_manifest.py",
-  "note": "Auto-generated with full schemas from tool decorators. Do not edit manually.",
   "tools": [
     {
-      "name": "unifi_list_clients",
-      "description": "List clients/devices connected to the Unifi Network",
-      "schema": {
-        "input": {
-          "type": "object",
-          "properties": {
-            "filter_type": {"type": "string"},
-            "include_offline": {"type": "boolean"},
-            "limit": {"type": "integer"}
-          }
-        }
-      }
+      "name": "unifi_adopt_device",
+      "title": "Adopt Device",
+      "description": "Adopt a pending device into the Unifi Network by MAC address",
+      "auth_method": "local_only",
+      "schema": {"input": {...}, "output": {...}},
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, ...},
+      "permission_category": "devices",
+      "permission_action": "create",
+      "risk": "none"
     },
     ...
-  ]
+  ],
+  "module_map": {"unifi_adopt_device": "unifi_network_mcp.tools.devices", ...},
+  "count": 225,
+  "generated_by": "scripts/generate_tool_manifest.py",
+  "note": "Auto-generated with full schemas from tool decorators. Do not edit manually."
 }
 ```
 
-### When to Run
-
-- **During development:** After adding new tools to `TOOL_MODULE_MAP`
-- **Before release:** To ensure manifest is up-to-date
-- **In CI/CD:** As part of package build process
-
-### Implementation Details
-
-**Full schema extraction** is now implemented (v0.2.0):
-1. ✅ Forces eager mode during build via environment variable
-2. ✅ Imports main.py to trigger permissioned_tool decorator setup
-3. ✅ Runs auto_load_tools() to execute all @server.tool decorators
-4. ✅ Extracts complete input/output schemas from TOOL_REGISTRY
-5. ✅ Includes full parameter type information in manifest
-
-This provides LLMs with complete parameter definitions for optimal tool calling!
+`count` includes the meta-tools; `module_map` lists only domain tools. A data-erasing tool, or one with inputs that need the destructive gate, also carries `destructive_gate`, the variables that enable it. If tool loading fails, the script writes a fallback manifest with empty schemas and an `error` field; do not commit that.

@@ -30,18 +30,21 @@ Actions: `CREATE`, `UPDATE`, `DELETE`
 
 Accepted values: `true`, `1`, `yes`, `on` (case-insensitive). Unset means the next less-specific rule applies.
 
+## Read-Only Mode
+
+`UNIFI_ACCESS_READ_ONLY=true` (or the global `UNIFI_READ_ONLY=true`) denies every create, update and delete on this server, previews included, whatever the policy gates say. Every tool stays listed. The server variable wins over the global one; an unrecognized value turns read-only mode on. See [Read-Only Mode](../../../docs/permissions.md#read-only-mode).
+
 ## Access Categories
 
-Access defaults all mutations to denied. Operations control physical security hardware — doors, locks, and credential assignments — so explicit opt-in is required for every action.
+No gate is set by default, so every mutation is allowed and goes through preview-then-confirm. Operations control physical security hardware (doors, locks and credential assignments), so consider denying the categories you do not use.
 
 | Category | Create | Update | Delete | Notes |
 |----------|--------|--------|--------|-------|
 | `credentials` | `UNIFI_POLICY_ACCESS_CREDENTIALS_CREATE` | — | `UNIFI_POLICY_ACCESS_CREDENTIALS_DELETE` | NFC, PIN, mobile credentials |
-| `devices` | — | `UNIFI_POLICY_ACCESS_DEVICES_UPDATE` | — | Hub/reader reboot |
+| `devices` | — | `UNIFI_POLICY_ACCESS_DEVICES_UPDATE` | — | Device settings and reboot |
 | `doors` | — | `UNIFI_POLICY_ACCESS_DOORS_UPDATE` | — | Lock/unlock physical doors |
 | `events` | — | — | — | System-generated, read-only |
-| `policies` | — | `UNIFI_POLICY_ACCESS_POLICIES_UPDATE` | — | Access policy assignment |
-| `schedules` | — | — | — | Time-based access schedules, read-only |
+| `policies` | — | `UNIFI_POLICY_ACCESS_POLICIES_UPDATE` | — | Access policy assignment; schedules are read under this category |
 | `system` | — | — | — | System info, read-only |
 | `visitors` | `UNIFI_POLICY_ACCESS_VISITORS_CREATE` | — | `UNIFI_POLICY_ACCESS_VISITORS_DELETE` | Time-bounded visitor passes |
 
@@ -128,6 +131,8 @@ When `UNIFI_ACCESS_TOOL_PERMISSION_MODE=confirm` (default), mutating tools follo
 
 This applies even when a policy gate permits the action.
 
+With `UNIFI_ACCESS_REQUIRE_PREVIEW_TOKEN=true` (or the global `UNIFI_REQUIRE_PREVIEW_TOKEN=true`), each preview returns a `preview_token`, and the call with `confirm=true` must send it back with the same arguments. A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` (default 300). With more than one console configured, every change needs the token from its own preview whatever this setting says. See [Preview Tokens](../../../docs/permissions.md#preview-tokens-opt-in).
+
 ## Meta-tools and read-only clients
 
 `access_execute` and `access_batch` run any Access tool by name, so they are
@@ -160,4 +165,4 @@ The following deprecated variables are still accepted but will be removed in a f
 | `UNIFI_AUTO_CONFIRM=true` | `UNIFI_TOOL_PERMISSION_MODE=bypass` |
 | `UNIFI_PERMISSIONS_<CAT>_<ACTION>=true` | `UNIFI_POLICY_ACCESS_<CAT>_<ACTION>=true` |
 
-Deprecated variables are resolved before new-style variables and have lower priority if both are set.
+A deprecated variable is read only when no new-style variable for the same setting is set, and the server logs a deprecation warning at startup.

@@ -5,7 +5,7 @@
   <img src="../../assets/hero-network.svg" alt="UniFi Network MCP Server" width="720">
 </p>
 
-MCP server exposing 223 UniFi Network Controller tools for AI assistants and
+MCP server exposing 225 UniFi Network Controller tools for AI assistants and
 other MCP-capable clients. Query clients, devices, firewall rules, VLANs, VPNs,
 Traffic Flows, stats, and more with safe-by-default permissions and
 preview-before-confirm for all mutations.
@@ -65,7 +65,8 @@ cd unifi-mcp && uv sync
 
 ## Usage Examples
 
-For the approved breaking MAC argument rename in the next minor release, see the
+Device and client tools name the MAC they act on `mac_address`. If you have stored
+calls from before Network 0.34.0, see the
 [MAC parameter migration guide](docs/mac-parameter-migration.md).
 
 Once connected, just ask your AI agent in natural language:
@@ -252,7 +253,7 @@ Natural-language firewall management with a safe preview-then-confirm workflow. 
   | `work-vpn-split-tunnel` | Allow corporate VPN while keeping local LAN accessible |
   | `camera-isolation` | Lock IP cameras to NVR-only communication |
 
-- **Snapshot/diff workflow** — Claude saves a timestamped JSON snapshot of all policies, zones, and groups before every mutation, then diffs the after-state against it so unintended changes are caught immediately
+- **Snapshot/compare workflow** — before every mutation Claude calls `unifi_save_firewall_snapshot`, which keeps policies, zones, groups and legacy rules in the server's memory; afterwards `unifi_compare_firewall_snapshots` returns only what changed, so unintended changes show up at once
 - **Reference docs** for firewall schema, DPI categories, and full template parameter lists
 
 ### Firewall Auditor
