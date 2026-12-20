@@ -221,6 +221,12 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_set_switch_port_profile` — Assign port profiles to switch ports
 - `unifi_power_cycle_port` — Power cycle PoE on a specific port
 
+An uplink can move to an equivalent port profile. The preview compares the current
+and proposed profile settings with each port's overrides applied. It lists settings
+that would change when it refuses an assignment, and refuses if it cannot read the
+profile or the current settings. Keep any per-port overrides you still need in the
+replacement entry. The switch may still reconfigure the link when the profile is assigned.
+
 ### Advanced Configuration
 - `unifi_configure_port_mirror` — Configure port mirroring for packet capture
 - `unifi_configure_port_aggregation` — Configure link aggregation (LACP/LAG)

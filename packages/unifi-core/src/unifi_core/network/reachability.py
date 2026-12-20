@@ -67,6 +67,14 @@ _PORT_DEFAULTS: Dict[str, Any] = {
     "stp_edge_state": "disabled",
     "stp_uplink": False,
 }
+# Additional defaults used only for the equivalent-profile comparison (matching
+# switch_manager.py absent-value defaults without changing the shared _PORT_DEFAULTS).
+_EQUIVALENCE_DEFAULTS: Dict[str, Any] = {
+    **_PORT_DEFAULTS,
+    "excluded_networkconf_ids": [],
+    "voice_networkconf_id": None,
+}
+_MISSING_PORT_SETTING = object()
 # Port-profile fields that describe the profile rather than set anything on a port.
 _PROFILE_RECORD_KEYS = frozenset({"_id", "site_id", "external_id", "name"})
 # Port-profile fields that change nothing about forwarding.
@@ -519,15 +527,17 @@ def _refuse_ports(
     what: str,
     allowed: Iterable[int] = (),
     note: str = "",
+    details: Optional[Dict[int, str]] = None,
 ) -> Dict[int, str]:
     protected = _protected_ports(topology, switch)
     exempt = set(allowed)
     hits = {port: protected[port] for port in sorted(set(touched)) if port in protected and port not in exempt}
     if hits:
         listed = "; ".join(f"port {port} ({why})" for port, why in hits.items())
+        reasons = "".join(f" Port {port}: {details[port]}." for port in hits if details and port in details)
         raise ReachabilityRefusal(
             f"Refusing {what} on {Topology.label(switch)}: it changes {listed}, which would cut off what depends "
-            f"on it, possibly including the controller and this server.{note}"
+            f"on it, possibly including the controller and this server.{reasons}{note}"
         )
     return protected
 
@@ -538,15 +548,16 @@ def _port_block(
     touched: Set[int],
     protected: Dict[int, str],
     what: str,
-    link_only: Optional[Dict[int, str]] = None,
+    link_only: Dict[int, str],
+    equivalent: Set[int],
 ) -> Dict[str, Any]:
     name = Topology.label(switch)
+    switch_mac = _mac(switch.get("mac"))
     behind = [
         c for c in topology.children(switch.get("mac")) if topology.uplink(c).get("uplink_remote_port") in touched
     ]
     affected = [*behind, *topology.descendants(d.get("mac") for d in behind)]
     path = topology.management_path()
-    link_only = link_only or {}
     unplaced = topology.unplaced_hosts() if link_only else []
     warning = "Devices and clients on the changed ports may lose their link while the ports reconfigure."
     if link_only:
@@ -561,24 +572,38 @@ def _port_block(
             f"theirs behind {retrained} drops off too."
         )
     path_known = path is not UNKNOWN and not unplaced
+    path_touched = (
+        path_known
+        and bool(equivalent)
+        and (
+            bool(equivalent & path[1].get(switch_mac, {}).keys())
+            or any(_mac(device.get("mac")) in path[0] for device in affected)
+        )
+    )
+    own_uplink = any(protected[port] == "this switch's uplink" for port in equivalent)
+    path_touched = path_touched or (path_known and own_uplink and switch_mac in path[0])
+    checks = [f"port {port} keeps the settings it runs with the assigned profile" for port in sorted(equivalent)]
+    if not equivalent:
+        check = "no changed port is an uplink of this switch"
+        checks.append(check if link_only else f"{check} or of a device behind it")
+    checks.extend(link_only[port] for port in sorted(link_only))
+    if path_known and not path_touched:
+        checks.append("no changed port carries this server or the controller")
+    recovery = f"Revert the ports from the controller; {name} keeps its own uplink, so it stays reachable."
+    if own_uplink:
+        recovery = (
+            f"If {name} loses its uplink during reconfiguration, use local access to restore the previous settings."
+        )
     return block(
         target=f"{what} on {name}",
         affected_devices=_names(affected),
         affected_ports=sorted(touched),
-        affected_clients=topology.clients_on([d.get("mac") for d in affected], {_mac(switch.get("mac")): touched}),
-        operator_path="not touched" if path_known else UNKNOWN,
+        affected_clients=topology.clients_on([d.get("mac") for d in affected], {switch_mac: touched}),
+        operator_path=("touched" if path_touched else "not touched") if path_known else UNKNOWN,
         uplink={**_uplink_view(topology, switch), "protected_ports": {str(p): w for p, w in sorted(protected.items())}},
-        checks_passed=[
-            (
-                "no changed port is an uplink of this switch"
-                if link_only
-                else "no changed port is an uplink of this switch or of a device behind it"
-            ),
-            *[link_only[port] for port in sorted(link_only)],
-            *(["no changed port carries this server or the controller"] if path_known else []),
-        ],
+        checks_passed=checks,
         warning=warning,
-        recovery=f"Revert the ports from the controller; {name} keeps its own uplink, so it stays reachable.",
+        recovery=recovery,
     )
 
 
@@ -591,14 +616,22 @@ def _override_touches(entry: Dict[str, Any], previous: Optional[Dict[str, Any]])
     ports: Set[int] = set()
     port = entry.get("port_idx")
     before = previous or {}
-    changed = {k for k in set(entry) | set(before) if entry.get(k) != before.get(k)} - {"port_idx"}
-    if previous is not None and not changed - _COSMETIC_PORT_KEYS:
+    changed = _changed_port_keys(before, entry) - {"port_idx"}
+    if previous is not None and not changed:
         # An entry sent back unchanged (a client that writes the whole list) or only renamed reconfigures nothing:
         # not its own port, and not the LAG members or mirror target it names.
         return ports
     if isinstance(port, int):
         ports.add(port)
-    return ports | _linked_ports(entry)
+    return ports | _linked_ports(before) | _linked_ports(entry)
+
+
+def _changed_port_keys(before: Dict[str, Any], after: Dict[str, Any]) -> Set[str]:
+    return {
+        key
+        for key in (before.keys() | after.keys()) - _COSMETIC_PORT_KEYS
+        if before.get(key, _MISSING_PORT_SETTING) != after.get(key, _MISSING_PORT_SETTING)
+    }
 
 
 def _linked_ports(entry: Dict[str, Any]) -> Set[int]:
@@ -619,8 +652,7 @@ def _linked_ports(entry: Dict[str, Any]) -> Set[int]:
 def _link_only_uplinks(
     topology: Topology,
     switch: Dict[str, Any],
-    entries: Dict[int, Dict[str, Any]],
-    previous: Dict[int, Dict[str, Any]],
+    changes: Dict[int, Set[str]],
     linked: Set[int],
 ) -> Dict[int, str]:
     """``{port: why}`` for changed ports that may change their link although a device uplinks through them.
@@ -639,18 +671,10 @@ def _link_only_uplinks(
     switch_mac = _mac(switch.get("mac"))
     table = {e.get("port_idx"): e for e in switch.get("port_table") or [] if isinstance(e, dict)}
     allowed: Dict[int, str] = {}
-    for port, entry in entries.items():
+    for port, changed in changes.items():
         live = table.get(port, {})
         if port in linked or live.get("is_uplink") or port in path_ports.get(switch_mac, {}):
             continue
-        # A port without an override runs the profile its port table names.
-        baseline = previous.get(port) or ({"portconf_id": live["portconf_id"]} if live.get("portconf_id") else None)
-        before = effective_port(topology, baseline) if baseline else None
-        after = effective_port(topology, entry)
-        if before is None or after is None:
-            continue
-        before, after = {**_PORT_DEFAULTS, **before}, {**_PORT_DEFAULTS, **after}
-        changed = {k for k in set(before) | set(after) if before.get(k) != after.get(k)} - _COSMETIC_PORT_KEYS
         if changed - LINK_PORT_KEYS:
             continue
         behind = [c for c in topology.children(switch_mac) if topology.uplink(c).get("uplink_remote_port") == port]
@@ -666,26 +690,67 @@ def _link_only_uplinks(
 
 
 def assess_port_overrides(topology: Topology, switch: Dict[str, Any], plan: Dict[str, Any]) -> Dict[str, Any]:
-    """Refuse a port-override change touching an uplink or management port; describe the rest.
+    """Check port-override changes on uplinks and management ports.
 
     ``plan`` is the switch manager's merge plan (current, merged, changed/added/removed ports). A
-    change to only the link settings of a port that feeds a leaf device is let through
+    profile assignment that keeps the effective settings can run on any uplink.
+    A port that feeds a leaf device may also change only its link settings
     (:func:`_link_only_uplinks`).
+
+    The manager assesses a fresh plan at confirmation. Another controller
+    client can still edit the port or its profile between that read and the write.
     """
     current = {e.get("port_idx"): e for e in plan.get("current") or [] if isinstance(e, dict)}
     merged = {e.get("port_idx"): e for e in plan.get("merged") or [] if isinstance(e, dict)}
     removed: Set[int] = set(plan.get("removed_ports") or [])
     touched: Set[int] = set(removed)
-    linked: Set[int] = set(removed)
+    for port in removed:
+        entry = current.get(port) or {}
+        touched |= _linked_ports(effective_port(topology, entry) or entry)
+    linked = set(touched)
     # A LAG or mirror already set on another port reconfigures with its members, sent or not.
     for entry in [*current.values(), *merged.values()]:
         linked |= _linked_ports(entry)
-    entries: Dict[int, Dict[str, Any]] = {}
+    uplinks = topology.uplink_ports(switch)
+    live_profiles = {
+        entry.get("port_idx"): entry["portconf_id"]
+        for entry in switch.get("port_table") or []
+        if isinstance(entry, dict) and entry.get("portconf_id")
+    }
+    changes: Dict[int, Set[str]] = {}
+    equivalent: Set[int] = set()
+    details: Dict[int, str] = {}
     for port in [*(plan.get("changed_ports") or []), *(plan.get("added_ports") or [])]:
         entry = merged.get(port) or {}
-        touched |= _override_touches(entry, current.get(port))
-        entries[port] = entry
-    link_only = _link_only_uplinks(topology, switch, entries, current, linked)
+        previous = current.get(port)
+        ports = _override_touches(entry, previous)
+        if not ports:
+            continue
+        # A port without an override runs the profile its port table names.
+        baseline = previous or ({"portconf_id": live_profiles[port]} if port in live_profiles else None)
+        before = effective_port(topology, baseline) if baseline is not None else None
+        after = effective_port(topology, entry)
+        effective_links = _linked_ports(before or {}) | _linked_ports(after or {})
+        linked |= effective_links
+        if before is not None and after is not None:
+            left = {**_EQUIVALENCE_DEFAULTS, **before}
+            right = {**_EQUIVALENCE_DEFAULTS, **after}
+            for side in (left, right):
+                if side.get("excluded_networkconf_ids") is None:
+                    side["excluded_networkconf_ids"] = []
+            changed = _changed_port_keys(left, right)
+            if not changed and port in uplinks and entry.get("portconf_id") and port not in linked:
+                equivalent.add(port)
+                continue
+            changes[port] = changed
+            if changed:
+                details[port] = f"effective settings would change ({', '.join(sorted(changed))})"
+        elif after is None:
+            details[port] = "the requested port profile could not be read"
+        else:
+            details[port] = "the current effective settings could not be read"
+        touched |= ports | effective_links
+    link_only = _link_only_uplinks(topology, switch, changes, linked)
     note = ""
     unplaced = topology.unplaced_devices(switch) if link_only else []
     if unplaced:
@@ -694,8 +759,10 @@ def assess_port_overrides(topology: Topology, switch: Dict[str, Any], plan: Dict
             f"{', '.join(_names(unplaced))} (online) does not say where it connects, so it could be behind it."
         )
         link_only = {}
-    protected = _refuse_ports(topology, switch, touched, "this port change", allowed=link_only, note=note)
-    return _port_block(topology, switch, touched, protected, "port overrides", link_only)
+    protected = _refuse_ports(
+        topology, switch, touched, "this port change", allowed=link_only, note=note, details=details
+    )
+    return _port_block(topology, switch, touched | equivalent, protected, "port overrides", link_only, equivalent)
 
 
 def profile_ports(topology: Topology, profile_id: str) -> Dict[str, Set[int]]:

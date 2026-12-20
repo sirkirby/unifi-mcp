@@ -601,6 +601,150 @@ def test_mirroring_onto_a_leaf_uplink_is_still_refused():
         assess_port_overrides(_leaf_topology(), _device(SW), _plan([LEAF_PORT], [entry], added=[3]))
 
 
+# --- equivalent profile assignments on uplinks -----------------------------------
+
+EQUIVALENT_PROFILE = {"portconf_id": "pp-equivalent"}
+
+
+def _assignment_topology(**profile_settings):
+    return _leaf_topology(
+        port_profiles=[
+            *PROFILES,
+            {**TRUNK, **SPELLED_OUT, "_id": "pp-equivalent", "name": "Equivalent trunk", **profile_settings},
+        ],
+    )
+
+
+@pytest.mark.parametrize("port", [1, 2], ids=["own-uplink", "uplink-with-descendants"])
+def test_equivalent_profile_assignment_can_use_the_live_profile(port):
+    switch = {
+        **_device(SW),
+        "port_table": [{"port_idx": port, "is_uplink": port == 1, "portconf_id": "pp-ap"}],
+    }
+    plan = _plan([], [{"port_idx": port, **EQUIVALENT_PROFILE}], added=[port])
+
+    result = assess_port_overrides(_assignment_topology(), switch, plan)
+
+    assert result["affected_ports"] == [port]
+    assert any(f"port {port}" in check and "keeps the settings it runs" in check for check in result["checks_passed"])
+    assert "may lose their link" in result["warning"]
+    if port == 1:
+        assert result["operator_path"] == "touched"
+    else:
+        assert result["affected_devices"] == ["Hall AP", "Garden AP"]
+
+
+def test_equivalent_profile_assignment_can_replace_manual_settings_with_profile_defaults():
+    current = {k: v for k, v in EXPANDED.items() if k != "isolation"} | {"port_idx": 1}
+    topology = _assignment_topology(**PINNED, qos_profile={"qos_profile_mode": "custom", "qos_policies": []})
+    plan = _pin({"port_idx": 1, **EQUIVALENT_PROFILE}, current=[current], port=1)
+
+    result = assess_port_overrides(topology, _device(SW), plan)
+
+    assert any("keeps the settings it runs" in check for check in result["checks_passed"])
+
+
+@pytest.mark.parametrize("keep_override", [True, False], ids=["kept-override", "omitted-override"])
+def test_equivalent_profile_assignment_compares_the_replacement_override(keep_override):
+    current = {"port_idx": 1, "portconf_id": "pp-ap", "native_networkconf_id": "lan"}
+    entry = {"port_idx": 1, **EQUIVALENT_PROFILE}
+    if keep_override:
+        entry["native_networkconf_id"] = "lan"
+    plan = _pin(entry, current=[current], port=1)
+    topology = _assignment_topology(native_networkconf_id="iot")
+
+    if keep_override:
+        assert assess_port_overrides(topology, _device(SW), plan)["affected_ports"] == [1]
+    else:
+        with pytest.raises(ReachabilityRefusal, match="this switch's uplink.*native_networkconf_id"):
+            assess_port_overrides(topology, _device(SW), plan)
+
+
+@pytest.mark.parametrize("port", [1, 2])
+@pytest.mark.parametrize(
+    "settings",
+    [{"poe_mode": "off"}, {"autoneg": False, "speed": 1000}, {"eee_enabled": False}],
+    ids=["power", "link", "unknown-default"],
+)
+def test_profile_assignment_names_effective_changes_when_it_is_refused(port, settings):
+    current = {"port_idx": port, "portconf_id": "pp-ap"}
+    plan = _pin({"port_idx": port, **EQUIVALENT_PROFILE}, current=[current], port=port)
+
+    with pytest.raises(ReachabilityRefusal, match=rf"port {port}.*{', '.join(sorted(settings))}"):
+        assess_port_overrides(_assignment_topology(**settings), _device(SW), plan)
+
+
+@pytest.mark.parametrize(
+    ("current_profile", "target_profile", "problem"),
+    [
+        (None, "pp-ap", "current effective settings could not be read"),
+        ("unknown", "pp-ap", "current effective settings could not be read"),
+        ("pp-ap", "unknown", "requested port profile could not be read"),
+        ("pp-ap", "pp-equivalent", "requested port profile could not be read"),
+    ],
+    ids=["no-baseline", "missing-current-profile", "missing-target-profile", "profile-read-failed"],
+)
+def test_equivalent_profile_assignment_requires_both_sides_to_be_readable(current_profile, target_profile, problem):
+    profiles = None if target_profile == "pp-equivalent" else PROFILES
+    current = [{"port_idx": 1, "portconf_id": current_profile}] if current_profile else []
+    plan = _plan(current, [{"port_idx": 1, "portconf_id": target_profile}], changed=[1])
+
+    with pytest.raises(ReachabilityRefusal, match=problem):
+        assess_port_overrides(_leaf_topology(port_profiles=profiles), _device(SW), plan)
+
+
+@pytest.mark.parametrize(
+    "linked_entry",
+    [
+        {"port_idx": 3, "op_mode": "aggregate", "aggregate_members": [1, 3]},
+        {"port_idx": 3, "op_mode": "mirror", "mirror_port_idx": "1"},
+    ],
+    ids=["aggregation", "mirroring"],
+)
+def test_equivalent_assignment_cannot_exempt_a_port_touched_by_another_override(linked_entry):
+    current = [{"port_idx": 1, "portconf_id": "pp-ap"}]
+    plan = _plan(current, [{"port_idx": 1, **EQUIVALENT_PROFILE}, linked_entry], changed=[1], added=[3])
+
+    with pytest.raises(ReachabilityRefusal, match="port 1"):
+        assess_port_overrides(_assignment_topology(), _device(SW), plan)
+
+
+def test_equivalent_assignment_refused_for_member_of_stored_lag():
+    lag = {"port_idx": 3, "op_mode": "aggregate", "aggregate_members": [1, 3]}
+    current = [lag, {"port_idx": 1, "portconf_id": "pp-ap"}]
+    plan = _plan(current, [{"port_idx": 1, **EQUIVALENT_PROFILE}], changed=[1])
+
+    with pytest.raises(ReachabilityRefusal, match="port 1"):
+        assess_port_overrides(_assignment_topology(), _device(SW), plan)
+
+
+def test_equivalent_assignment_refused_for_target_of_stored_mirror():
+    mirror = {"port_idx": 3, "op_mode": "mirror", "mirror_port_idx": 1}
+    current = [mirror, {"port_idx": 1, "portconf_id": "pp-ap"}]
+    plan = _plan(current, [{"port_idx": 1, **EQUIVALENT_PROFILE}], changed=[1])
+
+    with pytest.raises(ReachabilityRefusal, match="port 1"):
+        assess_port_overrides(_assignment_topology(), _device(SW), plan)
+
+
+@pytest.mark.parametrize(
+    ("current_extra", "profile_extra"),
+    [
+        ({"excluded_networkconf_ids": []}, {"voice_networkconf_id": None}),
+        ({"excluded_networkconf_ids": None}, {"excluded_networkconf_ids": [], "voice_networkconf_id": None}),
+    ],
+    ids=["empty-list-and-none-vs-missing", "explicit-none-vs-empty-list"],
+)
+def test_equivalent_profile_assignment_normalises_absent_network_defaults(current_extra, profile_extra):
+    current = {"port_idx": 1, "portconf_id": "pp-ap", **current_extra}
+    plan = _pin({"port_idx": 1, **EQUIVALENT_PROFILE}, current=[current], port=1)
+
+    result = assess_port_overrides(_assignment_topology(**profile_extra), _device(SW), plan)
+
+    assert result["affected_ports"] == [1]
+    assert any("port 1" in check and "keeps the settings it runs" in check for check in result["checks_passed"])
+
+
 # --- port profiles ----------------------------------------------------------------
 
 
@@ -697,6 +841,50 @@ async def test_switch_override_writes_refuse_before_the_put():
     plan = await mgr.plan_port_overrides(SW, [{"port_idx": 3, "portconf_id": "x"}])
     assert plan["reachability"]["affected_ports"] == [3]
     assert writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("profile_changed_after_preview", [False, True], ids=["verified-write", "refused-on-confirm"])
+async def test_manager_rechecks_equivalent_profile_assignment_before_writing(profile_changed_after_preview):
+    from unifi_core.network.managers.switch_manager import SwitchManager
+
+    conn = _connection([])
+    switch = {**_device(SW), "_id": "sw-id", "port_overrides": [{"port_idx": 1, "portconf_id": "pp-ap"}]}
+    profiles = _assignment_topology().port_profiles
+    reads = {
+        "/stat/device": [GATEWAY, switch],
+        f"/stat/device/{SW}": [switch],
+        "/stat/sta": CLIENTS,
+        "/rest/networkconf": NETWORKS,
+        "/rest/portconf": profiles,
+    }
+    puts = []
+
+    async def request(api_request):
+        if api_request.method == "put":
+            puts.append(api_request.data)
+            reads[f"/stat/device/{SW}"] = [{**switch, "port_overrides": api_request.data["port_overrides"]}]
+            return {}
+        return reads[api_request.path]
+
+    conn.request = AsyncMock(side_effect=request)
+    manager = SwitchManager(conn, readback_sleep=AsyncMock())
+    sent = [{"port_idx": 1, **EQUIVALENT_PROFILE}]
+
+    preview = await manager.plan_port_overrides(SW, sent)
+    assert preview["reachability"]["affected_ports"] == [1]
+    assert puts == []
+
+    if profile_changed_after_preview:
+        reads["/rest/portconf"] = _assignment_topology(poe_mode="off").port_profiles
+        with pytest.raises(ReachabilityRefusal, match="poe_mode"):
+            await manager.set_port_overrides(SW, sent)
+        assert puts == []
+    else:
+        result = await manager.set_port_overrides(SW, sent)
+        assert result.success is True
+        assert result.persisted_fields == ("port_overrides[1].portconf_id",)
+        assert puts == [{"port_overrides": [{"port_idx": 1, "portconf_id": "pp-equivalent"}]}]
 
 
 @pytest.mark.asyncio
