@@ -67,6 +67,13 @@ _PORT_DEFAULTS: Dict[str, Any] = {
     "stp_edge_state": "disabled",
     "stp_uplink": False,
 }
+# Additional defaults used only for the equivalent-profile comparison (matching
+# switch_manager.py absent-value defaults without changing the shared _PORT_DEFAULTS).
+_EQUIVALENCE_DEFAULTS: Dict[str, Any] = {
+    **_PORT_DEFAULTS,
+    "excluded_networkconf_ids": [],
+    "voice_networkconf_id": None,
+}
 _MISSING_PORT_SETTING = object()
 # Port-profile fields that describe the profile rather than set anything on a port.
 _PROFILE_RECORD_KEYS = frozenset({"_id", "site_id", "external_id", "name"})
@@ -726,8 +733,13 @@ def assess_port_overrides(topology: Topology, switch: Dict[str, Any], plan: Dict
         effective_links = _linked_ports(before or {}) | _linked_ports(after or {})
         linked |= effective_links
         if before is not None and after is not None:
-            changed = _changed_port_keys({**_PORT_DEFAULTS, **before}, {**_PORT_DEFAULTS, **after})
-            if not changed and port in uplinks and entry.get("portconf_id"):
+            left = {**_EQUIVALENCE_DEFAULTS, **before}
+            right = {**_EQUIVALENCE_DEFAULTS, **after}
+            for side in (left, right):
+                if side.get("excluded_networkconf_ids") is None:
+                    side["excluded_networkconf_ids"] = []
+            changed = _changed_port_keys(left, right)
+            if not changed and port in uplinks and entry.get("portconf_id") and port not in linked:
                 equivalent.add(port)
                 continue
             changes[port] = changed

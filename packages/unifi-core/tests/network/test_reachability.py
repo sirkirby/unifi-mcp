@@ -709,6 +709,42 @@ def test_equivalent_assignment_cannot_exempt_a_port_touched_by_another_override(
         assess_port_overrides(_assignment_topology(), _device(SW), plan)
 
 
+def test_equivalent_assignment_refused_for_member_of_stored_lag():
+    lag = {"port_idx": 3, "op_mode": "aggregate", "aggregate_members": [1, 3]}
+    current = [lag, {"port_idx": 1, "portconf_id": "pp-ap"}]
+    plan = _plan(current, [{"port_idx": 1, **EQUIVALENT_PROFILE}], changed=[1])
+
+    with pytest.raises(ReachabilityRefusal, match="port 1"):
+        assess_port_overrides(_assignment_topology(), _device(SW), plan)
+
+
+def test_equivalent_assignment_refused_for_target_of_stored_mirror():
+    mirror = {"port_idx": 3, "op_mode": "mirror", "mirror_port_idx": 1}
+    current = [mirror, {"port_idx": 1, "portconf_id": "pp-ap"}]
+    plan = _plan(current, [{"port_idx": 1, **EQUIVALENT_PROFILE}], changed=[1])
+
+    with pytest.raises(ReachabilityRefusal, match="port 1"):
+        assess_port_overrides(_assignment_topology(), _device(SW), plan)
+
+
+@pytest.mark.parametrize(
+    ("current_extra", "profile_extra"),
+    [
+        ({"excluded_networkconf_ids": []}, {"voice_networkconf_id": None}),
+        ({"excluded_networkconf_ids": None}, {"excluded_networkconf_ids": [], "voice_networkconf_id": None}),
+    ],
+    ids=["empty-list-and-none-vs-missing", "explicit-none-vs-empty-list"],
+)
+def test_equivalent_profile_assignment_normalises_absent_network_defaults(current_extra, profile_extra):
+    current = {"port_idx": 1, "portconf_id": "pp-ap", **current_extra}
+    plan = _pin({"port_idx": 1, **EQUIVALENT_PROFILE}, current=[current], port=1)
+
+    result = assess_port_overrides(_assignment_topology(**profile_extra), _device(SW), plan)
+
+    assert result["affected_ports"] == [1]
+    assert any("port 1" in check and "keeps the settings it runs" in check for check in result["checks_passed"])
+
+
 # --- port profiles ----------------------------------------------------------------
 
 
