@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-20 — unifi-protect 1.15.1
+
+- Pins `unifi-protect-mcp` [0.20.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.20.1).
+
+
 ## 2026-12-19 — unifi-sitemanager 1.1.12
 
 - Pins `unifi-sitemanager-mcp` [0.2.4](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.4).
