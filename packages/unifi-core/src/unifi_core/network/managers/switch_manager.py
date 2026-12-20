@@ -65,6 +65,18 @@ LINK_SETTLE_DELAYS_SECONDS = (*READBACK_SETTLE_DELAYS_SECONDS, 2.0, 3.0, 5.0, 5.
 _REMOVED, _PRESENT = "removed", "present"
 
 
+class _Absent:
+    """Read-back value of a key a written entry leaves out, once the switch no longer stores it."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "<absent>"
+
+
+_ABSENT = _Absent()
+
+
 def _pinned_link(settings: Dict[str, Any]) -> Optional[tuple[Any, Any]]:
     """The ``(speed, full_duplex)`` port settings fix the link at, or ``None`` when it negotiates."""
     return (settings.get("speed"), settings.get("full_duplex")) if settings.get("autoneg") is False else None
@@ -74,6 +86,20 @@ def _written_entries(plan: Dict[str, Any]) -> Dict[int, Dict[str, Any]]:
     """``{port: entry}`` for the override entries a plan changes or adds."""
     written = {*plan["changed_ports"], *plan["added_ports"]}
     return {e["port_idx"]: e for e in plan["merged"] if isinstance(e, dict) and e.get("port_idx") in written}
+
+
+def _left_out_keys(plan: Dict[str, Any]) -> Dict[int, List[str]]:
+    """``{port: keys}`` of each written port's stored override that its new entry leaves out.
+
+    A sent entry replaces the port's whole override, so these keys are gone once the write applies.
+    """
+    stored = {e.get("port_idx"): e for e in plan["current"] if isinstance(e, dict)}
+    left_out: Dict[int, List[str]] = {}
+    for port, entry in _written_entries(plan).items():
+        keys = [key for key in stored.get(port) or {} if key not in entry]
+        if keys:
+            left_out[port] = keys
+    return left_out
 
 
 class SwitchManager:
@@ -516,8 +542,14 @@ class SwitchManager:
 
     @staticmethod
     def _requested_state(plan: Dict[str, Any]) -> Dict[str, Any]:
-        """What :meth:`_override_state` reads once the write has fully applied."""
+        """What :meth:`_override_state` reads once the write has fully applied.
+
+        Every key the written entries leave out of a stored override is expected gone, so a
+        read-back that still shows the record from before the write does not match it.
+        """
         requested: Dict[str, Any] = {f"port_overrides[{port}]": _REMOVED for port in plan["removed_ports"]}
+        for port, keys in _left_out_keys(plan).items():
+            requested |= {f"port_overrides[{port}].{key}": _ABSENT for key in keys}
         for port, entry in _written_entries(plan).items():
             requested |= {f"port_overrides[{port}].{k}": v for k, v in entry.items() if k != "port_idx"}
             pinned = _pinned_link(entry)
@@ -553,8 +585,9 @@ class SwitchManager:
     ) -> Dict[str, Any]:
         """The written ports' stored overrides and live link speeds, flattened for ``verify_write``.
 
-        Keys are ``port_overrides[<port>].<key>`` for each stored key,
-        ``port_overrides[<port>]`` (``removed``/``present``) for a removed
+        Keys are ``port_overrides[<port>].<key>`` for each stored key (and
+        ``_ABSENT`` for a key the written entry left out that is no longer
+        stored), ``port_overrides[<port>]`` (``removed``/``present``) for a removed
         port, and ``port_table[<port>].speed`` for a port whose link is up,
         left out when the port table is not the switch's report
         (:meth:`_reports_links`).
@@ -565,8 +598,11 @@ class SwitchManager:
         state: Dict[str, Any] = {
             f"port_overrides[{port}]": _PRESENT if port in stored else _REMOVED for port in plan["removed_ports"]
         }
+        left_out = _left_out_keys(plan)
         for port in _written_entries(plan):
-            state |= {f"port_overrides[{port}].{key}": value for key, value in stored.get(port, {}).items()}
+            entry = stored.get(port, {})
+            state |= {f"port_overrides[{port}].{key}": value for key, value in entry.items()}
+            state |= {f"port_overrides[{port}].{key}": _ABSENT for key in left_out.get(port, ()) if key not in entry}
             link = links.get(port, {})
             if links_reported and link.get("up") and "speed" in link:
                 state[f"port_table[{port}].speed"] = link["speed"]
@@ -581,6 +617,9 @@ class SwitchManager:
         metadata: Dict[str, Any] = {"device_mac": device_mac, "profile_expanded_ports": plan["profile_expanded_ports"]}
 
         def shows_write(device: Optional[Dict[str, Any]]) -> bool:
+            # No switch record is no evidence: a missing record would read as every left-out key removed.
+            if not device:
+                return False
             # A pinned link that is down, or that the switch has not reported on yet, does not match: wait for it.
             reported = self._reports_links(device, before, plan)
             return verify_write(
@@ -605,6 +644,15 @@ class SwitchManager:
                 mutation_applied=None,
                 metadata=metadata,
             )
+        if not settled.value:
+            logger.warning("Port overrides were written but the switch read back no record")
+            return failed_write(
+                "Controller accepted the port override update but the switch read back no record to verify it; "
+                "read its ports before retrying.",
+                operation="update",
+                mutation_applied=None,
+                metadata=metadata,
+            )
         reported = self._reports_links(settled.value, before, plan)
         earlier = self._override_state(before, plan)
         after = self._override_state(settled.value, plan, links_reported=reported)
@@ -618,6 +666,13 @@ class SwitchManager:
             unverifiable_fields=link_keys - after.keys(),
             metadata=metadata,
         )
+        removed_keys = {
+            str(port): [key for key in keys if f"port_overrides[{port}].{key}" in result.persisted_fields]
+            for port, keys in _left_out_keys(plan).items()
+        }
+        removed_keys = {port: keys for port, keys in removed_keys.items() if keys}
+        if removed_keys:
+            result = replace(result, metadata={**result.metadata, "removed_override_keys": removed_keys})
         # Without a requested key in place the write may still have changed the port (a key it left out is gone).
         overrides_before = {key: value for key, value in earlier.items() if key not in link_keys}
         overrides_after = {key: value for key, value in after.items() if key not in link_keys}
