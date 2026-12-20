@@ -5,11 +5,12 @@
 | Package | Supported Versions |
 |---------|-------------------|
 | unifi-network-mcp | Latest release |
-| unifi-protect-mcp | Latest release (beta) |
-| unifi-access-mcp | Latest release (beta) |
+| unifi-protect-mcp | Latest release |
+| unifi-access-mcp | Latest release |
 | unifi-sitemanager-mcp | Latest release (beta) |
 | unifi-innerspace-mcp | Latest release (beta) |
 | unifi-drive-mcp | Latest release (beta) |
+| unifi-api-server | Latest release (beta) |
 | unifi-mcp-relay | Latest release (beta) |
 | unifi-mcp-worker | Latest release (beta) |
 
@@ -55,7 +56,8 @@ UniFi MCP is designed with a **secure-by-default** posture:
 - Credentials can be kept out of the MCP client's environment with `UNIFI_<SERVER>_PASSWORD_FILE` or `UNIFI_<SERVER>_PASSWORD_COMMAND`; both indirections are honoured only for variables present in the environment the server was started with. The command provider's platform, executable-resolution and process-lifecycle contract is in [docs/credential-providers.md](docs/credential-providers.md)
 - MCP servers never automatically load `.env` files or working-directory YAML. Custom YAML requires an explicit absolute `CONFIG_PATH` in the process environment. The only settings file read is the one named by `UNIFI_SETTINGS_FILE` in the process environment: it must be an absolute path, owned by the current user and not group- or world-writable (POSIX), and only its `UNIFI_*` keys are used. Load any trusted env file explicitly in the launcher; Docker Compose `env_file:` continues to work.
 - API key authentication is supported as an experimental additive option
-- The relay sidecar connects to a Cloudflare Worker via token-scoped WebSocket — no inbound ports are exposed
+- When a console's identity is recorded (setup records it, and a server with more than one console requires it), the server reads the console's identity before every login, sending no credentials, and refuses to log in if the console no longer matches
+- The relay sidecar connects to a Cloudflare Worker via token-scoped WebSocket — no inbound ports are exposed. Remote clients authenticate to the Worker with an agent token or, when the operator enables OAuth, an OAuth grant tied to a one-time pairing code
 
 ### Site Manager Cloud Credential
 
@@ -102,6 +104,7 @@ The Drive server (`apps/drive/`) is local-first and talks only to the NAS you na
 - **Confirm-by-default** for all mutations (create, update, delete) — the client must explicitly request execution
 - **Policy gates** (`UNIFI_POLICY_*` env vars) provide hard boundaries to disable specific actions when needed
 - Read-only operations are always allowed
+- **Risk classes:** every create, update or delete tool declares one. `erases_data` tools are refused, preview included, until a destructive gate (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE` or `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`) is `true`; there is no global level. `reachability` tools, which can cut a device or this server off the network, confirm only with the preview token from their own preview, even in bypass mode, and `*_batch` refuses them ([Network risk classes](apps/network/docs/permissions.md#risk-classes))
 - All tools are always visible and discoverable in the tool index — authorization is enforced at call time
 - Tools denied by policy gates return a clear error with guidance on how to enable
 
@@ -118,7 +121,7 @@ The Drive server (`apps/drive/`) is local-first and talks only to the NAS you na
 
 - All state lives on the UniFi controller (or, for Site Manager, the UI account) — the MCP server stores nothing locally
 - No database, no cache, no session files
-- Console login sessions stay in memory. Protect releases before this change let the Protect SDK save its session cookie in `ufp/unifi_protect.json` under the user's config directory (for example `~/.config/ufp/` on Linux or `~/Library/Application Support/ufp/` on macOS); the servers no longer read or write it, so delete that file if no other Protect tool on the machine uses it
+- Console login sessions, preview tokens and firewall snapshots stay in process memory and are gone after a restart. Releases before `unifi-core` 0.4.117 let the Protect SDK save its session cookie in `ufp/unifi_protect.json` under the user's config directory (for example `~/.config/ufp/` on Linux or `~/Library/Application Support/ufp/` on macOS); the servers no longer read or write it, so delete that file if no other Protect tool on the machine uses it
 - Configuration is read from environment variables and config YAML at startup
 
 ## Known Controller Vulnerabilities
@@ -144,6 +147,7 @@ We recommend running at least these controller versions for security and API com
 ### In Scope
 
 - MCP server code (`apps/network/`, `apps/protect/`, `apps/access/`, `apps/sitemanager/`, `apps/innerspace/`, `apps/drive/`)
+- API server (`apps/api/`)
 - Shared packages (`packages/unifi-core/`, `packages/unifi-mcp-shared/`)
 - Relay sidecar (`packages/unifi-mcp-relay/`)
 - Cloudflare Worker relay and CLI (`apps/worker/`)

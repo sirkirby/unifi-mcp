@@ -76,7 +76,7 @@
         <a href="#products">Products</a><a href="#safety">Safety</a><a href="#install">Install</a>
       </div>
       <div class="nav-actions">
-        <a class="github-link" href="https://github.com/sirkirby/unifi-mcp">GitHub <span data-stars>★ 1,062</span></a>
+        <a class="github-link" href="https://github.com/sirkirby/unifi-mcp">GitHub <span data-stars>★ 1,326</span></a>
         <a class="sponsor-link" href="sponsor/" aria-label="Sponsor UniFi MCP">
           <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <path d="M8 14.25l-.345-.666C3.612 9.73 1 7.197 1 4.25 1 2.178 2.678.5 4.75.5 6.13.5 7.365 1.31 8 2.476 8.635 1.31 9.87.5 11.25.5 13.322.5 15 2.178 15 4.25c0 2.947-2.612 5.48-6.655 9.334L8 14.25z"></path>
@@ -98,7 +98,7 @@
           <a class="button secondary" href="#products">Explore the products</a>
         </div>
         <div class="proof-row" aria-label="Project overview">
-          <div><strong>300+ MCP tools</strong><span>Across Network, Protect, Access, Site Manager, InnerSpace, and Drive.</span></div>
+          <div><strong>370+ MCP tools</strong><span>Across Network, Protect, Access, Site Manager, InnerSpace, and Drive.</span></div>
           <div><strong>REST + GraphQL</strong><span>A standalone API for apps and automation.</span></div>
           <div><strong>Local first</strong><span>Optional Cloud Relay for remote MCP access.</span></div>
         </div>
@@ -118,7 +118,7 @@
             <p class="product-number">01</p>
             <div>
               <h3>MCP for agents</h3>
-              <p>Independent servers share a consistent discovery, confirmation, and policy model. Network, Protect, Access, InnerSpace, and Drive talk to the console you name; Site Manager reads your whole UI account from Ubiquiti's cloud. Run one or combine them.</p>
+              <p>Independent servers share a consistent discovery, confirmation, and policy model. Network, Protect, Access, InnerSpace, and Drive talk to the consoles you name, one or several per server; Site Manager reads your whole UI account from Ubiquiti's cloud. Run one or combine them.</p>
             </div>
           </div>
           <div class="server-list">
@@ -156,7 +156,7 @@
               <div><h3>HTTP API for applications</h3><p><code>unifi-api-server</code> runs independently from the MCP servers while sharing the same <code>unifi-core</code> manager layer.</p></div>
             </div>
             <ul class="feature-list">
-              <li>Typed REST reads across Network, Protect, and Access</li>
+              <li>Typed REST reads across Network, Protect, Access, InnerSpace, and Drive</li>
               <li>Optional Site Manager cloud connection for account-wide reads</li>
               <li>Read-only GraphQL over consumer-facing resource shapes</li>
               <li>REST actions for supported controller operations</li>
@@ -178,10 +178,10 @@
             </div>
             <p class="relay-flow"><span>Remote MCP client</span><b>→</b><span>Worker gateway</span><b>→</b><span>outbound WebSocket</span><b>→</b><span>Relay sidecar</span><b>→</b><span>local MCP servers over HTTP</span></p>
             <div class="role-list">
-              <p><strong>Worker gateway</strong> exposes the authenticated Cloudflare-hosted MCP endpoint, brokers locations, and is managed by the npm CLI.</p>
+              <p><strong>Worker gateway</strong> exposes the authenticated Cloudflare-hosted MCP endpoint, with agent tokens or opt-in OAuth for ChatGPT and Claude connectors, brokers locations, and is managed by the npm CLI.</p>
               <p><strong>Relay sidecar</strong> discovers configured local servers and maintains the outbound connection.</p>
             </div>
-            <p class="muted">Reads can fan out across locations; writes require an explicit location target.</p>
+            <p class="muted">Reads can fan out across consoles; a change names one console and runs only after its own preview.</p>
             <div class="text-links">
               <a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">unifi-mcp-worker</a>
               <a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">unifi-mcp-relay</a>
@@ -200,7 +200,7 @@
         <div data-project-stats>
           <dl class="metrics">
             <div><dt>Python downloads</dt><dd data-stat="python">—</dd><dd class="metric-period">Trailing 30 days</dd></div>
-            <div><dt>Container pulls</dt><dd data-stat="containers">—</dd><dd class="metric-period">Lifetime across five GHCR images</dd></div>
+            <div><dt>Container pulls</dt><dd data-stat="containers">—</dd><dd class="metric-period">Lifetime across six GHCR images</dd></div>
             <div><dt>Community pull requests</dt><dd data-stat="community">—</dd><dd class="metric-period">Merged in the last 90 days</dd></div>
           </dl>
           <p class="metrics-note"><span data-stat="contributors">—</span> distinct community contributors in the same 90-day window. Updated <time data-stat="updated">—</time>. Sources: <a href="https://pypistats.org/">PyPI Stats</a> and <a href="https://github.com/sirkirby/unifi-mcp">GitHub</a>.</p>
@@ -218,7 +218,7 @@
         <div class="safety-grid">
           <article><p class="item-label">Private by design</p><h3>Keep controllers local.</h3><p>Local use needs no inbound public port. The controller can remain private on your network.</p></article>
           <article><p class="item-label">Confirmation mode</p><h3>Review mutations first.</h3><p>The default mode previews a state-changing operation and waits for confirmation before execution.</p></article>
-          <article><p class="item-label">Policy gates</p><h3>Set hard limits.</h3><p>Disable create, update, or delete behavior globally or at server and category scope.</p></article>
+          <article><p class="item-label">Policy gates</p><h3>Set hard limits.</h3><p>Disable create, update, or delete behavior globally or at server and category scope. Tools that erase data stay off until you open their gate.</p></article>
           <article><p class="item-label">Response redaction</p><h3>Protect sensitive fields.</h3><p>Known secret-bearing values are redacted by default when a response leaves the server boundary.</p></article>
         </div>
       </div>
@@ -303,9 +303,10 @@ uvx <span class="value">unifi-drive-mcp@latest</span></code></pre>
   -e <span class="command">UNIFI_PASSWORD</span>=<span class="value">your-password</span> \
   <span class="value">ghcr.io/sirkirby/unifi-network-mcp:latest</span>
 
-<span class="comment"># Or start the bundled three-server compose stack</span>
-curl -O https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/docker/docker-compose.yml
-docker compose up -d</code></pre>
+<span class="comment"># Or build the Network, Protect, and Access compose stack from a checkout</span>
+git clone https://github.com/sirkirby/unifi-mcp.git &amp;&amp; cd unifi-mcp
+cp .env.example .env  <span class="comment"># then set your controller values</span>
+docker compose -f docker/docker-compose.yml up -d</code></pre>
           </div>
           <div role="tabpanel" id="panel-claude" aria-labelledby="tab-claude" class="install-panel" data-install-panel="claude" hidden>
             <button type="button" class="copy-button" data-copy>Copy</button>
@@ -315,7 +316,11 @@ docker compose up -d</code></pre>
     <span class="value">"unifi-network"</span>: {
       <span class="value">"command"</span>: <span class="value">"uvx"</span>,
       <span class="value">"args"</span>: [<span class="value">"unifi-network-mcp@latest"</span>],
-      <span class="value">"env"</span>: { <span class="value">"UNIFI_HOST"</span>: <span class="value">"192.168.1.1"</span> }
+      <span class="value">"env"</span>: {
+        <span class="value">"UNIFI_HOST"</span>: <span class="value">"192.168.1.1"</span>,
+        <span class="value">"UNIFI_USERNAME"</span>: <span class="value">"admin"</span>,
+        <span class="value">"UNIFI_PASSWORD_FILE"</span>: <span class="value">"/absolute/path/to/password-file"</span>
+      }
     }
   }
 }</code></pre>
@@ -347,9 +352,9 @@ pipx install <span class="value">unifi-drive-mcp</span>
         <div class="section-intro"><p class="kicker">FAQ</p><h2>Useful context before you connect.</h2></div>
         <div class="faq-list">
           <details open><summary>Is this an official Ubiquiti project?</summary><p>No. UniFi MCP is an independent, community-maintained open-source project and is not affiliated with Ubiquiti.</p></details>
-          <details><summary>Does local use require a cloud service?</summary><p>No. The Network, Protect, and Access servers and the API can run on your network with local controller access. The Cloud Relay is optional and only needed for remote MCP clients. The Site Manager server is the exception: it always reads Ubiquiti's cloud API at api.ui.com, even when it runs locally, and its key covers the whole UI account.</p></details>
+          <details><summary>Does local use require a cloud service?</summary><p>No. The Network, Protect, Access, InnerSpace, and Drive servers and the API can run on your network with local controller access. The Cloud Relay is optional and only needed for remote MCP clients. The Site Manager server is the exception: it always reads Ubiquiti's cloud API at api.ui.com, even when it runs locally, and its key covers the whole UI account.</p></details>
           <details><summary>How are changes kept under control?</summary><p>Confirmation mode previews mutations by default. Operators can add policy gates that prevent create, update, or delete behavior at multiple scopes.</p></details>
-          <details><summary>Which controllers are supported?</summary><p>The project targets supported UniFi Network, Protect, and Access environments, with compatibility varying by product, controller, firmware, and exposed API surface. The Site Manager server needs no controller access: it reads the consoles on a UI account through Ubiquiti's cloud API. Check the component README for current requirements.</p></details>
+          <details><summary>Which controllers are supported?</summary><p>The project targets supported UniFi Network, Protect, Access, InnerSpace, and Drive environments, with compatibility varying by product, controller, firmware, and exposed API surface. The Site Manager server needs no controller access: it reads the consoles on a UI account through Ubiquiti's cloud API. Check the component README for current requirements.</p></details>
           <details><summary>Can I use my own MCP client?</summary><p>Yes. Every server exposes stdio. Optional HTTP transport supports clients that connect through Streamable HTTP or SSE-compatible paths.</p></details>
           <details><summary>How can I contribute?</summary><p>Start with the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md">contributor guide</a>, open an issue, or join a discussion. Documentation, compatibility reports, and focused pull requests all help.</p></details>
         </div>

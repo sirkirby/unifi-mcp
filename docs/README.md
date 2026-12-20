@@ -84,12 +84,12 @@ manifest-backed catalog more practical.
 
 #### [Permissions](permissions.md) 🔐 **SECURITY**
 Complete guide to the permission system:
-- How permissions work
-- Default security settings
-- Enabling/disabling tool categories
-- Impact on tool availability
+- Confirmation mode, bypass mode and opt-in preview tokens
+- Policy gates for create, update and delete, globally, per server or per category
+- Read-only mode
+- Risk classes: tools that erase data, and tools that can cut a device off the network
 
-**TLDR:** High-risk tools (networks, devices, clients) are disabled by default. Enable in config.yaml as needed.
+**TLDR:** Every mutation previews and waits for `confirm=true` by default. Policy gates turn actions off; tools that erase data stay off until their destructive gate is opened.
 
 ---
 
@@ -201,7 +201,7 @@ See [Context Optimization Comparison](context-optimization-comparison.md) for de
 
 ## 🤝 Contributing
 
-See [CLAUDE.md](../CLAUDE.md) for project development guidelines.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the development workflow and [AGENTS.md](../AGENTS.md) for the project rules.
 
 ---
 
@@ -210,11 +210,18 @@ See [CLAUDE.md](../CLAUDE.md) for project development guidelines.
 ### Root Documentation
 - [README.md](../README.md) - Main project documentation
 - [QUICKSTART.md](../QUICKSTART.md) - Quick start guide
-- [CLAUDE.md](../CLAUDE.md) - Development guidelines
+- [CONTRIBUTING.md](../CONTRIBUTING.md) - Development workflow
+- [AGENTS.md](../AGENTS.md) - Project rules for contributors and agents
+- [SECURITY.md](../SECURITY.md) - Security model and vulnerability reporting
+- [PRIVACY.md](../PRIVACY.md) - Privacy policy and data flows
+- [CHANGELOG.md](../CHANGELOG.md) - Plugin release notes
 
 ### Core Documentation (docs/)
 - [context-optimization-comparison.md](context-optimization-comparison.md) - Mode comparison
 - [credential-providers.md](credential-providers.md) - Credential indirection contract
+- [permissions.md](permissions.md) - Permission modes, policy gates, read-only mode and risk classes
+- [cross-product.md](cross-product.md) - Cross-product investigations
+- [incident-evidence.md](incident-evidence.md) - Incident evidence contract
 - [tls-verification.md](tls-verification.md) - Pinning or verifying the controller's certificate
 - [agent-install.md](agent-install.md) - Installing UniFi MCP with an agent, per client
 - [plugin-support.md](plugin-support.md) - Plugin support matrix

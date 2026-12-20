@@ -163,7 +163,7 @@
     <a href="/" class="back-link">&larr; Back to UniFi MCP</a>
 
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated: November 12, 2026</p>
+    <p class="updated">Last updated: December 20, 2026</p>
 
     <div class="summary">
       UniFi MCP has several independently operated surfaces. Local MCP servers can keep controller traffic on infrastructure you control. The Site Manager server always sends its requests to Ubiquiti's cloud API. The optional self-hosted API stores operator-managed state, the optional Cloud Relay passes tool traffic through Cloudflare and stores routing metadata, and this documentation site makes limited third-party requests.
@@ -173,7 +173,7 @@
     <p>UniFi MCP includes local <a href="https://modelcontextprotocol.io/">Model Context Protocol</a> servers, a cloud-backed Site Manager server, an independent self-hosted API, and an optional Cloud Relay. These paths are not interchangeable and do not have the same storage or network boundaries.</p>
 
     <h2>Local MCP Servers</h2>
-    <p>The Network, Protect, and Access MCP servers run on an operator-controlled machine and connect directly to configured UniFi controllers. With stdio or local HTTP and no Cloud Relay, the project does not route tool-call payloads through a hosted UniFi MCP service.</p>
+    <p>The Network, Protect, Access, InnerSpace, and Drive MCP servers run on an operator-controlled machine and connect directly to configured UniFi consoles (for Drive, the UniFi NAS). With stdio or local HTTP and no Cloud Relay, the project does not route tool-call payloads through a hosted UniFi MCP service.</p>
 
     <pre><code>MCP client &lt;--stdio or local HTTP--&gt; MCP server &lt;--local network--&gt; UniFi controller</code></pre>
 
@@ -182,6 +182,7 @@
       <li>The MCP server applications do not include a database for controller records. Operators can enable diagnostics and choose how local process logs are retained.</li>
       <li>Your MCP client or agent provider may receive prompts, tool arguments, and tool results under that product's own privacy and retention terms.</li>
       <li>Known secret-bearing response fields are redacted by default at the project response boundary, but operators remain responsible for credential scope, configuration, and log access.</li>
+      <li>Redaction does not mask hardware and layout data. InnerSpace results describe a building (floor plans, device placements, MAC addresses, serial numbers), and Drive results describe a NAS's storage (disk serial numbers, shared drive names, NFS client addresses). Review them before sharing.</li>
     </ul>
 
     <h2 id="site-manager">Site Manager Server (Ubiquiti Cloud)</h2>
@@ -211,10 +212,11 @@
 
     <pre><code>Remote MCP client &lt;--HTTPS--&gt; Worker gateway &lt;--outbound WebSocket--&gt; Relay sidecar &lt;--HTTP--&gt; local MCP server</code></pre>
 
-    <p>The Worker uses Durable Object SQLite for operational routing state. Persisted records include location metadata (location ID, name, creation time, and last-seen time), hashed relay tokens, and tool catalogs containing tool names, descriptions, input schemas, annotations, and server-origin metadata.</p>
+    <p>The Worker uses Durable Object SQLite for operational routing state. Persisted records include location metadata (location ID, name, creation time, and last-seen time), hashed relay tokens, hashed agent tokens with their names and permissions, and tool catalogs containing tool names, descriptions, input schemas, annotations, and server-origin metadata.</p>
     <ul>
       <li>The Worker does not store controller credentials. Controller authentication remains with the local MCP servers.</li>
       <li>Application code does not persist tool-call arguments or results. It keeps pending calls in memory while forwarding a request and resolving its response.</li>
+      <li>OAuth for remote connectors is off by default. When an operator enables it, the Worker also stores hashed single-use pairing codes, grant records (client ID, label, allowed locations, write permission, and creation, last-use, and end times), hashed refresh tokens, and hashed client IP addresses for rate limiting; the OAuth provider keeps client registrations and hashed token identifiers in Workers KV. Grants last up to 30 days, and ended grant records are kept for 90 days. See the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/PRIVACY.md#optional-oauth-connections">repository privacy policy</a> for the full list.</li>
       <li>Relay traffic uses HTTPS and WSS/TLS. Transport encryption does not change the fact that Cloudflare handles the payload in transit.</li>
       <li>Cloudflare's own platform logging, retention, and privacy behavior is outside this application's storage code. Operators should review the <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare Privacy Policy</a> and their <a href="https://developers.cloudflare.com/workers/observability/logs/">Workers logging and observability settings</a>.</li>
     </ul>
