@@ -13,6 +13,7 @@ import logging
 import re
 import time
 from typing import Any, Awaitable, Callable
+from uuid import UUID
 
 import aiohttp
 from uiprotect import ProtectApiClient
@@ -120,6 +121,46 @@ def protect_api_key_remediation(env_prefix: str | None) -> str:
 def _hint_forbidden(error: BaseException) -> None:
     if isinstance(error, NotAuthorized) and nvr_status(error) == 403:
         append_exception_hint(error, _FORBIDDEN_HINT)
+
+
+def _is_uuid(value: Any) -> bool:
+    """Whether ``value`` is text the SDK can parse as a UUID; a number or a list is not."""
+    if not isinstance(value, str):
+        return False
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _drop_malformed_anonymous_device_ids(client: ProtectApiClient) -> None:
+    """Drop each bootstrap device's ``anonymousDeviceId`` that is not a UUID before the SDK parses it.
+
+    uiprotect types the field as a UUID and parses the bootstrap in one piece,
+    so one device reporting another value (an Intercom Viewer does) fails the
+    connection and every refresh. The field is read-only and nothing here
+    reads it; a dropped one reads as ``None``.
+    """
+    fetch = getattr(client, "api_request_obj", None)
+    if fetch is None:
+        return
+
+    async def cleaned_fetch(url: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        data = await fetch(url, *args, **kwargs)
+        if url != "bootstrap":
+            return data
+        for value in data.values():
+            for device in value if isinstance(value, list) else (value,):
+                if not isinstance(device, dict) or not device.get("anonymousDeviceId"):
+                    continue
+                if _is_uuid(device["anonymousDeviceId"]):
+                    continue
+                del device["anonymousDeviceId"]
+                logger.debug("[protect-cm] Ignored a malformed anonymousDeviceId on a %s", device.get("modelKey"))
+        return data
+
+    client.api_request_obj = cleaned_fetch
 
 
 def _is_terminal_auth_error(error: BaseException) -> bool:
@@ -445,6 +486,7 @@ class ProtectConnectionManager:
         # Tools return the SDK's error text to callers; keep the controller's
         # address out of it and keep the path, the status and the class.
         strip_origins_from_methods(client, _SDK_REQUEST_METHODS, (self.host,), on_error=_hint_forbidden)
+        _drop_malformed_anonymous_device_ids(client)
         self._confirm_before_sdk_login(client)
         # update() authenticates + fetches the full bootstrap (NVR, cameras, etc.)
         try:
