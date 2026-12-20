@@ -49,8 +49,14 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 | `protect_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
 | `protect_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
 | `protect_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `protect_load_tools` | Register selected tools directly, for clients that handle tool-list changes |
+| `protect_get_support_bundle` | Privacy-bounded troubleshooting evidence; use the `unifi-protect-support` skill |
+
+`protect_get_camera` and `protect_get_incident_evidence` are read-only and listed directly in lazy mode, so a client that allows only read-only tools can call them without `protect_execute`.
 
 **Workflow:** Call `protect_tool_index` to find the right tool, then `protect_execute` to call it. Use `protect_batch` for multiple independent queries.
+
+**More than one console:** when setup added other consoles, `protect_tool_index` lists them under `consoles`, and every tool takes a required `console` argument naming one. A read also accepts a list of names or `"*"` for every console, and returns one entry per console under `data.results`. A write names exactly one console, always previews first, and its confirm needs the `preview_token` from that preview, so a batch cannot run it. With one console, leave `console` out.
 
 ## Safety Model
 
@@ -58,13 +64,17 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 
 **Read operations** — always available. Listing cameras, events, snapshots, sensor readings — all work without permissions.
 
-**Mutations** require explicit opt-in via env vars:
-- `UNIFI_POLICY_PROTECT_CAMERAS_UPDATE=true` — camera settings, recording toggle, PTZ, reboot
+**Mutations** require explicit opt-in via env vars. Setup writes `UNIFI_POLICY_PROTECT_CREATE`, `UNIFI_POLICY_PROTECT_UPDATE` and `UNIFI_POLICY_PROTECT_DELETE` (all `false` unless the user allows writes). A per-category variable wins over them:
+- `UNIFI_POLICY_PROTECT_CAMERAS_UPDATE=true` — camera settings, recording and RTSP toggles, detection area names, PTZ, reboot
 - `UNIFI_POLICY_PROTECT_LIGHTS_UPDATE=true` — light brightness, PIR sensitivity
 - `UNIFI_POLICY_PROTECT_CHIMES_UPDATE=true` — chime volume, trigger
-- `UNIFI_POLICY_PROTECT_ALARM_UPDATE=true` — arm/disarm the Alarm Manager (Protect 6.1+)
-- `UNIFI_POLICY_PROTECT_RECOGNITION_UPDATE=true` — Known Face rename/merge
-- `UNIFI_POLICY_PROTECT_RECOGNITION_DELETE=true` — Known Face deletion
+- `UNIFI_POLICY_PROTECT_SENSORS_UPDATE=true` — sensor settings
+- `UNIFI_POLICY_PROTECT_EVENTS_UPDATE=true` — acknowledge an event
+- `UNIFI_POLICY_PROTECT_SYSTEM_UPDATE=true` — assign a viewer's liveview
+- `UNIFI_POLICY_PROTECT_ALARM_UPDATE=true` — arm/disarm the Alarm Manager (Protect 6.1+), update rules, fire a webhook; `_CREATE` / `_DELETE` for rules
+- `UNIFI_POLICY_PROTECT_RECOGNITION_UPDATE=true` — Known Face rename/merge, known license plate updates
+- `UNIFI_POLICY_PROTECT_RECOGNITION_DELETE=true` — Known Face and known license plate deletion
+- `UNIFI_POLICY_PROTECT_AI_UPDATE=true` — AI policy changes
 
 The category segment is the server's config key (`CAMERAS`, `LIGHTS`, `CHIMES`, `SENSORS`), not the singular `permission_category` shorthand in `tools_manifest.json` (`camera`, `light`, `chime`). `UNIFI_POLICY_PROTECT_CAMERA_UPDATE` is never read. A denied tool's error names the exact variable to set.
 
@@ -72,11 +82,13 @@ The category segment is the server's config key (`CAMERAS`, `LIGHTS`, `CHIMES`, 
 1. Default call → returns preview of what would change
 2. Call with `confirm=true` → executes the mutation
 
+When preview tokens are on (`UNIFI_PROTECT_REQUIRE_PREVIEW_TOKEN=true` or `UNIFI_REQUIRE_PREVIEW_TOKEN=true`), the preview carries a `preview_token`; send it back with `confirm=true` and the same arguments. A missing or refused token returns `refused: "preview_required"` and nothing runs.
+
 Always preview first and show the user before confirming.
 
 **AI policies** — `protect_update_ai_policy` refuses to turn **off** face recognition, plate recognition or object indexing, because the library or index they built may be discarded. That needs the destructive gate: `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` (or `UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`). Turning a policy on, and the other policies, stay routine.
 
-`protect_delete_recording` deletes nothing: the Protect API has no recording delete, so it explains the NVR retention policy instead.
+`protect_delete_recording` deletes nothing: the Protect API has no recording delete, so it explains the NVR retention policy instead. Likewise `protect_create_liveview` and `protect_delete_liveview` only validate and preview; create or delete liveviews in the Protect web UI.
 
 ## Response Format
 
@@ -86,14 +98,14 @@ All tools return: `{"success": true, "data": ...}`, `{"success": false, "error":
 
 ## Key Capabilities
 
-- **Snapshots:** `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline. Add `timestamp` (ISO 8601, in the past) for the recorded frame nearest that time. It needs `include_image=true` and the media-read permission and comes back at full resolution (`width`/`height` are ignored). An empty historical result means nothing was recorded then or the account lacks media permission.
+- **Snapshots:** `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline. Add `timestamp` (ISO 8601, in the past) for the recorded frame nearest that time. It needs `include_image=true` and the media-read permission and comes back at full resolution (`width`/`height` are ignored). An empty historical result means nothing was recorded then or the account lacks media permission. `high_quality` (live only, needs `include_image=true` and a Protect API key) reads the live frame from the public API: `true` for full HD, `false` for the standard frame; it errors rather than falling back.
 - **RTSP streams:** `protect_get_camera_streams` gives stream URL metadata for video player integration; raw URLs require redaction policy to be disabled for a trusted local process
 - **Smart detections:** `protect_list_smart_detections` filters by type (person, vehicle, animal, package, face, licensePlate). These are the highest-signal events — prioritize over raw motion.
 - **Find Anything search:** use `protect_detection_search_labels` to discover controller-supported label values, then pass those values to `protect_search_detections` for richer searches by vehicle type, color, device, or other Protect labels.
 - **Event camera identity:** Canonical historical event rows use `camera`; use `protect_list_cameras` to resolve missing names rather than assuming every event contains `camera_name`.
 - **Real-time events:** `protect_recent_events` reads from websocket buffer instantly (no API call). Buffer holds ~100 events with 5-minute TTL. Use `protect_list_events` for historical queries.
-- **Video export:** `protect_export_clip` returns metadata (not video data — too large for MCP). Max 2 hours, supports timelapse (fps: 4=60x, 8=120x, 20=300x)
-- **PTZ:** Only zoom works via API. For pan/tilt, use `protect_ptz_preset` with saved positions
+- **Video export:** `protect_export_clip` returns metadata (not video data — too large for MCP). Max 2 hours, supports timelapse (fps: 4=60x, 8=120x, 20=300x, 40=600x)
+- **PTZ:** `protect_ptz_move` pans and tilts by speed for a bounded `duration_ms`, `protect_ptz_zoom` zooms, and `protect_ptz_preset` moves to a saved position
 - **Known Faces:** Use `protect_list_known_faces` to inspect face groups before rename, merge, or delete mutations
 
 ## Efficiency Tips
@@ -107,7 +119,7 @@ All tools return: `{"success": true, "data": ...}`, `{"success": false, "error":
 
 ## Authentication
 
-Username and password are **required** (local admin credentials, not Ubiquiti SSO). A UniFi Protect API key is optional and enables selected capabilities implemented through the Protect Integration API, including sensor settings, per-camera chime ring settings, and viewer liveview assignment.
+Username and password are **required** (local admin credentials, not Ubiquiti SSO). A UniFi Protect API key is optional and enables selected capabilities implemented through the Protect Integration API, including sensor settings, per-camera chime ring settings, viewer liveview assignment, alarm webhooks and full-HD live snapshots (`high_quality`).
 
 To configure, run `/unifi-protect:unifi-protect-setup` or set env vars manually:
 ```

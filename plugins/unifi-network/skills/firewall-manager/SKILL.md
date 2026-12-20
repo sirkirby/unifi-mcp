@@ -64,6 +64,7 @@ You **always** snapshot the firewall before any create / update / delete. Call `
 - If the save fails, stop: do not make the change without a snapshot.
 - Fields listed under `not_compared` (such as hit counters) are left out of the comparison, so changes to them are not reported.
 - Snapshots live only in the server's memory: up to 20, for 24 hours, and none survive a server restart. Nothing is written to disk, because the firewall is private network detail.
+- A comparison needs both snapshots from the same console and site. With more than one console configured, name the same `console` on the save and the compare.
 
 ---
 
@@ -104,7 +105,7 @@ Consult `references/firewall-schema.md` before constructing any V2 payload. It i
 - Port matching, protocols, connection states
 - Schedule format
 
-For app-aware rules (TikTok, YouTube, Steam, BitTorrent, etc.), consult `references/dpi-categories.md` to identify the category group, then call `unifi_get_dpi_stats` to confirm the exact category ID **on this controller** before building the rule.
+For app-aware rules (TikTok, YouTube, Steam, BitTorrent, etc.), consult `references/dpi-categories.md` to identify the category group, then call `unifi_list_dpi_categories` or `unifi_list_dpi_applications` (both need a Network API key) to confirm the exact ID **on this controller**. The V2 policy tools do not build application matches; block an application with an OON policy (`unifi_create_oon_policy`) as `references/dpi-categories.md` describes.
 
 **Tool selection:**
 
@@ -141,10 +142,12 @@ Read the changes. If they do not match the change you intended (e.g., extra unin
 1. **Always preview first.** Every mutating tool returns a preview when called without `confirm=true`. Show the preview verbatim before executing.
 2. **Never auto-confirm.** Wait for explicit user approval before calling with `confirm=true`. "Sounds good, do it" counts. Silence does not.
 3. **Snapshot before, compare after.** No exceptions. The comparison holds the prior values of everything the change touched, so it is the reference for undoing it.
-4. **Check policy gates on permission errors.** If a mutation fails with a permission error, surface the relevant env var:
+4. **Check policy gates on permission errors.** If a mutation fails with a permission error, surface the variable the error names:
    - Create: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_CREATE=true`
    - Update: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_UPDATE=true`
-   - Delete: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_DELETE=true` (off by default)
+   - Delete: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_DELETE=true`
+
+   Plugin setup leaves create, update and delete off until the user allows them. In Claude Code the plugin's options set only the server-level gates (`UNIFI_POLICY_NETWORK_CREATE`, `_UPDATE`, `_DELETE`); the per-category variables above work in Codex, OpenClaw and directly launched servers.
 5. **Understand impact before acting.** Call `unifi_list_firewall_policies` before creating new rules to detect conflicts and redundancy.
 6. **One change at a time.** When the user asks for several changes, do them sequentially with snapshot/preview/confirm/compare per change. Batching mutations makes rollback impossible.
 
@@ -155,9 +158,9 @@ Read the changes. If they do not match the change you intended (e.g., extra unin
 ### "Block [app/service] on [network/VLAN]"
 
 1. Snapshot (Step 2).
-2. Identify the DPI category from `references/dpi-categories.md`, then confirm the ID with `unifi_list_dpi_categories`.
-3. If a template matches (e.g., `block-bittorrent`), use it (Step 3).
-4. Otherwise: gather zone + network IDs, build a V2 payload with `action="REJECT"` per `references/firewall-schema.md`.
+2. Identify the DPI category from `references/dpi-categories.md`, then confirm the ID with `unifi_list_dpi_categories` or `unifi_list_dpi_applications`.
+3. To block the application itself, build an OON policy for the affected clients or client groups (`unifi_create_oon_policy`, app blocking in its `secure` section).
+4. To cut the network off from the internet instead, use a template if one matches (e.g., `block-bittorrent`, Step 3), or gather zone + network IDs and build a V2 payload with `action="REJECT"` per `references/firewall-schema.md`.
 5. Preview → confirm → execute.
 6. Diff (Step 5).
 
@@ -172,7 +175,7 @@ Read the changes. If they do not match the change you intended (e.g., extra unin
 
 1. `unifi_list_firewall_policies`.
 2. Filter to policies whose `source` or `destination` references the target network or its zone.
-3. Present as a table: name, action, source → destination, enabled, ruleset.
+3. Present as a table: name, action, source → destination, enabled, rule_index.
 
 No mutation, no snapshot needed.
 
@@ -217,5 +220,5 @@ The "manual procedure" sections of older versions of this skill assumed a separa
 - `index` is controller-assigned on zone-based policies. Do not try to move policies by updating `index`; use the dedicated ordering tools.
 - Users say "block" loosely — clarify whether they want `REJECT` (sends RST/ICMP unreachable, faster client failure) or `BLOCK` (silent discard, less informative to the client). `REJECT` is usually right for internal traffic, `BLOCK` for external-facing rules. The action comparison table is in `references/firewall-schema.md`.
 - DPI rules are bypassable by VPNs. When blocking social media or gaming, also consider blocking the VPN/Proxy DPI category. See `references/dpi-categories.md`.
-- Rule order matters for `camera-isolation` and other multi-rule templates. Confirm ordering with `unifi_list_firewall_policies` after creation.
+- Rule order matters for `camera-isolation` and other multi-rule templates. After creation, read the zone pair's order with `unifi_get_firewall_policy_order` and fix it with `unifi_set_firewall_policy_order` if the allow does not come first.
 - If a change goes wrong, the comparison's `before` values and removed records are what the user needs to put it back by hand. Show them in full rather than summarizing.

@@ -65,7 +65,7 @@ door, or an access anomaly; the retrieved events do not establish which occurred
 
 ### Response
 
-- Pull the Protect thumbnail and clip for the event (`thumbnail_id`)
+- Pull the Protect thumbnail (`protect_get_event_thumbnail`) and clip for the event; the event row's `thumbnail` is omitted from compact queries
 - Review the Access event log for the nearest door in the preceding 5 minutes
 - Check whether the door has a `DOOR_HELD_OPEN` or `DOOR_FORCED_OPEN` event that could explain entry
 - If no explanation: escalate to on-call security or site manager

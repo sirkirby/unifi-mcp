@@ -90,8 +90,9 @@ templates:
         time_range_end: "{block_end}"
     notes: >
       The V2 firewall does not match by DPI category. For application-level
-      blocking (TikTok, YouTube, Steam, etc.), use unifi_update_content_filter
-      to apply DPI-category-based filtering to the kids network.
+      blocking (TikTok, YouTube, Steam, etc.), add an OON policy with
+      unifi_create_oon_policy that blocks those applications for the kids'
+      clients or client group (see dpi-categories.md).
 
   - name: block-bittorrent
     description: Block BitTorrent / P2P traffic from a target network to the internet
@@ -122,7 +123,7 @@ templates:
     notes: >
       V2 zone-based firewall does not provide DPI-category matching.
       For protocol-aware P2P/BitTorrent blocking, complement this rule with
-      content-filter / traffic-rule tooling that supports DPI categories.
+      an OON policy that blocks the P2P applications (see dpi-categories.md).
 
   - name: work-vpn-split-tunnel
     description: Allow work zone to reach a corporate IP group while keeping local access intact

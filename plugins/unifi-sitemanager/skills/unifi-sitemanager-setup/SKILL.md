@@ -61,7 +61,8 @@ description: Configure the UniFi Site Manager plugin for Claude Code, Codex or O
    new options; use `/mcp reconnect plugin:unifi-sitemanager:unifi-sitemanager`
    only if `/mcp` shows the server as failed. Codex: start a new session.
    OpenClaw: start a new session or restart the Gateway when an open session
-   keeps the unconfigured server. Plugin upgrades take effect from the next agent turn. Codex setup warms the pinned package
+   keeps the unconfigured server. A plugin upgrade takes effect in the next
+   Codex session, and from the next agent turn in OpenClaw. Codex setup warms the pinned package
    without a settings file or credential; it performs no authenticated read.
    With no key the server starts in keyless setup mode instead of connecting.
    Once the user agrees to an account-wide read, discover a bounded inventory

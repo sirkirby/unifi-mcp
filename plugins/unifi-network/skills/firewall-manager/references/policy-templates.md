@@ -99,7 +99,7 @@ Time-based parental controls allow full internet access during allowed hours whi
 **Expected outcome:**
 During allowed hours, all internet access is unrestricted. During block hours on the selected days, the kids network has no internet egress.
 
-**Note:** The V2 zone-based firewall does **not** match by DPI category (TikTok, YouTube, Steam, etc.). For application-level filtering, complement this rule with `unifi_update_content_filter` (DPI-aware) or other content-filter tooling.
+**Note:** The V2 zone-based firewall does **not** match by DPI category (TikTok, YouTube, Steam, etc.). For application-level blocking, complement this rule with an OON policy that blocks the application (`unifi_create_oon_policy`; see `dpi-categories.md`).
 
 ---
 
@@ -108,7 +108,7 @@ During allowed hours, all internet access is unrestricted. During block hours on
 **Name:** `block-bittorrent`
 
 **Description:**
-Blocks egress from a target network to the External zone. The V2 zone-based firewall does not have DPI-category matching, so this template is a coarse "no internet from this network" rule. For protocol-aware P2P blocking, layer DPI-aware tooling on top.
+Blocks egress from a target network to the External zone. The V2 zone-based firewall does not have DPI-category matching, so this template is a coarse "no internet from this network" rule. For protocol-aware P2P blocking, add an OON policy that blocks the P2P applications (see `dpi-categories.md`).
 
 **Parameters required:**
 - `target_zone_id` — Source zone ID for the target VLAN

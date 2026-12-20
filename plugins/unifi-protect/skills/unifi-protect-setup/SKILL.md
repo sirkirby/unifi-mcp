@@ -83,7 +83,7 @@ Code that UI is the plugin's options dialog (`/plugin`, then `unifi-protect`, th
 Configure options): its password and API key fields are masked and stored in
 the system keychain.
 
-All three servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
+The Network, Protect and Access servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
 values override shared `UNIFI_*` values; empty values count as unset. This applies
 to host, port, site and TLS settings even where bundled YAML defaults name
 different variables. Shared providers are fallback only. Multiple non-empty
@@ -144,7 +144,7 @@ see above.
 
 ### Optional API Key
 
-After collecting the username and password provider, explain that a UniFi Protect API key enables selected capabilities implemented through the Protect Integration API, including sensor settings, per-camera chime ring settings, and viewer liveview assignment. Ask whether to configure an API-key provider too.
+After collecting the username and password provider, explain that a UniFi Protect API key enables selected capabilities implemented through the Protect Integration API, including sensor settings, per-camera chime ring settings, viewer liveview assignment, firing an alarm rule's webhook trigger, and full-HD live snapshots (`high_quality`). Ask whether to configure an API-key provider too.
 
 If yes, configure `UNIFI_PROTECT_API_KEY_FILE` or
 `UNIFI_PROTECT_API_KEY_COMMAND`; never ask for or pass the raw key. If no, skip it.
@@ -186,6 +186,13 @@ For read-only setup, explicitly configure
 keep those server-level defaults and add only selected category/action overrides
 using the existing
 `UNIFI_POLICY_PROTECT_<CATEGORY>_<ACTION>=true` format.
+
+Turning off the face recognition, plate recognition or object indexing AI
+policy also needs the destructive gate, which is off unless set:
+`UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` or
+`UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`. No create, update or delete gate opens
+it. Offer it only when the user asks, and only on Codex or OpenClaw: Claude
+Code has no option for it and setup refuses it.
 
 ## Step 4: Write Configuration
 
@@ -341,7 +348,7 @@ policy overrides). A missing provider file stops it with nothing changed, as
 does a provider that would replace a password or API key held in the keychain.
 
 Plugin options apply in every project. If options saved from another project
-already hold a different host, username, port or site, `--migrate` refuses
+already hold a different host, username or port, `--migrate` refuses
 and names those variables without values. Ask the user which settings every
 project should use: rerun with `--replace` (`-Replace`) to make this project's
 settings the options for every project, or remove this plugin's leftover

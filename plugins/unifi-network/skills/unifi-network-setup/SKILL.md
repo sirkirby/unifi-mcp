@@ -84,7 +84,7 @@ Code that UI is the plugin's options dialog (`/plugin`, then `unifi-network`, th
 Configure options): its password and API key fields are masked and stored in
 the system keychain.
 
-All three servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
+The Network, Protect and Access servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
 values override shared `UNIFI_*` values; empty values count as unset. This applies
 to host, port, site and TLS settings even where bundled YAML defaults name
 different variables. Shared providers are fallback only. Multiple non-empty
@@ -211,6 +211,14 @@ UNIFI_POLICY_NETWORK_DELETE=false
 For requested writes on Codex or OpenClaw, keep those server-level defaults and
 add only the selected category/action overrides using the existing
 `UNIFI_POLICY_NETWORK_<CATEGORY>_<ACTION>=true` format.
+
+Two tools erase data, `unifi_delete_backup` and `unifi_forget_client`. Besides
+their usual gate they need the destructive gate, which is off unless set:
+`UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true` for backups,
+`UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true` for forgetting a client, or
+`UNIFI_POLICY_NETWORK_DESTRUCTIVE=true` for both. No create, update or delete
+gate opens it. Offer it only when the user asks for those tools, and only on
+Codex or OpenClaw: Claude Code has no option for it and setup refuses it.
 
 ## Step 5: Write Configuration
 

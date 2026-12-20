@@ -80,7 +80,7 @@ unifi_create_firewall_policy:
 **What to check:** Verify the guest VLAN has an enabled firewall rule blocking access to all private/local subnets (RFC 1918). Additionally verify no allow rules exist for guest-to-LAN traffic above the block rule in rule index order.
 
 **MCP tools needed:**
-- `unifi_list_firewall_policies` — retrieve all rules, check ruleset, action, source, destination
+- `unifi_list_firewall_policies` — retrieve all rules, check action, source, destination
 - `unifi_list_legacy_firewall_rules` — retrieve legacy rules (the only source on a pre-zone-based site)
 - `unifi_list_networks` — identify guest network VLAN and subnet
 - `unifi_list_wlans` — confirm which WLAN maps to the guest network
@@ -119,7 +119,7 @@ unifi_create_firewall_policy:
 
 **Severity:** critical
 
-**How to fix:** Create two V2 rules: (1) ALLOW from a zone scoped to the admin IPs (or an admin zone) to the management network, (2) BLOCK everything else into the management network. The ALLOW rule must have a lower index than the BLOCK rule.
+**How to fix:** Create two V2 rules: (1) ALLOW from a zone scoped to the admin IPs (or an admin zone) to the management network, (2) BLOCK everything else into the management network. The ALLOW rule must be evaluated first: `index` cannot be set, so check the zone pair's order with `unifi_get_firewall_policy_order` and move the ALLOW ahead with `unifi_set_firewall_policy_order` if needed.
 
 ```yaml
 # Security intent: only explicitly whitelisted admin IPs may reach the management network.
@@ -154,32 +154,21 @@ unifi_create_firewall_policy:
     network_ids: [<management network ID>]
 ```
 
-**MAC-based admin allow list:** If the admin sources are identified by client MAC rather than IP, a V2 firewall policy can match them directly with `source.matching_target: CLIENT` and `source.client_macs: [...]` (see the firewall-manager schema reference). Use `unifi_create_acl_rule` instead when the enforcement must happen on the switch (L2, without passing through the gateway). The example below restricts management-VLAN access to a specific set of admin workstations by MAC at the switch:
+**MAC-based admin allow list:** If the admin sources are identified by client MAC rather than IP, a V2 firewall policy can match them directly with `source.matching_target: CLIENT` and `source.client_macs: [...]` (see the firewall-manager schema reference). That is the way to key the SEG-03 allow list on MAC.
+
+A MAC ACL (`unifi_create_acl_rule`) cannot express a default deny on the management VLAN. An enabled BLOCK rule whose source and destination both match managed UniFi devices on the rule's network is refused, and an empty MAC list matches every MAC, so "block all other MACs" is refused there: device management travels between those devices. Use an ACL on the management VLAN only to block listed client MACs at the switch (L2, without passing through the gateway):
 
 ```yaml
-# Security intent: only the listed admin MACs may originate traffic on the management VLAN.
-# ACL rules apply at Layer 2 within a VLAN, so this complements the firewall rules above
-# by handling the case where admin identity is keyed on MAC rather than IP.
+# Security intent: keep specific non-admin clients off the management VLAN at the switch.
 unifi_create_acl_rule:
-  name: "SEG-03 Allow admin MACs on management VLAN"
+  name: "SEG-03 Block non-admin client on management VLAN"
   acl_index: 10                              # lower = evaluated first
-  action: "ALLOW"
+  action: "BLOCK"
   network_id: "<management network ID>"      # from unifi_list_networks
-  source_macs: ["<admin-mac-1>", "<admin-mac-2>", ...]
+  source_macs: ["<client-mac-1>", "<client-mac-2>", ...]
   destination_macs: []                       # empty = any destination
   enabled: true
-
-unifi_create_acl_rule:
-  name: "SEG-03 Block all other MACs on management VLAN"
-  acl_index: 20                              # higher index = evaluated after the allow
-  action: "BLOCK"
-  network_id: "<management network ID>"
-  source_macs: []                            # empty = any source
-  destination_macs: []
-  enabled: true
 ```
-
-Choose the firewall path or the ACL path based on how admin identity is actually tracked in the deployment — both implement the SEG-03 intent, the difference is whether the allow-list keys on IP/CIDR or on MAC.
 
 
 ---
@@ -327,8 +316,8 @@ unifi_create_firewall_policy:
 **How to fix:** Delete the disabled rule if it is fully shadowed by an enabled rule. If the disabled rule was for rollback purposes, document this in the rule description.
 
 ```
-delete_firewall_rule:
-  rule_id: <redundant disabled rule ID>
+unifi_delete_firewall_policy:
+  policy_id: <redundant disabled rule ID>
 ```
 
 ---
@@ -344,12 +333,14 @@ delete_firewall_rule:
 
 **Severity:** critical
 
-**How to fix:** Reorder rules so the more restrictive (drop) rule has a lower index than the allow rule, or remove one of the conflicting rules after determining the intended behavior.
+**How to fix:** Reorder rules so the more restrictive (drop) rule is evaluated before the allow rule, or remove one of the conflicting rules after determining the intended behavior. `index` cannot be updated; reorder the zone pair with the ordering tools, passing every ID from the read in the new order.
 
 ```
-update_firewall_rule:
-  rule_id: <rule ID>
-  rule_index: <corrected index>
+unifi_set_firewall_policy_order:
+  source_zone_id: <source zone ID>
+  destination_zone_id: <destination zone ID>
+  before_predefined_ids: [<IDs from unifi_get_firewall_policy_order, drop rule first>]
+  after_predefined_ids: [<IDs from unifi_get_firewall_policy_order>]
 ```
 
 ---
@@ -370,8 +361,8 @@ update_firewall_rule:
 **How to fix:** Either delete the rule with the dangling reference or recreate the missing network/IP group it targets.
 
 ```
-delete_firewall_rule:
-  rule_id: <rule with dangling reference>
+unifi_delete_firewall_policy:
+  policy_id: <rule with dangling reference>
 ```
 
 ---
@@ -390,10 +381,11 @@ delete_firewall_rule:
 **How to fix:** Rename flagged rules with descriptive names that communicate traffic intent, source, destination, and purpose.
 
 ```
-update_firewall_rule:
-  rule_id: <rule ID>
-  name: "<descriptive name>"
-  description: "<intent and traffic details>"
+unifi_update_firewall_policy:
+  policy_id: <rule ID>
+  update_data:
+    name: "<descriptive name>"
+    description: "<intent and traffic details>"
 ```
 
 ---
@@ -402,21 +394,23 @@ update_firewall_rule:
 
 **Name:** Specific rules not unreachable due to broader rule above them
 
-**What to check:** For each pair of enabled rules in the same ruleset, check whether a rule with a lower index has a source/destination/port that is a superset of a rule with a higher index and the same action. The higher-index rule is then unreachable (shadowed). Also flag cases where a higher-index specific allow rule is preceded by a lower-index broad drop rule (rendering the specific allow dead).
+**What to check:** For each pair of enabled rules in the same source/destination zone pair (the same `ruleset` on a legacy site), check whether a rule with a lower index has a source/destination/port that is a superset of a rule with a higher index and the same action. The higher-index rule is then unreachable (shadowed). Also flag cases where a higher-index specific allow rule is preceded by a lower-index broad drop rule (rendering the specific allow dead).
 
 **Predefined system policies are never findings.** A policy with `predefined: true` is generated by UniFi. It can't be edited, reordered or deleted, so there is nothing to fix. A user policy placed ahead of one, with a different action, is how an administrator overrides it. For example, a REJECT of Guest/Hotspot DNS to internal resolvers ahead of the system "Allow Public DNS" policy is a deliberate hardening rule. Penalizing it would reward removing the protection. Don't emit a HYG-05 finding when the shadowed policy is predefined. List the pair under system policy overrides in the report instead: the user policy, the predefined policy it overrides, and the traffic involved. Report shadowing only when the unreachable policy is user-defined.
 
 **MCP tools needed:**
-- `unifi_list_firewall_policies` with `include_predefined: true`, `summary: false` and `limit: 500` — retrieve all enabled rules with index, action, source, destination, port, ruleset and `predefined` fields
+- `unifi_list_firewall_policies` with `include_predefined: true`, `summary: false` and `limit: 500` — retrieve all enabled rules with index, action, source, destination, port and `predefined` fields
 
 **Severity:** warning
 
-**How to fix:** Reorder rules so specific rules appear before broader rules in the index, or remove the unreachable rule if it is no longer needed.
+**How to fix:** Reorder rules so specific rules are evaluated before broader rules, or remove the unreachable rule if it is no longer needed.
 
 ```
-update_firewall_rule:
-  rule_id: <shadowed rule ID>
-  rule_index: <index before the broader rule>
+unifi_set_firewall_policy_order:
+  source_zone_id: <source zone ID>
+  destination_zone_id: <destination zone ID>
+  before_predefined_ids: [<IDs from unifi_get_firewall_policy_order, shadowed rule ahead of the broader one>]
+  after_predefined_ids: [<IDs from unifi_get_firewall_policy_order>]
 ```
 
 ---
@@ -427,10 +421,10 @@ update_firewall_rule:
 
 **Name:** No adopted devices in offline state
 
-**What to check:** Retrieve all devices via `unifi_list_devices`. For every device with `state != 1` (not connected/online), report it as a finding. Include the device name, MAC address, device type, and last-seen timestamp in the finding detail.
+**What to check:** Retrieve all devices via `unifi_list_devices`. For every adopted device whose `status` is not `online`, report it as a finding. Include the device name, MAC address, device type, and last-seen timestamp in the finding detail.
 
 **MCP tools needed:**
-- `unifi_list_devices` — retrieve all devices with state, name, mac, type, last_seen fields
+- `unifi_list_devices` — retrieve all devices with status, adopted, name, mac, type, last_seen fields
 
 **Severity:** critical
 
@@ -438,8 +432,8 @@ update_firewall_rule:
 
 ```
 # Investigation only — no automated fix available
-get_device_details:
-  mac: <device MAC>
+unifi_get_device_details:
+  mac_address: <device MAC>
 ```
 
 ---
@@ -448,18 +442,19 @@ get_device_details:
 
 **Name:** No devices with available firmware upgrades pending
 
-**What to check:** Retrieve all devices via `unifi_list_devices`. For every device where `upgradeable = true`, report it as a finding with the device name, current firmware version, and available firmware version. Devices running outdated firmware may have known security vulnerabilities.
+**What to check:** Retrieve all devices via `unifi_list_devices`. For every device where `upgradable = true`, report it as a finding with the device name, current firmware version (`firmware`), and available firmware version (`upgrade_to_firmware` in the raw `unifi_get_device_details` object, when the controller reports it). Devices running outdated firmware may have known security vulnerabilities.
 
 **MCP tools needed:**
-- `unifi_list_devices` — retrieve all devices with upgradeable, version, upgrade_to_firmware fields
+- `unifi_list_devices` — retrieve all devices with `upgradable` and `firmware` fields
+- `unifi_get_device_details` — the available version for a flagged device
 
 **Severity:** warning
 
 **How to fix:** Upgrade the device firmware. Schedule during a maintenance window.
 
 ```
-upgrade_device_firmware:
-  mac: <device MAC>
+unifi_upgrade_device:
+  mac_address: <device MAC>
 ```
 
 ---
@@ -480,11 +475,15 @@ upgrade_device_firmware:
 **How to fix:** Update the switch port profile to include all required VLANs, or remove undefined VLAN IDs from the port profile.
 
 ```
-update_device_port_profile:
-  device_mac: <switch MAC>
-  port_idx: <uplink port index>
-  profile: <corrected port profile>
+unifi_set_switch_port_profile:
+  mac_address: <switch MAC>
+  port_overrides:
+    - port_idx: <uplink port index>
+      portconf_id: <corrected port profile ID>
+      # plus every other override field the port keeps (read with unifi_get_switch_ports)
 ```
+
+Changes to an uplink's effective settings are refused, because they could cut the switch off; an uplink can only move to a profile that runs the same settings. A VLAN fix on an uplink usually belongs in the UniFi UI, or in `unifi_update_port_profile` on a profile no uplink uses.
 
 ---
 
@@ -504,7 +503,7 @@ update_device_port_profile:
 **How to fix:** Delete the orphaned port profile to reduce configuration clutter.
 
 ```
-delete_port_profile:
+unifi_delete_port_profile:
   profile_id: <orphaned profile ID>
 ```
 
