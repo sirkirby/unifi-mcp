@@ -403,6 +403,62 @@ async def test_a_write_that_only_clears_a_setting_is_not_reported_as_changing_no
     assert result.mutation_applied is not False
 
 
+def _stale_reads(manager, device: dict, count: int) -> None:
+    """Answer the first ``count`` switch reads after the write with the record from before it."""
+    original_request = manager._connection.request.side_effect
+    state = {"before": None, "stale": 0}
+
+    async def request(api_request):
+        if api_request.method == "put":
+            state["before"] = deepcopy(device)
+        elif state["before"] is not None and api_request.path.startswith("/stat/device/") and state["stale"] < count:
+            state["stale"] += 1
+            return [deepcopy(state["before"])]
+        return await original_request(api_request)
+
+    manager._connection.request.side_effect = request
+
+
+@pytest.mark.asyncio
+async def test_resending_a_stored_profile_waits_until_the_keys_it_leaves_out_are_gone():
+    """The sent value already matches, so only the left-out key tells the stale read from the applied one."""
+    manager, puts, device, sleep = _controller()
+    _stale_reads(manager, device, count=2)
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "trunk"}])
+
+    assert puts[0]["port_overrides"][1] == {"port_idx": 2, "portconf_id": "trunk"}
+    assert result.success is True
+    assert sleep.await_count == 2
+    assert result.unchanged_fields == ("port_overrides[2].portconf_id",)
+    assert result.persisted_fields == ("port_overrides[2].name",)
+    assert result.metadata["removed_override_keys"] == {"2": ["name"]}
+    assert result.resource["port_overrides"] == [{"port_idx": 2, "portconf_id": "trunk"}]
+
+
+@pytest.mark.asyncio
+async def test_a_left_out_key_the_switch_still_stores_is_named():
+    manager, _, _, _ = _controller(stored_from=lambda e: {**e, "name": "AP"} if e["port_idx"] == 2 else e)
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [{"port_idx": 2, "portconf_id": "trunk"}])
+
+    assert result.success is False
+    assert result.dropped_fields == ("port_overrides[2].name",)
+    assert "port_overrides[2].name" in result.error
+    assert "removed_override_keys" not in result.metadata
+
+
+@pytest.mark.asyncio
+async def test_resending_a_whole_stored_entry_expects_nothing_removed():
+    manager, _, _, sleep = _controller()
+
+    result = await manager.set_port_overrides(SWITCH_MAC, [deepcopy(CURRENT[1])])
+
+    assert result.success is True
+    assert sleep.await_count == 0
+    assert "removed_override_keys" not in result.metadata
+
+
 @pytest.mark.asyncio
 async def test_a_removed_override_still_stored_is_reported():
     manager, _, _, _ = _controller(stored_from=lambda e: e)

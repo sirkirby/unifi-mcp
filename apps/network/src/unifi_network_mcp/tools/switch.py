@@ -533,8 +533,9 @@ _OVERRIDES_MERGE = (
     "remove_port_idxs. The preview lists each changed port's current and proposed override. "
     "To pin a port's link, set autoneg=false with speed (Mbps) and full_duplex; on a port with a profile the "
     "profile's settings are written into the override, because the controller ignores link settings on a "
-    "port that keeps one. After the write the switch is read back, and any key it did not keep is named. A pinned link the "
-    "switch has not confirmed yet is listed under unconfirmed_links. "
+    "port that keeps one. After the write the switch is read back, and any key it did not keep is named. "
+    "Keys a sent entry leaves out are removed: removed_override_keys lists them per port, and one the switch "
+    "still stores is named. A pinned link the switch has not confirmed yet is listed under unconfirmed_links. "
 )
 _REMOVE_PORT_IDXS_FIELD = Field(
     description="Ports whose override to remove, reverting them to defaults (1-based port_idx values)"
