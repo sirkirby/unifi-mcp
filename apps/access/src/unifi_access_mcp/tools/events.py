@@ -29,6 +29,14 @@ NO_EVENT_STREAM = (
 )
 
 
+def _event_stream_unavailable() -> bool:
+    """No API key connection feeds the buffer, and nothing unexpired is left in it.
+
+    Reads the buffer rather than its size, which counts expired events until newer ones push them out.
+    """
+    return not connection_manager.has_api_client and not event_manager.get_recent_from_buffer(limit=1)
+
+
 @server.tool(
     name="access_list_events",
     description=(
@@ -163,7 +171,7 @@ async def access_recent_events(
             door_id=door_id,
             limit=limit,
         )
-        if event_manager.buffer_size == 0 and not connection_manager.has_api_client:
+        if _event_stream_unavailable():
             return {"success": False, "error": NO_EVENT_STREAM}
         return {
             "success": True,
@@ -194,7 +202,7 @@ async def access_recent_events(
 async def access_subscribe_events() -> Dict[str, Any]:
     """Return subscription instructions for event streaming."""
     logger.info("access_subscribe_events called")
-    if event_manager.buffer_size == 0 and not connection_manager.has_api_client:
+    if _event_stream_unavailable():
         return {"success": False, "error": NO_EVENT_STREAM}
     stream = resource_uri_for_call("access://events/stream")
     summary = resource_uri_for_call("access://events/stream/summary")

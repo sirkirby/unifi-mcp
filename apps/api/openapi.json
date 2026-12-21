@@ -15074,7 +15074,7 @@
     },
     "/v1/sites/{site_id}/access/recent-events": {
       "get": {
-        "description": "Return a snapshot of the websocket ring buffer.\n\nDiffers from the SSE stream at ``/v1/streams/access/events``: this is\na buffer-snapshot REST surface, not a tailing stream. Mirrors PR3's\nprotect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.\n``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring\nbuffer read).",
+        "description": "Return a snapshot of the websocket ring buffer.\n\nDiffers from the SSE stream at ``/v1/streams/access/events``: this is\na buffer-snapshot REST surface, not a tailing stream. Mirrors PR3's\nprotect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.\n``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring\nbuffer read).\n\nOnly the Access API key feeds the buffer. Without that connection, and with\nnothing unexpired buffered, the answer is 501 ``api_key_required`` rather\nthan an empty list that reads as no activity.",
         "operationId": "recent_access_events_v1_sites__site_id__access_recent_events_get",
         "parameters": [
           {
