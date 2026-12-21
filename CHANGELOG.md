@@ -14,6 +14,7 @@ existing install.
 ## 2026-12-21 — unifi-network 1.28.0, unifi-protect 1.16.0
 
 - Claude Code gets the **Allow data-erasing changes** option that Codex and OpenClaw setup already had. For Network it allows deleting a backup, forgetting a client, and backup retention changes that prune stored backups; for Protect it allows turning off face recognition, plate recognition and object indexing. It is off by default, so nothing changes until you turn it on in `/plugin` or through setup, and the matching update or delete option must be on too.
+- The Network tool reference names `unifi_create_firewall_policy` in full; it had dropped the prefix.
 
 ## 2026-12-20 — unifi-network 1.27.3, unifi-protect 1.15.2, unifi-access 1.9.1, unifi-drive 1.4.4, unifi-innerspace 1.3.1, unifi-sitemanager 1.1.13, unifi-intelligence 1.0.2
 
