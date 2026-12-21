@@ -205,6 +205,10 @@ protect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.
 ``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring
 buffer read).
 
+Only the Access API key feeds the buffer. Without that connection, and with
+nothing unexpired buffered, the answer is 501 ``api_key_required`` rather
+than an empty list that reads as no activity.
+
 
 **Parameters:**
 

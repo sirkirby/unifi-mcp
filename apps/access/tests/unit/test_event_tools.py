@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -66,3 +66,51 @@ async def test_get_event_round_trips_the_synthetic_id() -> None:
     assert result["success"] is True
     assert result["data"]["id"] == event_id
     manager.get_event.assert_awaited_once_with(event_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["access_recent_events", "access_subscribe_events"])
+async def test_event_stream_tools_say_an_api_key_is_missing_instead_of_reporting_no_events(tool: str) -> None:
+    from unifi_access_mcp.tools import events
+
+    with (
+        patch.object(events, "event_manager") as manager,
+        patch.object(events, "connection_manager") as connection,
+    ):
+        manager.get_recent_from_buffer.return_value = []
+        manager.buffer_size = 0
+        connection.has_api_client = False
+        missing = await getattr(events, tool)()
+
+        connection.has_api_client = True
+        quiet = await getattr(events, tool)()
+
+        # Events received before the key stopped working are still returned, until they expire.
+        connection.has_api_client = False
+        manager.get_recent_from_buffer.return_value = [{"id": "ev-1"}]
+        manager.buffer_size = 1
+        buffered = await getattr(events, tool)()
+
+    assert missing["success"] is False
+    assert "UNIFI_ACCESS_API_KEY" in missing["error"] and "access_list_events" in missing["error"]
+    assert quiet["success"] is True and buffered["success"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["access_recent_events", "access_subscribe_events"])
+async def test_expired_events_do_not_hide_a_missing_api_key(tool: str) -> None:
+    from unifi_access_mcp.tools import events
+    from unifi_core.access.managers.event_manager import EventManager
+
+    connection = MagicMock(has_api_client=False)
+    manager = EventManager(connection)
+    manager._buffer.add({"id": "ev-old", "type": "access.door.unlock"})
+
+    with patch.object(events, "event_manager", manager), patch.object(events, "connection_manager", connection):
+        # A filter that matches nothing is an answer, not an unavailable stream.
+        assert (await events.access_recent_events(event_type="access.logs.add"))["success"] is True
+        manager._buffer._buffer[0]["_buffered_at"] = 0
+        assert manager.buffer_size == 1
+        result = await getattr(events, tool)()
+
+    assert result["success"] is False and "UNIFI_ACCESS_API_KEY" in result["error"]

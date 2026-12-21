@@ -100,7 +100,7 @@ async def list_events(
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns active alarms (security alerts, connectivity issues, firmware warnings). "
-        "Each alarm includes type, message, timestamp, and related device/client MAC. "
+        "Each alarm includes id, key (event type), message, timestamp and archived state. "
         "By default shows only unresolved alarms; set include_archived=true for history. "
         "For general event logs (non-critical), use unifi_list_events."
     ),

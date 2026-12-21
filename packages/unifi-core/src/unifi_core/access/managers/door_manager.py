@@ -250,7 +250,7 @@ class DoorManager:
     async def lock_door(self, door_id: str) -> Dict[str, Any]:
         """Preview a lock operation. Returns preview data for confirmation.
 
-        Lock is only available via the proxy path (private API).
+        The confirmed lock tries the API client first, then the proxy path.
         """
         if not door_id:
             raise ValueError("door_id is required")

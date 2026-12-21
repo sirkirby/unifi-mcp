@@ -3173,8 +3173,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "auth_method": "either",
-      "description": "Get recent events from the in-memory websocket buffer. Fast (no API call). Supports filtering by event type and door. Use for real-time monitoring; use access_list_events for historical queries.",
+      "auth_method": "api_key_only",
+      "description": "Get recent events from the in-memory websocket buffer. Fast (no API call). Supports filtering by event type and door. Needs the Access API key. Use for real-time monitoring; use access_list_events for historical queries.",
       "name": "access_recent_events",
       "permission_action": "read",
       "permission_category": "event",
@@ -3402,8 +3402,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "auth_method": "either",
-      "description": "Returns instructions for subscribing to real-time Access events. Provides the MCP resource URI for the event stream and guidance on polling intervals. Use this to set up continuous event monitoring.",
+      "auth_method": "api_key_only",
+      "description": "Returns instructions for subscribing to real-time Access events. Provides the MCP resource URI for the event stream and guidance on polling intervals. Use this to set up continuous event monitoring. Needs the Access API key.",
       "name": "access_subscribe_events",
       "permission_action": "read",
       "permission_category": "event",

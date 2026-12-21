@@ -23,6 +23,8 @@ PACKAGE_MAP = {
     "protect": ("unifi-protect-mcp", "unifi-protect-mcp"),
     "access": ("unifi-access-mcp", "unifi-access-mcp"),
     "sitemanager": ("unifi-sitemanager-mcp", "unifi-sitemanager-mcp"),
+    "innerspace": ("unifi-innerspace-mcp", "unifi-innerspace-mcp"),
+    "drive": ("unifi-drive-mcp", "unifi-drive-mcp"),
     "api": ("unifi-api-server", "unifi-api-server"),
     "relay": ("unifi-mcp-relay", "unifi-mcp-relay"),
 }

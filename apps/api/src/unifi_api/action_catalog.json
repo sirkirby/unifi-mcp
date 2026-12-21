@@ -596,7 +596,7 @@
       "category": "event",
       "permission_action": "read",
       "read_only_hint": true,
-      "auth_method": "either",
+      "auth_method": "api_key_only",
       "manager_attr": "event_manager",
       "manager_method": "get_recent_from_buffer",
       "input_schema": {

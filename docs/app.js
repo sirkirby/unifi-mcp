@@ -1,6 +1,8 @@
 var EXPECTED_PACKAGE_NAMES = [
   'unifi-access-mcp',
   'unifi-api-server',
+  'unifi-drive-mcp',
+  'unifi-innerspace-mcp',
   'unifi-mcp-relay',
   'unifi-network-mcp',
   'unifi-protect-mcp',
@@ -204,6 +206,8 @@ async function refreshPackageVersions() {
     'unifi-protect-mcp',
     'unifi-access-mcp',
     'unifi-sitemanager-mcp',
+    'unifi-innerspace-mcp',
+    'unifi-drive-mcp',
     'unifi-api-server',
     'unifi-mcp-relay'
   ];

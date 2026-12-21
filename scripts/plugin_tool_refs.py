@@ -34,6 +34,16 @@ PREFIXES = {
     "innerspace": "innerspace",
 }
 TOOL_NAME = re.compile(r"(?<![\w./-])(unifi|protect|access|sitemanager|drive|innerspace)_[a-z0-9_]*[a-z0-9](?![\w-])")
+# A tool named without its product prefix (``delete_firewall_rule``) matches no tool, so an agent
+# cannot call it. Read in Markdown only: scripts use such names for their own functions, and the
+# generated blocks of the tool references copy the pinned server's own descriptions.
+BARE_TOOL_NAME = re.compile(
+    r"(?<![\w./-])(?:list|get|create|update|delete|toggle|set|add|remove|rename|reboot|lock|unlock)_"
+    r"[a-z0-9_]*[a-z0-9](?![\w-])"
+)
+# Verb-first identifiers that are fields and parameters, not tools.
+NOT_BARE_TOOLS = frozenset({"create_allow_respond", "remove_port_idxs", "update_data", "update_available"})
+GENERATED_BLOCK = re.compile(r"^<!-- (/?)AUTO:")
 # Every server registers these meta-tools, whatever its manifest lists.
 META_TOOLS = ("tool_index", "execute", "batch", "batch_status", "load_tools")
 # Prefixed identifiers that are not tools: Access event types and topics, and field names.
@@ -141,7 +151,14 @@ def check(root: Path) -> int:
                 text = path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 continue
+            hand_written = path.suffix == ".md"
             for lineno, line in enumerate(text.splitlines(), 1):
+                if marker := GENERATED_BLOCK.match(line):
+                    hand_written = bool(marker[1])
+                for bare in BARE_TOOL_NAME.findall(line) if hand_written else ():
+                    if bare not in NOT_BARE_TOOLS:
+                        where = path.relative_to(root)
+                        errors.append(f"{where}:{lineno}: {bare} has no product prefix, so it names no tool")
                 for match in TOOL_NAME.finditer(line):
                     name = match[0]
                     if name in ignored:
