@@ -170,7 +170,8 @@ class RoutingManager:
             static_route_nexthop: Next-hop IP address or interface.
             static_route_distance: Administrative distance (default 1).
             enabled: Whether the route is enabled (default True).
-            route_type: Route type (default "nexthop-route").
+            route_type: Static route type, sent as ``static-route_type``
+                (default "nexthop-route").
 
         Returns:
             Created route object, or None on failure.
@@ -188,7 +189,11 @@ class RoutingManager:
                 "static-route_nexthop": static_route_nexthop,
                 "static-route_distance": static_route_distance,
                 "enabled": enabled,
-                "type": route_type,
+                # The controller rejects any ``type`` other than "static-route"
+                # (api.err.InvalidPayload); the route kind goes in static-route_type.
+                "type": "static-route",
+                "static-route_type": route_type,
+                "gateway_type": "default",
             }
 
             api_request = ApiRequest(
