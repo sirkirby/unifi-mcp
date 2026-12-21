@@ -389,6 +389,9 @@ Hermes Agent `plugins.md` and `plugin-catalog.md` (NousResearch/hermes-agent).
    `openclaw plugins update`.
 5. From `main`, after the merge, run the real-client acceptance procedure in
    `docs/plugin-acceptance.md`.
+5a. On the maintainer's machine, run `make dogfood` in the main checkout after every
+   release merge and writeback, so the clients there run the release. It pulls `main`,
+   refreshes the Codex copies and names open sessions still on an older server.
 6. Roll back by reverting the merge, then bumping the version again above the bad
    release; the version guard requires the higher version and clients keyed by version
    need the change to reinstall.

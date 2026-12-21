@@ -469,9 +469,26 @@ and silently replaces an installed marketplace copy with the same manifest name:
 `claude plugin list` still shows the marketplace plugin as enabled, and only a
 `--debug` session logs that `--plugin-dir` overrode it. Managed settings that lock
 the plugin take precedence over `--plugin-dir`. Local loading does not exercise the
-marketplace path, where the installed copy under
+GitHub marketplace path, where the installed copy under
 `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` changes only when the
 version changes, so the release is verified from `main` after merge.
+
+To use the plugins every day straight from your checkout, add the checkout as the
+marketplace in each client, install the plugins you want, then run `make dogfood`:
+
+```bash
+claude plugin marketplace add "$PWD"
+codex plugin marketplace add "$PWD"
+make dogfood
+```
+
+Claude Code reads the folder at the start of each session. Codex runs a copy, which
+`make dogfood` replaces. The command also pulls `main` and installs a git hook that
+refreshes Codex after every later pull, and it names servers that open sessions still
+run at an older version. Keep this checkout on `main` and do branch work in a
+`git worktree`, because new Claude Code sessions load whatever is checked out. The
+plugins start the published server releases, so this does not test server changes that
+are not released yet.
 
 ## Questions?
 
