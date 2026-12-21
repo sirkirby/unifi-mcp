@@ -25,8 +25,8 @@ In lazy mode, an additional meta-tool is available:
 - `access_get_door` -- Detailed door info: lock state, configuration, connected devices
 - `access_get_door_status` -- Lightweight lock and position status for a single door
 - `access_list_door_groups` -- List all door groups (used for policy assignment). Proxy session only.
-- `access_unlock_door` -- Unlock a door for a specified duration (default 2s). Confirm required. Proxy session only.
-- `access_lock_door` -- Lock a door immediately. Confirm required. Proxy session only.
+- `access_unlock_door` -- Unlock a door for a specified duration (default 2s). Confirm required. Uses the API key when one is configured, otherwise the proxy session.
+- `access_lock_door` -- Lock a door immediately. Confirm required. Uses the API key when one is configured, otherwise the proxy session.
 
 ## Events (5 tools)
 

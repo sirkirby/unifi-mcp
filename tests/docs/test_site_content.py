@@ -683,7 +683,7 @@ class PrivacyDataFlowContractTests(unittest.TestCase):
                 self.assertIn(phrase, self.privacy_lower)
 
     def test_privacy_has_current_revision_date(self):
-        self.assertIn("Last updated: November 12, 2026", self.privacy)
+        self.assertIn("Last updated: December 20, 2026", self.privacy)
 
     def test_privacy_discloses_site_manager_cloud_path(self):
         section = self.privacy.split('<h2 id="site-manager">', 1)[1].split("<h2", 1)[0].lower()

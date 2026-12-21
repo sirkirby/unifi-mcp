@@ -102,6 +102,8 @@ unifi_batch(operations=[
 
 The three batch calls (Protect, Access, Network) can be issued concurrently — they target independent servers.
 
+Each batch call returns job IDs, not results: read them with that server's `*_batch_status` (`jobIds` takes the whole list). When a server has more than one console configured, its tool index lists them under `consoles` and every operation's `arguments` must carry `console` (one name, a list, or `"*"`); name in Coverage and Limitations which consoles were read.
+
 ## Analyzing Events
 
 Use these reference documents to classify and correlate the gathered events:

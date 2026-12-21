@@ -49,8 +49,12 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 | `access_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
 | `access_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
 | `access_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `access_load_tools` | Register selected tools directly, for clients that handle tool-list changes |
+| `access_get_support_bundle` | Privacy-bounded troubleshooting evidence; use the `unifi-access-support` skill |
 
 **Workflow:** Call `access_tool_index` to find the right tool, then `access_execute` to call it. Use `access_batch` for multiple independent queries.
+
+**More than one console:** when setup added other consoles, `access_tool_index` lists them under `consoles`, and every tool takes a required `console` argument naming one. A read also accepts a list of names or `"*"` for every console, and returns one entry per console under `data.results`. A write names exactly one console, always previews first, and its confirm needs the `preview_token` from that preview, so a batch cannot run it. With one console, leave `console` out.
 
 ## Safety Model
 
@@ -58,20 +62,22 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 
 **Read operations** — always available. Listing doors, events, users, credentials — all work without permissions.
 
-**Mutations** require explicit opt-in via env vars:
+**Mutations** require explicit opt-in via env vars. Setup writes `UNIFI_POLICY_ACCESS_CREATE`, `UNIFI_POLICY_ACCESS_UPDATE` and `UNIFI_POLICY_ACCESS_DELETE` (all `false` unless the user allows writes). A per-category variable wins over them:
 - `UNIFI_POLICY_ACCESS_DOORS_UPDATE=true` — lock/unlock doors
 - `UNIFI_POLICY_ACCESS_CREDENTIALS_CREATE=true` — create NFC/PIN/mobile credentials
 - `UNIFI_POLICY_ACCESS_CREDENTIALS_DELETE=true` — revoke credentials
 - `UNIFI_POLICY_ACCESS_VISITORS_CREATE=true` — create visitor passes
 - `UNIFI_POLICY_ACCESS_VISITORS_DELETE=true` — delete visitor passes
 - `UNIFI_POLICY_ACCESS_POLICIES_UPDATE=true` — update access policies
-- `UNIFI_POLICY_ACCESS_DEVICES_UPDATE=true` — reboot devices
+- `UNIFI_POLICY_ACCESS_DEVICES_UPDATE=true` — reboot devices, change device config
 
 `access_update_device_config` refuses keys that could strand a hub or reader (network settings, the pairing identity `cert_fingerprint` / `nacl_public_key`) and read-only telemetry (`power_*`, `wiring_state*`), in the preview and on confirm. Its preview lists the keys it will write.
 
 **Confirmation flow** — every mutation uses preview-then-confirm:
 1. Default call → returns preview of what would change
 2. Call with `confirm=true` → executes the mutation
+
+When preview tokens are on (`UNIFI_ACCESS_REQUIRE_PREVIEW_TOKEN=true` or `UNIFI_REQUIRE_PREVIEW_TOKEN=true`), the preview carries a `preview_token`; send it back with `confirm=true` and the same arguments. A missing or refused token returns `refused: "preview_required"` and nothing runs.
 
 Door lock/unlock operations are **physical real-world actions** — always preview first.
 
@@ -84,8 +90,8 @@ All tools return: `{"success": true, "data": ...}`, `{"success": false, "error":
 ## Key Capabilities
 
 - **Door control:** `access_lock_door` / `access_unlock_door` — unlock relocks automatically after duration (default 2 seconds)
-- **Real-time events:** `access_recent_events` reads from websocket buffer instantly. Event types: `door_open`, `door_close`, `access_granted`, `access_denied`, `door_alarm`
-- **Historical events:** `access_list_events` with time/door/user filters. Topics: `admin` or `admin_activity`
+- **Real-time events:** `access_recent_events` reads from websocket buffer instantly. `event_type` matches the controller's dotted websocket names exactly, such as `access.door.unlock`, `access.logs.add` or `access.hw.door_bell`
+- **Historical events:** `access_list_events` with time/door/user filters. `topic` mirrors the Access UI's syslog categories: `unlocks`, `access_denial`, `ring`, `updates`, `critical`, `admin` (the default) or `admin_activity`; door unlocks and denials need their own topic
 - **Activity summary:** `access_get_activity_summary` aggregates events over a time period — useful for security audits
 - **Credentials:** Create NFC (`{user_id, token}`), PIN (`{user_id, pin_code}`), or mobile (`{user_id}`) credentials
 - **Visitor passes:** Developer API family with scoped UUIDs, ISO 8601 `valid_from`/`valid_until`, and optional contact/company metadata
@@ -97,7 +103,7 @@ Access has two independent auth paths:
 - **API key (port 12445)** — official Developer API operations, including visitor list/get/create/delete
 - **Username + password (port 443)** — proxy-backed operations such as credentials and policies
 
-Either can work independently for its supported tools. For full functionality, configure both. Visitor auth failures require checking `UNIFI_ACCESS_API_KEY`; proxy-backed mutation failures require checking the local username/password.
+Door and device reads, lock/unlock and health work with either. Real-time events need the API key: without it the server does not open the event websocket, so `access_recent_events` returns nothing, which does not mean there was no activity. Use `access_list_events` for history then. Either can work independently for its supported tools. For full functionality, configure both. Visitor auth failures require checking `UNIFI_ACCESS_API_KEY`; proxy-backed mutation failures require checking the local username/password.
 
 To configure, run `/unifi-access:unifi-access-setup` or set env vars manually:
 ```

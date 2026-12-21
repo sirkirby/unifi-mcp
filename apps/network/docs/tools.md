@@ -44,6 +44,8 @@ In lazy mode, an additional meta-tool is available:
 - `unifi_save_firewall_snapshot` — Read the whole firewall fresh and keep it on the server as a snapshot; returns its ID and counts
 - `unifi_compare_firewall_snapshots` — Compare two snapshots, or one against the firewall now, and return only what changed
 
+Snapshots cover policies, zones, firewall groups and legacy rules. They live in the server's memory only: up to 20, for 24 hours or until the server restarts. Both snapshots in a comparison must come from the same console and site.
+
 ## Gateway Settings (2 tools)
 
 Gateway-wide security / NAT / connection-tracking settings (the controller's `usg` singleton).
@@ -90,7 +92,7 @@ Mode `all` requires both service lists to be empty. Mode `custom` requires at le
 - `unifi_create_ips_suppression` -- Suppress a signature globally or for a target (confirm required)
 - `unifi_delete_ips_suppression` -- Remove a suppression or one of its targets (confirm required)
 
-See [Threat Management updates](#threat-management-updates) for scope and verification details.
+See [Threat Management updates](#threat-management-updates) below for scope and verification details.
 
 `unifi_get_threat_management_settings` returns the following fields.
 
@@ -102,6 +104,61 @@ See [Threat Management updates](#threat-management-updates) for scope and verifi
 - `device_fingerprinting_enabled`: device fingerprinting flag (strict boolean, `null` if missing or malformed)
 
 Controller secrets (such as `utm_token`) and unverified fields are excluded.
+
+### Threat Management updates
+
+`unifi_get_threat_posture` returns the controller's CyberSecure summary for `HOUR`,
+`DAY` (default), `WEEK`, or `MONTH`, plus gateway signature status. Missing values
+remain null. Signature and summary timestamps use Unix milliseconds. The typed
+settings read also exposes the controller's category selection preference.
+
+`unifi_list_ips_suppressions` lists signature suppressions and detection exclusions
+from the `ips_suppression` settings section (verified on Network 11.0):
+
+- `suppressions`: one entry per signature and target, with `signature_id`, `signature`,
+  `category`, `scope` (`global`, `source`, `destination`, `both`, or null if unknown),
+  `mode` and `target`. The raw `suppression_type` and `direction` are kept.
+- `exclusions`: addresses excluded from all detection, with the same scope and target fields.
+
+The controller records no creation time. A missing or unreadable section is an error,
+never an empty list.
+
+`unifi_create_ips_suppression` suppresses one signature (`signature_id`, with `gid`
+defaulting to 1) for all traffic (`scope: global`) or for one `target` in one direction
+(`source`, `destination`, `both`). A target is an IPv4 or IPv6 address or a CIDR subnet.
+The change merges into the signature's existing suppression, and one already in place
+changes nothing. A target for a signature suppressed for all traffic is refused. An
+optional `signature` name and `category` code are stored with a new suppression, and the
+controller refuses an unknown category.
+
+`unifi_delete_ips_suppression` removes a signature's whole suppression, or one `target`
+(optionally in one `scope`). Removing the last target removes the suppression.
+
+Both preview the signature's live entries before and after, apply with `confirm=true`,
+read the section back to verify, and need a Network session (an API key alone can read
+suppressions but not change them).
+
+`unifi_update_threat_management_settings` accepts partial `update_data`:
+
+- IPS: `ips_mode` (`ids` detection, `ips` prevention, or `disabled`) and
+  `enabled_categories` (the complete replacement list of controller category codes).
+  `ipsInline` can only be preserved when the controller already uses it.
+- Traffic Identification: `traffic_identification_enabled` and
+  `device_fingerprinting_enabled` (strict booleans, only when supported).
+
+Use separate calls for IPS and Traffic Identification. Category updates select
+manual filtering and are validated against the gateway's current supported catalog.
+Disabling IPS also disables filtering and clears its category selection. Re-enabling
+manual inspection requires a nonempty category list and networks already configured
+for protection in UniFi. This tool does not change protected network membership.
+
+Always inspect the preview before confirming: changes can reduce inspection coverage
+or pause identification while the gateway provisions them. MCP previews show live
+before/after state; REST action previews show submitted arguments only. Confirmed
+writes report persistence separately from acceptance. `collateral_changed_fields`
+means the controller also changed a field that was meant to be preserved; inspect
+actual settings before another update. A failed verification does not roll back a
+write. This verifies configuration persistence, not detection of malicious traffic.
 
 ## OON Policies (6 tools)
 
@@ -220,6 +277,15 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 - `unifi_get_switch_capabilities` — Get hardware capabilities (max ACLs, VLANs, etc.)
 - `unifi_set_switch_port_profile` — Assign port profiles to switch ports
 - `unifi_power_cycle_port` — Power cycle PoE on a specific port
+
+`unifi_set_switch_port_profile`, `unifi_configure_port_aggregation` and
+`unifi_configure_port_mirror` take only the ports to change. Each entry, matched by
+`port_idx`, replaces that port's whole override, so include every field the port
+should keep (read them with `unifi_get_switch_ports`); other ports keep their
+overrides, and `remove_port_idxs` clears a port's override. After the write the
+switch is read back: a key it did not keep is named, the keys a replaced entry left
+out are listed per port under `removed_override_keys`, and a pinned link the switch
+has not confirmed yet is listed under `unconfirmed_links`.
 
 An uplink can move to an equivalent port profile. The preview compares the current
 and proposed profile settings with each port's overrides applied. It lists settings
@@ -385,66 +451,11 @@ replacement entry. The switch may still reconfigure the link when the profile is
 
 | Mode | Initial Tokens | Behavior |
 |------|---------------|----------|
-| `lazy` (default) | ~200 | Meta-tools, `unifi_get_incident_evidence` and `unifi_get_client_details` registered; others load on first use |
-| `eager` | ~5,000 | All tools registered immediately |
-| `meta_only` | ~200 | Only meta-tools; use `unifi_execute` for everything |
+| `lazy` (default) | ~2,000 | Meta-tools, `unifi_get_incident_evidence` and `unifi_get_client_details` registered; others load on first use |
+| `eager` | ~48,000 | All tools registered immediately |
+| `meta_only` | ~1,000 | Only meta-tools; use `unifi_execute` for everything |
 
 Set via `UNIFI_TOOL_REGISTRATION_MODE`. Lazy mode is recommended for LLM clients.
-
-### Threat Management updates
-
-`unifi_get_threat_posture` returns the controller's CyberSecure summary for `HOUR`,
-`DAY` (default), `WEEK`, or `MONTH`, plus gateway signature status. Missing values
-remain null. Signature and summary timestamps use Unix milliseconds. The typed
-settings read also exposes the controller's category selection preference.
-
-`unifi_list_ips_suppressions` lists signature suppressions and detection exclusions
-from the `ips_suppression` settings section (verified on Network 11.0):
-
-- `suppressions`: one entry per signature and target, with `signature_id`, `signature`,
-  `category`, `scope` (`global`, `source`, `destination`, `both`, or null if unknown),
-  `mode` and `target`. The raw `suppression_type` and `direction` are kept.
-- `exclusions`: addresses excluded from all detection, with the same scope and target fields.
-
-The controller records no creation time. A missing or unreadable section is an error,
-never an empty list.
-
-`unifi_create_ips_suppression` suppresses one signature (`signature_id`, with `gid`
-defaulting to 1) for all traffic (`scope: global`) or for one `target` in one direction
-(`source`, `destination`, `both`). A target is an IPv4 or IPv6 address or a CIDR subnet.
-The change merges into the signature's existing suppression, and one already in place
-changes nothing. A target for a signature suppressed for all traffic is refused. An
-optional `signature` name and `category` code are stored with a new suppression, and the
-controller refuses an unknown category.
-
-`unifi_delete_ips_suppression` removes a signature's whole suppression, or one `target`
-(optionally in one `scope`). Removing the last target removes the suppression.
-
-Both preview the signature's live entries before and after, apply with `confirm=true`,
-read the section back to verify, and need a Network session (an API key alone can read
-suppressions but not change them).
-
-`unifi_update_threat_management_settings` accepts partial `update_data`:
-
-- IPS: `ips_mode` (`ids` detection, `ips` prevention, or `disabled`) and
-  `enabled_categories` (the complete replacement list of controller category codes).
-  `ipsInline` can only be preserved when the controller already uses it.
-- Traffic Identification: `traffic_identification_enabled` and
-  `device_fingerprinting_enabled` (strict booleans, only when supported).
-
-Use separate calls for IPS and Traffic Identification. Category updates select
-manual filtering and are validated against the gateway's current supported catalog.
-Disabling IPS also disables filtering and clears its category selection. Re-enabling
-manual inspection requires a nonempty category list and networks already configured
-for protection in UniFi. This tool does not change protected network membership.
-
-Always inspect the preview before confirming: changes can reduce inspection coverage
-or pause identification while the gateway provisions them. MCP previews show live
-before/after state; REST action previews show submitted arguments only. Confirmed
-writes report persistence separately from acceptance. `collateral_changed_fields`
-means the controller also changed a field that was meant to be preserved; inspect
-actual settings before another update. A failed verification does not roll back a
-write. This verifies configuration persistence, not detection of malicious traffic.
 
 ## Matter & Thread (2 tools)
 

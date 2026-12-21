@@ -37,11 +37,11 @@ for the protocol path.
 
 Every server supports the same three tool registration modes:
 
-| Mode | Description | Tokens | Use Case |
+| Mode | Description | Tokens (Network) | Use Case |
 |------|-------------|--------|----------|
-| **lazy** (default) | Meta-tools plus `*_load_tools`; domain tools load on demand | ~225 | Production LLMs |
-| **meta_only** | Meta-tools only; execute through `*_execute` | ~225 | Maximum control |
-| **eager** | All selected tools registered directly in `tools/list` | ~5,000 | Standard MCP clients and dev consoles |
+| **lazy** (default) | Meta-tools plus `*_load_tools`; domain tools load on demand | ~2,000 | Production LLMs |
+| **meta_only** | Meta-tools only; execute through `*_execute` | ~1,000 | Maximum control |
+| **eager** | All selected tools registered directly in `tools/list` | ~48,000 | Standard MCP clients and dev consoles |
 
 **Quick config:**
 ```bash
@@ -65,12 +65,9 @@ Pin the controller's certificate by fingerprint, or turn on verification, so the
 Keep the controller password and API key out of the MCP client's environment with the `_FILE` and `_COMMAND` spellings, and the contract the command provider runs under: supported platforms, executable resolution, and process lifecycle.
 
 #### [Context Optimization Comparison](context-optimization-comparison.md)
-Visual guide comparing eager vs lazy vs meta-only modes:
-- Side-by-side token usage diagrams
-- Real-world cost calculations
-- When to use each mode
+Measured `tools/list` sizes for eager, lazy and meta-only modes, and when to use each.
 
-**TLDR:** Lazy mode = 96% token savings + seamless UX = best of both worlds!
+**TLDR:** Lazy mode (the default) lists 9 tools instead of 224 and loads the rest on first use.
 
 #### [MCP Discovery and Lazy-Loading Meta-Tools](tool-index.md)
 Documentation for standard MCP discovery and the UniFi meta-tool extension path:
@@ -84,12 +81,12 @@ manifest-backed catalog more practical.
 
 #### [Permissions](permissions.md) 🔐 **SECURITY**
 Complete guide to the permission system:
-- How permissions work
-- Default security settings
-- Enabling/disabling tool categories
-- Impact on tool availability
+- Confirmation mode, bypass mode and opt-in preview tokens
+- Policy gates for create, update and delete, globally, per server or per category
+- Read-only mode
+- Risk classes: tools that erase data, and tools that can cut a device off the network
 
-**TLDR:** High-risk tools (networks, devices, clients) are disabled by default. Enable in config.yaml as needed.
+**TLDR:** Every mutation previews and waits for `confirm=true` by default. Policy gates turn actions off; tools that erase data stay off until their destructive gate is opened.
 
 ---
 
@@ -181,27 +178,13 @@ Use `make sync` in a source checkout to install both the Python workspace and wo
 
 ## 📊 Performance & Metrics
 
-### Token Savings
-
-| Mode | Initial Context | After Query | Savings |
-|------|----------------|-------------|---------|
-| eager | 5,000 tokens | 5,000 | 0% |
-| meta_only | 225 tokens | 525 | 89% |
-| **lazy** | **225 tokens** | **225** | **96%** ⭐ |
-
-### Cost Savings (1,000 conversations/day)
-
-- **Eager mode:** $450/month
-- **Lazy mode:** $180/month
-- **Savings:** $270/month (60%)
-
-See [Context Optimization Comparison](context-optimization-comparison.md) for detailed analysis.
+The Network server's `tools/list` is about 48k tokens in eager mode (224 tools), about 2k in lazy mode (9 tools) and about 1k in meta-only mode (6 tools). See [Context Optimization Comparison](context-optimization-comparison.md) for how these were measured.
 
 ---
 
 ## 🤝 Contributing
 
-See [CLAUDE.md](../CLAUDE.md) for project development guidelines.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the development workflow and [AGENTS.md](../AGENTS.md) for the project rules.
 
 ---
 
@@ -210,11 +193,18 @@ See [CLAUDE.md](../CLAUDE.md) for project development guidelines.
 ### Root Documentation
 - [README.md](../README.md) - Main project documentation
 - [QUICKSTART.md](../QUICKSTART.md) - Quick start guide
-- [CLAUDE.md](../CLAUDE.md) - Development guidelines
+- [CONTRIBUTING.md](../CONTRIBUTING.md) - Development workflow
+- [AGENTS.md](../AGENTS.md) - Project rules for contributors and agents
+- [SECURITY.md](../SECURITY.md) - Security model and vulnerability reporting
+- [PRIVACY.md](../PRIVACY.md) - Privacy policy and data flows
+- [CHANGELOG.md](../CHANGELOG.md) - Plugin release notes
 
 ### Core Documentation (docs/)
 - [context-optimization-comparison.md](context-optimization-comparison.md) - Mode comparison
 - [credential-providers.md](credential-providers.md) - Credential indirection contract
+- [permissions.md](permissions.md) - Permission modes, policy gates, read-only mode and risk classes
+- [cross-product.md](cross-product.md) - Cross-product investigations
+- [incident-evidence.md](incident-evidence.md) - Incident evidence contract
 - [tls-verification.md](tls-verification.md) - Pinning or verifying the controller's certificate
 - [agent-install.md](agent-install.md) - Installing UniFi MCP with an agent, per client
 - [plugin-support.md](plugin-support.md) - Plugin support matrix

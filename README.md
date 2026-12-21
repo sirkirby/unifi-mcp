@@ -29,7 +29,7 @@ Leverage agents and agentic AI workflows to manage your UniFi deployment.
 | [InnerSpace](apps/innerspace/) | Beta | 24 | [`unifi-innerspace-mcp`](https://pypi.org/project/unifi-innerspace-mcp/) |
 | [Drive](apps/drive/) | Beta | 23 | [`unifi-drive-mcp`](https://pypi.org/project/unifi-drive-mcp/) |
 
-Network, Protect, Access, InnerSpace and Drive each connect to a console you name on your network. Site Manager is different: it reads Ubiquiti's cloud [Site Manager API](https://developer.ui.com/site-manager-api/) at `https://api.ui.com` with one account-wide key, and has nine read-only tools. It counts its domain tools only, without the meta-tools every server registers.
+Network, Protect, Access, InnerSpace and Drive each connect to a console you name on your network, and each can serve more than one console (see [One server, several consoles](#multi-controller-setups)). Site Manager is different: it reads Ubiquiti's cloud [Site Manager API](https://developer.ui.com/site-manager-api/) at `https://api.ui.com` with one account-wide key, and has nine read-only tools. It counts its domain tools only, without the meta-tools every server registers.
 
 InnerSpace reads the floor plans, walls and device placements of the UniFi InnerSpace application on a console, with a console login rather than an API key, and edits walls, attenuation objects and plan settings with confirmation. It has 24 domain tools (nine reads, 15 writes), counted the same way. Install it with `/plugin install unifi-innerspace@unifi-plugins`, or add it to your MCP client with `uvx` or Docker, as [InnerSpace](#innerspace) shows.
 
@@ -49,7 +49,7 @@ Install these from the Claude Code, Codex or OpenClaw marketplace; [Quick Start]
 | `unifi-innerspace` | The InnerSpace MCP server for a console's floor plans and walls, its agent skills and guided setup |
 | `unifi-intelligence` | Cross-product investigations that use Network and Protect together, with every claim cited. Incident Investigation runs locally; Security Patrol and Visitor Audit need the [cloud worker](#cloud-relay). It requires the Network and Protect plugins |
 
-The [Agent Skills](#agent-skills) table lists every skill each plugin ships.
+The [Agent Skills](#agent-skills) table lists the workflow skills; each product plugin also ships a product skill and a setup skill.
 
 ## Choose an integration
 
@@ -73,7 +73,7 @@ code isolation out of the general-purpose MCP servers.
 | [Relay Sidecar](https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay) | Beta | [`unifi-mcp-relay`](https://pypi.org/project/unifi-mcp-relay/) |
 | [Worker Gateway](https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker) | Beta | [`unifi-mcp-worker`](https://www.npmjs.com/package/unifi-mcp-worker) (CLI) |
 
-Cloud Relay pairs the Cloudflare-hosted Worker gateway with the Relay sidecar on your LAN. The Worker provides the authenticated edge MCP endpoint, Durable Object broker, multi-location routing, token boundary, and deployment/management CLI. The Relay sidecar is a local MCP HTTP client and forwarder: it discovers configured local MCP servers over HTTP and maintains an outbound WebSocket to the Worker. Remote requests follow `MCP client → Worker gateway → outbound WebSocket → Relay sidecar → local MCP servers over HTTP`; the API server is not in this path. Read-only tools support annotation-based multi-location fan-out, while writes require explicit location targeting. Deploy the Worker with `npm install -g unifi-mcp-worker && unifi-mcp-worker install`, then see the [Relay sidecar README](packages/unifi-mcp-relay/) to connect local servers.
+Cloud Relay pairs the Cloudflare-hosted Worker gateway with the Relay sidecar on your LAN. The Worker provides the authenticated edge MCP endpoint, Durable Object broker, multi-location routing, token boundary, and deployment/management CLI. The Relay sidecar is a local MCP HTTP client and forwarder: it discovers configured local MCP servers over HTTP and maintains an outbound WebSocket to the Worker. Remote requests follow `MCP client → Worker gateway → outbound WebSocket → Relay sidecar → local MCP servers over HTTP`; the API server is not in this path. When a client can see more than one console, every call names its `console`: a read can take a list or `"*"` and fans out, and a change names one console and runs only after its own preview. Clients authenticate with an agent token on `/mcp`; for ChatGPT and Claude connectors, `unifi-mcp-worker oauth enable` turns on OAuth sign-in with a one-time pairing code on `/oauth/mcp` ([details](apps/worker/README.md#connecting-chatgpt-and-claude)). Deploy the Worker with `npm install -g unifi-mcp-worker && unifi-mcp-worker install`, then see the [Relay sidecar README](packages/unifi-mcp-relay/) to connect local servers.
 
 ## REST + GraphQL API
 
@@ -391,7 +391,7 @@ Once connected, just ask your AI agent in natural language:
 > "Switch `aa:bb:cc:00:10:02` dropped off at 8:45 this morning, New York time. What happened between 8:00 and 9:00?" — cites Network events and mapped Protect camera events with their coverage
 > "Show me everything that happened at the front entrance in the last hour" — needs the [cloud worker](apps/worker/) and [relay](packages/unifi-mcp-relay/)
 
-All mutations use a **preview-then-confirm** flow (Site Manager has none: every one of its domain tools reads) — you see exactly what will change before anything is applied.
+All mutations use a **preview-then-confirm** flow (Site Manager has none: every one of its domain tools reads) — you see exactly what will change before anything is applied. Every write tool also declares a risk class: tools that erase data stay off until you open their destructive gate, and tools that can cut a device off the network need their own preview even in bypass mode. See [permissions](docs/permissions.md) and the [Network risk classes](apps/network/docs/permissions.md#risk-classes).
 
 ## Configuration
 
@@ -438,6 +438,8 @@ Credentials follow the host. The shared username, password and API key (rows mar
 
 **Drive has no shared fallback for its console.** A UNAS is its own console, so the Drive server takes its host, port, username and password from `UNIFI_DRIVE_*` only (the password also as `_FILE` or `_COMMAND`), and pins a certificate only from `UNIFI_DRIVE_SSL_FINGERPRINT`. It has no API key setting. See [Drive configuration](apps/drive/docs/configuration.md).
 
+**One server, several consoles:** Network, Protect, Access, InnerSpace and Drive can each serve more than one console from one process. Each further console is a settings file, `<name>.env`, in `~/.config/unifi-mcp/<product>.d/`; the plugin setup's `--console-add` writes it and records the console's identity. With more than one console every tool call names its `console`: a read can take a list or `"*"`, and a change names one console and runs only after its own preview. Before every login the server checks that the console still reports the identity recorded for it. See More Than One Console in the [Network](apps/network/docs/configuration.md#more-than-one-console), [Protect](apps/protect/docs/configuration.md#more-than-one-console), [Access](apps/access/docs/configuration.md#more-than-one-console), [InnerSpace](apps/innerspace/docs/configuration.md#more-than-one-console) and [Drive](apps/drive/docs/configuration.md#more-than-one-nas) configuration pages.
+
 **Controller operation gate:** The Network, Protect, Access and InnerSpace servers run confirmed writes to their controller one at a time, in the order they arrive (direct calls, `*_execute` and `*_batch` alike), and cap concurrent reads. The Drive server does the same for its NAS. `UNIFI_WRITE_HOLD_SECONDS` (default 120), `UNIFI_CALL_WAIT_SECONDS` (25) and `UNIFI_READ_CONCURRENCY` (8) tune it, with per-server overrides such as `UNIFI_NETWORK_READ_CONCURRENCY`. A call refused as busy sends nothing to the controller and says so. The guarantee is per server process. See each server's configuration page.
 
 **Tracing:** Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export the MCP SDK's spans over OTLP, one per MCP message, continuing a trace context passed in the request's `_meta`. The Docker images include the exporter; pip and uvx installs need the `otel` extra (for example `unifi-network-mcp[otel]`). Off by default.
@@ -457,7 +459,7 @@ Each plugin ships with agent skills that go beyond raw tool access — they teac
 | Skill | Plugin | What it does |
 |-------|--------|-------------|
 | **Network Health Check** | unifi-network | Batch diagnostics across devices, health subsystems, and alarms with reference docs for interpreting results |
-| **Firewall Manager** | unifi-network | Natural language firewall management with policy templates, config snapshots, and change tracking |
+| **Firewall Manager** | unifi-network | Natural language firewall management with policy templates, and a server-side snapshot before each change compared after it |
 | **Firewall Auditor** | unifi-network | Security audit with 16 benchmarks, 100-point scoring, topology analysis, and trend tracking |
 | **Security Digest** | unifi-protect | Protect event summary with explicit coverage limits; optional Access and Network reads add correlation hypotheses |
 | **UniFi Access** | unifi-access | Door control, credentials, visitors, access policies — with real-time event streaming and activity summaries |
@@ -465,7 +467,9 @@ Each plugin ships with agent skills that go beyond raw tool access — they teac
 | **Security Patrol** | unifi-intelligence | Area activity from the cloud worker's merged location timeline |
 | **Visitor Audit** | unifi-intelligence | Access events beside Network evidence from the cloud worker's timeline, with identity limits |
 
-Skills include reference documentation for device states, alarm types, firewall schemas, and event fields. The agent gathers and interprets evidence; the firewall score CLI computes scores from supported findings. Firewall snapshots, diffs, and template application follow the skill instructions.
+Each product plugin also ships a product skill with its tool guidance (`unifi-network`, `unifi-protect`, `unifi-access`, `unifi-sitemanager`, `unifi-drive`, `unifi-innerspace`) and a setup skill (`<plugin>-setup`). Network, Protect and Access add a support skill (`<plugin>-support`) that prepares a sanitized support bundle.
+
+Skills include reference documentation for device states, alarm types, firewall schemas, and event fields. The agent gathers and interprets evidence; the firewall score CLI computes scores from supported findings. Firewall Manager saves a firewall snapshot on the Network server before a change and compares it afterwards (`unifi_save_firewall_snapshot`, `unifi_compare_firewall_snapshots`); snapshots stay in the server's memory, up to 20 for 24 hours.
 
 Each non-setup skill declares required and optional servers and requires a Coverage and Limitations section in reports. Missing required dependencies stop the workflow; optional missing sources, failed reads, and result caps are disclosed. Security Patrol and Visitor Audit need the cloud worker's merged timeline through a connected relay; see [Cross-Product Capabilities](docs/cross-product.md).
 
@@ -491,10 +495,12 @@ plugins/
   unifi-network/    # Claude Code/Codex/OpenClaw plugin: MCP server + agent skills + setup
   unifi-protect/    # Claude Code/Codex/OpenClaw plugin: MCP server + agent skills + setup
   unifi-access/     # Claude Code/Codex/OpenClaw plugin: MCP server + agent skills + setup
+  unifi-sitemanager/ # Claude Code/Codex/OpenClaw plugin: MCP server + agent skills + setup
+  unifi-innerspace/ # Claude Code/Codex/OpenClaw plugin: MCP server + agent skills + setup
+  unifi-drive/      # Claude Code/Codex/OpenClaw plugin: MCP server + agent skills + setup
   unifi-intelligence/ # Skills-only plugin; needs unifi-network and unifi-protect
-skills/
-  _shared/          # Shared utilities for skill scripts (MCP client, config)
-docs/               # Ecosystem-level documentation
+docker/             # Docker Compose for the servers, relay and API
+docs/               # Ecosystem-level documentation and the unifimcp.com site
 ```
 
 Each Python server in `apps/` is an independent package that depends on the shared packages. `apps/worker/` is intentionally separate: it is a self-contained TypeScript/Node app for the Cloudflare Worker gateway and npm CLI. Keeping it in this repo lets relay protocol changes and worker contract tests move together.
@@ -515,7 +521,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow, including h
 
 ## Support the Project
 
-UniFi MCP is maintained as an independent open-source project. Sponsorship helps cover the ongoing AI costs behind building, testing, and maintaining the project, plus live controller compatibility testing, release maintenance, documentation, and issue triage across the Network, Protect, Access, Site Manager, API, relay, and plugin packages.
+UniFi MCP is maintained as an independent open-source project. Sponsorship helps cover the ongoing AI costs behind building, testing, and maintaining the project, plus live controller compatibility testing, release maintenance, documentation, and issue triage across the Network, Protect, Access, Site Manager, InnerSpace, Drive, API, relay, worker, and plugin packages.
 
 For a reproducible Network, Protect, or Access MCP problem, if the server can start and register tools, generate and review an optional [sanitized support bundle](docs/support-bundles.md) before opening a public bug report. If it cannot, use the bug report's manual form fields instead. The Site Manager, InnerSpace and Drive servers have no support-bundle tool; follow their [Site Manager](apps/sitemanager/docs/troubleshooting.md), [InnerSpace](apps/innerspace/docs/troubleshooting.md) or [Drive](apps/drive/docs/troubleshooting.md) troubleshooting guide and use the manual fields. Support bundles are safer than ordinary diagnostic logs but remain sanitized, not anonymous.
 

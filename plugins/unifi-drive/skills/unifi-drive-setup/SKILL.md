@@ -57,13 +57,15 @@ in chat, and never put one in a command argument, tool call or output.
    Codex and OpenClaw, a first setup run saves the create, update and delete
    gates as `false` and the permission mode as `confirm` unless the run sets
    them. Turning SMB, NFS or Time Machine on or off and changing an NFS client
-   are updates; adding a client is a create; removing one is a delete. Tell the
+   are updates; adding a client or creating a shared drive is a create;
+   removing a client is a delete. Tell the
    user that turning SMB off also stops Time Machine. Claude Code's options hold
    only the server-level gates `UNIFI_POLICY_DRIVE_CREATE`,
    `UNIFI_POLICY_DRIVE_UPDATE` and `UNIFI_POLICY_DRIVE_DELETE`. Codex and
    OpenClaw also take category gates that override them:
-   `UNIFI_POLICY_DRIVE_FILE_SERVICES_UPDATE` and
-   `UNIFI_POLICY_DRIVE_NFS_CONNECTIONS_<CREATE|UPDATE|DELETE>`. For read-only
+   `UNIFI_POLICY_DRIVE_FILE_SERVICES_UPDATE`,
+   `UNIFI_POLICY_DRIVE_NFS_CONNECTIONS_<CREATE|UPDATE|DELETE>` and
+   `UNIFI_POLICY_DRIVE_SHARED_DRIVES_CREATE`. For read-only
    setup, set all three server-level gates to `false`.
 7. **Write the configuration.** Pass only values the user gave or chose:
 

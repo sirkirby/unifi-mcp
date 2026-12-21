@@ -37,6 +37,10 @@ Each app exposes the following lazy-loading meta-tools:
 | InnerSpace | `innerspace_` | `innerspace_tool_index`, `innerspace_execute`, `innerspace_batch`, `innerspace_batch_status`, `innerspace_batch_cancel`, `innerspace_load_tools` in lazy mode |
 | Drive | `drive_` | `drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools` in lazy mode |
 
+Network, Protect and Access also register `unifi_get_support_bundle`,
+`protect_get_support_bundle` and `access_get_support_bundle` beside the
+meta-tools in every mode; see [Sanitized Support Bundles](support-bundles.md).
+
 These tools are not replacements for `tools/list`. They are UniFi-specific
 extensions for clients and models that need a compact, filterable catalog or
 need to execute tools that are not directly present in the current `tools/list`
@@ -65,8 +69,8 @@ Do not combine `name` with `category` or `search`; the index returns an error fo
 that combination, even when the other filter is an empty string. Omitting `name`
 preserves the existing category and ranked-search behavior. In `meta_only` mode,
 exact lookup covers the currently registered catalog; it does not load a domain
-module. The same contract applies to Network, Protect, Access, and Site Manager,
-including when their index tools are called through the relay.
+module. The same contract applies to every server's index tool, including
+when it is called through the relay.
 
 Example:
 
@@ -190,8 +194,9 @@ See [InnerSpace permissions](../apps/innerspace/docs/permissions.md#meta-tools-a
 The Drive server has 23 domain tools: eighteen reads and five writes that preview
 before they change anything. It follows the shared model, with these points:
 
-- In `lazy` mode it lists only the meta-tools, like Network, Protect and
-  Access. The domain tools are reached through `drive_execute`, `drive_batch`
+- In `lazy` mode it lists only the meta-tools, like Access. Network and
+  Protect also list their incident evidence tool and one detail read
+  directly. The domain tools are reached through `drive_execute`, `drive_batch`
   or `drive_load_tools`.
 - Without a host it starts in setup mode and registers only
   `drive_setup_status`, which explains what to set and makes no request. With

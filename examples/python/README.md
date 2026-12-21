@@ -5,8 +5,11 @@ Practical examples demonstrating how to use the UniFi Network MCP server program
 ## Prerequisites
 
 ```bash
-pip install mcp
+pip install mcp unifi-network-mcp
 ```
+
+Each script starts `unifi-network-mcp` over stdio, so the server's console
+script must be on `PATH`, and passes its own environment to the server.
 
 ## Examples
 
@@ -89,15 +92,16 @@ python examples/python/programmatic_client.py
 Instead of sending full datasets through an LLM:
 
 ```python
-# ❌ Inefficient: Send all clients to LLM
+# Inefficient: every client record goes to the LLM
 clients = await session.call_tool("unifi_list_clients", {})
-# LLM processes 10,000 tokens of client data
 
-# ✅ Efficient: Process in code, send summary
+# Efficient: process in code, send a summary
 clients = await client.list_clients()
-wireless = [c for c in clients if c.get("is_wireless")]
-top_5 = sorted(wireless, key=lambda c: c["tx_bytes"])[:5]
-# LLM processes 200 tokens of summary
+wireless = [c for c in clients if c.get("connection_type") == "Wireless"]
+by_ssid = {}
+for c in wireless:
+    by_ssid[c.get("essid")] = by_ssid.get(c.get("essid"), 0) + 1
+# The LLM sees only the per-SSID counts
 ```
 
 ### Complex Workflows
@@ -105,13 +109,11 @@ top_5 = sorted(wireless, key=lambda c: c["tx_bytes"])[:5]
 Chain operations without LLM involvement:
 
 ```python
-# Get devices, filter offline, restart them
-devices = await client.list_devices()
-offline = [d for d in devices if not d.get("state") == 1]
-
-for device in offline:
-    job_id = await client.start_async_job("unifi_reboot_device", {"mac_address": device["mac"], "confirm": True})
-    print(f"Rebooting {device['name']}: {job_id}")
+# Get offline devices and their details
+result = await client.call_tool("unifi_list_devices", {"status": "offline", "fields": "mac,name,model"})
+for device in result.get("devices", []):
+    details = await client.call_tool("unifi_get_device_details", {"mac_address": device["mac"]})
+    print(device.get("name"), details.get("success"))
 ```
 
 ### Data Processing
@@ -120,29 +122,37 @@ Transform data into custom formats:
 
 ```python
 # Generate CSV export
+import csv
+
 clients = await client.list_clients()
-with open("clients.csv", "w") as f:
-    f.write("Name,IP,MAC,Traffic\\n")
+with open("clients.csv", "w", newline="") as f:
+    writer = csv.writer(f)
+    writer.writerow(["Name", "IP", "MAC", "Connection"])
     for c in clients:
-        f.write(f"{c['name']},{c['ip']},{c['mac']},{c['tx_bytes']}\\n")
+        writer.writerow([c.get("name"), c.get("ip"), c.get("mac"), c.get("connection_type")])
 ```
 
 ---
 
 ## Environment Variables
 
-All examples require these environment variables:
+All examples need the controller connection in the environment that runs
+them. The product-specific `UNIFI_NETWORK_*` names win over the shared
+`UNIFI_*` ones:
 
 ```bash
-export UNIFI_HOST="192.168.1.1"
-export UNIFI_USERNAME="admin"
-export UNIFI_PASSWORD="yourpassword"
-export UNIFI_PORT="443"              # Optional
-export UNIFI_SITE="default"          # Optional
-export UNIFI_VERIFY_SSL="false"      # Optional
+export UNIFI_NETWORK_HOST="192.0.2.1"
+export UNIFI_NETWORK_USERNAME="unifi-mcp"
+export UNIFI_NETWORK_PASSWORD_FILE="/absolute/path/to/password-file"
+export UNIFI_NETWORK_PORT="443"                      # Optional
+export UNIFI_NETWORK_SITE="default"                  # Optional
+export UNIFI_NETWORK_SSL_FINGERPRINT="<sha256 fingerprint>"  # Optional, pins the certificate
 ```
 
-Or use a `.env` file in the project root.
+The server never reads a project `.env` file. To load one, export it in the
+shell first or start the script with `uv run --env-file .env`. See
+[Credential providers](../../docs/credential-providers.md) for the
+`_FILE` and `_COMMAND` spellings.
 
 ---
 
@@ -171,8 +181,8 @@ async with UniFiMCPClient() as client:
 ```python
 # Create Home Assistant sensor
 async with UniFiMCPClient() as client:
-    devices = await client.list_devices()
-    online_count = len([d for d in devices if d.get("state") == 1])
+    result = await client.call_tool("unifi_list_devices", {"status": "online", "fields": "mac"})
+    online_count = result.get("total_count", 0)
     # Update HA sensor
 ```
 
@@ -183,9 +193,9 @@ async with UniFiMCPClient() as client:
 import pandas as pd
 
 async with UniFiMCPClient() as client:
-    clients = await client.list_clients()
-    df = pd.DataFrame(clients)
-    df.plot(x="name", y="tx_bytes", kind="bar")
+    top = await client.get_top_clients(limit=20)
+    df = pd.DataFrame(top)
+    df.plot(x="hostname", y="total_bytes", kind="bar")
 ```
 
 ---
@@ -193,5 +203,5 @@ async with UniFiMCPClient() as client:
 ## See Also
 
 - [Main README](../../README.md) - Server setup and configuration
-- [Tool Catalog](../../README.md#-tool-catalog) - All available tools
+- [Tool Catalog](../../apps/network/docs/tools.md) - All Network tools
 - [Claude Desktop Guide](../CLAUDE_DESKTOP.md) - Using with Claude Desktop

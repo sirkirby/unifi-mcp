@@ -1,9 +1,9 @@
 # UniFi MCP
-> UniFi MCP is an open-source collection of local-first MCP servers and an independent HTTP API for controlled access to UniFi Network, Protect, and Access infrastructure, plus a read-only Site Manager server for a whole UniFi cloud account.
+> UniFi MCP is an open-source collection of local-first MCP servers and an independent HTTP API for controlled access to UniFi Network, Protect, Access, InnerSpace, and Drive (UniFi NAS) infrastructure, plus a read-only Site Manager server for a whole UniFi cloud account.
 
 UniFi MCP is an independent project and is not affiliated with Ubiquiti Inc.
 
-The default MCP permission mode previews state-changing operations and requires confirmation before execution. Known secret-bearing response fields are redacted by default at response boundaries; operators remain responsible for controller credentials, policy configuration, and network exposure.
+The default MCP permission mode previews state-changing operations and requires confirmation before execution. Each write tool declares a risk class: tools that erase data stay off until their destructive gate is opened, and tools that can cut a device off the network need their own preview even in bypass mode. A console MCP server can serve more than one console; every call then names its console. Known secret-bearing response fields are redacted by default at response boundaries; operators remain responsible for controller credentials, policy configuration, and network exposure.
 
 UniFi uses separate API families whose authentication, field schemas, and IDs are not interchangeable: the V2 controller API uses session authentication and controller object IDs; the public Integration API uses X-API-Key authentication and UUIDs; and UniFi OS Alarm Manager v2 uses session authentication with SuperAdmin access and its own UUID namespace. Use IDs only within the tool family that returned them unless an explicit resolver documents a verified bridge.
 
@@ -27,7 +27,9 @@ Ubiquiti's Site Manager API is a fourth, cloud-only surface. The Site Manager se
 - [Site Manager configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/configuration.md): The account key, HTTP transport on port 3003, and runtime settings.
 - [Site Manager troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/troubleshooting.md): Key, network, missing-tool, and Docker problems.
 - [InnerSpace MCP server](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/README.md): Floor plans, walls, and device placements from a console's InnerSpace application, with confirmed layout writes, through a console login with no API key.
+- [InnerSpace tools](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/tools.md): The nine read tools and 15 layout write tools with their parameters and previews.
 - [InnerSpace configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/configuration.md): The console login, TLS, HTTP transport on port 3005, and runtime settings.
+- [InnerSpace troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/troubleshooting.md): Setup, login, installation, and write problems.
 - [Drive MCP server](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/README.md): UniFi Drive on a UniFi NAS: storage pools, RAID state, disk SMART health and shared drives, plus preview-first SMB, NFS and Time Machine toggles and NFS client access, through a local login on the NAS.
 - [Drive tools](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/tools.md): The twenty-three tools with parameters, the NFS client list and the write previews.
 - [Drive configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/configuration.md): The NAS login, TLS, HTTP transport on port 3004, policy gates, and runtime settings.
@@ -42,11 +44,13 @@ Ubiquiti's Site Manager API is a fourth, cloud-only surface. The Site Manager se
 ## Cloud Relay
 
 - [Relay sidecar](https://github.com/sirkirby/unifi-mcp/blob/main/packages/unifi-mcp-relay/README.md): Local MCP client and forwarder that connects configured MCP servers over HTTP to the Worker gateway.
-- [Worker gateway](https://github.com/sirkirby/unifi-mcp/blob/main/apps/worker/README.md): Cloudflare-hosted MCP endpoint, broker, token boundary, and deployment CLI.
+- [Worker gateway](https://github.com/sirkirby/unifi-mcp/blob/main/apps/worker/README.md): Cloudflare-hosted MCP endpoint, broker, token boundary, console targeting, opt-in OAuth for ChatGPT and Claude connectors, and deployment CLI.
 
 ## Safety
 
-- [Permissions and policy gates](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md): Confirmation mode, bypass mode, and create, update, and delete policy controls.
+- [Permissions and policy gates](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md): Confirmation mode, bypass mode, preview tokens, read-only mode, risk classes, and create, update, and delete policy controls.
+- [TLS verification](https://github.com/sirkirby/unifi-mcp/blob/main/docs/tls-verification.md): Pinning or verifying a console's certificate before credentials are sent.
+- [Support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/docs/support-bundles.md): Sanitized Network, Protect, and Access troubleshooting evidence and its privacy contract.
 - [Credential providers](https://github.com/sirkirby/unifi-mcp/blob/main/docs/credential-providers.md): File and command providers that keep passwords and API keys out of the client environment.
 - [Security policy](https://github.com/sirkirby/unifi-mcp/blob/main/SECURITY.md): Supported reporting and security guidance.
 
@@ -54,6 +58,8 @@ Ubiquiti's Site Manager API is a fourth, cloud-only surface. The Site Manager se
 
 - [Architecture](https://github.com/sirkirby/unifi-mcp/blob/main/docs/ARCHITECTURE.md): Component responsibilities, dependencies, transports, and request paths.
 - [Tool discovery](https://github.com/sirkirby/unifi-mcp/blob/main/docs/tool-index.md): Lazy tool registration, indexing, execution, and response-size guidance.
+- [Cross-product capabilities](https://github.com/sirkirby/unifi-mcp/blob/main/docs/cross-product.md): Investigations that combine Network, Protect, and Access evidence, locally or through the Cloud Relay.
+- [Incident evidence](https://github.com/sirkirby/unifi-mcp/blob/main/docs/incident-evidence.md): The bounded, read-only incident evidence contract and tools.
 
 ## Source and Community
 

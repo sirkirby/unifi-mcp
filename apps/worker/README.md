@@ -62,6 +62,10 @@ the existing config or choose a new name.
 unifi-mcp-worker upgrade
 ```
 
+`upgrade` first checks npm for a newer CLI. If there is one, it offers to run
+`npm install -g unifi-mcp-worker@latest` and then reruns the upgrade with the
+new CLI. It then redeploys the Worker; tokens and configuration are unchanged.
+
 Before an upgrade, observability change or `oauth enable`, the CLI checks
 the deployed OAuth state. If OAuth is active and the saved config cannot
 preserve its namespace, restore the config from the enabled installation.
@@ -92,7 +96,23 @@ unifi-mcp-worker rotate-tokens
 unifi-mcp-worker status
 ```
 
+`rotate-tokens` asks which token to rotate: agent, admin, a location's relay
+token, or all (agent and admin). Pass `--token agent|admin|relay|all` to skip
+the question. In `--non-interactive` mode the default is `agent`, and a relay
+rotation with more than one location needs `--location-name`.
+
 `rotate-tokens` does not print the new secret. It saves it to `~/.unifi-mcp-worker/config.json` (mode `0600`) and shows a masked value and the config key to read it from.
+
+### Observability
+
+```bash
+unifi-mcp-worker observability            # show the saved setting
+unifi-mcp-worker observability --enable   # redeploy with Workers Logs on
+unifi-mcp-worker observability --disable  # redeploy with Workers Logs off
+```
+
+`install` asks whether to turn it on (`--observability` turns it on without
+asking). Logs appear in the Cloudflare dashboard and are kept for 7 days.
 
 ### Remove
 
@@ -119,7 +139,7 @@ Secrets are set automatically by the CLI and can be rotated with `unifi-mcp-work
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `TOOL_REGISTRATION_MODE` | `lazy` | Tool registration mode sent to relay clients. `lazy` registers only meta-tools (~200 tokens); `eager` registers all tools upfront (~5,000 tokens) |
+| `TOOL_REGISTRATION_MODE` | `lazy` | What the Worker's own `tools/list` returns. `lazy` (or `meta_only`) lists only the [built-in meta-tools](#built-in-meta-tools); `eager` adds every tool the caller's token can reach. A token that sees more than one location always gets `lazy` |
 | `OAUTH_PUBLIC_ORIGIN` | unset | Canonical HTTPS origin. The CLI deploys this with the `OAUTH_KV` namespace when you enable OAuth. |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated browser origins (for example `https://app.example.com,http://localhost:5173`) allowed to read Worker responses cross-origin. Unset or empty echoes any request Origin; set it to restrict browser access to the listed origins |
 
@@ -515,6 +535,7 @@ a URI the server registered changes; prose that mentions one is left as sent.
 - **CORS allowlist** — set `CORS_ALLOWED_ORIGINS` to let browsers read responses only from the listed origins; unset, any origin is echoed
 - **Per-location isolation** — each relay client is identified by its own relay token and location ID; locations cannot access each other's data
 - **HTTPS/WSS transport** — all traffic is encrypted in transit; Cloudflare terminates TLS at the edge
+- **OAuth off by default** — the OAuth routes answer 404 until `oauth enable`. Pairing codes are single-use, stored hashed and expire after 10 minutes, and the authorize, check and register routes are rate-limited
 - **Private CLI config** — the CLI saves credentials in a mode `0600` file. Keep this file out of source control.
 
 ---

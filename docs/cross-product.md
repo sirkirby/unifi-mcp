@@ -61,8 +61,7 @@ and Protect servers; the relay is not used.
 3. **Mappings.** A camera is tied to the device only by an exact identifier. When
    the client lists the read-only lookups `protect_get_camera` and
    `unifi_get_client_details` directly (lazy mode does from
-   `unifi-network-mcp` 0.38.1 and `unifi-protect-mcp` 0.9.1, the servers the
-   Network and Protect plugins pin), the skill runs
+   `unifi-network-mcp` 0.38.1 and `unifi-protect-mcp` 0.9.1 on), the skill runs
    them itself to show the camera's MAC as a Network client on that device; it
    asks the user only when the lookups are unavailable or show no such
    relationship. A described camera is used only once the user gives its ID. Similar names and
@@ -101,7 +100,8 @@ records counted. `detail: "full"` returns the whole combined document.
 Parameters:
 
 - `start` / `end` (required): a half-open ISO 8601 window with explicit UTC offsets.
-- `location_id`: select one relay location; omitted, the worker queries all registered locations. A call reads at most 7 sources (locations × products, with one Protect source per camera ID), and a larger selection is refused before any read.
+- `location_id`: with one console in view, select one relay location by its UUID; omitted, the worker queries all registered locations. A call reads at most 7 sources (locations × products, with one Protect source per camera ID), and a larger selection is refused before any read.
+- `console`: required when the agent token reaches more than one console. One console name, a list, or `"*"`; `location_id` is then refused. The 7-source limit counts consoles × products, and every source is labelled with its console. See [Console Targeting](../apps/worker/README.md#console-targeting).
 - `products`: Network and Protect by default; Access is explicitly unsupported if requested.
 - `device_macs` / `camera_ids`: exact identifiers, never inferred from names.
 - `mappings`: explicit exact-identifier assertions from the operator or product inventory.
@@ -124,8 +124,9 @@ For example, after obtaining the exact device and camera identifiers, call:
 Inspect `data.overall`, `data.coverage_complete`, `data.sources` and
 `data.budgets.exhausted` before assessing the incident. Failed and missing sources
 remain in the evidence. All sources failing yields `overall: "failed"`;
-incomplete evidence cannot establish an all-clear. Source-ID disagreements fail
-combination; select one location when controllers return conflicting source IDs.
+incomplete evidence cannot establish an all-clear. With one console in view,
+source-ID disagreements fail combination; select one location when controllers
+return conflicting source IDs.
 The former `start_time`/`end_time`, `area_hint` and `event_types` parameters are no
 longer supported.
 

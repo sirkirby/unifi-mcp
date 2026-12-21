@@ -32,6 +32,12 @@ read-only event tool, listed directly by the Access server or the cloud worker;
 when neither lists it directly, Access is unavailable. A timeline
 response alone does not establish complete source coverage.
 
+When the agent's token reaches more than one console, the timeline lists them
+and takes a `console` argument: name one, a list, or `"*"`. `location_id` is
+then refused, the source limit counts consoles × products, and each source is
+labelled with its console. The local evidence tools work the same way on a
+server set up with more than one console. Report which consoles were read.
+
 ## Coverage and Limitations
 
 Every report must include a **Coverage and Limitations** section: name each requested
@@ -84,9 +90,11 @@ Given a time window (e.g., "today", "this week"), you:
    or all doors. Door UUIDs come from the user, from the UniFi Access app or the
    Access server's own door list tool in eager mode.
 2. Read the door events from Access for the window, for example
-   `access_list_events(start="2026-08-08T13:00:00Z", end="2026-08-08T21:00:00Z", limit=500)`,
-   adding `door_id` for one door. When the returned count equals `limit`, label
-   the read capped and offer a narrower window.
+   `access_list_events(start="2026-08-08T13:00:00Z", end="2026-08-08T21:00:00Z", topic="unlocks", limit=500)`,
+   and the same read with `topic="access_denial"` for refused attempts, adding
+   `door_id` for one door. Without `topic` the read returns admin events, not
+   door events. When the returned count equals `limit`, label the read capped
+   and offer a narrower window.
 3. Turn the doors' surroundings into exact Network device MACs, such as the
    access points that serve the entrance: ask the user for their MACs, from the
    UniFi app or the Network server's own device list tool in eager mode. Never

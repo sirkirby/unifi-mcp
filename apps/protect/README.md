@@ -96,7 +96,7 @@ UNIFI_PROTECT_HOST=192.168.1.1      # Controller IP or hostname
 UNIFI_PROTECT_USERNAME=admin         # Local admin username
 UNIFI_PROTECT_PASSWORD=your-password # Admin password
 # Optional:
-# UNIFI_PROTECT_API_KEY=             # Required for camera HDR/mic volume and light power/brightness/PIR settings
+# UNIFI_PROTECT_API_KEY=             # Required for public settings (HDR, mic volume, lights, sensors, viewers), high_quality snapshots and webhook alarms
 # UNIFI_PROTECT_PORT=443             # Controller HTTPS port
 # UNIFI_PROTECT_VERIFY_SSL=false     # SSL certificate verification
 # UNIFI_PROTECT_SSL_FINGERPRINT=      # Pin the controller certificate by SHA-256
@@ -178,14 +178,17 @@ Add to `claude_desktop_config.json`:
 - **Events** -- query historical events, smart detections (person/vehicle/animal/package), Find Anything detection search, thumbnails
 - **Real-time streaming** -- websocket event buffer with MCP resource subscriptions and polling
 - **Recordings** -- status, availability, clip export with timelapse support
-- **Known Faces** -- list, rename, merge, and remove face recognition groups
+- **Known Faces and License Plates** -- list, update, merge, and remove face and license-plate recognition groups
 - **Devices** -- lights (brightness, PIR sensitivity), sensors (temperature, humidity, motion), chimes (volume, trigger)
 - **Liveviews** -- list and inspect multi-camera layouts
+- **Alarm Manager** -- arm profiles, arm/disarm, alarm rules, trigger and action catalog, webhook alarms
+- **AI** -- AI Keys and AI Ports, NVR AI policies and AI settings
+- **Incident evidence** -- bounded, read-only event evidence for one incident window
 - **System** -- NVR info, health metrics, firmware status, connected viewers
 
 ## Agent Skills
 
-The Protect plugin ships one agent skill that works alongside the MCP tools:
+Besides its core, setup and support skills, the Protect plugin ships one workflow skill:
 
 ### Security Digest
 
@@ -193,12 +196,12 @@ Cross-product event intelligence that generates a concise security summary acros
 
 - **Sources:** Protect camera events, Access door events, Network firewall activity
 - **Severity classification:** Events are classified by time-of-day context (business hours vs. after hours vs. overnight) and event type (person detection, vehicle, door access, firewall block, etc.)
-- **Cross-product correlation:** Five built-in correlation rules surface patterns that span products:
-  - Motion at a door camera without a corresponding badge-in
-  - Multiple failed door access attempts in a short window
-  - Person detection coinciding with firewall blocks from the same timeframe
-  - After-hours camera activity with no Access event
-  - Repeated vehicle detections at the perimeter
+- **Cross-product correlation:** Five review heuristics surface patterns that span products, each evaluated only when its sources are configured:
+  - Motion at an entry camera with no corresponding badge-in
+  - A new or unknown network device near a person detection
+  - Access denied at a door followed by continued motion
+  - A network device going offline as cameras disconnect
+  - An after-hours badge-in with no approach motion before it
 - **Activity counts:** Aggregated totals across all sources for quick at-a-glance awareness
 
 Invoke via the skill command after installing the plugin:

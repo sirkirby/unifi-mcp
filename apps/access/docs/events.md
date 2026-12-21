@@ -34,8 +34,8 @@ EventBuffer (deque, configurable size + TTL)
 
 The websocket event listener depends on the authentication path:
 
-- **API key auth** (port 12445) -- WebSocket event streaming is supported when an API key is configured. This is the primary path for real-time events.
-- **Proxy session only** (port 443) -- WebSocket may not be available in proxy-only mode. REST-based event tools (`access_list_events`, `access_get_activity_summary`) will still work.
+- **API key auth** (port 12445) -- The websocket listener runs through the API key. This is the only path for real-time events.
+- **Proxy session only** (port 443) -- The listener does not start, and the log says so. The buffer-based tools and resources return empty results; REST-based event tools (`access_list_events`, `access_get_activity_summary`) still work.
 
 If you need real-time events, ensure `UNIFI_ACCESS_API_KEY` is configured.
 

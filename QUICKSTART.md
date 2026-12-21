@@ -185,6 +185,18 @@ export UNIFI_RELAY_LOCATION_NAME="Home Lab"
 unifi-mcp-relay
 ```
 
+The relay reaches the local servers over HTTP. `UNIFI_RELAY_SERVERS` lists their
+URLs and defaults to `http://localhost:3000`, the Network server, and each
+server needs `UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true`
+when it is not a container's main process; see
+[HTTP deployment](apps/network/docs/transports.md#http-deployment-security).
+
+Remote clients send MCP requests to the Worker's `/mcp` endpoint with an agent
+token. For ChatGPT and Claude connectors, `unifi-mcp-worker oauth enable` turns
+on OAuth sign-in at `/oauth/mcp`, and `unifi-mcp-worker oauth pair` prints the
+one-time code a client signs in with; see
+[Connecting ChatGPT and Claude](apps/worker/README.md#connecting-chatgpt-and-claude).
+
 See [apps/worker](apps/worker/) and [packages/unifi-mcp-relay](packages/unifi-mcp-relay/) for relay details.
 
 ## More Documentation

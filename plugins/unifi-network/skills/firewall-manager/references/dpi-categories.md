@@ -10,11 +10,13 @@ Deep Packet Inspection (DPI) allows the UniFi controller to identify and classif
 
 DPI rules inspect the traffic payload (Layer 7) to identify the application. This is more reliable than port-based blocking because many applications use non-standard ports or switch ports to evade rules.
 
-**Important:** The V2 zone-based firewall surface (`unifi_create_firewall_policy`) does **not** accept a `dpi_category_id` field — its source/destination are strictly zone- + IP/network/object-based. For DPI-category-based filtering, use the content-filter or traffic-rule tooling that supports DPI:
+**Important:** The V2 zone-based firewall surface (`unifi_create_firewall_policy`) does **not** accept a `dpi_category_id` field — its source/destination are strictly zone- + IP/network/object-based. To block an application, use an OON policy:
 
-1. Call `unifi_list_dpi_categories` to get the list of available categories and their IDs on this controller.
-2. Find the category ID for the application you want to block.
-3. Apply the category via `unifi_update_content_filter` (DPI-aware content filtering profile) or the appropriate traffic-rule tool.
+1. Call `unifi_list_dpi_categories` and `unifi_list_dpi_applications` to get the categories and application IDs available on this controller.
+2. Find the application you want to block.
+3. Create an OON policy with `unifi_create_oon_policy` for the affected clients or client groups, listing the application in its `secure` section (app blocking). Read an existing policy with `unifi_get_oon_policy_details` for the exact nested shape.
+
+Content filters (`unifi_create_content_filter`, `unifi_update_content_filter`) are a different mechanism: they block DNS content categories such as `ADVERTISEMENT` or `GAMBLING`, enforce safe search and keep domain allow/block lists. They do not take DPI category or application IDs.
 
 For a coarse "block this network from reaching the internet" rule (no DPI), use `unifi_create_firewall_policy` with a zone-based `source` (the target network's zone) and `destination` zone set to External.
 

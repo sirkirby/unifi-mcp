@@ -102,7 +102,7 @@ HTTP is opt-in, listens on port 3005 by default, and takes a bearer token from `
 | `innerspace_list_access_points` | Access points with position, height, azimuth and mount |
 | `innerspace_list_switches` | Switches with position |
 | `innerspace_list_inventory` | Adopted devices not yet placed on a plan |
-| `innerspace_get_plan_asset` | One plan's image metadata and its resource URI; optionally the image, capped |
+| `innerspace_get_plan_asset` | One plan's image metadata and the resource URI its image is read from |
 
 | Write | What it changes |
 |---|---|
@@ -115,7 +115,7 @@ HTTP is opt-in, listens on port 3005 by default, and takes a bearer token from `
 
 Every write returns a preview unless called with `confirm=true`, then reads the console back: a write the read-back does not show is reported as a failure, and an unknown outcome as a failure to read before retrying. Writes are refused while InnerSpace is not installed or not running. Policy gates and `UNIFI_INNERSPACE_READ_ONLY` apply as on the other servers; see [docs/permissions.md](docs/permissions.md).
 
-A floor plan's image is available as an MCP resource, fetched on demand: `innerspace://plans/{plan_id}/image` for a PNG, `innerspace://plans/{plan_id}/image.jpg` for a JPEG. `innerspace_get_plan_asset` returns the right URI.
+A floor plan's image is available as an MCP resource, fetched on demand: `innerspace://plans/{plan_id}/image` for a PNG, `innerspace://plans/{plan_id}/image.jpg` for a JPEG. With more than one console the URI names its console after the scheme (`innerspace://consoles/<console>/plans/{plan_id}/image`). `innerspace_get_plan_asset` returns the right URI.
 
 IDs returned here belong to the InnerSpace tool family. They are not the ids the Network, Protect, Access or Site Manager servers use, and there is no translation between them.
 
@@ -127,7 +127,7 @@ The same nine reads and 15 writes are also available through [`unifi-api-server`
 
 ## Documentation
 
-- [Configuration](docs/configuration.md): login, TLS, settings, HTTP, Docker Compose, registration modes
+- [Configuration](docs/configuration.md): login, more than one console, TLS, settings, HTTP, Docker Compose, registration modes
 - [Permissions](docs/permissions.md): confirmation, policy gates, read-only mode, what limits access, redaction
 - [Tool catalog](docs/tools.md): the 24 tools, arguments, the write results, coordinates and the image conversion
 - [Troubleshooting](docs/troubleshooting.md): setup mode, access errors, not installed or not running, TLS

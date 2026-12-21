@@ -11,6 +11,17 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-20 — unifi-network 1.27.3, unifi-protect 1.15.2, unifi-access 1.9.1, unifi-drive 1.4.4, unifi-innerspace 1.3.1, unifi-sitemanager 1.1.13, unifi-intelligence 1.0.2
+
+- The Network, Protect, Access, Drive and InnerSpace skills explain servers set up with more than one console: every tool then takes `console`, a read can name several consoles or `"*"`, and a write names one console and needs the preview token from its own preview, so a batch cannot run it. They also cover the opt-in preview tokens.
+- The Network skill describes write permissions as they work: the server allows a write unless a gate denies it, and plugin setup saves create, update and delete as off. It adds the per-port merge rule for switch port overrides (`removed_override_keys`, `unconfirmed_links`), the refusal of uplink changes unless the new port profile matches what the port runs now, and which writes are read back.
+- The firewall-manager skill and references block an application with an OON policy and look its ID up with `unifi_list_dpi_categories` or `unifi_list_dpi_applications`; content filters block DNS categories and take no DPI IDs. The firewall-auditor fix templates name real tools, and its history records the firewall engine. The network-health-check skill reads batch results with `unifi_batch_status` and uses the device `status` labels, `upgradable`, and the real alarm, event and health fields.
+- The Protect skill lists every write gate, says `protect_ptz_move` pans and tilts, adds `high_quality` live snapshots and the 600x timelapse, and says liveview create and delete only preview. The security digest reads batch results with `protect_batch_status`.
+- The Access skill lists the event topics (`unlocks`, `access_denial` and the rest) and the controller's websocket event names, and adds device config to the devices gate.
+- The Drive skill covers `drive_create_shared_drive` and counts five writes. The InnerSpace skill says setting a plan's scale is gated as a delete.
+- The security-patrol and visitor-audit skills read door events with `topic="unlocks"` and a separate `topic="access_denial"` read; without a topic Access returns only admin events. The intelligence skills explain naming consoles when more than one is in view.
+- Setup: the Network and Protect setup skills explain the destructive gate for erasing tools and AI policy turn-offs, Protect setup lists the alarm webhook and full-HD snapshots among the API key features, Drive setup covers shared-drive creation, Access setup says the API port is Codex and OpenClaw only and shared by every console, and Site Manager setup says a plugin upgrade starts in the next Codex session or the next OpenClaw turn.
+
 ## 2026-12-20 — unifi-network 1.27.2
 
 - Pins `unifi-network-mcp` [0.60.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.2).
