@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-21 — unifi-network 1.28.1, unifi-access 1.9.2
+
+- Pins `unifi-network-mcp` [0.60.3](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.3) and `unifi-access-mcp` [0.13.1](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.13.1).
+
+
 ## 2026-12-21 — unifi-network 1.28.0, unifi-protect 1.16.0
 
 - Claude Code gets the **Allow data-erasing changes** option that Codex and OpenClaw setup already had. For Network it allows deleting a backup, forgetting a client, and backup retention changes that prune stored backups; for Protect it allows turning off face recognition, plate recognition and object indexing. It is off by default; turn it on in `/plugin` or through setup. The matching update or delete option must be on too.
