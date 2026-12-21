@@ -217,8 +217,10 @@ their usual gate they need the destructive gate, which is off unless set:
 `UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true` for backups,
 `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true` for forgetting a client, or
 `UNIFI_POLICY_NETWORK_DESTRUCTIVE=true` for both. No create, update or delete
-gate opens it. Offer it only when the user asks for those tools, and only on
-Codex or OpenClaw: Claude Code has no option for it and setup refuses it.
+gate opens it. It also allows an auto-backup retention change that prunes stored
+backups. Offer it only when the user asks for those changes. Claude Code takes only
+`UNIFI_POLICY_NETWORK_DESTRUCTIVE`, saved as the plugin option **Allow data-erasing
+changes**; setup refuses the two category variables there.
 
 ## Step 5: Write Configuration
 

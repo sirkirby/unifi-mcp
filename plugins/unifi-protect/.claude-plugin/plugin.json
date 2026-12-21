@@ -1,6 +1,6 @@
 {
   "name": "unifi-protect",
-  "version": "1.15.2",
+  "version": "1.16.0",
   "description": "UniFi Protect MCP server \u2014 manage security cameras, NVR, recordings, and smart detections",
   "author": {
     "name": "sirkirby",
@@ -41,6 +41,7 @@
         "UNIFI_POLICY_PROTECT_CREATE": "${user_config.policy_create}",
         "UNIFI_POLICY_PROTECT_UPDATE": "${user_config.policy_update}",
         "UNIFI_POLICY_PROTECT_DELETE": "${user_config.policy_delete}",
+        "UNIFI_POLICY_PROTECT_DESTRUCTIVE": "${user_config.policy_destructive}",
         "UNIFI_PROTECT_TOOL_PERMISSION_MODE": "${user_config.permission_mode}",
         "UNIFI_TOOL_REGISTRATION_MODE": "${user_config.registration_mode}"
       }
@@ -134,6 +135,12 @@
       "type": "boolean",
       "title": "Allow delete",
       "description": "Allow tools that delete, block, reboot or revoke. Off keeps them disabled",
+      "default": false
+    },
+    "policy_destructive": {
+      "type": "boolean",
+      "title": "Allow data-erasing changes",
+      "description": "Allow turning off face recognition, plate recognition or object indexing, which may discard their stored data. Allow update must be on too",
       "default": false
     },
     "permission_mode": {

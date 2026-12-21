@@ -134,8 +134,9 @@ the plugin is enabled, and setup saves them with `claude plugin configure`.
 - **Where they live:** non-secret options in user `settings.json`; a raw password
   or API key in the system keychain.
 - **What they cover:** connection settings, password and API-key providers, the
-  server-level create, update and delete gates, permission mode and
-  registration mode. The gates default to off, permission mode to `confirm`
+  server-level create, update and delete gates, the server-level destructive gate
+  (Network and Protect only), permission mode and registration mode. The gates
+  default to off, permission mode to `confirm`
   and registration to `lazy`. The deprecated auto-confirm switch has no option
   and is never exported; use the permission mode.
 - **Dropped for Claude Code:** per-category policy overrides; setup refuses them.

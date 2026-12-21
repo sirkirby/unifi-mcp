@@ -11,6 +11,10 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-21 — unifi-network 1.28.0, unifi-protect 1.16.0
+
+- Claude Code gets the **Allow data-erasing changes** option that Codex and OpenClaw setup already had. For Network it allows deleting a backup, forgetting a client, and backup retention changes that prune stored backups; for Protect it allows turning off face recognition, plate recognition and object indexing. It is off by default, so nothing changes until you turn it on in `/plugin` or through setup, and the matching update or delete option must be on too.
+
 ## 2026-12-20 — unifi-network 1.27.3, unifi-protect 1.15.2, unifi-access 1.9.1, unifi-drive 1.4.4, unifi-innerspace 1.3.1, unifi-sitemanager 1.1.13, unifi-intelligence 1.0.2
 
 - The Network, Protect, Access, Drive and InnerSpace skills explain servers set up with more than one console: every tool then takes `console`, a read can name several consoles or `"*"`, and a write names one console and needs the preview token from its own preview, so a batch cannot run it. They also cover the opt-in preview tokens.

@@ -1,6 +1,6 @@
 {
   "name": "unifi-network",
-  "version": "1.27.3",
+  "version": "1.28.0",
   "description": "UniFi Network MCP server \u2014 manage network devices, clients, firewall, VPN, and more",
   "author": {
     "name": "sirkirby",
@@ -41,6 +41,7 @@
         "UNIFI_POLICY_NETWORK_CREATE": "${user_config.policy_create}",
         "UNIFI_POLICY_NETWORK_UPDATE": "${user_config.policy_update}",
         "UNIFI_POLICY_NETWORK_DELETE": "${user_config.policy_delete}",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE": "${user_config.policy_destructive}",
         "UNIFI_NETWORK_TOOL_PERMISSION_MODE": "${user_config.permission_mode}",
         "UNIFI_TOOL_REGISTRATION_MODE": "${user_config.registration_mode}"
       }
@@ -140,6 +141,12 @@
       "type": "boolean",
       "title": "Allow delete",
       "description": "Allow tools that delete, block, reboot or revoke. Off keeps them disabled",
+      "default": false
+    },
+    "policy_destructive": {
+      "type": "boolean",
+      "title": "Allow data-erasing changes",
+      "description": "Allow deleting a backup, forgetting a client, and backup retention changes that prune stored backups. The matching allow option above must be on too",
       "default": false
     },
     "permission_mode": {

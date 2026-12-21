@@ -52,7 +52,10 @@ RAW_SECRET = re.compile(r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INN
 # Claude option defaults must match today's closed, preview-first behaviour.
 SAFE_DEFAULTS = (
     (
-        re.compile(r"^UNIFI_POLICY_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_(?:CREATE|UPDATE|DELETE)$"),
+        re.compile(
+            r"^UNIFI_POLICY_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)"
+            r"_(?:CREATE|UPDATE|DELETE|DESTRUCTIVE)$"
+        ),
         False,
     ),
     (re.compile(r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_TOOL_PERMISSION_MODE$"), "confirm"),
@@ -813,6 +816,36 @@ def test_unsafe_claude_option_default_is_reported(tmp_path: Path, name: str) -> 
     errors = packaging_errors(root)
 
     assert any("'policy_delete'" in error and "must default to False" in error for error in errors)
+
+
+def test_unsafe_claude_data_erasing_default_is_reported(tmp_path: Path) -> None:
+    root = _copy_packaging_tree(tmp_path)
+    _edit_json(
+        _claude_manifest(root, "unifi-network"), lambda d: d["userConfig"]["policy_destructive"].update(default=True)
+    )
+
+    errors = packaging_errors(root)
+
+    assert any("'policy_destructive'" in error and "must default to False" in error for error in errors)
+
+
+@pytest.mark.parametrize("name", _mcp_bundles())
+def test_claude_offers_the_data_erasing_switch_exactly_where_the_server_gates_a_tool(name: str) -> None:
+    """Claude Code passes only declared options, so a gate with no option can never be opened there.
+
+    Read from the workspace manifest, not the pinned release: the change that adds the first gated
+    tool must also add the option, before the release writeback moves the plugin's pin.
+    """
+    product = name.removeprefix("unifi-")
+    server_gate = f"UNIFI_POLICY_{product.upper()}_DESTRUCTIVE"
+    manifest = _load(REPO_ROOT / f"apps/{product}/src/unifi_{product}_mcp/tools_manifest.json")
+    gated = sorted(tool["name"] for tool in manifest["tools"] if server_gate in (tool.get("destructive_gate") or []))
+    claude = _load(_claude_manifest(REPO_ROOT, name))
+    env = claude["mcpServers"][name].get("env") or {}
+
+    expected = "${user_config.policy_destructive}" if gated else None
+    assert env.get(server_gate) == expected, f"{name}: tools behind {server_gate}: {gated}"
+    assert ("policy_destructive" in claude["userConfig"]) == bool(gated)
 
 
 @pytest.mark.parametrize("name", _mcp_bundles())
