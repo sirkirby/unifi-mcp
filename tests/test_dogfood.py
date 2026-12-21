@@ -114,8 +114,7 @@ def test_hook_keeps_a_hook_someone_else_installed(repo: Path) -> None:
 
 
 def test_hook_does_nothing_off_main(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    subprocess.run(["git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"], check=True)
-    subprocess.run(["git", "-C", str(repo), "switch", "-q", "-c", "feature"], check=True)
+    subprocess.run(["git", "-C", str(repo), "symbolic-ref", "HEAD", "refs/heads/feature"], check=True)
     monkeypatch.setattr(sys, "argv", ["dogfood.py", "--hook"])
     monkeypatch.setattr(dogfood, "refresh_codex", lambda: pytest.fail("refreshed off main"))
 
