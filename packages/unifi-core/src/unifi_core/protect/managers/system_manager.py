@@ -1,21 +1,47 @@
 """System management for UniFi Protect.
 
 Provides methods to query NVR system information, health, viewers,
-and firmware status from the pyunifiprotect bootstrap data.
+and firmware status from the pyunifiprotect bootstrap data. Protect app
+and console firmware updates come from UniFi OS, which offers them.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Tuple
 
-from uiprotect.exceptions import ClientError
+from uiprotect.exceptions import ClientError, NotAuthorized, PublicOnlyModeError
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager, protect_api_key_remediation
 from unifi_core.protect.models.system import to_viewer_public_update, viewer_public_update_to_agent
 
 logger = logging.getLogger(__name__)
+
+# UniFi OS (not Protect) lists and installs Protect app and console firmware
+# updates; the console's Updates page reads these endpoints.
+_UNIFI_OS_API_PATH = "/api/"
+# The Protect client's session has no request timeout of its own; an unanswered
+# UniFi OS read must not hold up the firmware report.
+_UNIFI_OS_TIMEOUT_S = 10.0
+
+
+def _unifi_os_error(what: str, exc: BaseException) -> str:
+    """Fixed text for a failed UniFi OS read; the exception can carry the console URL."""
+    if isinstance(exc, PublicOnlyModeError):
+        return f"{what} unknown: reading UniFi OS updates needs a username and password login"
+    if isinstance(exc, NotAuthorized):
+        return f"{what} unknown: UniFi OS refused the request for the configured account"
+    return f"{what} unknown: the UniFi OS request failed"
+
+
+def _version_tuple(version: Any) -> Optional[Tuple[int, int, int]]:
+    """``"6.1.7"`` -> ``(6, 1, 7)``; None when it is not a plain dotted version."""
+    parts = str(version).split(".") if version else []
+    if len(parts) != 3 or not all(part.isdigit() for part in parts):
+        return None
+    return int(parts[0]), int(parts[1]), int(parts[2])
 
 
 class SystemManager:
@@ -255,6 +281,8 @@ class SystemManager:
                     }
                 )
 
+        update_status = await self._nvr_update_status(nvr)
+
         return {
             "nvr": {
                 "id": nvr.id,
@@ -267,8 +295,67 @@ class SystemManager:
                 "last_device_fw_check": (
                     nvr.last_device_fw_updates_checked_at.isoformat() if nvr.last_device_fw_updates_checked_at else None
                 ),
+                **update_status,
             },
             "devices": devices,
             "total_devices": len(devices),
             "devices_with_updates": sum(1 for d in devices if d["update_available"]),
         }
+
+    async def _unifi_os_get(self, url: str) -> Any:
+        async with asyncio.timeout(_UNIFI_OS_TIMEOUT_S):
+            return await self._cm.client.api_request(url, method="get", api_path=_UNIFI_OS_API_PATH)
+
+    async def _protect_app_update(self) -> Tuple[Optional[str], Optional[bool], Optional[str]]:
+        """(latest Protect version, update offered, error) from UniFi OS ``GET /api/apps``."""
+        try:
+            apps = await self._unifi_os_get("apps")
+        except (ClientError, OSError) as exc:
+            logger.warning("Could not read UniFi OS app updates: %s", type(exc).__name__)
+            return None, None, _unifi_os_error("Protect app update", exc)
+        controllers = apps.get("controllers") if isinstance(apps, dict) else None
+        protect = next(
+            (c for c in controllers or [] if isinstance(c, dict) and c.get("name") == "protect"),
+            None,
+        )
+        if protect is None or not protect.get("version"):
+            return None, None, "Protect app update unknown: UniFi OS lists no installed Protect app"
+        offered = protect.get("updateAvailable")
+        return offered or protect["version"], bool(offered), None
+
+    async def _os_firmware_update(self, current: Any) -> Tuple[Optional[str], Optional[bool], Optional[str]]:
+        """(latest console firmware, update offered, error) from UniFi OS ``GET /api/firmware/update``."""
+        try:
+            firmware = await self._unifi_os_get("firmware/update")
+        except (ClientError, OSError) as exc:
+            logger.warning("Could not read UniFi OS firmware update: %s", type(exc).__name__)
+            return None, None, _unifi_os_error("UniFi OS firmware update", exc)
+        fields = ("version_major", "version_minor", "version_patch")
+        latest = tuple(firmware.get(f) for f in fields) if isinstance(firmware, dict) else ()
+        installed = _version_tuple(current)
+        if len(latest) != 3 or not all(isinstance(part, int) for part in latest) or installed is None:
+            return None, None, "UniFi OS firmware update unknown: unexpected firmware version format"
+        return ".".join(str(part) for part in latest), latest > installed, None
+
+    async def _nvr_update_status(self, nvr: Any) -> Dict[str, Any]:
+        """Protect app and console firmware updates as UniFi OS offers them; None = unknown."""
+        (latest_version, protect_update, app_error), (latest_firmware, os_update, os_error) = await asyncio.gather(
+            self._protect_app_update(), self._os_firmware_update(nvr.firmware_version)
+        )
+        if protect_update or os_update:
+            update_available: Optional[bool] = True
+        elif protect_update is None or os_update is None:
+            update_available = None
+        else:
+            update_available = False
+        status: Dict[str, Any] = {
+            "latest_version": latest_version,
+            "latest_firmware": latest_firmware,
+            "protect_update_available": protect_update,
+            "os_update_available": os_update,
+            "update_available": update_available,
+        }
+        errors = [e for e in (app_error, os_error) if e]
+        if errors:
+            status["update_check_error"] = "; ".join(errors)
+        return status

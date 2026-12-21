@@ -117,7 +117,7 @@ The alarm-rule tools are version-agnostic. `protect_alarm_list_rules` / `protect
 - `protect_get_health` -- CPU load/temp, memory usage, storage utilization
 - `protect_list_viewers` -- Connected Protect viewers (Viewport) with firmware and liveview
 - `protect_update_viewer` -- Rename a viewer or assign a liveview (Protect API key and confirmation required)
-- `protect_get_firmware_status` -- Firmware update availability for NVR and all devices
+- `protect_get_firmware_status` -- Firmware update availability for all devices, plus the Protect app and console firmware updates UniFi OS offers (`update_available` is null when UniFi OS cannot confirm it; `update_check_error` says why)
 - `protect_list_ai_devices` -- AI Keys and AI Ports (including virtual ones) with state, firmware, and AI Port camera pairing; read from the NVR's private bootstrap
 - `protect_list_ai_policies` -- NVR AI policies (object indexing, AI summary, speech to text, legacy license plate and face recognition, deep understanding) with enabled state and camera scope (empty list: NVR-wide; null: not reported)
 - `protect_update_ai_policy` -- Switch one NVR-wide AI policy on or off (preview/confirm, read back); refuses camera-scoped or unreported scope, and reports an unknown outcome if the read-back fails; private NVR endpoint
