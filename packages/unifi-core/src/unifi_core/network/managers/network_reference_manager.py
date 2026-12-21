@@ -9,24 +9,32 @@ Each family is read on its own. A family whose read fails is reported in
 ``unavailable`` and kept out of ``counts``, so a failed read never looks like a
 network with no references. The read needs the controller session: in
 API-key-only mode the connection reports that before any family is read.
+
+A client's fixed IP and virtual network override come from its saved record,
+and where it is connected comes from its live record. A saved ``network_id``
+can still hold an id the network had before the controller renumbered it, so a
+reservation belongs to the network whose subnet holds the address.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from functools import partial
+from typing import Any, Dict, List, Optional
 
 from unifi_core.exceptions import (
     UniFiConnectionError,
     UniFiMalformedResponseError,
     UniFiNotFoundError,
 )
+from unifi_core.mac import normalize_mac
 from unifi_core.network.managers.client_manager import ClientManager
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.device_manager import DeviceManager
 from unifi_core.network.managers.firewall_manager import FirewallManager
 from unifi_core.network.managers.network_manager import NetworkManager
 from unifi_core.network.managers.switch_manager import SwitchManager
+from unifi_core.network.operator_path import IPNetwork, parse_address, parse_network
 
 logger = logging.getLogger("unifi-network-mcp")
 
@@ -110,7 +118,7 @@ class NetworkReferenceManager:
             "firewall_policies": self._firewall_policies,
         }
         if include_clients:
-            readers["clients"] = self._clients_referencing
+            readers["clients"] = partial(self._clients_referencing, networks=networks)
 
         for family, reader in readers.items():
             try:
@@ -183,27 +191,72 @@ class NetworkReferenceManager:
                 references.append({"id": raw.get("_id", ""), "name": raw.get("name", ""), "direction": direction})
         return references
 
-    async def _clients_referencing(self, network_id: str) -> List[Dict[str, Any]]:
+    async def _clients_referencing(self, network_id: str, *, networks: List[Any]) -> List[Dict[str, Any]]:
+        # Two separate reads: the merged offline view drops a failed live read
+        # and writes live fields over the saved ones.
+        saved = _by_mac([_raw(client) for client in await self._clients.get_all_clients()])
+        live = _by_mac([_raw(client) for client in await self._clients.get_clients()])
+        subnets = _subnets(networks)
+
         references = []
-        for client in await self._clients.get_clients(include_offline=True):
-            raw = _raw(client)
-            if raw.get("virtual_network_override_id") == network_id:
-                reason = "network_override"
-            elif raw.get("use_fixedip") and raw.get("network_id") == network_id:
-                reason = "fixed_ip"
-            elif raw.get("network_id") == network_id:
-                reason = "connected"
-            else:
+        for key in {**saved, **live}:
+            record = saved.get(key, {})
+            online = live.get(key, {})
+            reason = _client_reason(record, online, network_id, subnets)
+            if reason is None:
                 continue
+            shown = {**record, **online}
             references.append(
                 {
-                    "mac": raw.get("mac", ""),
-                    "name": raw.get("name", ""),
-                    "hostname": raw.get("hostname", ""),
+                    "mac": shown.get("mac", ""),
+                    "name": shown.get("name", ""),
+                    "hostname": shown.get("hostname", ""),
                     "reason": reason,
                 }
             )
         return references
+
+
+def _by_mac(records: List[Dict[str, Any]]) -> Dict[Any, Dict[str, Any]]:
+    """Client records keyed by MAC. A record without one stands alone."""
+    return {normalize_mac(record.get("mac")) or id(record): record for record in records}
+
+
+def _subnets(networks: List[Any]) -> Dict[str, IPNetwork]:
+    """Each network's subnet by network id, for those that have one."""
+    subnets = {}
+    for network in networks:
+        raw = _raw(network)
+        subnet = parse_network(raw.get("ip_subnet"))
+        if subnet is not None:
+            subnets[raw.get("_id", "")] = subnet
+    return subnets
+
+
+def _reserved_on(record: Dict[str, Any], network_id: str, subnets: Dict[str, IPNetwork]) -> bool:
+    """Whether a fixed IP reservation belongs to the network.
+
+    The address decides. The saved ``network_id`` counts only when no subnet
+    holds the address.
+    """
+    address = parse_address(record.get("fixed_ip"))
+    holders = [] if address is None else [key for key, subnet in subnets.items() if address in subnet]
+    if holders:
+        return network_id in holders
+    return record.get("network_id") == network_id
+
+
+def _client_reason(
+    record: Dict[str, Any], online: Dict[str, Any], network_id: str, subnets: Dict[str, IPNetwork]
+) -> Optional[str]:
+    """Why a client references the network, from its saved and live records."""
+    if record.get("virtual_network_override_id") == network_id:
+        return "network_override"
+    if record.get("use_fixedip") and _reserved_on(record, network_id, subnets):
+        return "fixed_ip"
+    if online.get("network_id") == network_id:
+        return "connected"
+    return None
 
 
 def _roles(raw: Dict[str, Any], network_id: str) -> List[str]:

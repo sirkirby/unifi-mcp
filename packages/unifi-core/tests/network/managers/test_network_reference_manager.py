@@ -14,6 +14,11 @@ from unifi_core.network.managers.network_reference_manager import NetworkReferen
 
 NETWORK = "net-1"
 OTHER = "net-2"
+ADDRESSED_NETWORKS = [
+    {"_id": NETWORK, "name": "LAN", "ip_subnet": "192.0.2.1/24"},
+    {"_id": OTHER, "name": "IoT", "ip_subnet": "198.51.100.1/24"},
+]
+STALE_ID = "0123456789abcdef01234567"
 
 
 def _manager(
@@ -23,7 +28,10 @@ def _manager(
     profiles=None,
     devices=None,
     policies=None,
-    clients=None,
+    saved_clients=None,
+    live_clients=None,
+    saved_clients_error=None,
+    live_clients_error=None,
     wlan_error=None,
     connected=True,
     connection_error=None,
@@ -35,7 +43,10 @@ def _manager(
     switch_manager = SimpleNamespace(get_port_profiles=AsyncMock(return_value=profiles or []))
     device_manager = SimpleNamespace(get_devices=AsyncMock(return_value=devices or []))
     firewall_manager = SimpleNamespace(get_firewall_policies=AsyncMock(return_value=policies or []))
-    client_manager = SimpleNamespace(get_clients=AsyncMock(return_value=clients or []))
+    client_manager = SimpleNamespace(
+        get_all_clients=AsyncMock(return_value=saved_clients or [], side_effect=saved_clients_error),
+        get_clients=AsyncMock(return_value=live_clients or [], side_effect=live_clients_error),
+    )
     connection = SimpleNamespace(ensure_connected=AsyncMock(return_value=connected, side_effect=connection_error))
     return NetworkReferenceManager(
         connection,
@@ -194,28 +205,114 @@ async def test_firewall_policy_direction_covers_both_sides():
     }
 
 
+def _listed(result):
+    return [(entry["mac"], entry["reason"]) for entry in result["references"]["clients"]]
+
+
 @pytest.mark.asyncio
 async def test_clients_name_why_each_one_is_listed():
     manager = _manager(
-        clients=[
-            {"mac": "aa:aa:aa:aa:aa:01", "name": "Laptop", "hostname": "laptop", "network_id": NETWORK},
+        saved_clients=[
+            {"mac": "aa:aa:aa:aa:aa:01", "name": "Laptop", "hostname": "laptop"},
             {"mac": "aa:aa:aa:aa:aa:02", "virtual_network_override_id": NETWORK},
             {"mac": "aa:aa:aa:aa:aa:03", "use_fixedip": True, "network_id": NETWORK},
-            {"mac": "aa:aa:aa:aa:aa:04", "network_id": OTHER},
+            {"mac": "aa:aa:aa:aa:aa:04"},
             {"mac": "aa:aa:aa:aa:aa:05", "use_fixedip": False, "virtual_network_override_id": OTHER},
-        ]
+        ],
+        live_clients=[
+            SimpleNamespace(raw={"mac": "aa:aa:aa:aa:aa:01", "network_id": NETWORK}),
+            {"mac": "aa:aa:aa:aa:aa:04", "network_id": OTHER},
+            {"mac": "aa:aa:aa:aa:aa:06", "hostname": "phone", "network_id": NETWORK},
+        ],
     )
 
     result = await manager.get_network_references(NETWORK)
 
-    assert [(entry["mac"], entry["reason"]) for entry in result["references"]["clients"]] == [
+    assert _listed(result) == [
         ("aa:aa:aa:aa:aa:01", "connected"),
         ("aa:aa:aa:aa:aa:02", "network_override"),
         ("aa:aa:aa:aa:aa:03", "fixed_ip"),
+        ("aa:aa:aa:aa:aa:06", "connected"),
     ]
     assert result["references"]["clients"][0]["name"] == "Laptop"
     assert result["references"]["clients"][0]["hostname"] == "laptop"
-    assert manager._clients.get_clients.await_args.kwargs == {"include_offline": True}
+    assert result["references"]["clients"][3]["hostname"] == "phone"
+    assert result["counts"]["clients"] == 4
+
+
+@pytest.mark.parametrize(
+    ("network_id", "expected"),
+    [
+        (NETWORK, ["aa:aa:aa:aa:aa:01", "aa:aa:aa:aa:aa:02", "aa:aa:aa:aa:aa:03"]),
+        (OTHER, ["aa:aa:aa:aa:aa:04"]),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_fixed_ip_belongs_to_the_network_whose_subnet_holds_it(network_id, expected):
+    manager = _manager(
+        networks=ADDRESSED_NETWORKS,
+        saved_clients=[
+            {"mac": "aa:aa:aa:aa:aa:01", "use_fixedip": True, "fixed_ip": "192.0.2.10", "network_id": STALE_ID},
+            {"mac": "aa:aa:aa:aa:aa:02", "use_fixedip": True, "fixed_ip": "192.0.2.11"},
+            {"mac": "aa:aa:aa:aa:aa:03", "use_fixedip": True, "fixed_ip": "192.0.2.12", "network_id": OTHER},
+            {"mac": "aa:aa:aa:aa:aa:04", "use_fixedip": True, "fixed_ip": "198.51.100.10", "network_id": NETWORK},
+        ],
+    )
+
+    result = await manager.get_network_references(network_id)
+
+    assert _listed(result) == [(mac, "fixed_ip") for mac in expected]
+
+
+@pytest.mark.parametrize("fixed_ip", ["203.0.113.10", "", None])
+@pytest.mark.asyncio
+async def test_a_fixed_ip_outside_every_subnet_follows_the_saved_network_id(fixed_ip):
+    manager = _manager(
+        networks=ADDRESSED_NETWORKS,
+        saved_clients=[
+            {"mac": "aa:aa:aa:aa:aa:01", "use_fixedip": True, "fixed_ip": fixed_ip, "network_id": NETWORK},
+            {"mac": "aa:aa:aa:aa:aa:02", "use_fixedip": True, "fixed_ip": fixed_ip, "network_id": STALE_ID},
+            {"mac": "aa:aa:aa:aa:aa:03", "use_fixedip": True, "fixed_ip": fixed_ip},
+        ],
+    )
+
+    result = await manager.get_network_references(NETWORK)
+
+    assert _listed(result) == [("aa:aa:aa:aa:aa:01", "fixed_ip")]
+
+
+@pytest.mark.asyncio
+async def test_connected_comes_from_the_live_network_id():
+    manager = _manager(
+        saved_clients=[
+            {"mac": "aa:aa:aa:aa:aa:01", "network_id": NETWORK},
+            {"mac": "AA:AA:AA:AA:AA:02", "network_id": STALE_ID},
+            {"mac": "aa:aa:aa:aa:aa:03", "network_id": NETWORK},
+        ],
+        live_clients=[
+            {"mac": "aa:aa:aa:aa:aa:02", "network_id": NETWORK},
+            {"mac": "aa:aa:aa:aa:aa:03", "network_id": OTHER},
+        ],
+    )
+
+    result = await manager.get_network_references(NETWORK)
+
+    assert _listed(result) == [("aa:aa:aa:aa:aa:02", "connected")]
+
+
+@pytest.mark.parametrize("failed_read", ["saved_clients_error", "live_clients_error"])
+@pytest.mark.asyncio
+async def test_clients_are_unavailable_when_either_read_fails(failed_read):
+    manager = _manager(
+        saved_clients=[{"mac": "aa:aa:aa:aa:aa:01", "virtual_network_override_id": NETWORK}],
+        **{failed_read: RuntimeError("boom")},
+    )
+
+    result = await manager.get_network_references(NETWORK)
+
+    assert result["unavailable"] == ["clients"]
+    assert "clients" not in result["references"]
+    assert "clients" not in result["counts"]
 
 
 @pytest.mark.asyncio
@@ -226,6 +323,7 @@ async def test_include_clients_false_skips_the_client_read():
 
     assert "clients" not in result["references"]
     assert "clients" not in result["counts"]
+    assert manager._clients.get_all_clients.await_count == 0
     assert manager._clients.get_clients.await_count == 0
 
 
