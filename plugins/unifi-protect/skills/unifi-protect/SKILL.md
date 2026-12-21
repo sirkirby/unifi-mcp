@@ -86,7 +86,7 @@ When preview tokens are on (`UNIFI_PROTECT_REQUIRE_PREVIEW_TOKEN=true` or `UNIFI
 
 Always preview first and show the user before confirming.
 
-**AI policies** — `protect_update_ai_policy` refuses to turn **off** face recognition, plate recognition or object indexing, because the library or index they built may be discarded. That needs the destructive gate: `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` (or `UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`). Turning a policy on, and the other policies, stay routine.
+**AI policies** — `protect_update_ai_policy` refuses to turn **off** face recognition, plate recognition or object indexing, because the library or index they built may be discarded. That needs the destructive gate: `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` (or `UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`; in Claude Code, the plugin option **Allow data-erasing changes**). Turning a policy on, and the other policies, stay routine.
 
 `protect_delete_recording` deletes nothing: the Protect API has no recording delete, so it explains the NVR retention policy instead. Likewise `protect_create_liveview` and `protect_delete_liveview` only validate and preview; create or delete liveviews in the Protect web UI.
 

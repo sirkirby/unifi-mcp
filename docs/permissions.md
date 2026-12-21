@@ -145,7 +145,9 @@ The API server (`POST /v1/actions/{tool}`) applies these gates to the InnerSpace
 
 The Claude Code plugins expose only the server-level gates
 (`UNIFI_POLICY_<SERVER>_<ACTION>`) as plugin options, and default each one to
-`false`, so a fresh plugin install makes no changes until you allow them.
+`false`, so a fresh plugin install makes no changes until you allow them. The
+Network and Protect plugins, whose servers have data-erasing changes, also offer
+the server-level destructive gate, **Allow data-erasing changes**, off by default.
 Per-category overrides are not available there. Allow the action server-wide with confirmation mode
 on, or keep it off. Codex, OpenClaw and directly launched servers accept every
 level.

@@ -58,7 +58,7 @@ During setup:
   product-scoped category overrides (`UNIFI_POLICY_<SERVER>_<CATEGORY>_<ACTION>`),
   because those take precedence over server-level gates. Unless the user
   separately requests write access, set the server's `CREATE`, `UPDATE`, and
-  `DELETE` gates to `false`; then add back only the category/action overrides
+  `DELETE` gates to `false` (and `DESTRUCTIVE` too for Network and Protect); then add back only the category/action overrides
   the user selected. Claude Code plugin options hold only the server-level
   gates: per-category overrides are not available there, and setup refuses
   them.

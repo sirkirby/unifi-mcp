@@ -21,8 +21,12 @@ decision or an action from existing users:
   `unifi_batch` refuses them. Protect's `protect_update_ai_policy` needs
   `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` to turn face recognition, plate
   recognition or object indexing off. Codex and OpenClaw setup accept these
-  variables; Claude Code has no plugin option for them, and setup refuses
-  them. See [Risk classes](permissions.md#risk-classes).
+  variables. Claude Code takes the server-wide one since unifi-network 1.28.0 and
+  unifi-protect 1.16.0, as the option **Allow data-erasing changes**, off until
+  you turn it on; earlier versions had no option for it. If you started Claude
+  Code with that variable set in your shell, the option now replaces it, so turn
+  the option on after updating, or run setup with the variable. See
+  [Risk classes](permissions.md#risk-classes).
 - **More than one console per server (unifi-network 1.21.0; Protect 1.12.0,
   Access 1.8.0, Drive 1.4.0, InnerSpace 1.2.0).** Setup can name this console
   and add others with `--console-add <name>`; `--console-list` and
@@ -400,8 +404,8 @@ the setup skill (`/unifi-network:unifi-network-setup`) or edit the options with
 #### Per-category policy overrides
 
 Besides the connection settings, Claude Code options hold only the server-level
-create, update and delete gates, the permission mode and the tool registration
-mode. Overrides such as
+create, update and delete gates, the server-level destructive gate (Network and
+Protect), the permission mode and the tool registration mode. Overrides such as
 `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_UPDATE` have no option, and setup
 refuses them. Instead, allow the action server-wide and keep the permission
 mode at `confirm`, so every change is previewed and you can decline the ones

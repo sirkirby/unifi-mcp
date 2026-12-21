@@ -191,8 +191,9 @@ Turning off the face recognition, plate recognition or object indexing AI
 policy also needs the destructive gate, which is off unless set:
 `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` or
 `UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`. No create, update or delete gate opens
-it. Offer it only when the user asks, and only on Codex or OpenClaw: Claude
-Code has no option for it and setup refuses it.
+it. Offer it only when the user asks. Claude Code takes only
+`UNIFI_POLICY_PROTECT_DESTRUCTIVE`, saved as the plugin option **Allow data-erasing
+changes**; setup refuses the category variable there.
 
 ## Step 4: Write Configuration
 
