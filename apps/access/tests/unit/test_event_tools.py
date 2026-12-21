@@ -66,3 +66,30 @@ async def test_get_event_round_trips_the_synthetic_id() -> None:
     assert result["success"] is True
     assert result["data"]["id"] == event_id
     manager.get_event.assert_awaited_once_with(event_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool", ["access_recent_events", "access_subscribe_events"])
+async def test_event_stream_tools_say_an_api_key_is_missing_instead_of_reporting_no_events(tool: str) -> None:
+    from unifi_access_mcp.tools import events
+
+    with (
+        patch.object(events, "event_manager") as manager,
+        patch.object(events, "connection_manager") as connection,
+    ):
+        manager.get_recent_from_buffer.return_value = []
+        manager.buffer_size = 0
+        connection.has_api_client = False
+        missing = await getattr(events, tool)()
+
+        connection.has_api_client = True
+        quiet = await getattr(events, tool)()
+
+        # Events received before the key stopped working are still returned.
+        manager.buffer_size = 1
+        connection.has_api_client = False
+        buffered = await getattr(events, tool)()
+
+    assert missing["success"] is False
+    assert "UNIFI_ACCESS_API_KEY" in missing["error"] and "access_list_events" in missing["error"]
+    assert quiet["success"] is True and buffered["success"] is True

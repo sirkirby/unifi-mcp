@@ -62,7 +62,6 @@ COPY --from=builder /build/apps/api/alembic.ini /build/apps/api/alembic.ini
 COPY --from=builder /build/packages/unifi-core/src /build/packages/unifi-core/src
 
 ENV PATH="/build/.venv/bin:$PATH"
-ENV UNIFI_API_STATE_DIR=/var/lib/unifi-api
 
 USER unifi-api
 WORKDIR /home/unifi-api

@@ -37,8 +37,7 @@ MCP_SERVER_LINKS = {
     "unifi-sitemanager-mcp": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/sitemanager",
 }
 
-# The InnerSpace and Drive servers are on the homepage once released, but the
-# download-stats snapshot and the site's package lists (app.js) do not cover them yet.
+# Kept apart from the servers above because each has its own release gate below.
 INNERSPACE_SERVER_LINKS = {
     "unifi-innerspace-mcp": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/innerspace",
 }
@@ -905,7 +904,10 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(expected_names, sorted(expected_names))
         self.assertEqual(set(expected_names), set(refreshed_names))
-        for name in MCP_SERVER_LINKS:
+        released = {**MCP_SERVER_LINKS, **DRIVE_SERVER_LINKS}
+        if INNERSPACE_RELEASED:
+            released |= INNERSPACE_SERVER_LINKS
+        for name in released:
             with self.subTest(package=name):
                 self.assertEqual(name in expected_names, SITEMANAGER_RELEASED or name != "unifi-sitemanager-mcp")
 
@@ -951,6 +953,33 @@ class ContentReconciliationTests(unittest.TestCase):
                         states_count(content, counts[product]),
                         f"{path} must state the current {product} tool count ({counts[product]})",
                     )
+
+    def test_app_pages_state_no_other_total(self):
+        """A page that states the right total once can still carry an old one elsewhere."""
+        counts = manifest_counts()
+        for product in ("network", "protect", "access"):
+            manifest = json.loads(MANIFESTS[product].read_text(encoding="utf-8"))
+            allowed = {counts[product], len(manifest["module_map"])}
+            for path in (Path(f"apps/{product}/README.md"), Path(f"apps/{product}/docs/tools.md")):
+                stated = {
+                    int(number)
+                    for number in re.findall(
+                        r"(?<![\d.,])(\d+) (?:[\w-]+ ){0,4}?tools\b", path.read_text(encoding="utf-8")
+                    )
+                }
+                # Categories hold far fewer tools than the server; anything near its size is a total.
+                totals = {number for number in stated if number > counts[product] // 2}
+                with self.subTest(path=path):
+                    self.assertLessEqual(totals, allowed)
+
+    def test_config_comments_list_exactly_the_tool_modules(self):
+        for product in ("network", "protect", "access"):
+            package = Path(f"apps/{product}/src/unifi_{product}_mcp")
+            config = (package / "config/config.yaml").read_text(encoding="utf-8")
+            listed = re.findall(r"^  #     - (\w+) +#", config, flags=re.MULTILINE)
+            modules = {path.stem for path in (package / "tools").glob("*.py") if not path.stem.startswith("_")}
+            with self.subTest(product=product):
+                self.assertCountEqual(listed, modules)
 
     def test_plugin_count_surfaces_match_the_pinned_server(self):
         counts = pinned_counts()

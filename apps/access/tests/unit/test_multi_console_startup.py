@@ -66,8 +66,12 @@ async def main():
     assert [e["id"] for e in only_lake["data"]["events"]] == ["ev-lake"], only_lake
     assert only_lake["target"]["console"] == "lake"
     every = normalize_call_tool_result(await m.server.call_tool("access_recent_events", {"console": "*"}))
-    by_console = {r["console"]: [e["id"] for e in r["data"]["events"]] for r in every["data"]["results"]}
-    assert by_console == {"home": ["ev-home"], "barn": [], "lake": ["ev-lake"]}, every
+    rows = {r["console"]: r for r in every["data"]["results"]}
+    assert set(rows) == {"home", "barn", "lake"}, every
+    assert [e["id"] for e in rows["home"]["data"]["events"]] == ["ev-home"], every
+    assert [e["id"] for e in rows["lake"]["data"]["events"]] == ["ev-lake"], every
+    # No API key reaches this console, so its empty buffer is an error rather than "no events".
+    assert "data" not in rows["barn"] and "UNIFI_ACCESS_API_KEY" in str(rows["barn"]), every
     subscribe = normalize_call_tool_result(await m.server.call_tool("access_subscribe_events", {"console": "home"}))
     # Resource URIs a tool hands out name the console the call ran on.
     assert subscribe["data"]["resource_uri"] == "access://consoles/home/events/stream", subscribe

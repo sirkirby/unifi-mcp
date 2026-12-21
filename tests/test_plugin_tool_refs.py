@@ -116,6 +116,22 @@ TIMELINE_TS = 'const TIMELINE: ToolInfo = {\n  name: "unifi_location_timeline",\
 TIMELINE_JSON = json.dumps({"name": "unifi_location_timeline", "title": "Timeline"}, indent=2)
 
 
+def test_tool_named_without_its_product_prefix_is_reported(repo: Path) -> None:
+    write(repo, SKILL, "Call `unifi_list_clients`, then `delete_firewall_rule`. Pass `update_data`.\n")
+    with pytest.raises(ValueError, match=r"SKILL.md:1: delete_firewall_rule has no product prefix") as error:
+        refs.check(repo)
+    assert "update_data" not in str(error.value) and "list_clients" not in str(error.value)
+
+
+def test_unprefixed_names_in_a_generated_block_are_the_servers_own_text(repo: Path) -> None:
+    block = "<!-- AUTO:tools:clients -->\n`unifi_list_clients`: takes `list_names`\n<!-- /AUTO:tools:clients -->\n"
+    write(repo, SKILL, block)
+    assert refs.check(repo) == 1
+    write(repo, SKILL, block + "Then `get_names`.\n")
+    with pytest.raises(ValueError, match=r"SKILL.md:4: get_names has no product prefix"):
+        refs.check(repo)
+
+
 def test_product_bundle_cannot_name_worker_tools(repo: Path) -> None:
     write(repo, WORKER_TOOLS, TIMELINE_TS)
     release(repo, "worker/v1.5.1")

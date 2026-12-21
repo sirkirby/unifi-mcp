@@ -27,13 +27,16 @@ server:
   #
   # enabled_categories: Only load tools from these categories (module names in src/tools/)
   #   Valid values:
+  #     - ai           # AI Keys, AI Ports, AI settings and AI policies
+  #     - alarm        # Alarm Manager arm/disarm and rule CRUD (Protect 6.1+)
   #     - cameras      # Camera listing, PTZ, snapshot
   #     - events       # Motion events, smart detections
+  #     - recognition  # Known faces and license plates
   #     - recordings   # Recording clips, playback
   #     - devices      # All Protect devices (lights, sensors, chimes)
+  #     - incident_evidence  # Bounded camera evidence for one incident
   #     - liveviews    # Liveview management
   #     - system       # System info, NVR health, storage
-  #     - alarm        # Alarm Manager arm/disarm and rule CRUD (Protect 6.1+)
   #   Example: "cameras,events,system" or ["cameras", "events", "system"]
   #
   # enabled_tools: Only register these specific tools (use with enabled_categories or alone)

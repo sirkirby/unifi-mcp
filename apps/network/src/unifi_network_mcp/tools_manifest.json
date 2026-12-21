@@ -14515,7 +14515,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Returns active alarms (security alerts, connectivity issues, firmware warnings). Each alarm includes type, message, timestamp, and related device/client MAC. By default shows only unresolved alarms; set include_archived=true for history. For general event logs (non-critical), use unifi_list_events.",
+      "description": "Returns active alarms (security alerts, connectivity issues, firmware warnings). Each alarm includes id, key (event type), message, timestamp and archived state. By default shows only unresolved alarms; set include_archived=true for history. For general event logs (non-critical), use unifi_list_events.",
       "name": "unifi_list_alarms",
       "permission_action": "read",
       "schema": {

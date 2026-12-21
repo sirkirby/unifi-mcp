@@ -3,24 +3,26 @@
     "contributors": 38,
     "merged_pull_requests": 125,
     "period": "trailing_90_days",
-    "period_end": "2026-12-20T23:33:11Z",
-    "period_start": "2026-09-21T23:33:11Z",
+    "period_end": "2026-12-21T02:00:33Z",
+    "period_start": "2026-09-22T02:00:33Z",
     "source": "https://api.github.com/search/issues"
   },
   "containers": {
     "packages": {
-      "unifi-access-mcp": 29391,
-      "unifi-api-server": 8686,
+      "unifi-access-mcp": 29408,
+      "unifi-api-server": 8691,
+      "unifi-drive-mcp": 434,
+      "unifi-innerspace-mcp": 100,
       "unifi-mcp-relay": 13720,
-      "unifi-network-mcp": 761714,
-      "unifi-protect-mcp": 187022,
-      "unifi-sitemanager-mcp": 17770
+      "unifi-network-mcp": 763038,
+      "unifi-protect-mcp": 187164,
+      "unifi-sitemanager-mcp": 17926
     },
     "period": "lifetime",
     "source": "https://github.com/sirkirby/unifi-mcp/pkgs/container/",
-    "total": 1018303
+    "total": 1020481
   },
-  "generated_at": "2026-12-20T23:33:11Z",
+  "generated_at": "2026-12-21T02:00:33Z",
   "github": {
     "source": "https://api.github.com/repos/sirkirby/unifi-mcp",
     "stars": 1326,
@@ -32,16 +34,18 @@
   },
   "python": {
     "packages": {
-      "unifi-access-mcp": 5655,
-      "unifi-api-server": 2636,
-      "unifi-mcp-relay": 883,
-      "unifi-network-mcp": 80864,
-      "unifi-protect-mcp": 13486,
-      "unifi-sitemanager-mcp": 1777
+      "unifi-access-mcp": 5423,
+      "unifi-api-server": 2469,
+      "unifi-drive-mcp": 2673,
+      "unifi-innerspace-mcp": 2846,
+      "unifi-mcp-relay": 888,
+      "unifi-network-mcp": 78367,
+      "unifi-protect-mcp": 13057,
+      "unifi-sitemanager-mcp": 1726
     },
     "period": "trailing_30_days",
     "source": "https://pypistats.org/",
-    "total": 105301
+    "total": 107449
   },
   "schema_version": 1
 }

@@ -713,6 +713,7 @@ you need.
 | `UNIFI_API_DB_PATH` | `/var/lib/unifi-api/state.db` | The SQLite state DB. The auto-generated encryption key and the bootstrap admin key file are written in its directory |
 | `UNIFI_API_HTTP_HOST` | `0.0.0.0` | Bind address; `unifi-api-server serve --host` overrides it. Use `127.0.0.1` to accept local connections only |
 | `UNIFI_API_HTTP_PORT` | `8080` | Listen port; `serve --port` overrides it |
+| `UNIFI_API_HTTP_CORS_ORIGINS` | _none_ | Browser origins allowed to call the API, comma-separated, for example `https://app.example.com,https://ops.example.com`. In `config.yaml`, `http.cors_origins` is a list |
 | `UNIFI_API_LOGGING_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `UNIFI_API_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-looking response fields (falls back to `UNIFI_REDACT_SENSITIVE_FIELDS`); see [Sensitive response fields](#sensitive-response-fields) |
 | `UNIFI_API_GATE_WRITE_HOLD_SECONDS` | `120` | How long one write to a controller application may hold its turn (10 to 3600) before requests queued behind it are refused as busy |
