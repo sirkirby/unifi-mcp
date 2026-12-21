@@ -103,7 +103,7 @@ Access has two independent auth paths:
 - **API key (port 12445)** — official Developer API operations, including visitor list/get/create/delete
 - **Username + password (port 443)** — proxy-backed operations such as credentials and policies
 
-Door and device reads, lock/unlock, health and the websocket event tools work with either. Either can work independently for its supported tools. For full functionality, configure both. Visitor auth failures require checking `UNIFI_ACCESS_API_KEY`; proxy-backed mutation failures require checking the local username/password.
+Door and device reads, lock/unlock and health work with either. Real-time events need the API key: without it the server does not open the event websocket, so `access_recent_events` returns nothing, which does not mean there was no activity. Use `access_list_events` for history then. Either can work independently for its supported tools. For full functionality, configure both. Visitor auth failures require checking `UNIFI_ACCESS_API_KEY`; proxy-backed mutation failures require checking the local username/password.
 
 To configure, run `/unifi-access:unifi-access-setup` or set env vars manually:
 ```

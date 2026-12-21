@@ -62,6 +62,7 @@ Before doing anything else:
 You **always** snapshot the firewall before any create / update / delete. Call `unifi_save_firewall_snapshot`. It reads policies, zones, firewall groups and legacy rules fresh and keeps them on the server, and returns a `snapshot_id` with counts, not the records. Keep the `snapshot_id`: it is the input to Step 5.
 
 - If the save fails, stop: do not make the change without a snapshot.
+- The snapshot covers policies, zones, firewall groups and legacy rules, not OON policies. For an OON change, record the current state with `unifi_list_oon_policies` and, for an existing policy, `unifi_get_oon_policy_details`; that record takes the snapshot's place.
 - Fields listed under `not_compared` (such as hit counters) are left out of the comparison, so changes to them are not reported.
 - Snapshots live only in the server's memory: up to 20, for 24 hours, and none survive a server restart. Nothing is written to disk, because the firewall is private network detail.
 - A comparison needs both snapshots from the same console and site. With more than one console configured, name the same `console` on the save and the compare.
@@ -141,7 +142,7 @@ Read the changes. If they do not match the change you intended (e.g., extra unin
 
 1. **Always preview first.** Every mutating tool returns a preview when called without `confirm=true`. Show the preview verbatim before executing.
 2. **Never auto-confirm.** Wait for explicit user approval before calling with `confirm=true`. "Sounds good, do it" counts. Silence does not.
-3. **Snapshot before, compare after.** No exceptions. The comparison holds the prior values of everything the change touched, so it is the reference for undoing it.
+3. **Snapshot before, compare after.** No exceptions; for an OON policy, a fresh read of that policy before and after takes the snapshot's place (Step 2). The comparison holds the prior values of everything the change touched, so it is the reference for undoing it.
 4. **Check policy gates on permission errors.** If a mutation fails with a permission error, surface the variable the error names:
    - Create: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_CREATE=true`
    - Update: `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_UPDATE=true`
@@ -159,10 +160,10 @@ Read the changes. If they do not match the change you intended (e.g., extra unin
 
 1. Snapshot (Step 2).
 2. Identify the DPI category from `references/dpi-categories.md`, then confirm the ID with `unifi_list_dpi_categories` or `unifi_list_dpi_applications`.
-3. To block the application itself, build an OON policy for the affected clients or client groups (`unifi_create_oon_policy`, app blocking in its `secure` section).
+3. To block the application itself, build an OON policy for the affected clients or client groups (`unifi_create_oon_policy`, app blocking in its `secure` section). The firewall snapshot does not cover it: list the OON policies first, and afterwards read the new policy with `unifi_get_oon_policy_details` and show that instead of the diff. To undo it, delete that policy.
 4. To cut the network off from the internet instead, use a template if one matches (e.g., `block-bittorrent`, Step 3), or gather zone + network IDs and build a V2 payload with `action="REJECT"` per `references/firewall-schema.md`.
 5. Preview → confirm → execute.
-6. Diff (Step 5).
+6. Diff (Step 5), or for an OON policy, the read-back from step 3.
 
 ### "Block [app] after [time] on [days]"
 

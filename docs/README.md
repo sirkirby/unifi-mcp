@@ -37,11 +37,11 @@ for the protocol path.
 
 Every server supports the same three tool registration modes:
 
-| Mode | Description | Tokens | Use Case |
+| Mode | Description | Tokens (Network) | Use Case |
 |------|-------------|--------|----------|
-| **lazy** (default) | Meta-tools plus `*_load_tools`; domain tools load on demand | ~225 | Production LLMs |
-| **meta_only** | Meta-tools only; execute through `*_execute` | ~225 | Maximum control |
-| **eager** | All selected tools registered directly in `tools/list` | ~5,000 | Standard MCP clients and dev consoles |
+| **lazy** (default) | Meta-tools plus `*_load_tools`; domain tools load on demand | ~2,000 | Production LLMs |
+| **meta_only** | Meta-tools only; execute through `*_execute` | ~1,000 | Maximum control |
+| **eager** | All selected tools registered directly in `tools/list` | ~48,000 | Standard MCP clients and dev consoles |
 
 **Quick config:**
 ```bash

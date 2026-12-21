@@ -6,7 +6,7 @@ Generates the static tool manifest, `src/unifi_network_mcp/tools_manifest.json`.
 
 ### Purpose
 
-In `lazy` and `meta_only` modes most domain tools are not registered with the MCP client at startup. `unifi_tool_index` answers from this manifest instead, and the lazy loader uses its `module_map` to find the module that registers a tool on first use. The manifest is committed and packaged with the wheel; it is not regenerated during the build.
+In `lazy` and `meta_only` modes most domain tools are not registered with the MCP client at startup, and the lazy loader uses the manifest's `module_map` to find the module that registers a tool on first use. In `lazy` mode `unifi_tool_index` also answers from this manifest; in `meta_only` mode it lists only the tools registered so far. The manifest is committed and packaged with the wheel; it is not regenerated during the build.
 
 ### Usage
 

@@ -451,9 +451,9 @@ replacement entry. The switch may still reconfigure the link when the profile is
 
 | Mode | Initial Tokens | Behavior |
 |------|---------------|----------|
-| `lazy` (default) | ~200 | Meta-tools, `unifi_get_incident_evidence` and `unifi_get_client_details` registered; others load on first use |
-| `eager` | ~5,000 | All tools registered immediately |
-| `meta_only` | ~200 | Only meta-tools; use `unifi_execute` for everything |
+| `lazy` (default) | ~2,000 | Meta-tools, `unifi_get_incident_evidence` and `unifi_get_client_details` registered; others load on first use |
+| `eager` | ~48,000 | All tools registered immediately |
+| `meta_only` | ~1,000 | Only meta-tools; use `unifi_execute` for everything |
 
 Set via `UNIFI_TOOL_REGISTRATION_MODE`. Lazy mode is recommended for LLM clients.
 
