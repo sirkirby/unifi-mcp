@@ -31,6 +31,7 @@ from __future__ import annotations
 from typing import Any
 
 import strawberry
+from unifi_core.redaction import redact_sensitive_fields
 
 
 def _get(obj: Any, key: str, default: Any = None) -> Any:
@@ -225,11 +226,13 @@ class AlarmRule:
         return {"kind": kind, "primary_key": "id", "display_columns": ["title"]}
 
     @classmethod
-    def from_manager_output(cls, obj: Any) -> "AlarmRule":
+    def from_manager_output(cls, obj: Any, *, redact_sensitive: bool = True) -> "AlarmRule":
         source = obj
         if not isinstance(source, dict) and hasattr(obj, "model_dump"):
             source = obj.model_dump()
         if isinstance(source, dict):
+            # Webhook URLs and header values inside ``actions`` carry credentials.
+            source = redact_sensitive_fields(source, redact_sensitive=redact_sensitive)
             inst = cls(
                 id=source.get("id"),
                 title=source.get("title"),
@@ -286,7 +289,11 @@ class AlarmRuleList:
         return {"kind": kind}
 
     @classmethod
-    def from_manager_output(cls, obj: Any) -> "AlarmRuleList":
+    def from_manager_output(cls, obj: Any, *, redact_sensitive: bool = True) -> "AlarmRuleList":
+        if hasattr(obj, "model_dump") and not isinstance(obj, (dict, list)):
+            obj = obj.model_dump()
+        # Webhook URLs and header values inside each rule's ``actions`` carry credentials.
+        obj = redact_sensitive_fields(obj, redact_sensitive=redact_sensitive)
         if isinstance(obj, dict):
             inst = cls(
                 rules=obj.get("rules") or [],
@@ -298,14 +305,6 @@ class AlarmRuleList:
             wrapper = {"rules": list(obj), "count": len(obj)}
             inst = cls(rules=wrapper["rules"], count=wrapper["count"])
             inst._raw = wrapper
-            return inst
-        if hasattr(obj, "model_dump"):
-            dumped = obj.model_dump()
-            inst = cls(
-                rules=dumped.get("rules") or [],
-                count=dumped.get("count"),
-            )
-            inst._raw = dict(dumped)
             return inst
         inst = cls(rules=None, count=None)
         inst._fallback = str(obj)

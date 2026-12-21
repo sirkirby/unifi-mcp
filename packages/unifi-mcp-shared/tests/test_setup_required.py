@@ -40,7 +40,25 @@ def test_names_every_setup_path():
     assert "OpenClaw: start a new session or run openclaw gateway restart" in text
     assert "Standalone: restart the server" in text
     assert "reconnect it in the client" not in text
-    assert "Any other UniFi plugins you have installed (Network, Protect, Access) need the same setup" in text
+    assert "Any other UniFi plugin you have installed needs its own setup" in text
+    assert "Network, Protect and Access setup also migrate" in text
+
+
+@pytest.mark.parametrize(
+    ("plugin_name", "env_prefix", "migrates"),
+    [
+        ("unifi-network", "NETWORK", True),
+        ("unifi-protect", "PROTECT", True),
+        ("unifi-access", "ACCESS", True),
+        ("unifi-drive", "DRIVE", False),
+        ("unifi-innerspace", "INNERSPACE", False),
+    ],
+)
+def test_only_a_product_an_older_plugin_configured_offers_migration(plugin_name, env_prefix, migrates):
+    text = setup_required_message(plugin_name=plugin_name, env_prefix=env_prefix, report=None)
+    claude_line = next(line for line in text.splitlines() if line.startswith("- Claude Code: run /"))
+    assert claude_line.startswith(f"- Claude Code: run /{plugin_name}:{plugin_name}-setup.")
+    assert (".claude/settings.local.json" in claude_line) is migrates
 
 
 def test_message_stays_short():

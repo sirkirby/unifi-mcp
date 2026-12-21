@@ -92,7 +92,7 @@ class TestStatsManagerEnhanced:
     @pytest.mark.asyncio
     async def test_get_network_stats_invalid_granularity(self, stats_manager):
         """Test get_network_stats rejects invalid granularity."""
-        with pytest.raises(ValueError, match="Invalid granularity"):
+        with pytest.raises(ValueError, match="granularity is not a supported granularity"):
             await stats_manager.get_network_stats(granularity="invalid")
 
     @pytest.mark.asyncio

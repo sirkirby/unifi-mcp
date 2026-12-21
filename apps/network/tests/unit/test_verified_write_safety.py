@@ -76,6 +76,7 @@ async def test_vpn_firewall_zone_preview_warns_that_only_system_vpn_is_allowed()
         "firewall_zone_id": "vpn-zone",
     }
     with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+        mock_mgr.assess_network_change = AsyncMock(return_value={})
         mock_mgr.get_network_details = AsyncMock(return_value=current)
         mock_mgr.update_network = AsyncMock()
         from unifi_network_mcp.tools.network import update_network
@@ -171,6 +172,7 @@ async def test_delete_network_refuses_non_lan_purposes_before_preview_or_delete(
 async def test_delete_network_preview_and_confirm_use_live_resource() -> None:
     current = {"_id": "net001", "name": "Disposable", "purpose": "corporate"}
     with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+        mock_mgr.assess_network_change = AsyncMock(return_value={})
         mock_mgr.get_network_details = AsyncMock(return_value=current)
         mock_mgr.delete_network = AsyncMock(return_value=True)
         from unifi_network_mcp.tools.network import delete_network

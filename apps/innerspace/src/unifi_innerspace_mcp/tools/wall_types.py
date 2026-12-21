@@ -54,6 +54,7 @@ NewTransparent = Annotated[bool | None, Field(description="Whether the wall is d
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="wall_types",
     permission_action="create",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_create_wall_type(
@@ -94,6 +95,7 @@ async def innerspace_create_wall_type(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="wall_types",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_update_wall_type(

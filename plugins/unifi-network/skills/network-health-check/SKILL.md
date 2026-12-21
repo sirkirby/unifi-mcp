@@ -57,7 +57,9 @@ unifi_batch(operations=[
 ])
 ```
 
-This single batch call replaces sequential tool calls and returns all data needed for the report. Do not call these tools one at a time.
+The batch returns one job ID per operation; collect the results with `unifi_batch_status` (`jobIds` with all four) until every job is `done` or `error`. This replaces sequential tool calls. Do not call these tools one at a time. A job that ends in `error` is an unavailable source, not an empty one.
+
+With more than one console configured, add `"arguments": {"console": "<handle>"}` to each operation, or `"*"` to check every console; each result then holds one entry per console.
 
 If device or alarm issues are found and more detail is needed, a follow-up batch can add:
 
@@ -72,14 +74,14 @@ unifi_batch(operations=[
 
 Use these reference documents to interpret the data returned by the batch call:
 
-- `references/device-states.md` — maps device `state` integer codes to human-readable status (online, offline, isolated, etc.) and explains what each state means operationally. Do not guess at state codes — consult this reference before classifying device status.
+- `references/device-states.md` — maps the device `status` labels (and the controller `state` codes behind them) to what each means operationally. Do not guess at a status — consult this reference before classifying device status.
 - `references/alarm-types.md` — describes known alarm types, their severity levels, and recommended remediation steps. Consult before classifying alarm severity or suggesting actions.
-- `references/health-subsystems.md` — explains the per-subsystem health fields returned by `unifi_get_network_health` (WAN, LAN, WLAN, VPN), how to interpret `status` values, and the recommended diagnostic priority order: **WAN → LAN → WLAN → VPN**.
+- `references/health-subsystems.md` — explains the per-subsystem health fields returned by `unifi_get_network_health` (WAN, WWW, LAN, WLAN, VPN), how to interpret `status` values, and the recommended diagnostic priority order: **WAN → LAN → WLAN → VPN**.
 
 From the device list, identify:
-- **Non-online devices** — any device with `state` != 1; these are not all offline. Check `references/device-states.md` for the full state code table.
-- **Devices needing updates** — check the `upgradeable` field. Report current vs available firmware version.
-- **High-load devices** — check CPU/memory utilization if present in device stats.
+- **Non-online devices** — any device whose `status` is not `online`; these are not all offline. Check `references/device-states.md` for the full status table.
+- **Devices needing updates** — check the `upgradable` field and report the current `firmware` version.
+- **High-load devices** — check `load_avg_1` and `mem_pct` when the controller reports them.
 - **Devices with poor uptime** — recently rebooted devices may indicate instability.
 
 For each active alarm, classify severity using `references/alarm-types.md` and provide a plain-language explanation with remediation steps from that reference.
@@ -95,8 +97,8 @@ Present findings using this structure:
 **Controller:** [version] — uptime [X days]
 
 ### Devices ([online]/[total])
-- [List any offline or problematic devices with their state code and meaning]
-- [List devices needing firmware updates with current and available versions]
+- [List any offline or problematic devices with their status and meaning]
+- [List devices needing firmware updates with their current versions]
 
 ### Active Alarms ([count])
 - [Summarize each alarm with severity and recommendation]
@@ -113,4 +115,4 @@ When all required reads succeeded with established coverage, summarize “No iss
 - Always use `unifi_batch` for initial data gathering — sequential tool calls are significantly slower.
 - If `unifi_get_network_health` shows WAN health issues, that likely explains many downstream problems — lead with that finding and follow the WAN → LAN → WLAN → VPN diagnostic priority from `references/health-subsystems.md`.
 - Don't overwhelm the user with raw data. Focus on what is broken or needs attention.
-- Consult the reference docs before classifying device state codes or alarm meanings — misclassification leads to bad recommendations.
+- Consult the reference docs before classifying device status or alarm meanings — misclassification leads to bad recommendations.

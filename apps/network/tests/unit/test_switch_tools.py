@@ -78,8 +78,17 @@ class TestCreatePortProfileAccessPort:
                 "stp_bpdu_guard_enabled": True,
                 "stp_uplink": False,
             },
+            {"name": "Trunk 1G", "forward": "all", "autoneg": False, "speed": 1000, "full_duplex": True},
+            {"name": "Trunk", "forward": "all", "flow_control_enabled": True, "lldpmed_enabled": False},
         ],
-        ids=["tagged_vlan_mgmt", "tagged_networkconf_ids", "excluded_networkconf_ids", "port_mode_edge_fields"],
+        ids=[
+            "tagged_vlan_mgmt",
+            "tagged_networkconf_ids",
+            "excluded_networkconf_ids",
+            "port_mode_edge_fields",
+            "link_fields",
+            "flow_control_and_lldp_med",
+        ],
     )
     async def test_fields_reachable_from_create(self, kwargs: dict) -> None:
         payload = await _create_preview(**kwargs)
@@ -103,6 +112,11 @@ class TestCreatePortProfileAccessPort:
             "stormctrl_mcast_rate",
             "stormctrl_ucast_enabled",
             "stormctrl_ucast_rate",
+            "autoneg",
+            "speed",
+            "full_duplex",
+            "flow_control_enabled",
+            "lldpmed_enabled",
         ):
             assert key not in payload, f"{key!r} should not be sent when not requested"
 
@@ -220,6 +234,14 @@ class TestPortProfileWriteVerification:
         assert result["details"]["_id"] == "pp4"
 
 
+@pytest.fixture
+def _no_reachability_read():
+    """The preview reads the site to judge reachability; Core's reachability tests cover that."""
+    with patch("unifi_network_mcp.tools.switch.switch_manager.assess_port_profile_change", AsyncMock(return_value={})):
+        yield
+
+
+@pytest.mark.usefixtures("_no_reachability_read")
 class TestUpdatePortProfilePreview:
     @pytest.mark.asyncio
     async def test_preview_warns_about_ignored_fields(self) -> None:
@@ -251,6 +273,7 @@ class TestUpdatePortProfilePreview:
         assert "not supported" in result["error"]
 
 
+@pytest.mark.usefixtures("_no_reachability_read")
 class TestStormControlWritePath:
     """Storm control (broadcast/multicast/unknown-unicast) is a writable field."""
 

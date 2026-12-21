@@ -84,7 +84,7 @@ Code that UI is the plugin's options dialog (`/plugin`, then `unifi-network`, th
 Configure options): its password and API key fields are masked and stored in
 the system keychain.
 
-All three servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
+The Network, Protect and Access servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
 values override shared `UNIFI_*` values; empty values count as unset. This applies
 to host, port, site and TLS settings even where bundled YAML defaults name
 different variables. Shared providers are fallback only. Multiple non-empty
@@ -211,6 +211,16 @@ UNIFI_POLICY_NETWORK_DELETE=false
 For requested writes on Codex or OpenClaw, keep those server-level defaults and
 add only the selected category/action overrides using the existing
 `UNIFI_POLICY_NETWORK_<CATEGORY>_<ACTION>=true` format.
+
+Two tools erase data, `unifi_delete_backup` and `unifi_forget_client`. Besides
+their usual gate they need the destructive gate, which is off unless set:
+`UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true` for backups,
+`UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true` for forgetting a client, or
+`UNIFI_POLICY_NETWORK_DESTRUCTIVE=true` for both. No create, update or delete
+gate opens it. It also allows an auto-backup retention change that prunes stored
+backups. Offer it only when the user asks for those changes. Claude Code takes only
+`UNIFI_POLICY_NETWORK_DESTRUCTIVE`, saved as the plugin option **Allow data-erasing
+changes**; setup refuses the two category variables there.
 
 ## Step 5: Write Configuration
 
@@ -365,6 +375,41 @@ check names any shared `UNIFI_*` keys still there: Claude Code exports them into
 every process in that project, so suggest removing them once nothing else needs
 them.
 
+### More than one console
+
+Only when the user asks to reach another console from this server, or a gateway
+such as the cloud worker asks them to name this console (after step 1 the
+server also refuses to log in if that address later answers as a different
+console; nothing else changes). With more than one console, every tool call must name its console
+(`console`), so do not offer step 2 to a single-console user.
+
+1. Name this server's own console (lower-case letters, digits, inner hyphens,
+   for example `home`). Setup reads and records the console's identity itself;
+   never set `UNIFI_NETWORK_CONSOLE_IDENTITY`:
+   `set-env.sh --target <target> UNIFI_NETWORK_CONSOLE_NAME=<name>`
+2. Add each other console from JSON on stdin, which holds only its connection
+   settings and credentials (`UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
+   `UNIFI_PASSWORD` or `UNIFI_API_KEY` or their `_FILE`/`_COMMAND` provider,
+   `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`, and
+   `UNIFI_CONTROLLER_TYPE` (`auto`, `proxy` or `direct`) when that console's
+   type differs from the server-wide setting). Have the user
+   supply it from a private file, as for any raw secret:
+   `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
+   (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the console's
+   identity and writes `~/.config/unifi-mcp/network.d/<name>.env`, readable by
+   the user only. Policy and permission settings stay server-wide.
+3. List or remove consoles with `--console-list` and `--console-remove <name>`
+   (PowerShell: `-ConsoleList`, `-ConsoleRemove <name>`).
+
+Every change takes effect when the server restarts (a new session). If the
+server later refuses to log in because a console reports a different identity,
+the address now reaches another console: confirm the user meant to replace it,
+then record the new identity. For this server's own console, set its name
+again (the same name is fine): setting the name always reads the identity
+afresh. For another console, `--console-remove` it and `--console-add` it
+again with its settings; adding over an unchanged address keeps the old
+identity.
+
 ### Recovery
 
 On validation, dependency, registration, or write failure the previous file and
@@ -390,4 +435,4 @@ For Codex, tell the user:
 
 For OpenClaw, tell the user:
 
-"Saved the settings for `unifi-network` to `~/.config/unifi-mcp/network.env`, readable by you only. The plugin's own server reads them and follows plugin updates on its own. OpenClaw starts it with these settings in a new session or after `openclaw gateway restart`; a session that is already open keeps the unconfigured server until then."
+"Saved the settings for `unifi-network` to `~/.config/unifi-mcp/network.env`, readable by you only. The plugin's own server reads them and follows plugin updates on its own. OpenClaw starts it with these settings in a new session or after `openclaw gateway restart`; a session that is already open keeps the server it started with, unconfigured or on its earlier settings until then."

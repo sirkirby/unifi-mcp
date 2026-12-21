@@ -5,6 +5,7 @@ Mirrors the Strawberry types in
 
 - ``VpnClient`` — list_vpn_clients + get_vpn_client_details + create/update
 - ``VpnServer`` — server reads plus the focused alternate-address update
+- ``VpnServerSession`` — active remote-user sessions for one VPN server
 
 Factory helpers:
 - ``from_controller``      — normalise the raw controller dict → VpnClient or VpnServer
@@ -23,6 +24,8 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from unifi_core.core_model import CoreModel
+
 ALTERNATE_ADDRESS_KEYS = {
     "alternate_address_enabled": "vpn_client_configuration_remote_ip_override_enabled",
     "alternate_address": "vpn_client_configuration_remote_ip_override",
@@ -33,7 +36,7 @@ class VpnAlternateAddressError(ValueError):
     """Locally authored, fixed public error; never wrap controller exception text."""
 
 
-class VpnAlternateAddressUpdate(BaseModel):
+class VpnAlternateAddressUpdate(CoreModel):
     """Strict partial update; omitted fields are preserved, explicit null is invalid."""
 
     model_config = ConfigDict(
@@ -80,7 +83,7 @@ class VpnAlternateAddressUpdate(BaseModel):
         return value
 
 
-class VpnAlternateAddressToolInput(BaseModel):
+class VpnAlternateAddressToolInput(CoreModel):
     """Complete tool schema used by both MCP registration and the API catalog."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -126,7 +129,7 @@ def alternate_address_to_controller_update(fields: Dict[str, Any]) -> Dict[str, 
     return {ALTERNATE_ADDRESS_KEYS[key]: value for key, value in validate_alternate_address_update(fields).items()}
 
 
-class VpnAlternateAddressView(BaseModel):
+class VpnAlternateAddressView(CoreModel):
     """Public projection for previews/results; never contains a raw VPN configuration."""
 
     alternate_address_enabled: bool | None = None
@@ -164,7 +167,7 @@ def is_vpn_network(network: Dict[str, Any]) -> bool:
 # ---------------------------------------------------------------------------
 
 
-class VpnClient(BaseModel):
+class VpnClient(CoreModel):
     """Canonical VPN client profile model (outbound tunnel, mutable)."""
 
     # --- read-only ---
@@ -198,7 +201,7 @@ class VpnClient(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class VpnServer(BaseModel):
+class VpnServer(CoreModel):
     """Canonical VPN server shape (inbound tunnel)."""
 
     # --- read-only ---
@@ -237,6 +240,66 @@ class VpnServer(BaseModel):
 
 
 # ---------------------------------------------------------------------------
+# VpnServerSession — active remote-user session read model
+# ---------------------------------------------------------------------------
+
+
+class VpnServerSession(CoreModel):
+    """Public view of an active remote-user VPN session."""
+
+    user: Optional[str] = Field(
+        default=None,
+        description="Controller-provided VPN user or device label",
+        json_schema_extra={"mutable": False},
+    )
+    network_id: Optional[str] = Field(
+        default=None,
+        description="Network ID of the VPN server",
+        json_schema_extra={"mutable": False},
+    )
+    tunnel_ip: Optional[str] = Field(
+        default=None,
+        description="IP address assigned to the client inside the VPN tunnel",
+        json_schema_extra={"mutable": False},
+    )
+    remote_ip: Optional[str] = Field(
+        default=None,
+        description="Source IP address reported for the VPN session",
+        json_schema_extra={"mutable": False},
+    )
+    connected_at: Optional[int] = Field(
+        default=None,
+        description="Unix epoch timestamp when the session connected",
+        json_schema_extra={"mutable": False},
+    )
+    last_seen: Optional[int] = Field(
+        default=None,
+        description="Unix epoch timestamp when the controller last saw the session",
+        json_schema_extra={"mutable": False},
+    )
+    duration: Optional[int] = Field(
+        default=None,
+        description="Session duration in seconds",
+        json_schema_extra={"mutable": False},
+    )
+    rx_bytes: Optional[int] = Field(
+        default=None,
+        description="Bytes received for the session as reported by the controller",
+        json_schema_extra={"mutable": False},
+    )
+    tx_bytes: Optional[int] = Field(
+        default=None,
+        description="Bytes transmitted for the session as reported by the controller",
+        json_schema_extra={"mutable": False},
+    )
+    vpn_type: Optional[str] = Field(
+        default=None,
+        description="Controller-reported VPN type",
+        json_schema_extra={"mutable": False},
+    )
+
+
+# ---------------------------------------------------------------------------
 # Field sets
 # ---------------------------------------------------------------------------
 
@@ -253,6 +316,9 @@ VPNCLIENT_READ_ONLY_FIELDS: frozenset[str] = frozenset(
 VPNSERVER_MUTABLE_FIELDS: frozenset[str] = frozenset(ALTERNATE_ADDRESS_KEYS)
 
 VPNSERVER_READ_ONLY_FIELDS: frozenset[str] = frozenset(VpnServer.model_fields) - VPNSERVER_MUTABLE_FIELDS
+
+VPNSERVERSESSION_MUTABLE_FIELDS: frozenset[str] = frozenset()
+VPNSERVERSESSION_READ_ONLY_FIELDS: frozenset[str] = frozenset(VpnServerSession.model_fields)
 
 # Module-level alias: point to VpnClient's mutable fields for generic usage
 MUTABLE_FIELDS = VPNCLIENT_MUTABLE_FIELDS
@@ -330,6 +396,22 @@ def vpn_server_from_controller(raw: Any) -> VpnServer:
         listen_port=_vpn_listen_port(raw),
         allowed_subnets=_vpn_allowed_subnets(raw),
         **alternate_address_view({key: _get(raw, key) for key in ALTERNATE_ADDRESS_KEYS.values()}),
+    )
+
+
+def vpn_server_session_from_controller(raw: Any) -> VpnServerSession:
+    """Build a public session view, omitting the raw record ID and key material."""
+    return VpnServerSession(
+        user=_get(raw, "user"),
+        network_id=_get(raw, "network_id"),
+        tunnel_ip=_get(raw, "tunnel_ip"),
+        remote_ip=_get(raw, "remote_ip"),
+        connected_at=_get(raw, "assoc_time"),
+        last_seen=_get(raw, "last_seen"),
+        duration=_get(raw, "uptime"),
+        rx_bytes=_get(raw, "rx_bytes"),
+        tx_bytes=_get(raw, "tx_bytes"),
+        vpn_type=_get(raw, "vpn_type"),
     )
 
 

@@ -70,9 +70,12 @@ This installs all Python workspace packages in development mode plus the self-co
 | `apps/sitemanager/` | Site Manager MCP server (cloud account, read-only) | `make test`, `make lint`, `make manifest` |
 | `apps/innerspace/` | InnerSpace MCP server (console login, layout reads and writes) | `make test`, `make lint`, `make manifest` |
 | `apps/drive/` | Drive MCP server (NAS login, preview-first writes) | `make test`, `make lint`, `make manifest` |
+| `apps/api/` | REST + GraphQL API server | `make test`, `make lint` |
 | `apps/worker/` | Cloudflare Worker gateway + npm CLI | `make check` |
 | `packages/unifi-core/` | Shared connectivity | Tested via root `make core-test` |
 | `packages/unifi-mcp-shared/` | Shared MCP patterns | Tested via root `make shared-test` |
+| `packages/unifi-mcp-relay/` | Cloud Relay sidecar | Tested via root `make relay-test` |
+| `plugins/` | Claude Code, Codex and OpenClaw plugin bundles | Root `make check-plugin-versions`, `make check-plugin-tool-refs` |
 
 ## Root Makefile
 
@@ -80,12 +83,12 @@ The root Makefile delegates to app/package Makefiles:
 
 ```bash
 make test              # Run ALL tests (core + shared + relay + worker + apps)
-make check             # Run format check + lint + generated drift checks + tests
+make check             # Run format check + lint + generated drift checks + tests + worker typecheck
 make build             # Build deployable artifacts, including the worker typecheck
 make sync              # Install Python workspace + worker npm dependencies
 make lint              # Lint all packages
 make format            # Format all packages
-make pre-commit        # Format + lint + test
+make pre-commit        # Plugin checks + format + generate + lint + test + drift checks + worker typecheck
 
 # Individual packages
 make core-test         # Run unifi-core tests
@@ -113,7 +116,7 @@ make manifest     # Regenerate tools_manifest.json
 make run-lazy     # Run in lazy mode (default)
 make run-eager    # Run in eager mode
 make run-meta     # Run in meta_only mode
-make pre-commit   # Format + lint + test
+make pre-commit   # Format, manifests, lint and test
 ```
 
 The protect and access servers have the same targets:
@@ -128,7 +131,7 @@ make run-lazy     # Run in lazy mode (default)
 make run-eager    # Run in eager mode
 make run-meta     # Run in meta_only mode
 make console      # Start interactive dev console
-make pre-commit   # Format + lint + test
+make pre-commit   # Format, manifests, lint and test
 ```
 
 ```bash
@@ -141,11 +144,12 @@ make run-lazy     # Run in lazy mode (default)
 make run-eager    # Run in eager mode
 make run-meta     # Run in meta_only mode
 make console      # Start interactive dev console
-make pre-commit   # Format + lint + test
+make pre-commit   # Format, manifests, lint and test
 ```
 
-The Site Manager server has a smaller set: it has no dev console, and `make run`
-starts it in lazy mode.
+The Site Manager server has the same targets except the dev console, and
+`make run` starts it in lazy mode (`make run-lazy`, `make run-eager` and
+`make run-meta` pick a mode).
 
 ```bash
 cd apps/sitemanager
@@ -232,8 +236,8 @@ not yet listed there needs a live test on the console first: open an issue.
 ### Adding a tool to the drive server
 
 UniFi Drive has no published API, and the NAS is its own console with its own
-`UNIFI_DRIVE_*` login. A write must change who can reach the data, never the
-data: no tool erases a disk or deletes a pool or shared drive.
+`UNIFI_DRIVE_*` login. A write must leave stored data alone: no tool erases a
+disk or deletes a pool or shared drive.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/drive/managers/`, with tests in `packages/unifi-core/tests/drive/`
 2. Add the tool function in `apps/drive/src/unifi_drive_mcp/tools/<category>.py`; a write previews with `confirm=false`, reads back after writing, and declares `permission_category` and `permission_action`
@@ -252,7 +256,7 @@ data: no tool erases a disk or deletes a pool or shared drive.
 Before committing:
 
 ```bash
-make pre-commit   # Format + lint + all tests
+make pre-commit   # Plugin checks, format, generate, lint, all tests, drift checks
 ```
 
 Or from the app directory:
@@ -342,6 +346,13 @@ the authorship credit.
     not add your own write lock.
   - State any remaining race in the docstring, such as another client editing
     the same controller.
+- **Every tool says what it does.** Every non-meta tool declares
+  `permission_action`, `"read"` included, so console targeting can tell reads
+  from changes. Every create, update or delete tool also declares its risk
+  class (`risk="erases_data"`, `"reachability"` or `"none"`) at registration and
+  in its server's `RISK_CLASSES` map in `categories.py`.
+  `tests/test_manifest_risk_classification.py` fails on a write tool nobody
+  classified. See [permissions](docs/permissions.md).
 - **Typed tools, not passthroughs.** One tool per setting or resource, with
   validation. Generic "read or write any setting" accessors are declined.
 - **One ID family per tool.** V2 and Integration IDs never mix in one tool, and
@@ -370,7 +381,8 @@ the authorship credit.
 2. Create a feature branch: `git checkout -b feat/my-feature`
 3. Make changes, run `make pre-commit`
 4. Push and open a PR against `main`
-5. All PRs require passing CI (lint + test)
+5. All PRs require passing CI: lint, the tests for each package touched, and
+   the pin-alignment, skill-reference and security-audit checks
 
 **Do not push directly to `main`.**
 
@@ -397,9 +409,9 @@ cd apps/innerspace && make test-cov
 cd apps/drive && make test-cov
 
 # Specific test file
-uv run --package unifi-network-mcp pytest apps/network/tests/unit/test_permissions.py -v
-uv run --package unifi-protect-mcp pytest apps/protect/tests/unit/test_camera_tools.py -v
-uv run --package unifi-access-mcp pytest apps/access/tests/unit/test_door_tools.py -v
+uv run --package unifi-network-mcp pytest apps/network/tests/unit/test_firewall_snapshot_tools.py -v
+uv run --package unifi-protect-mcp pytest apps/protect/tests/unit/test_cameras.py -v
+uv run --package unifi-access-mcp pytest apps/access/tests/unit/test_doors.py -v
 ```
 
 Tests use `pytest-asyncio` for async support and `aioresponses` for HTTP mocking.
@@ -457,9 +469,26 @@ and silently replaces an installed marketplace copy with the same manifest name:
 `claude plugin list` still shows the marketplace plugin as enabled, and only a
 `--debug` session logs that `--plugin-dir` overrode it. Managed settings that lock
 the plugin take precedence over `--plugin-dir`. Local loading does not exercise the
-marketplace path, where the installed copy under
+GitHub marketplace path, where the installed copy under
 `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` changes only when the
 version changes, so the release is verified from `main` after merge.
+
+To use the plugins every day straight from your checkout, add the checkout as the
+marketplace in each client, install the plugins you want, then run `make dogfood`:
+
+```bash
+claude plugin marketplace add "$PWD"
+codex plugin marketplace add "$PWD"
+make dogfood
+```
+
+Claude Code reads the folder at the start of each session. Codex runs a copy, which
+`make dogfood` replaces. The command also pulls `main` and installs a git hook that
+refreshes Codex after every later pull, and it names servers that open sessions still
+run at an older version. Keep this checkout on `main` and do branch work in a
+`git worktree`, because new Claude Code sessions load whatever is checked out. The
+plugins start the published server releases, so this does not test server changes that
+are not released yet.
 
 ## Questions?
 

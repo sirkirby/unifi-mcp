@@ -171,7 +171,7 @@ These have writable manifest assets updated on tag:
 - Corresponding `.codex-plugin/plugin.json` and `.mcp.codex.json`
 - `plugins/unifi-access/.claude-plugin/plugin.json`
 - `plugins/unifi-sitemanager/.claude-plugin/plugin.json` and `plugins/unifi-drive/.claude-plugin/plugin.json`
-- InnerSpace has no plugin bundle yet; only `apps/innerspace/server.json` is written back
+- `plugins/unifi-innerspace/.claude-plugin/plugin.json`
 - `apps/*/server.json` (server package version)
 
 **Rule:** Never expect writeback from a library package tag (core, shared, relay, api). Never accept a missing writeback from an app package tag (network, protect, access, sitemanager, innerspace, drive).
@@ -389,6 +389,9 @@ Hermes Agent `plugins.md` and `plugin-catalog.md` (NousResearch/hermes-agent).
    `openclaw plugins update`.
 5. From `main`, after the merge, run the real-client acceptance procedure in
    `docs/plugin-acceptance.md`.
+5a. On the maintainer's machine, run `make dogfood` in the main checkout after every
+   release merge and writeback, so the clients there run the release. It pulls `main`,
+   refreshes the Codex copies and names open sessions still on an older server.
 6. Roll back by reverting the merge, then bumping the version again above the bad
    release; the version guard requires the higher version and clients keyed by version
    need the change to reinstall.

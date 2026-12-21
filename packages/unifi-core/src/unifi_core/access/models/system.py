@@ -15,10 +15,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class AccessSystemInfo(BaseModel):
+class AccessSystemInfo(CoreModel):
     """Canonical Access system info model (read-only)."""
 
     name: Optional[str] = Field(
@@ -33,7 +35,7 @@ class AccessSystemInfo(BaseModel):
     uptime: Optional[int] = Field(default=None, description="Uptime in seconds", json_schema_extra={"mutable": False})
 
 
-class AccessHealth(BaseModel):
+class AccessHealth(CoreModel):
     """Canonical Access system health model (read-only)."""
 
     status: Optional[str] = Field(

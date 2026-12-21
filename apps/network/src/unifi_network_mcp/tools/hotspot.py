@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_vouchers",
+    permission_action="read",
     auth="either",
     description="""List hotspot vouchers for the current site.
 
@@ -124,6 +125,7 @@ async def list_vouchers(
 
 @server.tool(
     name="unifi_get_voucher_details",
+    permission_action="read",
     auth="either",
     description="Get detailed information about a specific voucher by its ID",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -158,6 +160,7 @@ Vouchers can have:
 - Data caps: Total data transfer limit in MB""",
     permission_category="vouchers",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_voucher(
@@ -255,6 +258,7 @@ async def create_voucher(
     description="Revoke/delete a hotspot voucher by its ID, preventing further use",
     permission_category="vouchers",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def revoke_voucher(

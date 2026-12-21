@@ -11,6 +11,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import toggle_preview, update_preview
+from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.managers.client_manager import (
     FixedApAuthError,
     FixedApNotFoundError,
@@ -39,6 +40,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_lookup_by_ip",
+    permission_action="read",
     auth="either",
     description="Quick IP-to-client lookup. Returns essential fields (hostname, name, mac, is_online, last_seen) to minimize token usage.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -72,6 +74,7 @@ async def lookup_by_ip(
 
 @server.tool(
     name="unifi_list_clients",
+    permission_action="read",
     auth="either",
     description=(
         "Returns connected clients with mac, name, hostname, ip, status (online/offline), "
@@ -157,6 +160,7 @@ async def list_clients(
 
 @server.tool(
     name="unifi_get_client_details",
+    permission_action="read",
     description=(
         "Returns client data for one client by MAC address. By default (summary=false) "
         "returns the full raw client object — all controller-reported fields, with the "
@@ -207,6 +211,7 @@ async def get_client_details(
 
 @server.tool(
     name="unifi_list_blocked_clients",
+    permission_action="read",
     auth="either",
     description=(
         "Lists clients/devices currently blocked from the network. Each entry includes "
@@ -241,6 +246,7 @@ async def list_blocked_clients() -> Dict[str, Any]:
     description="Block a client/device from the network by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def block_client(
@@ -274,6 +280,7 @@ async def block_client(
 
         # Return preview when confirm=false
         if not confirm:
+            await client_manager.check_block_client(mac_address)
             return toggle_preview(
                 resource_type="client",
                 resource_id=mac_address,
@@ -293,6 +300,8 @@ async def block_client(
                 "message": f"Client {mac_address} blocked successfully.",
             }
         return {"success": False, "error": f"Failed to block client {mac_address}."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error blocking client [redacted]: %s", type(e).__name__)
         return {"success": False, "error": f"Failed to block client {mac_address}: {e}"}
@@ -303,6 +312,7 @@ async def block_client(
     description="Unblock a previously blocked client/device by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def unblock_client(
@@ -362,11 +372,21 @@ async def unblock_client(
         return {"success": False, "error": f"Failed to unblock client {mac_address}: {e}"}
 
 
+_NEW_RECORD_WARNING = (
+    "The controller has no saved record for this client yet (it only sees it on the network); confirming creates one."
+)
+_NO_RECORD_NO_FIXED_IP_WARNING = (
+    "The controller has no saved record for this client yet, so it has no fixed IP; this change will be refused "
+    "unless fixed_ip is set in the same call. The controller also refuses a local DNS record without one."
+)
+
+
 @server.tool(
     name="unifi_rename_client",
     description="Rename a client/device in the Unifi Network controller by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def rename_client(
@@ -406,6 +426,10 @@ async def rename_client(
                 resource_name=current_name,
                 current_state={"name": current_name},
                 updates={"name": name},
+                # Without a record there is no name to clear, so only a name being set creates one.
+                warnings=[_NEW_RECORD_WARNING]
+                if name and await client_manager.lacks_user_record(mac_address)
+                else None,
             )
 
         success = await client_manager.rename_client(mac_address, name)
@@ -425,6 +449,7 @@ async def rename_client(
     description="Force a client to reconnect to the network (kick) by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def force_reconnect_client(
@@ -499,6 +524,7 @@ async def force_reconnect_client(
     description="Remove/forget a client from the controller's known client history by MAC address. This permanently deletes the client record including its name, notes, fixed IP settings, and historical stats. The client will reappear as a new unknown device if it reconnects. Only known clients (with a user-table record) can be forgotten; a client that appears only in historical statistics returns an error and nothing is removed.",
     permission_category="clients",
     permission_action="update",
+    risk="erases_data",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def forget_client(
@@ -566,6 +592,7 @@ async def forget_client(
     description="Authorize a guest client to access the guest network by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def authorize_guest(
@@ -661,6 +688,7 @@ async def authorize_guest(
     description="Revoke authorization for a guest client by MAC address",
     permission_category="clients",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def unauthorize_guest(
@@ -744,6 +772,7 @@ record stays on is refused by the controller; turn the record off in the same ca
 (local_dns_record_enabled=false).""",
     permission_category="clients",
     permission_action="update",
+    risk="none",
 )
 async def set_client_ip_settings(
     mac_address: Annotated[
@@ -875,6 +904,15 @@ async def set_client_ip_settings(
                     "this change will be refused unless local_dns_record_enabled=false is set in the same call."
                 )
 
+            # Only a setting being turned on needs a saved record: turning one off writes nothing.
+            # Like core, a fixed_ip given alone turns the reservation on, even an empty one. Releasing
+            # with a DNS record on is refused first, which the warning above already says.
+            enabling = use_fixedip is True or (use_fixedip is None and fixed_ip is not None) or reserving or dns_after
+            if enabling and not (releasing and dns_after) and await client_manager.lacks_user_record(mac_address):
+                warnings.append(
+                    _NEW_RECORD_WARNING if reserving else _NO_RECORD_NO_FIXED_IP_WARNING,
+                )
+
             return update_preview(
                 resource_type="client",
                 resource_id=mac_address,
@@ -928,6 +966,7 @@ async def set_client_ip_settings(
     ),
     permission_category="clients",
     permission_action="update",
+    risk="none",
 )
 async def set_client_fixed_ap(
     mac_address: Annotated[str, Field(description="MAC address of the wireless client")],

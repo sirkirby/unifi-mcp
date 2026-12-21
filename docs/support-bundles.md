@@ -54,7 +54,9 @@ Protect also defines this currently unsupported call:
 protect_get_support_bundle(probe="resource_shape", resource="sensors")
 ```
 
-This invocation documents the contract, not an available diagnostic: in the current version it returns `unsupported` because the installed Protect client and available reference controller did not expose a verified UP-AirQuality sensor shape. Do not request or call it in this release; use `summary` for environment evidence instead. Do not claim issue #523 coverage. Network and Access resource-shape probes are also unsupported. Ask before running a `connectivity` probe.
+This invocation documents the contract, not an available diagnostic: in the current version it returns `unsupported` because the installed Protect client and available reference controller did not expose a verified UP-AirQuality sensor shape. Do not request or call it in this release; use `summary` for environment evidence instead, and do not present the bundle as sensor coverage. Network and Access resource-shape probes are also unsupported. Ask before running a `connectivity` probe.
+
+When one server serves more than one console, the support tool takes `console` like any other read: name the console the problem concerns, or pass a list or `"*"` only when every console should be checked.
 
 Support tools are intentionally unavailable through every cloud relay path. Generate the bundle against the direct Network, Protect, or Access MCP server. Do not route it through `*_execute`, `*_batch`, or a multi-location fan-out.
 
@@ -67,7 +69,7 @@ The closed, versioned JSON schema can include:
 - operating-system family and architecture enums;
 - configured transport, content, and tool-registration modes;
 - generated manifest tool count and fixed feature flags;
-- normalized connection state, TLS-verification state, last-attempt category, and remediation code;
+- normalized connection state, TLS-verification state, last-attempt category, remediation code, and, when the operating system gave one, the transport reason (a fixed name such as `host_unreachable`, read from the error's type and `errno`, never its text);
 - controller application and UniFi OS versions when already available in trusted memory (Network reads them once on connecting and on each system-info read);
 - fixed product capability flags, such as whether an authenticated session or API key path is configured;
 - for connectivity, a fixed outcome and coarse duration bucket;

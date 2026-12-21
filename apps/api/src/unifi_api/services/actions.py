@@ -6,16 +6,19 @@ import inspect
 import re
 from collections.abc import Mapping
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from unifi_core.confirmation import create_preview, delete_preview, preview_response
+from unifi_core.core_model import describe_validation_failure
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.policy import PolicyGateChecker, resolve_read_only
+from unifi_core.policy_gate import RISK_ERASES_DATA
 from unifi_core.redaction import redaction_marker_paths
+from unifi_core.targeting import TargetRefused, operation_for
 
 from unifi_api.services.dispatch_overrides import (
     DISPATCH_ARG_TRANSLATORS,
@@ -26,9 +29,9 @@ from unifi_api.services.dispatch_overrides import (
 from unifi_api.services.managers import ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry, ToolEntry
 from unifi_api.services.operation_gate import gate_for
+from unifi_api.services.preview_tokens import PreviewTokenStore, request_digest
+from unifi_api.services.risk_assessments import CORE_REFUSALS, RISK_ASSESSORS, value_free_reason
 
-_MUTATING_PERMISSION_ACTIONS = frozenset({"create", "update", "delete"})
-_READ_PERMISSION_ACTIONS = frozenset({"", "read"})
 INCLUDE_SENSITIVE_UNSUPPORTED_ERROR = (
     "include_sensitive is not supported; set UNIFI_API_REDACT_SENSITIVE_FIELDS=false or "
     "policy.response.redact_sensitive_fields=false to allow raw sensitive fields for this API surface."
@@ -51,6 +54,14 @@ class PolicyGateDenied(Exception):
     """Raised when a ``UNIFI_POLICY_*`` gate disables a mutation of a policy-gated product."""
 
 
+class DestructiveGateDenied(Exception):
+    """Raised when an action erases data and its server's destructive gate is closed."""
+
+
+class CoreRefusal(Exception):
+    """Raised when core refuses a request it can see is unsafe; the message is core's reason."""
+
+
 # Products whose catalog categories are their MCP server's policy-gate categories
 # unchanged, so the API applies the ``UNIFI_POLICY_*`` gates exactly as that
 # server does. The other products map categories through their own server's
@@ -60,9 +71,15 @@ POLICY_GATED_PRODUCTS = frozenset({"innerspace"})
 
 @dataclass(frozen=True)
 class MutationPreview:
-    """Validated, non-executed mutation intent for the API response layer."""
+    """Validated, non-executed mutation intent for the API response layer.
+
+    ``confirmation`` holds what the API itself adds for confirming (the risk
+    class and the preview token). It is not controller data, so the response
+    layer adds it after redacting ``payload``.
+    """
 
     payload: dict[str, Any]
+    confirmation: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -87,10 +104,18 @@ def build_dispatch_table(
 
 
 def _classify_action(entry: ToolEntry) -> str:
-    """Return ``read`` or ``mutation`` only when both safety signals agree."""
-    if entry.permission_action in _MUTATING_PERMISSION_ACTIONS and entry.read_only_hint is False:
+    """Return ``read`` or ``mutation`` by core's targeting rule, only when the read-only hint agrees.
+
+    The declared action and risk class decide (:func:`unifi_core.targeting.operation_for`);
+    a hint that says otherwise means the catalog is wrong, and the action is refused.
+    """
+    try:
+        operation = operation_for(entry.permission_action, entry.risk)
+    except TargetRefused:
+        operation = None
+    if operation == "write" and entry.read_only_hint is False:
         return "mutation"
-    if entry.permission_action in _READ_PERMISSION_ACTIONS and entry.read_only_hint is True:
+    if operation == "read" and entry.read_only_hint is True:
         return "read"
     raise ValueError(
         f"tool '{entry.name}' has invalid safety metadata "
@@ -256,11 +281,40 @@ def _value_free_validation_error(tool_name: str, error: ValidationError) -> Valu
     own text into ``msg`` as ``Value error, ...`` — which is why the audit
     sink's scrub stays behind this as a barrier.
     """
-    details = error.errors(include_url=False, include_input=False, include_context=False)
-    fields = "; ".join(
-        f"{'.'.join(str(part) for part in detail['loc']) or '<root>'}: {detail['msg']}" for detail in details
-    )
-    return ValueError(f"Invalid action arguments for '{tool_name}': {fields}")
+    return ValueError(f"Invalid action arguments for '{tool_name}': {describe_validation_failure(error)}")
+
+
+async def _manager_for(
+    factory: ManagerFactory,
+    session: AsyncSession | None,
+    session_factory: Any,
+    controller_id: str,
+    entry: ToolEntry,
+    binding: DispatchEntry,
+    site: str,
+) -> Any:
+    lookup = session_factory() if session_factory is not None else nullcontext(session)
+    async with lookup as lookup_session:
+        return await factory.get_domain_manager(
+            session=lookup_session,
+            controller_id=controller_id,
+            product=entry.product,
+            attr_name=binding.manager_attr,
+            site=site,
+        )
+
+
+async def _assess(
+    assessor: Any, manager: Any, keyword: dict[str, Any], entry: ToolEntry, args: dict[str, Any]
+) -> dict[str, Any]:
+    """Run core's check for this request; a refusal becomes :class:`CoreRefusal` carrying core's reason.
+
+    The reason names the fields it quotes instead of the submitted values.
+    """
+    try:
+        return await assessor(manager, dict(keyword))
+    except CORE_REFUSALS as e:
+        raise CoreRefusal(value_free_reason(str(e), entry.input_schema, args)) from None
 
 
 async def dispatch_action(
@@ -276,6 +330,10 @@ async def dispatch_action(
     confirm: bool,
     dispatch_table: dict[str, DispatchEntry] | None = None,
     session_factory: Any = None,
+    preview_tokens: PreviewTokenStore | None = None,
+    preview_token: str | None = None,
+    key_id: str = "",
+    every_change_needs_preview: bool = False,
 ) -> Any:
     """Resolve one validated catalog action and invoke its Core manager binding.
 
@@ -286,6 +344,17 @@ async def dispatch_action(
     With ``session_factory``, the manager lookup opens a session of its own
     inside the gate turn, so the caller need hold none while the action waits
     for it; otherwise ``session`` is used.
+
+    Risk classes are enforced as the MCP server enforces them. An
+    ``erases_data`` action is refused, preview included, unless its server's
+    destructive gate is open. An ``erases_data`` or ``reachability`` action's
+    preview issues a token from ``preview_tokens`` bound to this request and
+    ``key_id``, and its confirmed call must redeem it. With
+    ``every_change_needs_preview`` (more than one controller configured) every
+    mutation does, so a preview for one controller is never confirmed on
+    another. An action with a core
+    check (:data:`RISK_ASSESSORS`) runs it for the preview, adding what it
+    returns, and again before the confirmed write.
     """
     entry = registry.resolve(tool_name)
     if entry.connection_kind != "controller":
@@ -307,6 +376,12 @@ async def dispatch_action(
         gate = PolicyGateChecker(entry.product)
         if not gate.check(entry.category, entry.permission_action):
             raise PolicyGateDenied(gate.denial_message(entry.category, entry.permission_action))
+    # The destructive gate applies to every product: its variables come from
+    # the catalog, resolved by each server's own category map at generation.
+    if action_kind == "mutation" and entry.risk == RISK_ERASES_DATA:
+        destructive = entry.destructive_gate_checker()
+        if not destructive.check_destructive(entry.category):
+            raise DestructiveGateDenied(destructive.destructive_denial_message(entry.category))
 
     if dispatch_table is None:
         binding = DispatchEntry(entry.manager_attr, entry.manager_method)
@@ -344,13 +419,45 @@ async def dispatch_action(
     else:
         positional, keyword = (), manager_args
 
+    assessor = RISK_ASSESSORS.get(tool_name) if action_kind == "mutation" else None
+    forced_preview = action_kind == "mutation" and (entry.forced_preview or every_change_needs_preview)
+    if forced_preview and preview_tokens is None:
+        raise DispatchEntryMissing(f"tool '{tool_name}' needs a preview token store and none is configured")
+    if assessor is not None and positional:
+        raise DispatchEntryMissing(f"tool '{tool_name}' has a core check but its translator passes positional args")
+    digest = (
+        request_digest(tool_name=tool_name, controller_id=controller_id, site=site, key_id=key_id, args=args)
+        if forced_preview
+        else ""
+    )
+
     if action_kind == "mutation" and not confirm:
         preview_args = (
             dict(args)
             if translator is not None and translator.preserve_public_preview
             else _effective_preview_args(entry, args, keyword)
         )
-        return _build_mutation_preview(entry, site, preview_args)
+        preview = _build_mutation_preview(entry, site, preview_args)
+        if assessor is not None:
+            # The check reads the controller, so it takes a read slot like any read.
+            gate = gate_for(controller_id, entry.product)
+            async with gate.read(wait_budget=gate.settings.direct_call_wait_seconds, label=tool_name):
+                manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
+                preview.payload.update(await _assess(assessor, manager, keyword, entry, args))
+        if forced_preview:
+            preview.confirmation["risk"] = entry.risk
+            if entry.risk == RISK_ERASES_DATA:
+                preview.confirmation["erases"] = True
+            preview.confirmation["preview_token"] = preview_tokens.issue(
+                digest, key_id=key_id, controller_id=controller_id
+            )
+            preview.confirmation["preview_token_expires_in_seconds"] = preview_tokens.ttl_seconds
+        return preview
+
+    bound = None
+    if forced_preview:
+        # Spent whatever happens next, so a refused or failed confirm needs a fresh preview.
+        bound = preview_tokens.redeem(preview_token, digest, key_id=key_id)
 
     direct_adapter = DISPATCH_DIRECT_RESULT_ADAPTERS.get(tool_name)
     if direct_adapter is not None:
@@ -368,15 +475,11 @@ async def dispatch_action(
         # Inside a held write the whole operation is bounded by what is left of
         # the write's hold budget; a no-op for reads.
         async with write_request_bound():
-            lookup = session_factory() if session_factory is not None else nullcontext(session)
-            async with lookup as lookup_session:
-                manager = await factory.get_domain_manager(
-                    session=lookup_session,
-                    controller_id=controller_id,
-                    product=entry.product,
-                    attr_name=binding.manager_attr,
-                    site=site,
-                )
+            manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
+            # The controller may have changed while this confirm waited for its turn;
+            # a manager resolved after that change could reach another console.
+            if bound is not None:
+                preview_tokens.confirm_unchanged(bound)
 
             method = getattr(manager, binding.method, None)
             if method is None or not callable(method):
@@ -384,7 +487,15 @@ async def dispatch_action(
                     f"manager '{binding.manager_attr}' has no callable method '{binding.method}' for tool '{tool_name}'"
                 )
 
-            result = await _resolve_result(method(*positional, **keyword))
+            if assessor is not None:
+                await _assess(assessor, manager, keyword, entry, args)
+            try:
+                result = await _resolve_result(method(*positional, **keyword))
+            except CORE_REFUSALS as e:
+                if assessor is None:
+                    raise
+                # Core's own recheck refused: the controller changed after the check above.
+                raise CoreRefusal(value_free_reason(str(e), entry.input_schema, args)) from None
             result_adapter = DISPATCH_RESULT_ADAPTERS.get(tool_name)
             if result_adapter is not None:
                 result = result_adapter(result, dict(args), manager)

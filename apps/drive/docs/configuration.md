@@ -19,6 +19,21 @@ The account needs access to UniFi Drive. Reads work for an account that can open
 
 Without a host the server starts in setup mode: it answers the client, offers only `drive_setup_status`, explains what to set, and makes no request. With a host it also makes no request at startup. The first tool call logs in, and a session that expires is logged in again once. A rejected login pauses further logins for 60 seconds, doubling with each rejection up to 15 minutes, so repeated tool calls cannot lock the account out.
 
+## More than one NAS
+
+One server can reach several NAS consoles. The NAS configured above stays as it is and gets a name; each further NAS is one file, `<name>.env`, in `~/.config/unifi-mcp/drive.d/` (or the absolute path in `UNIFI_DRIVE_CONSOLES_DIR`).
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_DRIVE_CONSOLE_NAME` | Name of the NAS configured above, required once a console file exists |
+| `UNIFI_DRIVE_CONSOLE_IDENTITY` | Identity recorded for that NAS |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` (or its `_FILE`/`_COMMAND` provider), `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. Drive has no sites and no API key, so a file that sets `UNIFI_SITE` or `UNIFI_API_KEY` stops the server, as does any other setting: policy and permission settings apply to every NAS and stay in the server's own settings. The directory must be owned by you and not writable by others.
+
+Read a NAS's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login the server checks that the NAS still reports the identity recorded for it, and sends no credentials if it does not. Each NAS has its own session, login pause and operation gate.
+
+With more than one NAS, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every NAS, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -155,7 +170,7 @@ For `UNIFI_ENABLED_CATEGORIES` in eager mode, and the `category` filter of `driv
 |---|---|
 | `system` | `drive_get_system_info` |
 | `storage` | `drive_list_storage_pools`, `drive_get_storage_usage`, `drive_list_disks` |
-| `shared_drives` | `drive_list_shared_drives`, `drive_get_shared_drive` |
+| `shared_drives` | `drive_list_shared_drives`, `drive_get_shared_drive`, `drive_create_shared_drive` |
 | `file_services` | `drive_get_file_services`, `drive_get_smb_advanced_settings`, `drive_get_rsync_settings`, `drive_set_file_service` |
 | `nfs` | `drive_list_nfs_connections`, `drive_add_nfs_connection`, `drive_update_nfs_connection`, `drive_remove_nfs_connection` |
 | `logs` | `drive_list_logs` |
@@ -174,7 +189,7 @@ These are the tool module names. The policy gate categories are different: `file
 | Mode | What the client sees |
 |---|---|
 | `lazy` (default) | The meta-tools; domain tools are reached through `drive_execute` or loaded with `drive_load_tools` |
-| `eager` | The meta-tools except `drive_load_tools`, and all 22 tools (or the enabled subset) |
+| `eager` | The meta-tools except `drive_load_tools`, and all 23 tools (or the enabled subset) |
 | `meta_only` | The meta-tools only; reach tools through `drive_execute` |
 
 See [MCP discovery and meta-tools](../../../docs/tool-index.md).

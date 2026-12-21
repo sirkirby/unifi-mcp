@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Check that tool names in shipped plugin files exist in the releases plugins pin.
 
-Every ``unifi_``/``protect_``/``access_``/``sitemanager_``/``drive_`` name in a plugin's files must exist in
+Every ``unifi_``/``protect_``/``access_``/``sitemanager_``/``drive_``/``innerspace_`` name in a plugin's
+files must exist in
 the ``tools_manifest.json`` of the server release that the product's plugin pins,
 read from that release tag in git. That is what users actually run. The same
 pinned manifest (:func:`pinned_manifest`) drives the generated plugin tool
@@ -30,15 +31,28 @@ PREFIXES = {
     "access": "access",
     "sitemanager": "sitemanager",
     "drive": "drive",
+    "innerspace": "innerspace",
 }
-TOOL_NAME = re.compile(r"(?<![\w./-])(unifi|protect|access|sitemanager|drive)_[a-z0-9_]*[a-z0-9](?![\w-])")
+TOOL_NAME = re.compile(r"(?<![\w./-])(unifi|protect|access|sitemanager|drive|innerspace)_[a-z0-9_]*[a-z0-9](?![\w-])")
+# A tool named without its product prefix (``delete_firewall_rule``) matches no tool, so an agent
+# cannot call it. Read in Markdown only: scripts use such names for their own functions, and the
+# generated blocks of the tool references copy the pinned server's own descriptions.
+BARE_TOOL_NAME = re.compile(
+    r"(?<![\w./-])(?:list|get|create|update|delete|toggle|set|add|remove|rename|reboot|lock|unlock)_"
+    r"[a-z0-9_]*[a-z0-9](?![\w-])"
+)
+# Verb-first identifiers that are fields and parameters, not tools.
+NOT_BARE_TOOLS = frozenset({"create_allow_respond", "remove_port_idxs", "update_data", "update_available"})
+GENERATED_BLOCK = re.compile(r"^<!-- (/?)AUTO:")
 # Every server registers these meta-tools, whatever its manifest lists.
 META_TOOLS = ("tool_index", "execute", "batch", "batch_status", "load_tools")
 # Prefixed identifiers that are not tools: Access event types and topics, and field names.
 NOT_TOOLS = frozenset({"access_granted", "access_denied", "access_denial", "access_end", "protect_camera_id"})
 WORKER_SOURCE = "apps/worker/worker/src/"
 # A tool definition's name, in a TypeScript object literal or a JSON definition file.
-WORKER_TOOL = re.compile(r'^\s*"?name"?: "((?:unifi|protect|access|sitemanager|drive)_[a-z0-9_]+)",?$', re.MULTILINE)
+WORKER_TOOL = re.compile(
+    r'^\s*"?name"?: "((?:unifi|protect|access|sitemanager|drive|innerspace)_[a-z0-9_]+)",?$', re.MULTILINE
+)
 
 
 @dataclass
@@ -137,7 +151,14 @@ def check(root: Path) -> int:
                 text = path.read_text(encoding="utf-8")
             except UnicodeDecodeError:
                 continue
+            hand_written = path.suffix == ".md"
             for lineno, line in enumerate(text.splitlines(), 1):
+                if marker := GENERATED_BLOCK.match(line):
+                    hand_written = bool(marker[1])
+                for bare in BARE_TOOL_NAME.findall(line) if hand_written else ():
+                    if bare not in NOT_BARE_TOOLS:
+                        where = path.relative_to(root)
+                        errors.append(f"{where}:{lineno}: {bare} has no product prefix, so it names no tool")
                 for match in TOOL_NAME.finditer(line):
                     name = match[0]
                     if name in ignored:

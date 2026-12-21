@@ -72,6 +72,8 @@ async def _bootstrap(tmp_path, products="access"):
 class _FakeAccessCM:
     """Stub access connection manager — no set_site (single-controller-no-site)."""
 
+    has_api_client = True
+
     async def initialize(self) -> None:
         return None
 
@@ -506,6 +508,25 @@ async def test_recent_access_events_happy_path(tmp_path, monkeypatch) -> None:
     assert body["data"]["count"] == 2
     assert len(body["data"]["events"]) == 2
     assert body["data"]["source"] == "buffer"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("has_key", "status"), [(False, 501), (True, 200)])
+async def test_recent_access_events_empty_buffer_needs_an_api_key(tmp_path, monkeypatch, has_key, status) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    _stub_connection(app, cid).has_api_client = has_key
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get(
+            f"/v1/sites/default/access/recent-events?controller={cid}",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+    assert r.status_code == status, r.text
+    if has_key:
+        assert r.json()["data"]["events"] == []
+    else:
+        assert r.json()["detail"]["kind"] == "api_key_required"
 
 
 # ---------------------------------------------------------------------------

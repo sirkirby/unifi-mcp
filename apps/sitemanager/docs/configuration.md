@@ -4,7 +4,7 @@ Configuration comes from the server's process environment. The server never load
 
 ## The API key
 
-Create a key at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys, then give it to the server in exactly one of these ways:
+Create a key at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys. When you create it, keep **Site Manager** ticked and untick **UniFi Applications**. By default the key also gets Network and Protect on all sites, which Ubiquiti describes as retrieving data and managing settings, and it can use them on consoles you own through Ubiquiti's cloud. This server never uses that access, so leave it off: a leaked key then can't use Network or Protect on your consoles. Then give it to the server in exactly one of these ways:
 
 | Variable | Use |
 |---|---|

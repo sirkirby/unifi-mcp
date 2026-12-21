@@ -4,11 +4,7 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: [ main, develop ]
-  pull_request:
-    types: [ opened, synchronize, reopened ]
-    branches: [ main, develop ]
+  workflow_call:
 
 env:
   # Fallback for branches without a relay/v* tag in ancestry — hatch-vcs needs this

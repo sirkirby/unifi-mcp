@@ -18,7 +18,7 @@ The Protect server supports server-specific environment variables with the `UNIF
 | `UNIFI_PROTECT_PORT` | `UNIFI_PORT` | No | `443` | Controller HTTPS port |
 | `UNIFI_PROTECT_VERIFY_SSL` | `UNIFI_VERIFY_SSL` | No | `false` | TLS certificate verification; see [Checking the controller's identity](../../../docs/tls-verification.md) |
 | `UNIFI_PROTECT_SSL_FINGERPRINT` | `UNIFI_SSL_FINGERPRINT` | No | none | SHA-256 fingerprint pinning the controller certificate; overrides verify_ssl |
-| `UNIFI_PROTECT_API_KEY` | `UNIFI_API_KEY` † | For public settings | `""` | Required for camera HDR/microphone volume, light power/brightness/PIR sensitivity/duration, sensor settings, viewer liveview assignments, and per-camera chime ring settings; username/password still required |
+| `UNIFI_PROTECT_API_KEY` | `UNIFI_API_KEY` † | For public settings | `""` | Required for camera HDR/microphone volume, light power/brightness/PIR sensitivity/duration, sensor settings, viewer liveview assignments, per-camera chime ring settings, `high_quality` snapshots and `protect_alarm_fire_webhook`; username/password still required |
 
 **Resolution order:** `UNIFI_PROTECT_*` > `UNIFI_*` > YAML config > hardcoded default.
 
@@ -47,17 +47,33 @@ uv run --env-file /absolute/path/to/trusted.env --with unifi-protect-mcp unifi-p
 
 Only select files you trust; explicitly loading a project's malicious env file in the launcher puts those values in the trusted process environment. Docker Compose deployments that already use `env_file:` continue to work.
 
+## More Than One Console
+
+One server can reach several consoles. The console configured above stays as it is and gets a name; each further console is one file, `<name>.env`, in `~/.config/unifi-mcp/protect.d/` (or the absolute path in `UNIFI_PROTECT_CONSOLES_DIR`).
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_PROTECT_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
+| `UNIFI_PROTECT_CONSOLE_IDENTITY` | Identity recorded for that console |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` and `UNIFI_API_KEY` (or their `_FILE`/`_COMMAND` provider), `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. Policy, permission and event settings apply to every console and stay in the server's own settings, so a file that sets anything else stops the server. The directory must be owned by you and not writable by others.
+
+Read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every connection and every login the server checks that the console still reports the identity recorded for it, and sends no credentials if it does not.
+
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. Each console has its own connection, reconnect schedule, operation gate and event listener, and `protect_recent_events` reads the buffer of the console it names. `protect_get_support_bundle` takes `console` the same way. Each MCP resource URI names its console after the scheme (`protect://consoles/<console>/events/stream`, `protect://consoles/<console>/cameras/{camera_id}/snapshot`), and tools that return a resource URI return the one for the console they ran on. A resource is read from one console, so `"*"` and lists are refused.
+
 ## Server Settings
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Logging level |
-| `UNIFI_AUTO_CONFIRM` | `false` | Skip preview-then-confirm for mutations (for automation) |
+| `UNIFI_AUTO_CONFIRM` | unset | Deprecated. `true` acts as `UNIFI_TOOL_PERMISSION_MODE=bypass` when no permission mode is set, and logs a warning at startup; use the permission mode instead |
 | `UNIFI_TOOL_REGISTRATION_MODE` | `lazy` | Tool loading: `lazy`, `eager`, or `meta_only` |
 | `UNIFI_ENABLED_CATEGORIES` | -- | Comma-separated tool categories to load (eager mode only) |
 | `UNIFI_ENABLED_TOOLS` | -- | Comma-separated tool names to register (eager mode only) |
 | `CONFIG_PATH` | -- | Path to a custom config YAML file |
 | `UNIFI_SETTINGS_FILE` | -- | Absolute path to a per-user file of `UNIFI_*` settings, read at startup; the process environment wins ([details](../../../README.md#configuration)) |
+| `UNIFI_PROTECT_REDACT_SENSITIVE_FIELDS` / `UNIFI_REDACT_SENSITIVE_FIELDS` | `true` | Redact RTSP/RTSPS stream aliases and URLs and other secret-bearing fields in responses; set `false` only for a trusted local process ([details](../README.md#sensitive-response-fields)) |
 
 ## MCP Response Content
 
@@ -99,6 +115,13 @@ HTTP is disabled by default. The stdio transport is recommended for most MCP cli
 
 **Note:** The Protect server defaults to port 3001 (vs. 3000 for the Network server) to allow running both servers simultaneously.
 
+## Security
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `UNIFI_MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Allowed hostnames (for reverse proxy setups) |
+| `UNIFI_MCP_ENABLE_DNS_REBINDING_PROTECTION` | `true` | DNS rebinding protection |
+
 ## Diagnostics
 
 | Variable | Default | Description |
@@ -134,7 +157,7 @@ Every tool call takes its turn at this server's operation gate for the controlle
 | `UNIFI_PROTECT_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). Batch jobs wait as long as the queue keeps moving. |
 | `UNIFI_PROTECT_READ_CONCURRENCY` / `UNIFI_READ_CONCURRENCY` | `8` | Reads that may run at once (1 to 64). |
 
-A value that is not a number in range stops the server at startup, naming the variable. Unlike the preview-token lifetime, which is clamped, these are not guessed at: a wrong lock budget is a configuration error to fix. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write. A write cut off at its hold budget returns `mutation_applied: null`: it may have reached the NVR, and the server's cached device state may show the change until its next refresh (about a minute), whether or not it was applied. `protect_batch_cancel` withdraws batch jobs that are still queued. The support bundle reports the gate's state as flags and bucketed counts. This server has one gate, for its own controller, so a call never waits for one gate while holding another. MCP resources (event buffers and camera snapshots) are not tool calls and are read outside the gate.
+A value that is not a number in range stops the server at startup, naming the variable. Unlike the preview-token lifetime, which is clamped, these are not guessed at: a wrong lock budget is a configuration error to fix. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write. A write cut off at its hold budget returns `mutation_applied: null`: it may have reached the NVR, and the server's cached device state may show the change until its next refresh (about a minute), whether or not it was applied. `protect_batch_cancel` withdraws batch jobs that are still queued. The support bundle reports the gate's state as flags and bucketed counts. This server has one gate per console, and a call takes only the gate of the console it names, so it never waits for one gate while holding another. MCP resources (event buffers and camera snapshots) are not tool calls and are read outside the gate.
 
 ## Permissions
 
@@ -143,6 +166,9 @@ Authorization is enforced at call time. All tools remain visible regardless of p
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_PROTECT_TOOL_PERMISSION_MODE` / `UNIFI_TOOL_PERMISSION_MODE` | `confirm` | `confirm` (preview-then-confirm flow) or `bypass` (skip confirmations) |
+| `UNIFI_PROTECT_READ_ONLY` / `UNIFI_READ_ONLY` | `false` | Deny every create, update and delete, whatever the policy gates say; an unrecognized value turns it on |
+| `UNIFI_PROTECT_REQUIRE_PREVIEW_TOKEN` / `UNIFI_REQUIRE_PREVIEW_TOKEN` | `false` | `confirm=true` also needs the `preview_token` from that request's preview; an unrecognized value turns it on |
+| `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | `300` | Preview token lifetime, clamped to 10 to 3600 |
 
 Policy gates follow the pattern `UNIFI_POLICY_PROTECT_<CATEGORY>_<ACTION>` (most specific) down to `UNIFI_POLICY_<ACTION>` (global). Most specific wins.
 
@@ -161,8 +187,12 @@ Valid values for `UNIFI_ENABLED_CATEGORIES` (eager mode):
 
 | Category | Description |
 |----------|-------------|
-| `cameras` | Camera listing, snapshots, streams, PTZ, settings |
-| `events` | Motion events, smart detections, thumbnails |
+| `ai` | AI Keys and AI Ports, AI policies and AI settings |
+| `alarm` | Alarm Manager profiles, arm/disarm, rules, webhook alarms |
+| `cameras` | Camera listing, snapshots, streams, detection areas, PTZ, settings |
+| `events` | Motion events, smart detections, Find Anything search, thumbnails |
+| `incident_evidence` | Bounded incident evidence |
+| `recognition` | Known Faces and Known License Plates |
 | `recordings` | Recording status, availability, clip export |
 | `devices` | Lights, sensors, chimes |
 | `liveviews` | Multi-camera layout management |
@@ -182,7 +212,7 @@ execution, batch orchestration, and optional direct registration. See [MCP Disco
 
 ## YAML Config Reference
 
-The full config file lives at `src/unifi_protect_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence:
+The full config file lives at `src/unifi_protect_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence. Permissions are not in the YAML file; they come only from the environment variables in [Permissions](#permissions).
 
 ```yaml
 unifi:
@@ -192,6 +222,7 @@ unifi:
   port: ${oc.env:UNIFI_PROTECT_PORT,443}
   site: ${oc.env:UNIFI_PROTECT_SITE,default}
   verify_ssl: ${oc.env:UNIFI_PROTECT_VERIFY_SSL,false}
+  ssl_fingerprint: ""
   api_key: ${oc.env:UNIFI_PROTECT_API_KEY,""}
 
 server:
@@ -199,6 +230,23 @@ server:
   port: ${oc.env:UNIFI_MCP_PORT,3001}
   log_level: INFO
   tool_registration_mode: ${oc.env:UNIFI_TOOL_REGISTRATION_MODE,lazy}
+  enabled_categories: ${oc.env:UNIFI_ENABLED_CATEGORIES,null}
+  enabled_tools: ${oc.env:UNIFI_ENABLED_TOOLS,null}
+  http:
+    enabled: ${oc.env:UNIFI_MCP_HTTP_ENABLED,false}
+    force: ${oc.env:UNIFI_MCP_HTTP_FORCE,false}
+    transport: ${oc.env:UNIFI_MCP_HTTP_TRANSPORT,streamable-http}
+    auth_token: ${oc.env:UNIFI_MCP_HTTP_AUTH_TOKEN,""}
+  diagnostics:
+    enabled: ${oc.env:UNIFI_MCP_DIAGNOSTICS,false}
+    log_tool_args: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_ARGS,true}
+    log_tool_result: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_RESULT,true}
+    max_payload_chars: ${oc.env:UNIFI_MCP_DIAG_MAX_PAYLOAD,2000}
+
+policy:
+  response:
+    redact_sensitive_fields: ${oc.env:UNIFI_PROTECT_REDACT_SENSITIVE_FIELDS,true}
+    mcp_content_mode: ${oc.env:UNIFI_PROTECT_MCP_CONTENT_MODE,adaptive}
 
 protect:
   events:
@@ -206,12 +254,6 @@ protect:
     buffer_ttl_seconds: ${oc.env:PROTECT_EVENT_BUFFER_TTL,300}
     websocket_enabled: ${oc.env:PROTECT_WEBSOCKET_ENABLED,true}
     smart_detection_min_confidence: ${oc.env:PROTECT_SMART_DETECTION_MIN_CONFIDENCE,50}
-
-permissions:
-  default:
-    create: false
-    update: false
-    delete: false
 ```
 
 You can override the config file location with `CONFIG_PATH=/absolute/path/to/config.yaml` in the process environment. Relative paths are rejected. The server never automatically loads `config/config.yaml` from the working directory; existing custom YAML deployments must select their trusted file explicitly.

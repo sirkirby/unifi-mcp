@@ -229,11 +229,10 @@ async def test_plan_image_resource_follows_the_plan_asset_tool(
 
 
 async def test_a_wrong_typed_argument_through_the_mcp_framework(monkeypatch, fresh_registrations, caplog):  # noqa: F811
-    """Pins current behaviour: the framework rejects a wrong-typed argument before the tool runs.
+    """The framework rejects a wrong-typed argument before the tool runs.
 
-    Its error, returned to the caller, quotes the value the caller sent; the log
-    names only the field. The tools' own validation (a value of the right type
-    outside its range) answers with fixed text instead.
+    The error returned to the caller and the log name the field and the problem,
+    never the value the caller sent.
     """
     marker = "SECRETMARK"
     await start_in_mode(monkeypatch, "eager")
@@ -246,9 +245,12 @@ async def test_a_wrong_typed_argument_through_the_mcp_framework(monkeypatch, fre
         result = await server._handle_call_tool(MagicMock(), params)
 
     assert result.is_error is True
-    assert marker in result.content[0].text
+    assert result.content[0].text == (
+        "Error executing tool innerspace_list_walls: invalid arguments: "
+        "limit: Input should be a valid integer, unable to parse string as an integer"
+    )
     assert marker not in caplog.text
-    assert "rejected arguments: ['limit']" in caplog.text
+    assert "invalid arguments: limit:" in caplog.text
 
 
 async def test_unit_and_limit_schemas_advertise_the_accepted_values(monkeypatch, fresh_registrations):  # noqa: F811

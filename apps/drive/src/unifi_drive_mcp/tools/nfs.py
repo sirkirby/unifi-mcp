@@ -88,6 +88,7 @@ async def drive_list_nfs_connections() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="nfs_connection",
     permission_action="create",
+    risk="none",
 )
 async def drive_add_nfs_connection(
     client: Annotated[str, Field(description="Client IP address or hostname allowed to mount")],
@@ -132,6 +133,7 @@ async def drive_add_nfs_connection(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="nfs_connection",
     permission_action="update",
+    risk="none",
 )
 async def drive_update_nfs_connection(
     client: Annotated[str, Field(description="The client's IP address or hostname, as listed")],
@@ -184,6 +186,7 @@ async def drive_update_nfs_connection(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="nfs_connection",
     permission_action="delete",
+    risk="none",
 )
 async def drive_remove_nfs_connection(
     client: Annotated[str, Field(description="The client's IP address or hostname, as listed")],

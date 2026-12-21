@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.innerspace.units import Unit
 from unifi_core.request_paths import InvalidRequestPathError, object_id
 
@@ -18,7 +19,7 @@ def _identifier(value: str, kind: str) -> str:
         raise ValueError(f"Provide a valid InnerSpace {kind} identifier") from None
 
 
-class InnerSpaceInput(BaseModel):
+class InnerSpaceInput(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 

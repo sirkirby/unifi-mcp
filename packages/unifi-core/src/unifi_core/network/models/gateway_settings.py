@@ -21,10 +21,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import Field, ValidationError, field_validator
+
+from unifi_core.core_model import CoreModel
 
 
-class GatewaySettings(BaseModel):
+class GatewaySettings(CoreModel):
     """Canonical gateway (USG) settings model (read + mutable fields)."""
 
     # --- read-only identity ---

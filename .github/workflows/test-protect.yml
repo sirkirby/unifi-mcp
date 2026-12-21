@@ -4,11 +4,10 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: [ main, develop ]
-  pull_request:
-    types: [ opened, synchronize, reopened ]
-    branches: [ main, develop ]
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
 
 env:
   # Needed until first protect/v* tag exists — hatch-vcs can't resolve version without it

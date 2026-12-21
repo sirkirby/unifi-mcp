@@ -157,7 +157,9 @@ async def test_cause_chain_is_rewritten():
         await manager.request(ApiRequest(method="get", path="/stat/x"))
 
     assert str(excinfo.value) == "wrapped call to /api/s/default/stat/x"
-    assert str(excinfo.value.__cause__) == "Error requesting data from /api/self: timeout"
+    # aiohttp's text after the path is replaced by its error class, or a fixed
+    # phrase when aiounifi's transport error carries none.
+    assert str(excinfo.value.__cause__) == "Error requesting data from /api/self: transport failure"
 
 
 @pytest.mark.asyncio

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 _HDR_MODE_ALIASES = {
     # off
@@ -39,12 +41,12 @@ def normalize_hdr_mode(value: Any) -> str:
         if normalized is not None:
             return normalized
     raise ValueError(
-        f"Invalid hdr_mode {value!r}. Use one of: off, auto, always "
+        "hdr_mode is not an HDR mode. Use one of: off, auto, always "
         "(aliases: true=auto, false=off, on, normal, super/superHdr=always)."
     )
 
 
-class Camera(BaseModel):
+class Camera(CoreModel):
     """Canonical Protect camera model.
 
     Field metadata ``json_schema_extra={"mutable": False}`` marks fields

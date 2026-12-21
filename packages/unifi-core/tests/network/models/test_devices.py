@@ -174,10 +174,10 @@ class TestValidateRadioUpdate:
     @pytest.mark.parametrize(
         ("radio", "fields", "message"),
         [
-            ("invalid", {"channel": 36}, "Invalid radio"),
-            ("na", {"tx_power_mode": "invalid"}, "Invalid tx_power_mode"),
+            ("invalid", {"channel": 36}, "radio is not a radio"),
+            ("na", {"tx_power_mode": "invalid"}, "tx_power_mode is not a power mode"),
             ("na", {"tx_power_mode": "auto", "tx_power": 20}, "tx_power can only"),
-            ("na", {"ht": "10"}, "Invalid ht"),
+            ("na", {"ht": "10"}, "ht is not a channel width"),
             ("na", {"min_rssi": -70}, "min_rssi can only"),
             ("na", {"sens_level": -70}, "sens_level can only"),
             ("na", {}, "No radio settings"),

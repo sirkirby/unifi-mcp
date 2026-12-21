@@ -32,6 +32,9 @@ def _action(**changes) -> dict:
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
     }
     action.update(changes)
+    if action["permission_action"] in {"create", "update", "delete"}:
+        # Every write carries its reviewed risk class; tests about other fields default it.
+        action.setdefault("risk", "none")
     return action
 
 
@@ -65,7 +68,7 @@ def test_invalid_auth_requirement_fails_catalog_loading(monkeypatch, requirement
 def test_real_packaged_catalog_has_all_product_sentinels() -> None:
     registry = ManifestRegistry.load()
 
-    assert len(registry) == 355
+    assert len(registry) == 362
     assert registry.has("unifi_list_clients")
     assert registry.has("protect_list_cameras")
     assert registry.has("access_list_doors")
@@ -285,10 +288,11 @@ DRIVE_READS = {
     "drive_list_users",
 }
 DRIVE_WRITES = {
-    "drive_set_file_service": ("file_service", "update", "set_file_service"),
-    "drive_add_nfs_connection": ("nfs_connection", "create", "add_nfs_connection"),
-    "drive_update_nfs_connection": ("nfs_connection", "update", "update_nfs_connection"),
-    "drive_remove_nfs_connection": ("nfs_connection", "delete", "remove_nfs_connection"),
+    "drive_set_file_service": ("file_service", "update", "file_service_manager", "set_file_service"),
+    "drive_add_nfs_connection": ("nfs_connection", "create", "file_service_manager", "add_nfs_connection"),
+    "drive_update_nfs_connection": ("nfs_connection", "update", "file_service_manager", "update_nfs_connection"),
+    "drive_remove_nfs_connection": ("nfs_connection", "delete", "file_service_manager", "remove_nfs_connection"),
+    "drive_create_shared_drive": ("shared_drive", "create", "shared_drive_manager", "create_shared_drive"),
 }
 
 
@@ -305,9 +309,9 @@ def test_drive_catalog_entries_are_session_reads_and_confirmed_writes() -> None:
             assert (entry.permission_action, entry.read_only_hint) == ("read", True)
         else:
             # The confirmed manager method: it plans from fresh state and applies in one call.
-            category, action, method = DRIVE_WRITES[name]
+            category, action, manager, method = DRIVE_WRITES[name]
             assert (entry.category, entry.permission_action, entry.read_only_hint) == (category, action, False)
-            assert (entry.manager_attr, entry.manager_method) == ("file_service_manager", method)
+            assert (entry.manager_attr, entry.manager_method) == (manager, method)
 
 
 @pytest.mark.parametrize("auth_method", ["either", "api_key_only"])
@@ -322,4 +326,71 @@ def test_drive_catalog_refuses_anything_but_session_operations(monkeypatch, auth
     monkeypatch.setattr(manifest, "_read_catalog_resource", lambda: _catalog(action))
 
     with pytest.raises(CatalogLoadError, match="session Drive operation"):
+        ManifestRegistry.load()
+
+
+_NETWORK_SYSTEM_GATE = ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE", "UNIFI_POLICY_NETWORK_DESTRUCTIVE"]
+
+
+def _write_action(**changes) -> dict:
+    return _action(
+        name="unifi_delete_backup",
+        category="system",
+        permission_action="delete",
+        read_only_hint=False,
+        manager_attr="system_manager",
+        manager_method="delete_backup",
+        **changes,
+    )
+
+
+def test_write_risk_and_destructive_gate_resolve_through_core(monkeypatch) -> None:
+    action = _write_action(risk="erases_data", destructive_gate=_NETWORK_SYSTEM_GATE)
+    monkeypatch.setattr(manifest, "_read_catalog_resource", lambda: _catalog(action))
+
+    entry = ManifestRegistry.load().resolve("unifi_delete_backup")
+
+    assert entry.risk == "erases_data"
+    assert entry.forced_preview is True
+    assert entry.destructive_gate == tuple(_NETWORK_SYSTEM_GATE)
+    assert entry.destructive_gate_checker().destructive_env_var_names("system") == _NETWORK_SYSTEM_GATE
+
+
+@pytest.mark.parametrize(
+    ("changes", "expected"),
+    [
+        ({"risk": None}, "risk must be one of"),
+        ({"risk": "spicy"}, "risk must be one of"),
+        ({"risk": "erases_data"}, "names no destructive_gate"),
+        ({"risk": "none", "destructive_gate": []}, "non-empty string array"),
+        # Names core would not derive for this product and category are refused, not trusted.
+        ({"risk": "erases_data", "destructive_gate": ["UNIFI_POLICY_NETWORK_DESTRUCTIVE"]}, "core's gate variables"),
+        (
+            {"risk": "erases_data", "destructive_gate": ["UNIFI_POLICY_PROTECT_SYSTEM_DESTRUCTIVE"]},
+            "core's gate variables",
+        ),
+        (
+            {
+                "risk": "erases_data",
+                "destructive_gate": ["UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE", "UNIFI_POLICY_DESTRUCTIVE"],
+            },
+            "core's gate variables",
+        ),
+    ],
+)
+def test_unclassified_write_or_foreign_gate_refuses_the_catalog(monkeypatch, changes, expected) -> None:
+    action = _write_action()
+    action.update(changes)
+    if action.get("risk") is None:
+        action.pop("risk")
+    monkeypatch.setattr(manifest, "_read_catalog_resource", lambda: _catalog(action))
+
+    with pytest.raises(CatalogLoadError, match=expected):
+        ManifestRegistry.load()
+
+
+def test_read_cannot_declare_a_risk_class(monkeypatch) -> None:
+    monkeypatch.setattr(manifest, "_read_catalog_resource", lambda: _catalog(_action(risk="none")))
+
+    with pytest.raises(CatalogLoadError, match="cannot declare a risk class"):
         ManifestRegistry.load()

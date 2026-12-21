@@ -15,6 +15,7 @@ If the server starts, run `protect_get_support_bundle(probe="summary")` and revi
 2. Confirm `UNIFI_HOST` and `UNIFI_PORT` are correct
 3. If using Docker, ensure the container can reach the controller (use `--network host` or the correct Docker network)
 4. Check firewall rules between the MCP server and the controller
+5. Read the reason in the failure log line or the support bundle's `transport_reason`: a fixed name such as `host_unreachable`, `connection_refused`, `name_not_resolved` or `tls_failed`. If `curl` reaches the controller but the server reports `host_unreachable`, something on this machine is blocking the server's process, not the network. On macOS, give the app that launches the server (your terminal, IDE or desktop client) Local Network access under System Settings > Privacy & Security > Local Network. Endpoint-security software can also block Python while leaving `curl` alone.
 
 ### Authentication failures
 
@@ -36,6 +37,20 @@ If the server starts, run `protect_get_support_bundle(probe="summary")` and revi
 2. Verify the Protect application is running (not stopped or updating)
 3. Check that the user account has access to the Protect application
 4. Ensure the NVR firmware is reasonably current (uiprotect targets recent firmware versions)
+
+### Every connection fails with a `ValueError` about `anonymousDeviceId`
+
+**Cause:** A device on the NVR (seen with a UniFi Intercom Viewer) reports an `anonymousDeviceId` that is not a UUID. `uiprotect` parses the whole bootstrap at once, so older releases failed every connection and every bootstrap refresh.
+
+**Fix:** Upgrade. Protect server 0.20.1 requires unifi-core 0.4.131 or later, which drops a malformed `anonymousDeviceId` before the bootstrap is parsed.
+
+### "The console now answers as a different console"
+
+**Symptoms:** The log shows `Not logging in` with `now answers as a different console than the one recorded when it was added`, or that the console `did not report an identity`, and tools report the server is not connected.
+
+**Cause:** Setup recorded the console's identity (`UNIFI_PROTECT_CONSOLE_IDENTITY`, or `UNIFI_CONSOLE_IDENTITY` in a console file), and before every login the server checks that the address still reports it. When it does not, or the identity cannot be read, the server sends no credentials.
+
+**Fix:** Check that the address still reaches the console you meant: a DHCP change can hand it to another device. If the change is expected (the console was replaced or reset), re-run setup for that console so it records the new identity, or read it with `python -m unifi_core.targeting.read_identity --host <host>` and update the setting. See [More Than One Console](configuration.md#more-than-one-console).
 
 ## SSL Issues
 
@@ -74,7 +89,7 @@ module, so later client lists and index results can include its domain tools.
 2. Use `protect_execute` to call the tool, or set `UNIFI_TOOL_REGISTRATION_MODE=eager` to register all tools directly
 3. In `eager` mode, check whether `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS` is limiting registration
 
-### Tool returns "permission denied" via protect_execute
+### Tool returns "... is disabled by policy" via protect_execute
 
 **Cause:** A policy gate is denying the action at call time. Policy checks run
 before preview/confirmation, so `confirm=true` does not bypass a denied policy.
@@ -152,6 +167,24 @@ Or pass `min_confidence` parameter directly to `protect_list_smart_detections` o
 3. Try fetching via the tool (`protect_get_snapshot`) with `include_image=true`
 4. Check server logs for specific error messages
 
+### Historical snapshot (`timestamp`) fails or comes back empty
+
+A `timestamp` reads the recorded frame nearest that time; it needs `include_image=true` and a past time. The NVR returns no image for one of two reasons:
+
+1. **No recording at that time.** The camera was not recording (recording mode, an outage, or footage past retention). Check with `protect_list_recordings` for that camera and time.
+2. **No media permission.** The Protect account needs the media-read (`READ_MEDIA`) permission on that camera, which is separate from live-view access. When the account's role says it lacks it, the tool says so; otherwise the NVR can refuse quietly and the error names both causes. Grant the account access to recordings for that camera in UniFi OS.
+
+Recorded frames come back at full size (often 1-2 MB per frame) and the NVR ignores `width` and `height` for them.
+
+### `high_quality` snapshot returns an error
+
+`high_quality` fetches the live frame from the Protect public API and needs a Protect API key (`UNIFI_PROTECT_API_KEY`). It never falls back to the default live snapshot, so a failure is an error rather than a smaller image. The error names the likely cause:
+
+1. **The API key was rejected.** A refused request says so and names the key setting. A rejected or revoked key can also come back as no image at all, so "returned no image" names the key setting too. Check the key has public API access.
+2. **The camera has no full-HD snapshot.** When `high_quality=true` returns no image and the camera does not report full-HD snapshot support, the error says so. Retry with `high_quality=false`, or leave `high_quality` unset for the default live snapshot.
+
+Any other failure names only the error type.
+
 ## HTTP Transport Issues
 
 ### HTTP endpoint not starting
@@ -200,7 +233,7 @@ This outputs detailed information about:
 - WebSocket connection state
 - Permission decisions
 - Tool registration
-- API requests and responses (redacted)
+- API request method, duration and outcome (no request or response bodies)
 - Tool call timing
 
 All logs go to stderr (stdout is reserved for MCP JSON-RPC in stdio mode).

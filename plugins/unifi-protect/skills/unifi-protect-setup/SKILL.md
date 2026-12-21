@@ -83,7 +83,7 @@ Code that UI is the plugin's options dialog (`/plugin`, then `unifi-protect`, th
 Configure options): its password and API key fields are masked and stored in
 the system keychain.
 
-All three servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
+The Network, Protect and Access servers apply the same precedence: non-empty `UNIFI_<PRODUCT>_*`
 values override shared `UNIFI_*` values; empty values count as unset. This applies
 to host, port, site and TLS settings even where bundled YAML defaults name
 different variables. Shared providers are fallback only. Multiple non-empty
@@ -144,7 +144,7 @@ see above.
 
 ### Optional API Key
 
-After collecting the username and password provider, explain that a UniFi Protect API key enables selected capabilities implemented through the Protect Integration API, including sensor settings, per-camera chime ring settings, and viewer liveview assignment. Ask whether to configure an API-key provider too.
+After collecting the username and password provider, explain that a UniFi Protect API key enables selected capabilities implemented through the Protect Integration API, including sensor settings, per-camera chime ring settings, viewer liveview assignment, firing an alarm rule's webhook trigger, and full-HD live snapshots (`high_quality`). Ask whether to configure an API-key provider too.
 
 If yes, configure `UNIFI_PROTECT_API_KEY_FILE` or
 `UNIFI_PROTECT_API_KEY_COMMAND`; never ask for or pass the raw key. If no, skip it.
@@ -186,6 +186,14 @@ For read-only setup, explicitly configure
 keep those server-level defaults and add only selected category/action overrides
 using the existing
 `UNIFI_POLICY_PROTECT_<CATEGORY>_<ACTION>=true` format.
+
+Turning off the face recognition, plate recognition or object indexing AI
+policy also needs the destructive gate, which is off unless set:
+`UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` or
+`UNIFI_POLICY_PROTECT_DESTRUCTIVE=true`. No create, update or delete gate opens
+it. Offer it only when the user asks. Claude Code takes only
+`UNIFI_POLICY_PROTECT_DESTRUCTIVE`, saved as the plugin option **Allow data-erasing
+changes**; setup refuses the category variable there.
 
 ## Step 4: Write Configuration
 
@@ -341,7 +349,7 @@ policy overrides). A missing provider file stops it with nothing changed, as
 does a provider that would replace a password or API key held in the keychain.
 
 Plugin options apply in every project. If options saved from another project
-already hold a different host, username, port or site, `--migrate` refuses
+already hold a different host, username or port, `--migrate` refuses
 and names those variables without values. Ask the user which settings every
 project should use: rerun with `--replace` (`-Replace`) to make this project's
 settings the options for every project, or remove this plugin's leftover
@@ -361,6 +369,39 @@ failed. Once no UniFi plugin keys remain in the project file, the prerequisite
 check names any shared `UNIFI_*` keys still there: Claude Code exports them into
 every process in that project, so suggest removing them once nothing else needs
 them.
+
+### More than one console
+
+Only when the user asks to reach another console from this server, or a gateway
+such as the cloud worker asks them to name this console (after step 1 the
+server also refuses to log in if that address later answers as a different
+console; nothing else changes). With more than one console, every tool call must name its console
+(`console`), so do not offer step 2 to a single-console user.
+
+1. Name this server's own console (lower-case letters, digits, inner hyphens,
+   for example `home`). Setup reads and records its identity itself; never set
+   `UNIFI_PROTECT_CONSOLE_IDENTITY`:
+   `set-env.sh --target <target> UNIFI_PROTECT_CONSOLE_NAME=<name>`
+2. Add each other console from JSON on stdin, which holds only its connection
+   settings and credentials (`UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
+   `UNIFI_PASSWORD` or `UNIFI_API_KEY` or their `_FILE`/`_COMMAND` provider,
+   `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`). Have the user
+   supply it from a private file, as for any raw secret:
+   `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
+   (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the console's
+   identity and writes `~/.config/unifi-mcp/protect.d/<name>.env`, readable by
+   the user only. Policy and permission settings stay server-wide.
+3. List or remove consoles with `--console-list` and `--console-remove <name>`
+   (PowerShell: `-ConsoleList`, `-ConsoleRemove <name>`).
+
+Every change takes effect when the server restarts (a new session). If the
+server later refuses to log in because a console reports a different identity,
+the address now reaches another console: confirm the user meant to replace it,
+then record the new identity. For this server's own console, set its name
+again (the same name is fine): setting the name always reads the identity
+afresh. For another console, `--console-remove` it and `--console-add` it
+again with its settings; adding over an unchanged address keeps the old
+identity.
 
 ### Recovery
 
@@ -387,4 +428,4 @@ For Codex, tell the user:
 
 For OpenClaw, tell the user:
 
-"Saved the settings for `unifi-protect` to `~/.config/unifi-mcp/protect.env`, readable by you only. The plugin's own server reads them and follows plugin updates on its own. OpenClaw starts it with these settings in a new session or after `openclaw gateway restart`; a session that is already open keeps the unconfigured server until then."
+"Saved the settings for `unifi-protect` to `~/.config/unifi-mcp/protect.env`, readable by you only. The plugin's own server reads them and follows plugin updates on its own. OpenClaw starts it with these settings in a new session or after `openclaw gateway restart`; a session that is already open keeps the server it started with, unconfigured or on its earlier settings until then."

@@ -36,6 +36,7 @@ Low-level UniFi controller connectivity. No MCP dependency.
 | `detection.py` | Controller type detection (UniFi OS vs standalone) |
 | `retry.py` | Retry logic with exponential backoff |
 | `operation_gate.py` | Per-controller operation gate: one write at a time in arrival order, a capped number of reads |
+| `targeting/` | Console targeting for every surface: which console and site a call runs on, decided before any I/O; the console identity check before each login (`identity.py`, printed for setup by `read_identity.py`), target-bound preview tokens, the console a resource URI names, and the contract other runtimes implement (`contract_v1.json`) |
 | `exceptions.py` | Shared exception types |
 | `incident_evidence.py` | Versioned cross-product incident evidence contract ([details](incident-evidence.md)); Network and Protect normalizers live in `network/` and `protect/` |
 | `source_page.py` | One bounded manager read with its totals, continuation state and submitted bounds |
@@ -66,6 +67,10 @@ per connection, so one process can serve clients at either migration state.
 | `tool_loader.py` | Tool module import and registration |
 | `meta_tools.py` | Meta-tools (tool_index, execute, batch, batch_status, batch_cancel) |
 | `tool_gate.py` | Runs each domain tool call through its controller's operation gate |
+| `console_settings.py` | Extra consoles, one `<console>.env` file each in `~/.config/unifi-mcp/<product>.d/` |
+| `console_targeting.py` | The `console` argument a server with more than one console adds to every tool, resolved before the gate, connection wait and permission checks run |
+| `console_resources.py` | MCP resources on one console or several; with several, the URI names the console |
+| `risk_classes.py` | Checks that every create, update or delete tool declares a reviewed risk class (`erases_data`, `reachability` or `none`) matching its server's `RISK_CLASSES` map |
 | `strict_dispatch.py` | Rejects unknown tool arguments at the transport layer |
 | `settings_file.py` | Per-user settings file named by `UNIFI_SETTINGS_FILE` |
 | `setup_required.py` | Setup mode: serve MCP before a controller host is configured |
@@ -75,13 +80,14 @@ Used by: `apps/network`, `apps/protect`, `apps/access`, `apps/sitemanager`, `app
 
 ### apps/network
 
-The UniFi Network MCP server. 221 tools covering firewall, clients, devices, networks, VPNs, routing, stats, Traffic Flows, and more.
+The UniFi Network MCP server. 225 tools covering firewall, clients, devices, networks, VPNs, routing, stats, Traffic Flows, and more.
 
 - `src/unifi_network_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
   - `runtime.py` -- singleton factories (`@lru_cache`)
   - domain logic lives in `packages/unifi-core/src/unifi_core/network/managers/`
   - `tools/` -- thin tool wrappers (delegate to managers)
+  - `resources/` -- MCP resources (event stream)
   - `config/config.yaml` -- default configuration
   - `tools_manifest.json` -- pre-generated tool metadata
 - `tests/` -- unit and integration tests
@@ -90,7 +96,7 @@ The UniFi Network MCP server. 221 tools covering firewall, clients, devices, net
 
 ### apps/protect
 
-The UniFi Protect MCP server. 68 tools across 9 categories covering cameras (including crossing line and smart-detect zone names), events, Find Anything detection search, recordings, devices (lights/sensors/chimes), liveviews, system status, recognition (faces + license plates), and the Alarm Manager (including AI-powered alarms, which require a SuperAdmin credential). Connects via `uiprotect` (pyunifiprotect) for websocket-based real-time event streaming.
+The UniFi Protect MCP server. 72 tools across 10 tool modules covering cameras (including crossing line and smart-detect zone names, and recorded frames at a timestamp), events, Find Anything detection search, recordings, devices (lights/sensors/chimes), liveviews, system status, recognition (faces + license plates), the Alarm Manager (including AI-powered alarms, which require a SuperAdmin credential), AI devices, settings and policies, and incident evidence. Connects via `uiprotect` (pyunifiprotect) for websocket-based real-time event streaming.
 
 - `src/unifi_protect_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -153,7 +159,7 @@ It reads through a console login session (`unifi_core.innerspace.managers.connec
 
 ### apps/drive
 
-The UniFi Drive MCP server. 22 domain tools over the UniFi Drive application on a UniFi NAS (UNAS): eighteen reads (system information, storage pools and RAID groups, per-pool storage usage, disks with SMART counters, shared drives, file services, NFS clients, the system log, SMB advanced settings, rsync settings, network throughput, fan mode, per-disk activity history, snapshot settings, shared drive snapshots, users, user groups) and four preview-first writes (`drive_set_file_service`, `drive_add_nfs_connection`, `drive_update_nfs_connection`, `drive_remove_nfs_connection`), plus the six shared meta-tools. No tool erases a disk or deletes a pool or shared drive. It has no events and no support-bundle tool.
+The UniFi Drive MCP server. 23 domain tools over the UniFi Drive application on a UniFi NAS (UNAS): eighteen reads (system information, storage pools and RAID groups, per-pool storage usage, disks with SMART counters, shared drives, file services, NFS clients, the system log, SMB advanced settings, rsync settings, network throughput, fan mode, per-disk activity history, snapshot settings, shared drive snapshots, users, user groups) and five preview-first writes (`drive_set_file_service`, `drive_add_nfs_connection`, `drive_update_nfs_connection`, `drive_remove_nfs_connection`, `drive_create_shared_drive`), plus the six shared meta-tools. No tool erases a disk or deletes a pool or shared drive. It has no events and no support-bundle tool.
 
 - `src/unifi_drive_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -181,7 +187,7 @@ The API also serves the nine Site Manager reads. The cloud account is one accoun
 
 It serves the nine InnerSpace reads and the 15 InnerSpace write actions for a controller that declares the `innerspace` product, through the same `unifi-core` managers: REST routes, a GraphQL `innerspace` namespace and catalog actions share one error mapping with fixed text. Writes are catalog actions only (no REST write route, no GraphQL mutation); a confirmed action calls the manager's `apply_*` method, the same one the MCP tool calls on confirm. A stored controller needs a username and password for InnerSpace, and its API token is never passed to the InnerSpace connection. No API surface returns plan image bytes. See [InnerSpace console product](../apps/api/README.md#innerspace-console-product).
 
-It serves every Drive read (eighteen) and the four Drive writes for a NAS controller that declares the `drive` product, through the same `unifi-core` managers: REST routes, a GraphQL `drive` namespace and catalog actions for the reads, and preview-first catalog actions for the writes. A write's API preview is request-only; a confirmed write plans from fresh NAS state, applies and reads back in one manager call, and reports `mutation_applied` false (not sent) or null (sent, no answer) on failure. The Drive connection logs in on its first request, and its API token, if any, is never used. See [UniFi Drive console product](../apps/api/README.md#unifi-drive-console-product).
+It serves every Drive read (eighteen) and the five Drive writes for a NAS controller that declares the `drive` product, through the same `unifi-core` managers: REST routes, a GraphQL `drive` namespace and catalog actions for the reads, and preview-first catalog actions for the writes. A write's API preview is request-only; a confirmed write plans from fresh NAS state, applies and reads back in one manager call, and reports `mutation_applied` false (not sent) or null (sent, no answer) on failure. The Drive connection logs in on its first request, and its API token, if any, is never used. See [UniFi Drive console product](../apps/api/README.md#unifi-drive-console-product).
 
 ### packages/unifi-mcp-relay
 
@@ -189,22 +195,23 @@ A standalone Relay sidecar that acts as a pure MCP HTTP client and forwarder. It
 
 - `src/unifi_mcp_relay/` -- sidecar code
   - `config.py` -- environment variable loading and validation
-  - `protocol.py` -- WebSocket message types (register, tool_call, heartbeat, catalog_update)
+  - `protocol.py` -- WebSocket message types (register, tool_call, resource_read, heartbeat, catalog_update)
   - `discovery.py` -- MCP protocol tool discovery from local servers
   - `forwarder.py` -- tool call routing to the correct local server
   - `client.py` -- WebSocket client with reconnection, auth, and timeout enforcement
   - `main.py` -- orchestrator wiring discovery, forwarding, and the client
+  - `policy.py` -- tools the relay does not forward (support bundles) or advertise (`*_load_tools`)
 - `tests/` -- unit and integration tests (mock WebSocket worker)
 - `Dockerfile` -- container build
 
-The Relay does not import or depend on the individual MCP server app packages (`apps/network`, `apps/protect`, `apps/access`, `apps/sitemanager`, `apps/innerspace`, or `apps/drive`). It uses shared MCP protocol and metadata utilities from `unifi-mcp-shared`, and declares a `unifi-core` floor for controller credential redaction without importing it. It forwards every tool call, including the incident evidence tools; the worker provides `unifi_location_timeline`. The Relay-to-local-server leg is MCP over HTTP. The API server is not involved.
+The Relay does not import or depend on the individual MCP server app packages (`apps/network`, `apps/protect`, `apps/access`, `apps/sitemanager`, `apps/innerspace`, or `apps/drive`). It uses shared MCP protocol and metadata utilities from `unifi-mcp-shared`, and depends on `unifi-core` for its console targeting rules (`unifi_core.targeting`), which check the consoles and resources its servers publish. It forwards domain tool calls, including the incident evidence tools, and MCP resource reads; support bundle tools are not forwarded and stay direct-to-server. The worker provides `unifi_location_timeline`. The Relay-to-local-server leg is MCP over HTTP. The API server is not involved.
 
 ### apps/worker
 
-The Cloudflare Worker gateway is the authenticated edge MCP endpoint and broker used by remote MCP clients. The TypeScript Worker receives MCP JSON-RPC over HTTPS, routes tool calls through a Durable Object, and forwards them to connected local Relay sidecars over WebSocket. The plain ESM CLI deploys and manages the Worker with Wrangler.
+The Cloudflare Worker gateway is the authenticated edge MCP endpoint and broker used by remote MCP clients. The TypeScript Worker receives MCP JSON-RPC over HTTPS on `/mcp` (Streamable HTTP, with an agent token) and, when OAuth is enabled, on `/oauth/mcp` for connectors that sign in with OAuth. It routes tool calls and resource reads through a Durable Object, resolves the console each call names, and forwards them to connected local Relay sidecars over WebSocket. The plain ESM CLI deploys and manages the Worker with Wrangler.
 
 - `bin/cli.mjs` -- npm CLI entry point
-- `src/commands/` -- install, upgrade, token rotation, location management, status, and destroy commands
+- `src/commands/` -- install, upgrade, token rotation, location management, status, observability, OAuth, and destroy commands
 - `src/lib/` -- CLI support code for config, Wrangler, API calls, token generation, and display
 - `worker/src/` -- Cloudflare Worker and Durable Object TypeScript code
 - `worker/test/` -- Vitest tests for Worker protocol/auth behavior
@@ -252,7 +259,7 @@ Rules:
 - Tool functions must not contain business logic
 - Managers must not import from tools (no circular deps)
 - All controller communication flows through the connection manager
-- All shared objects use `@lru_cache` singleton factories in `runtime.py`
+- All shared objects use `@lru_cache` singleton factories in `runtime.py`; with more than one console, tool code reaches managers through console-routed handles that follow the call's target
 
 ## Adding a New Server
 
@@ -292,11 +299,13 @@ All servers share these patterns via `unifi-mcp-shared`:
 
 - **Permissions:** Category/action model with env var overrides, safe defaults
 - **Confirmation:** Preview-then-confirm for all mutations, auto-confirm for automation
+- **Risk classes:** Every write tool declares `risk` at registration (`erases_data`, `reachability` or `none`), checked against the server's `RISK_CLASSES` map; `erases_data` tools need a destructive gate, and `reachability` tools always confirm with their own preview token
+- **Console targeting:** A server with more than one console adds a required `console` argument to every tool; reads may fan out to a list or `"*"`, and a change names one console
 - **Operation gate:** Confirmed writes to one controller application run one at a time in arrival order, from direct calls and batches alike; reads are capped. The guarantee is per server process
-- **Lazy tool loading:** Meta-tools registered first, others loaded on demand (~200 vs ~5000 tokens)
+- **Lazy tool loading:** Meta-tools registered first, others loaded on demand (for Network, about 2,000 tokens against 48,000)
 - **Config:** OmegaConf YAML with `${oc.env:VAR,default}` interpolation
 - **Tool response contract:** `{"success": bool, "data": ...}` or `{"success": false, "error": "..."}`
 
-### MCP Resources (Protect, Access and InnerSpace)
+### MCP Resources (Network, Protect, Access and InnerSpace)
 
-Servers may also register MCP resources via a `resources/` directory alongside `tools/`. Resources are ideal for data that benefits from polling rather than explicit tool calls (e.g., event streams, camera snapshots). Resource modules use `@server.resource()` decorators and are imported during startup in `main.py`. The Protect server (camera snapshots, event streams), the Access server (event streams) and the InnerSpace server (floor plan images, read on demand) use this pattern.
+Servers may also register MCP resources via a `resources/` directory alongside `tools/`. Resources are ideal for data that benefits from polling rather than explicit tool calls (e.g., event streams, camera snapshots). Resource modules register through `unifi_mcp_shared.console_resources.console_resource(server, uri, ...)` and are imported during startup in `main.py`, after the console registry is set. With one console a resource is registered exactly as written; with more than one its URI names the console after the scheme (`protect://consoles/<console>/events/stream`), resolved by Core before the read runs. Tools that hand out a resource URI build it with `resource_uri_for_call`. The cloud worker, routing for several consoles, labels the URIs a one-console server hands out with Core's `resource_uris_from_console`, so they read back through it as written. The Network server (event streams), the Protect server (camera snapshots, event streams), the Access server (event streams) and the InnerSpace server (floor plan images, read on demand) use this pattern.

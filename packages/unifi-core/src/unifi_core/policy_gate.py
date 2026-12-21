@@ -13,6 +13,11 @@ Permission mode controls mutation handling:
 Read-only mode denies every non-read action, whatever the policy gates say:
     UNIFI_READ_ONLY=true|false                          - global
     UNIFI_<SERVER>_READ_ONLY=true|false                 - per-server
+
+Tools that erase data (risk class ``erases_data``) also need the destructive
+gate, which is off unless set and has no global level:
+    UNIFI_POLICY_<SERVER>_DESTRUCTIVE                  - per-server
+    UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE       - per-category (wins)
 """
 
 import difflib
@@ -29,6 +34,18 @@ _POLICY_PREFIX = "UNIFI_POLICY_"
 _SERVER_PREFIXES = frozenset({"NETWORK", "PROTECT", "ACCESS", "DRIVE", "INNERSPACE"})
 _MAX_REPORTED_UNKNOWN = 20
 _TRUTHY = frozenset(("true", "1", "yes", "on"))
+_DESTRUCTIVE = "DESTRUCTIVE"
+# The gate name policy_gates_from_manifest pairs with a category that holds a
+# tool of risk class ``erases_data``.
+DESTRUCTIVE_GATE_ACTION = "destructive"
+
+# Risk classes a tool that can change state declares at registration.
+RISK_ERASES_DATA = "erases_data"  # every confirmed call destroys data; needs the destructive gate
+RISK_REACHABILITY = "reachability"  # a wrong call can cut a device off from the controller
+RISK_NONE = "none"
+RISK_CLASSES = frozenset({RISK_ERASES_DATA, RISK_REACHABILITY, RISK_NONE})
+# Classes whose calls never skip the preview: no bypass, always a preview token, never in a batch.
+FORCED_PREVIEW_RISKS = frozenset({RISK_ERASES_DATA, RISK_REACHABILITY})
 _FALSY = frozenset(("false", "0", "no", "off"))
 _AUTO_CONFIRM_BYPASS_WARNING = (
     "[permissions] UNIFI_AUTO_CONFIRM is deprecated but still enabled: unless a permission mode is set, it makes "
@@ -61,6 +78,54 @@ class PolicyGateChecker:
             f"{_POLICY_PREFIX}{self.server_prefix}_{action_upper}",
             f"{_POLICY_PREFIX}{action_upper}",
         ]
+
+    def destructive_env_var_names(self, category: str) -> list[str]:
+        """Env vars that enable the destructive gate for *category*, most specific first.
+
+        There is no global level: each server opts in on its own.
+        """
+        config_key = self._resolve_category(category).upper()
+        return [
+            f"{_POLICY_PREFIX}{self.server_prefix}_{config_key}_{_DESTRUCTIVE}",
+            f"{_POLICY_PREFIX}{self.server_prefix}_{_DESTRUCTIVE}",
+        ]
+
+    def check_destructive(self, category: str) -> bool:
+        """Whether tools that erase data are enabled for *category*.
+
+        Denied unless a destructive variable is set to a true value. Read-only
+        mode wins. An empty value counts as unset; an unrecognized value denies.
+        The action gates, ``UNIFI_POLICY_<ACTION>`` and the legacy
+        ``UNIFI_PERMISSIONS_*`` names never enable it.
+        """
+        if resolve_read_only(self.server_prefix):
+            return False
+        for var in self.destructive_env_var_names(category):
+            value = os.environ.get(var)
+            if value is None or not value.strip():
+                continue
+            normalized = value.strip().lower()
+            if normalized in _TRUTHY:
+                logger.info("[policy] %s=%s -> data-erasing tools allowed", var, value)
+                return True
+            if normalized not in _FALSY:
+                logger.warning("[policy] Unrecognized value for %s=%s, treating as denied", var, value)
+            return False
+        return False
+
+    def destructive_denial_message(self, category: str) -> str:
+        """Why a data-erasing tool was refused, naming the variable that enables it."""
+        if _read_only_setting(self.server_prefix)[0]:
+            return (
+                f"This tool erases data and is disabled for {category}: the {self.server_prefix.lower()} server "
+                "is in read-only mode, which no policy gate overrides."
+            )
+        category_var, server_var = self.destructive_env_var_names(category)
+        return (
+            f"This tool permanently erases data and is off by default for {category}. "
+            f"Set {server_var}=true to enable data-erasing tools on this server, or {category_var}=true "
+            "for this category only. Create, update and delete gates do not enable it."
+        )
 
     def check(self, category: str, action: str) -> bool:
         """Check if an action is allowed by policy gates.
@@ -159,6 +224,19 @@ def log_read_only_mode(server_prefix: str, logger) -> bool:
     return True
 
 
+def log_destructive_gates(server_prefix: str, categories: Iterable[str], logger, category_map=None) -> list[str]:
+    """Log at startup which categories have data-erasing tools enabled. Returns those categories."""
+    checker = PolicyGateChecker(server_prefix, category_map)
+    enabled = sorted({category for category in categories if checker.check_destructive(category)})
+    if enabled:
+        logger.info(
+            "[policy] Data-erasing tools are enabled for %s (%s): their confirmed calls permanently erase data.",
+            server_prefix.lower(),
+            ", ".join(enabled),
+        )
+    return enabled
+
+
 def resolve_permission_mode(server_prefix: str) -> str:
     """Resolve the permission mode for a server.
 
@@ -226,18 +304,26 @@ def check_unknown_policy_env_vars(
     server's tools register, as the manifest records them; *category_map* is
     the server's shorthand-to-config-key map, so valid names are built exactly
     as :class:`PolicyGateChecker` builds them. Read actions are never gated.
+    A ``(category, "destructive")`` pair marks a category where something needs
+    the destructive gate (a data-erasing tool, or a routine tool with inputs
+    that need it): its destructive variables are valid, and an enabled one is
+    logged.
 
     A variable is reported when it matches no registered gate, unless its first
     segment names another known server. Variable names are logged, values are
     not. Warns only; returns the unrecognized names.
     """
     checker = PolicyGateChecker(server_prefix, category_map)
+    gates = list(gates)
+    destructive_categories = {category for category, action in gates if action.lower() == DESTRUCTIVE_GATE_ACTION}
     valid = {
         name
         for category, action in gates
-        if action.lower() != "read"
+        if action.lower() not in ("read", DESTRUCTIVE_GATE_ACTION)
         for name in checker.env_var_names(category, action)
     }
+    valid.update(name for category in destructive_categories for name in checker.destructive_env_var_names(category))
+    log_destructive_gates(server_prefix, destructive_categories, logger, category_map)
     if not valid:
         logger.warning("[policy] No policy gates registered for %s; skipping the UNIFI_POLICY_* scan", server_prefix)
         return []

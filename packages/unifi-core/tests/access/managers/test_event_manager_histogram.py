@@ -80,7 +80,8 @@ async def test_an_unsupported_topic_fails_before_the_request_is_sent() -> None:
     with pytest.raises(ValueError) as excinfo:
         await mgr.list_events(topic="door_openings")
     msg = str(excinfo.value)
-    assert "door_openings" in msg
+    assert "door_openings" not in msg, "the error names the field, never the submitted value"
+    assert msg.startswith("topic is not a supported system log topic")
     assert "unlocks" in msg, "the error must name the valid topics"
     mgr._cm.proxy_request.assert_not_awaited()
 

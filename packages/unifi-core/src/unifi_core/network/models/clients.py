@@ -24,7 +24,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -102,7 +104,7 @@ def _is_online_from(obj: Any) -> bool:
 # ---------------------------------------------------------------------------
 
 
-class Client(BaseModel):
+class Client(CoreModel):
     """Canonical client model (list + detail output shape)."""
 
     mac: Optional[str] = Field(
@@ -195,7 +197,7 @@ def client_from_controller(obj: Any) -> Client:
 # ---------------------------------------------------------------------------
 
 
-class BlockedClient(BaseModel):
+class BlockedClient(CoreModel):
     """Minimal blocked-client list shape."""
 
     mac: Optional[str] = Field(
@@ -245,7 +247,7 @@ def blocked_client_from_controller(obj: Any) -> BlockedClient:
 # ---------------------------------------------------------------------------
 
 
-class ClientLookup(BaseModel):
+class ClientLookup(CoreModel):
     """Online-presence check shape returned by lookup_by_ip."""
 
     mac: Optional[str] = Field(

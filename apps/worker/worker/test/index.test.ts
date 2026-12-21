@@ -2,9 +2,13 @@
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
-import worker from "../src/index";
+import entrypoint from "../src/index";
 import { RelayObject } from "../src/relay-object";
 import type { Env } from "../src/types";
+
+const worker = {
+  fetch: (request: Request, env: Env) => entrypoint.fetch(request, env, {} as ExecutionContext),
+};
 
 function fakeEnv(doResponse: Response, allowed?: string): { env: Env; doFetch: ReturnType<typeof vi.fn> } {
   const doFetch = vi.fn(async (_request: Request) => doResponse.clone());
@@ -22,16 +26,52 @@ function mcp(headers: Record<string, string>, body = '{"jsonrpc":"2.0","id":1,"m
   return new Request("https://relay.example/mcp", { method: "POST", headers, body });
 }
 
+function fakeRelay() {
+  const { env, doFetch } = fakeEnv(Response.json({}));
+  const relay = Object.create(RelayObject.prototype) as RelayObject;
+  Object.assign(relay, {
+    env,
+    stateRebuilt: true,
+    ctx: { storage: { sql: { exec: () => ({ toArray: () => [] }) } } },
+  });
+  doFetch.mockImplementation((request: Request) => relay.fetch(request));
+  return { env, doFetch };
+}
+
+describe("/mcp methods", () => {
+  it.each(["GET", "DELETE"])("returns 405 for %s with the allowed methods", async (method) => {
+    const { env, doFetch } = fakeEnv(Response.json({}));
+
+    const res = await worker.fetch(new Request("https://relay.example/mcp", { method }), env);
+
+    expect(res.status).toBe(405);
+    expect(res.headers.get("Allow")).toBe("POST, OPTIONS");
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+
+  it("leaves a nearby path unmatched", async () => {
+    const { env, doFetch } = fakeEnv(Response.json({}));
+
+    const res = await worker.fetch(new Request("https://relay.example/mcp/x", { method: "POST" }), env);
+
+    expect(res.status).toBe(404);
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects an unlisted Origin on an SSE probe", async () => {
+    const { env, doFetch } = fakeEnv(Response.json({}), "https://app.example");
+    const res = await worker.fetch(new Request("https://relay.example/mcp", {
+      headers: { Accept: "text/event-stream", Origin: "https://other.example" },
+    }), env);
+
+    expect(res.status).toBe(403);
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /mcp", () => {
   it.each(["notifications/initialized", "notifications/cancelled", "notifications/roots/list_changed", "notifications/unknown"])("acknowledges %s without a JSON-RPC response", async (method) => {
-    const { env, doFetch } = fakeEnv(Response.json({}));
-    const relay = Object.create(RelayObject.prototype) as RelayObject;
-    Object.assign(relay, {
-      env,
-      stateRebuilt: true,
-      ctx: { storage: { sql: { exec: () => ({ toArray: () => [] }) } } },
-    });
-    doFetch.mockImplementation((request: Request) => relay.fetch(request));
+    const { env } = fakeRelay();
     const headers = {
       Authorization: "Bearer static-agent-token-fixture",
       "Content-Type": "application/json",
@@ -92,14 +132,91 @@ describe("POST /mcp", () => {
   });
 
   it("echoes only an allowlisted Origin", async () => {
-    const { env } = fakeEnv(Response.json({ jsonrpc: "2.0", id: 1, result: {} }), "https://app.example");
+    const { env } = fakeEnv(Response.json({ jsonrpc: "2.0", id: 1, result: {} }), " https://app.example/ ");
     const auth = { Authorization: "Bearer static-agent-token-fixture" };
 
     const allowed = await worker.fetch(mcp({ ...auth, Origin: "https://app.example" }), env);
-    const other = await worker.fetch(mcp({ ...auth, Origin: "https://evil.example" }), env);
 
+    expect(allowed.status).toBe(200);
     expect(allowed.headers.get("Access-Control-Allow-Origin")).toBe("https://app.example");
-    expect(other.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it.each(["https://other.example", "null", ""])("rejects a present, disallowed Origin (%j) before auth or body handling", async (origin) => {
+    const { env, doFetch } = fakeEnv(Response.json({}), "https://app.example");
+    const request = mcp({ Origin: origin }, "{");
+
+    const res = await worker.fetch(request, env);
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect(request.bodyUsed).toBe(false);
+    expect(doFetch).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, ""])("accepts the same Origin with allowlist %j", async (allowed) => {
+    const { env } = fakeEnv(Response.json({}), allowed);
+    const origin = "https://other.example";
+
+    const res = await worker.fetch(mcp({ Authorization: "Bearer static-agent-token-fixture", Origin: origin }), env);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(origin);
+  });
+
+  it("accepts a request without an Origin when the allowlist is configured", async () => {
+    const { env } = fakeEnv(Response.json({}), "https://app.example");
+
+    const res = await worker.fetch(mcp({ Authorization: "Bearer static-agent-token-fixture" }), env);
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+});
+
+describe("MCP-Protocol-Version", () => {
+  it.each([
+    ["2026-01-01", '{"jsonrpc":"2.0","id":1,"method":"initialize"}'],
+    ["2026-01-01", "{"],
+    ["", "{"],
+  ])("rejects an unsupported header (%j) after authentication with body %j", async (version, body) => {
+    const { env } = fakeRelay();
+    const headers = { Authorization: "Bearer static-agent-token-fixture", "MCP-Protocol-Version": version };
+
+    const res = await worker.fetch(mcp(headers, body), env);
+
+    expect(res.status).toBe(400);
+    expect(res.headers.get("Content-Type")).toContain("application/json");
+    expect(await res.json()).toEqual({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32600, message: "Unsupported MCP-Protocol-Version" },
+    });
+  });
+
+  it("returns 401 for an invalid bearer even with an unsupported version header", async () => {
+    const { env } = fakeRelay();
+
+    const res = await worker.fetch(mcp({ Authorization: "Bearer wrong-token", "MCP-Protocol-Version": "2026-01-01" }, "{"), env);
+
+    expect(res.status).toBe(401);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it.each([undefined, "2025-03-26", "2025-06-18", "2025-11-25"])("accepts a notification with version header %j", async (version) => {
+    const { env, doFetch } = fakeRelay();
+    const headers = new Headers({ Authorization: "Bearer static-agent-token-fixture" });
+    if (version !== undefined) headers.set("MCP-Protocol-Version", version);
+    const request = new Request("https://relay.example/mcp", {
+      method: "POST",
+      headers,
+      body: '{"jsonrpc":"2.0","method":"notifications/initialized"}',
+    });
+
+    const res = await worker.fetch(request, env);
+
+    expect(res.status).toBe(202);
+    expect(await res.text()).toBe("");
+    expect(doFetch.mock.calls[0][0].headers.get("MCP-Protocol-Version")).toBe(version ?? null);
   });
 });
 
@@ -109,7 +226,9 @@ describe("OPTIONS preflight", () => {
     const preflight = (origin: string) =>
       worker.fetch(new Request("https://relay.example/mcp", { method: "OPTIONS", headers: { Origin: origin } }), env);
 
-    expect((await preflight("https://evil.example")).headers.get("Access-Control-Allow-Origin")).toBeNull();
+    const other = await preflight("https://evil.example");
+    expect(other.status).toBe(204);
+    expect(other.headers.get("Access-Control-Allow-Origin")).toBeNull();
     expect((await preflight("https://app.example")).headers.get("Access-Control-Allow-Origin")).toBe("https://app.example");
   });
 

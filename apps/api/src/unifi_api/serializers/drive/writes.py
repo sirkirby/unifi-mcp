@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 from pydantic import BaseModel
+from unifi_core.drive.managers.shared_drive_manager import created_drive_data
 
 from unifi_api.serializers._base import RenderKind, Serializer, SerializerContractError, register_serializer
 
@@ -19,6 +20,7 @@ WRITE_TOOLS = (
     "drive_add_nfs_connection",
     "drive_update_nfs_connection",
     "drive_remove_nfs_connection",
+    "drive_create_shared_drive",
 )
 
 
@@ -47,6 +49,13 @@ def _data(tool_name: str, result: Any) -> dict[str, Any]:
         if not isinstance(client, str):
             raise SerializerContractError(f"tool '{tool_name}' returned {type(result).__name__}, not an NFS change")
         return {"removed": client}
+    if tool_name == "drive_create_shared_drive":
+        if not (isinstance(result, tuple) and len(result) == 2):
+            raise SerializerContractError(f"tool '{tool_name}' returned {type(result).__name__}, not (plan, drive)")
+        drive = result[1]
+        if drive is not None and not isinstance(drive, BaseModel):
+            raise SerializerContractError(f"tool '{tool_name}' read back {type(drive).__name__}, not a shared drive")
+        return created_drive_data(drive)
     raise SerializerContractError(f"tool '{tool_name}' is not a Drive write")
 
 

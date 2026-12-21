@@ -22,8 +22,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import normalize_mac_list
 
 # ---------------------------------------------------------------------------
@@ -31,7 +32,7 @@ from unifi_core.mac import normalize_mac_list
 # ---------------------------------------------------------------------------
 
 
-class ClientGroup(BaseModel):
+class ClientGroup(CoreModel):
     """Canonical client group model (read + mutable create/update fields)."""
 
     # --- read-only ---
@@ -77,7 +78,7 @@ READ_ONLY_FIELDS: frozenset[str] = frozenset(
 # ---------------------------------------------------------------------------
 
 
-class UserGroup(BaseModel):
+class UserGroup(CoreModel):
     """Canonical UserGroup model (read-only; QoS bandwidth profiles).
 
     UserGroups are managed via the usergroup_manager's positional args

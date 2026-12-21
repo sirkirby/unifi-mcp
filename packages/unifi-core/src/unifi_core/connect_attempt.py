@@ -17,6 +17,8 @@ import logging
 import time
 from typing import Awaitable, Callable
 
+from unifi_core.support_bundle import failure_label
+
 logger = logging.getLogger(__name__)
 
 # How long a caller waits for an attempt, counted from the attempt's start. A
@@ -63,7 +65,7 @@ class ConnectAttempt:
             raise
         except Exception as exc:
             # Class only: SDK and transport messages can carry controller text.
-            logger.error("Controller connection attempt failed: %s", type(exc).__name__)
+            logger.error("Controller connection attempt failed: %s", failure_label(exc))
             return False
 
     async def join(self) -> bool:

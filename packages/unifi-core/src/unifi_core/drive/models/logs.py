@@ -11,8 +11,9 @@ from __future__ import annotations
 import re
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, number, text
 
 LogSeverity = Literal["low", "medium", "high", "very_high"]
@@ -25,7 +26,7 @@ _PLACEHOLDER = re.compile(r"\{(\w+)\}")
 _VERSION_SUFFIX = re.compile(r"^(\w+)V\d+$")
 
 
-class DriveLogQuery(BaseModel):
+class DriveLogQuery(CoreModel):
     """Input: which system log entries to read, newest first."""
 
     model_config = ConfigDict(extra="forbid")
@@ -70,7 +71,7 @@ class DriveLogQuery(BaseModel):
         return self
 
 
-class DriveLogEntry(BaseModel):
+class DriveLogEntry(CoreModel):
     """One system log entry."""
 
     model_config = ConfigDict(extra="ignore")
@@ -86,7 +87,7 @@ class DriveLogEntry(BaseModel):
     )
 
 
-class DriveLogPage(BaseModel):
+class DriveLogPage(CoreModel):
     entries: list[DriveLogEntry]
     next_cursor: str | None = None
 

@@ -23,14 +23,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Pydantic domain model
 # ---------------------------------------------------------------------------
 
 
-class DnsRecord(BaseModel):
+class DnsRecord(CoreModel):
     """Canonical static DNS record model (read + mutable create/update fields)."""
 
     # --- read-only ---

@@ -59,6 +59,7 @@ from unifi_core.network.read_views import (
     shape_wlan_list,
 )
 from unifi_core.network.time_window import duration_hours, parse_window_bound
+from unifi_core.protect.models._validators import parse_snapshot_timestamp
 
 from unifi_api.services.action_results import ShapedReadResult
 
@@ -71,6 +72,15 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     # ACL ordering previews against the live chain, so the AST walker binds the
     # read call; dispatch must point at the write.
     "unifi_set_acl_rule_order": ("acl_manager", "set_acl_rule_order"),
+    # Previews run the manager's lockout and operator-path refusals first, so the
+    # walker binds those checks; dispatch points at the writes, which run them too.
+    "unifi_create_acl_rule": ("acl_manager", "create_acl_rule"),
+    "unifi_update_acl_rule": ("acl_manager", "update_acl_rule"),
+    "unifi_create_firewall_policy": ("firewall_manager", "create_firewall_policy"),
+    "unifi_create_route": ("routing_manager", "create_route"),
+    "unifi_update_route": ("routing_manager", "update_route"),
+    "unifi_update_port_profile": ("switch_manager", "update_port_profile"),
+    "unifi_delete_port_profile": ("switch_manager", "delete_port_profile"),
     # =========================================================================
     # Network — lookup-then-act tools whose preview needs current state
     # =========================================================================
@@ -109,6 +119,8 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     "unifi_delete_ips_suppression": ("system_manager", "delete_ips_suppression"),
     # Auto-backup update pre-fetches get_autobackup_settings for the preview.
     "unifi_update_autobackup_settings": ("system_manager", "update_autobackup_settings"),
+    # Toggle device checks the disable refusal for its preview first.
+    "unifi_toggle_device": ("device_manager", "set_device_disabled"),
     # Firewall: tool layer pre-fetches list to find policy by id.
     "unifi_toggle_firewall_policy": ("firewall_manager", "toggle_firewall_policy"),
     "unifi_get_firewall_policy_details": ("firewall_manager", "get_firewall_policy_by_id"),
@@ -184,6 +196,7 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     "protect_update_chime": ("chime_manager", "apply_chime_settings"),
     "protect_update_light": ("light_manager", "apply_light_settings"),
     "protect_update_viewer": ("system_manager", "apply_viewer_update"),
+    "protect_update_ai_policy": ("ai_manager", "apply_ai_policy_update"),
     "protect_acknowledge_event": ("event_manager", "apply_acknowledge_event"),
     "protect_update_known_face": ("recognition_manager", "apply_update_known_face"),
     "protect_merge_known_faces": ("recognition_manager", "apply_merge_known_faces"),
@@ -277,7 +290,13 @@ _INCIDENT_EVIDENCE_EXCLUSION_REASON = (
     "bounded multi-read evidence collection is served by dedicated incident-evidence routes; "
     "the action dispatcher invokes a single manager method"
 )
+_FIREWALL_SNAPSHOT_EXCLUSION_REASON = (
+    "keeps snapshots in the server process and compares them, which a single manager call cannot; "
+    "the API serves firewall snapshots through dedicated routes"
+)
 API_ACTION_EXCLUSIONS: dict[str, ActionExclusion] = {
+    "unifi_save_firewall_snapshot": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
+    "unifi_compare_firewall_snapshots": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
     "access_subscribe_events": ActionExclusion("access", _MCP_SUBSCRIPTION_EXCLUSION_REASON),
     "protect_subscribe_events": ActionExclusion("protect", _MCP_SUBSCRIPTION_EXCLUSION_REASON),
     "unifi_create_traffic_route": ActionExclusion("network", _TRAFFIC_ROUTE_CREATE_ACTION_EXCLUSION_REASON),
@@ -388,15 +407,17 @@ def _translate_acl_create(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[s
     ``apps/network/src/unifi_network_mcp/tools/acl.py:create_acl_rule``.
     """
     from pydantic import ValidationError
+    from unifi_core.core_model import describe_validation_failure
     from unifi_core.network.models.acl import build_acl_rule, to_controller_create
 
     try:
         rule = build_acl_rule(args)
     except ValidationError as e:
         # Surface the same clean message the MCP tool returns, not a raw pydantic dump.
-        msg = e.errors()[0].get("msg", str(e)) if e.errors() else str(e)
-        raise ValueError(f"Invalid ACL rule: {msg}") from e
-    return (to_controller_create(rule),), {}
+        rejected = describe_validation_failure(e)
+    else:
+        return (to_controller_create(rule),), {}
+    raise ValueError(f"Invalid ACL rule: {rejected}")
 
 
 def _translate_acl_update(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
@@ -1119,16 +1140,12 @@ def _translate_threat_management_update(args: dict[str, Any]) -> tuple[tuple[Any
 def _ips_suppression_request(model: Any, args: dict[str, Any], fields: tuple[str, ...]) -> Any:
     """Build the core request; a refusal names the field and problem, never the rejected value."""
     from pydantic import ValidationError
+    from unifi_core.core_model import describe_validation_failure
 
     try:
         return model(**{key: args[key] for key in fields if key in args})
     except ValidationError as exc:
-        problems = []
-        for error in exc.errors():
-            where = ".".join(str(part) for part in error["loc"])
-            message = error["msg"].removeprefix("Value error, ")
-            problems.append(f"{where}: {message}" if where else message)
-        raise ValueError(f"Invalid IPS suppression arguments: {'; '.join(problems)}") from None
+        raise ValueError(f"Invalid IPS suppression arguments: {describe_validation_failure(exc)}") from None
 
 
 def _translate_ips_suppression_create(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
@@ -1216,8 +1233,18 @@ def _translate_update_port_forward(args: dict[str, Any]) -> tuple[tuple[Any, ...
 
 
 def _translate_snapshot(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Validate timestamp/high_quality as the MCP tool does; timestamp becomes the manager's ``dt``."""
     out = dict(args)
-    out.pop("include_image", None)
+    include_image = bool(out.pop("include_image", False))
+    timestamp = out.pop("timestamp", None)
+    if timestamp is not None:
+        out["dt"] = parse_snapshot_timestamp(timestamp, include_image=include_image)
+    if out.get("high_quality") is None:
+        out.pop("high_quality", None)
+    elif not include_image:
+        raise ValueError(
+            "high_quality requires include_image=true; the snapshot resource URI serves the default live image."
+        )
     return (), out
 
 
@@ -1460,6 +1487,11 @@ def _translate_port_profile_create(args: dict[str, Any]) -> tuple[tuple[Any, ...
         "stormctrl_mcast_rate",
         "stormctrl_ucast_enabled",
         "stormctrl_ucast_rate",
+        "autoneg",
+        "speed",
+        "full_duplex",
+        "flow_control_enabled",
+        "lldpmed_enabled",
     }
     supplied = {key: value for key, value in args.items() if key in accepted and value is not None}
     if not supplied.get("name") or not supplied.get("forward"):
@@ -1538,13 +1570,17 @@ def _snapshot_direct_result(args: dict[str, Any]) -> tuple[bool, Any]:
     return True, {"snapshot_url": f"protect://cameras/{camera_id}/snapshot"}
 
 
-def _snapshot_result(result: Any, _args: dict[str, Any], _manager: Any) -> dict[str, Any]:
+def _snapshot_result(result: Any, args: dict[str, Any], _manager: Any) -> dict[str, Any]:
     if not isinstance(result, (bytes, bytearray)):
         raise ValueError("Protect snapshot manager returned a non-bytes result")
-    return {
+    data = {
         "image_base64": base64.b64encode(result).decode(),
         "content_type": "image/jpeg",
     }
+    if args.get("timestamp") is not None:
+        # The requested time, as the MCP tool reports it; the frame itself is within a few seconds of it.
+        data["requested_timestamp"] = parse_snapshot_timestamp(args["timestamp"], include_image=True).isoformat()
+    return data
 
 
 def _recent_events_result(result: Any, args: dict[str, Any], manager: Any) -> dict[str, Any]:
@@ -1953,6 +1989,14 @@ def _translate_drive_update_nfs(args: dict[str, Any]) -> tuple[tuple[Any, ...], 
     return (), {"client": args.get("client"), "shared_drives": grants, "async_writes": args.get("async_writes")}
 
 
+def _translate_drive_create_shared_drive(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Validate the name, pool, quota and SMB Trash switch as the Drive MCP tool does."""
+    from unifi_core.drive.models.drives import SharedDriveCreateInput
+
+    fields = {key: args[key] for key in ("name", "storage_pool_id", "quota_gb", "smb_trash") if key in args}
+    return (), {"request": SharedDriveCreateInput(**fields)}
+
+
 def _translate_drive_list_logs(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Validate the filters into the manager's log query, as the Drive MCP tool does."""
     from unifi_core.drive.models.logs import DriveLogQuery
@@ -1973,6 +2017,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "drive_update_nfs_connection": _spec(
         _translate_drive_update_nfs, "client", "shared_drives", "async_writes", preserve_public_preview=True
     ),
+    "drive_create_shared_drive": _spec(_translate_drive_create_shared_drive, "request", preserve_public_preview=True),
     "sitemanager_list_hosts": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_sites": _spec(_translate_sitemanager_page, "page_size", "next_token"),
     "sitemanager_list_devices": _spec(
@@ -2101,7 +2146,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "protect_alarm_create_rule": _spec(_translate_alarm_create, "fields"),
     "protect_alarm_update_rule": _spec(_translate_alarm_update, "rule_id", "fields"),
     "protect_alarm_delete_rule": _spec(_translate_alarm_delete, "rule_id"),
-    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height"),
+    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height", "dt", "high_quality"),
     "protect_recent_events": _spec(_translate_recent_events, "event_type", "camera_id", "min_confidence", "limit"),
     # Network identifier aliases.
     "unifi_adopt_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),

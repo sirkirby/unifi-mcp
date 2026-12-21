@@ -7,6 +7,7 @@ from importlib.metadata import version
 from typing import Any
 
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL
+from unifi_mcp_shared.setup_required import MIGRATING_PRODUCTS
 
 
 def assert_server_initialization_metadata(server: Any, *, package_name: str) -> None:
@@ -149,7 +150,8 @@ async def _record(name, result=None):
     return result
 
 m.connection_manager.initialize = lambda *a, **k: _record("initialize", False)
-m.event_manager.start_listening = lambda *a, **k: _record("start_listening")
+import {module}.runtime as runtime
+runtime.event_manager.start_listening = lambda *a, **k: _record("start_listening")
 
 async def _serve(**kwargs):
     # The controller connects in the background; serve until that is done.
@@ -314,7 +316,6 @@ def assert_unconfigured_server_serves_setup_mode(
     for expected in (
         "not configured",
         f"/{plugin_name}:{plugin_name}-setup",
-        ".claude/settings.local.json",
         f"~/.config/unifi-mcp/{product}.env",
         "UNIFI_SETTINGS_FILE",
         f"UNIFI_{env_prefix}_HOST",
@@ -324,9 +325,10 @@ def assert_unconfigured_server_serves_setup_mode(
         "OpenClaw: start a new session or run openclaw gateway restart",
         "Codex or OpenClaw: run the",
         "Standalone: restart the server",
-        "Network, Protect, Access",
+        "Any other UniFi plugin you have installed needs its own setup",
     ):
         assert expected in instructions, expected
+    assert (".claude/settings.local.json" in instructions) is (env_prefix in MIGRATING_PRODUCTS)
     assert "reconnect it in the client" not in instructions
     assert ("does not exist yet" in instructions) is settings_file
     assert init["serverInfo"]["name"] == f"{plugin_name}-mcp"

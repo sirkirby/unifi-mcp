@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)  # Changed logger name for consistency
 
 @server.tool(
     name="unifi_list_port_forwards",
+    permission_action="read",
     description="List all port forwarding rules on your Unifi Network controller.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -91,6 +92,7 @@ async def list_port_forwards() -> Dict[str, Any]:  # Removed context, adjusted r
 
 @server.tool(
     name="unifi_get_port_forward",
+    permission_action="read",
     description="Get a specific port forwarding rule by ID from your Unifi Network controller.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -151,6 +153,7 @@ async def get_port_forward(
     description="Toggle a port forwarding rule on or off on your Unifi Network controller.",
     permission_category="port_forwards",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_port_forward(
@@ -264,6 +267,7 @@ async def toggle_port_forward(
     description="Create a new port forwarding rule on your Unifi Network controller using schema validation. Requires confirmation.",
     permission_category="port_forwards",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_port_forward(
@@ -392,6 +396,7 @@ async def create_port_forward(
     description="Update specific fields of an existing port forwarding rule using schema validation. Pass only the fields you want to change — current values are automatically preserved. Requires confirmation.",
     permission_category="port_forwards",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_port_forward(
@@ -542,6 +547,7 @@ async def update_port_forward(
     description=("Create a port forward using a simplified schema. Returns a preview unless confirm=true."),
     permission_category="port_forwards",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_simple_port_forward(
@@ -632,6 +638,7 @@ async def create_simple_port_forward(
     "service will stop. It cannot be undone - you must recreate the rule to restore it.",
     permission_category="port_forwards",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_port_forward(

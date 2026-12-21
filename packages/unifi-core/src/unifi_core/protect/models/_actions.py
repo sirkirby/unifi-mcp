@@ -15,10 +15,12 @@ from __future__ import annotations
 import re
 from typing import Any, ClassVar, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
+
+from unifi_core.core_model import CoreModel
 
 
-class PtzMoveInput(BaseModel):
+class PtzMoveInput(CoreModel):
     """Input for ``protect_ptz_move``."""
 
     __action_input__: ClassVar[bool] = True
@@ -29,7 +31,7 @@ class PtzMoveInput(BaseModel):
     duration_ms: int = Field(default=250, ge=0, le=5000, description="Movement duration before auto-stop (ms)")
 
 
-class PtzZoomInput(BaseModel):
+class PtzZoomInput(CoreModel):
     """Input for ``protect_ptz_zoom``."""
 
     __action_input__: ClassVar[bool] = True
@@ -39,7 +41,7 @@ class PtzZoomInput(BaseModel):
     duration_ms: int = Field(default=250, ge=0, le=5000, description="Zoom duration before auto-stop (ms)")
 
 
-class PtzPresetInput(BaseModel):
+class PtzPresetInput(CoreModel):
     """Input for ``protect_ptz_preset``."""
 
     __action_input__: ClassVar[bool] = True
@@ -48,7 +50,7 @@ class PtzPresetInput(BaseModel):
     preset_slot: int = Field(ge=0, description="Preset slot number to move the camera to")
 
 
-class RebootCameraInput(BaseModel):
+class RebootCameraInput(CoreModel):
     """Input for ``protect_reboot_camera``."""
 
     __action_input__: ClassVar[bool] = True
@@ -56,7 +58,7 @@ class RebootCameraInput(BaseModel):
     camera_id: str = Field(description="Camera UUID")
 
 
-class ToggleRecordingInput(BaseModel):
+class ToggleRecordingInput(CoreModel):
     """Input for ``protect_toggle_recording``."""
 
     __action_input__: ClassVar[bool] = True
@@ -65,7 +67,7 @@ class ToggleRecordingInput(BaseModel):
     enabled: bool = Field(description="True enables recording (always); False disables (never)")
 
 
-class ToggleRtspInput(BaseModel):
+class ToggleRtspInput(CoreModel):
     """Input for ``protect_toggle_rtsp``."""
 
     __action_input__: ClassVar[bool] = True
@@ -78,7 +80,7 @@ class ToggleRtspInput(BaseModel):
     )
 
 
-class RenameCameraDetectionAreaInput(BaseModel):
+class RenameCameraDetectionAreaInput(CoreModel):
     """Input for ``protect_rename_camera_detection_area``."""
 
     __action_input__: ClassVar[bool] = True
@@ -91,7 +93,7 @@ class RenameCameraDetectionAreaInput(BaseModel):
     new_name: str = Field(description="New name for the area")
 
 
-class AlarmArmInput(BaseModel):
+class AlarmArmInput(CoreModel):
     """Input for ``protect_alarm_arm``."""
 
     __action_input__: ClassVar[bool] = True
@@ -102,7 +104,7 @@ class AlarmArmInput(BaseModel):
     )
 
 
-class AlarmDisarmInput(BaseModel):
+class AlarmDisarmInput(CoreModel):
     """Input for ``protect_alarm_disarm``."""
 
     __action_input__: ClassVar[bool] = True
@@ -113,7 +115,7 @@ class AlarmDisarmInput(BaseModel):
     )
 
 
-class AlarmGetRuleInput(BaseModel):
+class AlarmGetRuleInput(CoreModel):
     """Input for ``protect_alarm_get_rule``."""
 
     __action_input__: ClassVar[bool] = True
@@ -121,7 +123,7 @@ class AlarmGetRuleInput(BaseModel):
     rule_id: str = Field(description="Alarm rule (automation) id")
 
 
-class AlarmUpdateRuleInput(BaseModel):
+class AlarmUpdateRuleInput(CoreModel):
     """Input for ``protect_alarm_update_rule``.
 
     Protect's PATCH endpoint requires the full rule payload, so ``body``
@@ -140,7 +142,7 @@ class AlarmUpdateRuleInput(BaseModel):
     )
 
 
-class AlarmCreateRuleInput(BaseModel):
+class AlarmCreateRuleInput(CoreModel):
     """Input for ``protect_alarm_create_rule``.
 
     The tool layer translates snake_case keys in ``body`` (as returned by
@@ -164,7 +166,7 @@ class AlarmCreateRuleInput(BaseModel):
     )
 
 
-class AlarmDeleteRuleInput(BaseModel):
+class AlarmDeleteRuleInput(CoreModel):
     """Input for ``protect_alarm_delete_rule``."""
 
     __action_input__: ClassVar[bool] = True
@@ -187,7 +189,7 @@ def require_alarm_webhook_id(value: Any) -> str:
     return value
 
 
-class AlarmFireWebhookInput(BaseModel):
+class AlarmFireWebhookInput(CoreModel):
     """Input for ``protect_alarm_fire_webhook``."""
 
     __action_input__: ClassVar[bool] = True
@@ -206,7 +208,7 @@ class AlarmFireWebhookInput(BaseModel):
         return require_alarm_webhook_id(value)
 
 
-class TriggerChimeInput(BaseModel):
+class TriggerChimeInput(CoreModel):
     """Input for ``protect_trigger_chime``."""
 
     __action_input__: ClassVar[bool] = True
@@ -216,7 +218,7 @@ class TriggerChimeInput(BaseModel):
     repeat_times: Optional[int] = Field(default=None, ge=1, le=6, description="One-shot repeat count override (1-6)")
 
 
-class ExportClipInput(BaseModel):
+class ExportClipInput(CoreModel):
     """Input for ``protect_export_clip``."""
 
     __action_input__: ClassVar[bool] = True
@@ -228,7 +230,7 @@ class ExportClipInput(BaseModel):
     fps: Optional[int] = Field(default=None, ge=1, description="Timelapse fps; omit for normal speed")
 
 
-class DeleteRecordingInput(BaseModel):
+class DeleteRecordingInput(CoreModel):
     """Input for ``protect_delete_recording``."""
 
     __action_input__: ClassVar[bool] = True
@@ -238,7 +240,7 @@ class DeleteRecordingInput(BaseModel):
     end: str = Field(description="ISO 8601 end of deletion range")
 
 
-class DeleteLiveviewInput(BaseModel):
+class DeleteLiveviewInput(CoreModel):
     """Input for ``protect_delete_liveview``."""
 
     __action_input__: ClassVar[bool] = True
@@ -246,7 +248,7 @@ class DeleteLiveviewInput(BaseModel):
     liveview_id: str = Field(description="Liveview UUID")
 
 
-class AcknowledgeEventInput(BaseModel):
+class AcknowledgeEventInput(CoreModel):
     """Input for ``protect_acknowledge_event``."""
 
     __action_input__: ClassVar[bool] = True
@@ -254,7 +256,7 @@ class AcknowledgeEventInput(BaseModel):
     event_id: str = Field(description="Event UUID to acknowledge")
 
 
-class MergeKnownFacesInput(BaseModel):
+class MergeKnownFacesInput(CoreModel):
     """Input for ``protect_merge_known_faces``."""
 
     __action_input__: ClassVar[bool] = True
@@ -263,7 +265,7 @@ class MergeKnownFacesInput(BaseModel):
     target_face_id: str = Field(description="Face group UUID that survives the merge")
 
 
-class DeleteKnownFaceInput(BaseModel):
+class DeleteKnownFaceInput(CoreModel):
     """Input for ``protect_delete_known_face``."""
 
     __action_input__: ClassVar[bool] = True
@@ -271,7 +273,7 @@ class DeleteKnownFaceInput(BaseModel):
     face_id: str = Field(description="Face group UUID to remove")
 
 
-class DeleteKnownLicensePlateInput(BaseModel):
+class DeleteKnownLicensePlateInput(CoreModel):
     """Input for ``protect_delete_known_license_plate``."""
 
     __action_input__: ClassVar[bool] = True

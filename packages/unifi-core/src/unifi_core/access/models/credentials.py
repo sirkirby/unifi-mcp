@@ -18,14 +18,16 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Pydantic domain model
 # ---------------------------------------------------------------------------
 
 
-class Credential(BaseModel):
+class Credential(CoreModel):
     """Canonical Access credential model (read + mutable create fields)."""
 
     # --- read-only ---

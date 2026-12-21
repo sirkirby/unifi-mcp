@@ -35,6 +35,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import aiohttp
@@ -52,6 +54,9 @@ from unifi_core.exceptions import (
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import strip_url_origins
 from unifi_core.request_paths import is_safe_request_path
+from unifi_core.support_bundle import failure_label
+from unifi_core.targeting.identity import confirm_console_identity
+from unifi_core.targeting.model import ConsoleIdentity
 from unifi_core.tls import CertificateVerificationError, certificate_safe_middleware, ssl_setting
 
 logger = logging.getLogger(__name__)
@@ -80,6 +85,14 @@ _FORBIDDEN_HINT = (
 
 class DriveWriteNotSent(UniFiOperationError):
     """A change was stopped before its request was sent, so nothing on the NAS changed."""
+
+
+class DriveMethodNotSupported(UniFiOperationError):
+    """Drive has no endpoint for this method and path (HTTP 404 with no named resource, or 405).
+
+    The request changed nothing. Drive versions differ in which method an
+    endpoint takes, so a caller may try another one.
+    """
 
 
 class DriveWriteOutcomeUnknown(UniFiConnectionError):
@@ -112,6 +125,14 @@ class DriveConnectionManager:
         fingerprint setting: the shared one pins the gateway, not the NAS.
     base_url:
         Overrides the ``https://host:port`` origin. For tests.
+    console_identity:
+        The identity recorded when this console was set up. When given, every
+        login, the first and every re-login, first reads the console's identity
+        (no credentials sent) and stops if it differs or cannot be read; see
+        :mod:`unifi_core.targeting.identity`.
+    console_name:
+        The console's handle when a server reaches several; logs name the
+        console by it and never by its address.
     """
 
     def __init__(
@@ -126,14 +147,20 @@ class DriveConnectionManager:
         tls_env_prefix: str | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         base_url: str | None = None,
+        console_identity: ConsoleIdentity | None = None,
+        console_name: str | None = None,
     ) -> None:
         self.host = host.strip() if isinstance(host, str) else ""
         self.username = username or ""
         self.password = password or ""
         self.port = int(port)
         self.tls_env_prefix = tls_env_prefix
+        self.console_identity = console_identity
+        self.console_name = console_name
         # A malformed pin fails here, not on the first request.
         self._ssl = ssl_setting(verify_ssl, ssl_fingerprint)
+        self._verify_ssl = verify_ssl
+        self._ssl_fingerprint = ssl_fingerprint
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds if timeout_seconds > 0 else DEFAULT_TIMEOUT_SECONDS)
         self._base_url = (base_url or self._origin()).rstrip("/")
         self._session: aiohttp.ClientSession | None = None
@@ -301,6 +328,20 @@ class DriveConnectionManager:
                 f"{self._last_error or 'UniFi Drive rejected the configured credentials.'} "
                 f"Login attempts are paused for {remaining:.0f}s."
             )
+        unconfirmed = await confirm_console_identity(
+            self.host,
+            self.port,
+            self.console_identity,
+            verify_ssl=self._verify_ssl,
+            ssl_fingerprint=self._ssl_fingerprint,
+            product="drive",
+            console_name=self.console_name,
+        )
+        if unconfirmed is not None:
+            # No login was refused, so logins are not paused: the next one asks again.
+            self._logged_in = False
+            self._last_error = unconfirmed
+            raise UniFiConnectionError(unconfirmed)
         body = {"username": self.username, "password": self.password, "rememberMe": False}
         try:
             status, headers, _ = await self._send("POST", _LOGIN_PATH, self._url(_LOGIN_PATH), body, csrf=False)
@@ -313,7 +354,7 @@ class DriveConnectionManager:
             self._last_error = None
             self._login_block_count = 0
             self._login_block_until = 0.0
-            logger.info("[drive-cm] Logged in to UniFi Drive.")
+            logger.info("[drive-cm] Logged in to %s.", self._console_label())
             return
         self._logged_in = False
         if status in (401, 403):
@@ -329,6 +370,10 @@ class DriveConnectionManager:
             raise UniFiRateLimitError(self._last_error)
         self._last_error = f"UniFi Drive login failed (HTTP {status}). Check that the host is a UniFi OS console."
         raise UniFiConnectionError(self._last_error)
+
+    def _console_label(self) -> str:
+        """How logs name this console: its handle when it has one, never its address."""
+        return f"UniFi Drive on console {self.console_name!r}" if self.console_name else "UniFi Drive"
 
     def _block_logins(self) -> None:
         self._login_block_count += 1
@@ -406,8 +451,8 @@ class DriveConnectionManager:
         except asyncio.TimeoutError:
             failure = "timed out"
         except (aiohttp.ClientError, OSError) as exc:
-            # Class only: the exception text names the console's address.
-            failure = f"failed ({type(exc).__name__})"
+            # Class and transport reason only: the exception text names the console's address.
+            failure = f"failed ({failure_label(exc)})"
         logger.warning("[drive-cm] %s %s %s", method, path, failure)
         raise UniFiConnectionError(
             f"UniFi Drive request {method} {path} {failure}. Check that the configured host is reachable."
@@ -445,10 +490,12 @@ class DriveConnectionManager:
         if status == 404 and resource is not None:
             raise UniFiNotFoundError(resource[0], resource[1])
         if status == 404:
-            raise UniFiOperationError(
+            raise DriveMethodNotSupported(
                 f"UniFi Drive has no endpoint {method} {path} (404). Check that the host runs UniFi Drive "
                 "and that its firmware is current."
             )
+        if status == 405:
+            raise DriveMethodNotSupported(f"UniFi Drive API error ({status}) for {method} {path}{detail}")
         if status in (400, 409, 422):
             raise UniFiValidationError(f"UniFi Drive rejected {method} {path} ({status}){detail}")
         if status == 429:
@@ -460,3 +507,20 @@ def drive_path(version: int, *segments: str) -> str:
     """A path under the Drive API root, e.g. ``drive_path(1, "services", "nfs", "settings")``."""
     root = DRIVE_API_V1 if version == 1 else DRIVE_API_V2
     return "/".join((root, *segments))
+
+
+@asynccontextmanager
+async def reads_before_a_change(what: str) -> AsyncIterator[None]:
+    """Wrap the reads a confirmed write makes before its change request.
+
+    A hold budget that runs out here, or a read that goes unanswered, means the
+    change was never sent: both become :class:`DriveWriteNotSent`.
+    """
+    try:
+        yield
+    except WriteRequestTimeout:
+        raise DriveWriteNotSent(f"{what}: {_NOT_SENT}") from None
+    except DriveWriteOutcomeUnknown:
+        raise DriveWriteNotSent(
+            f"{what}: UniFi Drive did not answer a check made before the change, so nothing was changed"
+        ) from None

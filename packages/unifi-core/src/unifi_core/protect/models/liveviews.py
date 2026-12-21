@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class Liveview(BaseModel):
+class Liveview(CoreModel):
     """Canonical Protect liveview model."""
 
     # Read-only

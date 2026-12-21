@@ -113,8 +113,8 @@ When Network is enabled alongside Access, its largest source responses are indep
 
 The Access server supports two independent auth paths:
 
-1. **API key** -- Uses `py-unifi-access` on the dedicated Access API port (default 12445). Best for read-only queries and device listing.
-2. **Local proxy session** -- Logs in via `/api/auth/login` on the UniFi OS Console (port 443) and proxies requests through `/proxy/access/api/v2/...`. Required for door lock/unlock, credential management, policies, visitors, and events.
+1. **API key** -- Uses `py-unifi-access` on the dedicated Access API port (default 12445). Required for visitor passes and the real-time event websocket. Door, device and system reads and door lock/unlock use it when it is configured.
+2. **Local proxy session** -- Logs in via `/api/auth/login` on the UniFi OS Console (port 443) and proxies requests through `/proxy/access/api/v2/...`. Required for credentials, policies and schedules, users, door groups, device settings and reboot, the event log and activity summaries.
 
 At least one path must be configured. When both are available, each tool selects the most appropriate path. Most mutating tools require the local proxy session.
 
@@ -172,6 +172,7 @@ The Claude Code plugin ships with agent skills that teach AI assistants how to w
 
 - **UniFi Access** — core skill for door control, credentials, visitors, access policies, and event monitoring. Includes guidance on the dual-auth system, real-time event streaming via WebSocket buffer, and the preview-confirm flow for physical door operations.
 - **Setup** — interactive configuration wizard that walks through controller connection, credential setup, and permission configuration.
+- **Support** — guides you through generating and reviewing a sanitized support bundle before you share it.
 
 Skills are automatically available when the plugin is installed.
 

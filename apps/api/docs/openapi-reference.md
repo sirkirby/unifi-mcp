@@ -205,6 +205,10 @@ protect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.
 ``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring
 buffer read).
 
+Only the Access API key feeds the buffer. Without that connection, and with
+nothing unexpired buffered, the answer is 501 ``api_key_required`` rather
+than an empty list that reads as no activity.
+
 
 **Parameters:**
 
@@ -1092,6 +1096,48 @@ Returns the user-defined firewall policy ordering for a source/destination zone 
 
 **Returns:** `Detail_FirewallRuleModel_`
 
+### `POST /v1/sites/{site_id}/firewall/snapshots` — Save Firewall Snapshot
+
+
+Read the whole firewall fresh (policies, zones, firewall groups, legacy rules) and keep it in this server's memory as a snapshot. Returns its snapshot_id and counts, not the records. Snapshots last 24 hours, up to 20 per controller, and none survive a restart.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+### `GET /v1/sites/{site_id}/firewall/snapshots/{snapshot_id}` — Get Firewall Snapshot
+
+
+A saved firewall snapshot's ID, counts and lifetime. The records stay on the server.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `snapshot_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `Detail_dict_`
+
+### `GET /v1/sites/{site_id}/firewall/snapshots/{snapshot_id}/changes` — Compare Firewall Snapshots
+
+
+What changed from the `since` snapshot to this one: records added and removed (whole), and for changed records just the fields that differ. Both snapshots must come from the same console and site.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `snapshot_id` (path) (required)
+- `since` (query) (required)
+- `controller` (query)
+
+
+**Returns:** `Detail_dict_`
+
 ### `GET /v1/sites/{site_id}/firewall/zones` — List Firewall Zones
 
 
@@ -1271,6 +1317,41 @@ Collect bounded, read-only Network event evidence for one incident window. Retur
 
 
 **Returns:** `object`
+
+
+## network/matter
+
+### `GET /v1/sites/{site_id}/matter/nodes` — List Matter Nodes
+
+
+List Matter nodes commissioned through the Network 11+ console (session auth required; setup/pairing codes are never returned). thread_client_id links to the matching client record retrieved via unifi_list_clients(filter_type='thread').
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `limit` (query)
+- `cursor` (query)
+- `controller` (query)
+
+
+**Returns:** `Page_MatterNodeModel_`
+
+### `GET /v1/sites/{site_id}/thread-networks` — List Thread Networks
+
+
+List Thread networks detected by the Network 11+ console (session auth required). Commissioned Matter nodes link to Thread client records via thread_client_id (unifi_list_clients(filter_type='thread')).
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `limit` (query)
+- `cursor` (query)
+- `controller` (query)
+
+
+**Returns:** `Page_ThreadNetworkModel_`
 
 
 ## network/mdns
@@ -2594,6 +2675,39 @@ No native ``protect_get_sensor`` tool exists — filter from LIST.
 
 ## protect/system
 
+### `GET /v1/sites/{site_id}/ai-devices` — List Ai Devices
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `object`
+
+### `GET /v1/sites/{site_id}/ai-policies` — List Ai Policies
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `object`
+
+### `GET /v1/sites/{site_id}/ai-settings` — Get Ai Settings
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `object`
+
 ### `GET /v1/sites/{site_id}/alarm-profiles` — Alarm List Profiles
 
 
@@ -2800,6 +2914,8 @@ A READ key sees every resource the cloud account can see. These IDs are scoped t
 
 
 Read actions execute immediately. Mutations with `confirm=false` validate the request and return a non-mutating partial request preview with `requires_confirmation=true`; no mutation manager is invoked. It does not show freshly merged controller state. Send the same request with `confirm=true` to execute it; Manager-level validation runs during execution. Capability and argument checks apply to both paths.
+
+Actions with a catalog `risk` of `erases_data` or `reachability` must be previewed first: the preview returns a single-use `preview_token`, bound to the action, controller, site, args and API key, that the `confirm=true` request must send (428 without a valid one). A `reachability` preview reads the controller and carries core's `reachability` block; actions whose inputs core checks (a `destructive_gate` on a `none` action) run that check in the preview. Core's refusal returns 409 with its reason. An `erases_data` action is refused with 403, preview included, until its destructive gate is open: the first variable set among its catalog `destructive_gate` names (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`) must be true.
 
 
 **Parameters:**

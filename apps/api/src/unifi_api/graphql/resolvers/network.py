@@ -24,6 +24,7 @@ from typing import Any
 
 import strawberry
 from strawberry.types import Info
+from unifi_core.exceptions import UniFiAuthError, UniFiOperationError
 from unifi_core.incident_collection import (
     DEFAULT_CALLS,
     DEFAULT_ELAPSED_MS,
@@ -69,6 +70,7 @@ from unifi_api.graphql.types.network.firewall import (
 )
 from unifi_api.graphql.types.network.gateway_settings import GatewaySettings
 from unifi_api.graphql.types.network.ips_suppression import IpsSuppressions
+from unifi_api.graphql.types.network.matter import MatterNode, ThreadNetwork
 from unifi_api.graphql.types.network.mdns import MdnsSettings
 from unifi_api.graphql.types.network.nat import NatRule
 from unifi_api.graphql.types.network.network import Network
@@ -925,6 +927,54 @@ async def _fetch_nat_rules(ctx: GraphQLContext, controller: str, site: str) -> l
     return await ctx.cache.get_or_fetch(key, _do)
 
 
+def _thread_network_key(obj: Any) -> tuple[int, str]:
+    rr = _raw(obj)
+    return (0, str(rr.get("extended_pan_id") or rr.get("name") or ""))
+
+
+def _matter_node_key(obj: Any) -> tuple[int, str]:
+    rr = _raw(obj)
+    node_id = rr.get("node_id")
+    ident = str(node_id) if node_id is not None else str(rr.get("client_id") or "")
+    return (0, ident)
+
+
+async def _fetch_thread_networks(ctx: GraphQLContext, controller: str, site: str) -> list:
+    key = f"network/thread-networks/{controller}/{site}"
+
+    async def _do() -> list:
+        try:
+            async with ctx.sessionmaker() as session:
+                mgr = await ctx.manager_factory.get_domain_manager(
+                    session, controller, "network", "matter_manager", site=site
+                )
+                return list(await mgr.list_thread_networks())
+        except (UniFiAuthError, UniFiOperationError) as exc:
+            raise RuntimeError(str(exc)) from None
+        except Exception as exc:
+            raise RuntimeError(f"Failed to list Thread networks ({type(exc).__name__}).") from None
+
+    return await ctx.cache.get_or_fetch(key, _do)
+
+
+async def _fetch_matter_nodes(ctx: GraphQLContext, controller: str, site: str) -> list:
+    key = f"network/matter-nodes/{controller}/{site}"
+
+    async def _do() -> list:
+        try:
+            async with ctx.sessionmaker() as session:
+                mgr = await ctx.manager_factory.get_domain_manager(
+                    session, controller, "network", "matter_manager", site=site
+                )
+                return list(await mgr.list_matter_nodes())
+        except (UniFiAuthError, UniFiOperationError) as exc:
+            raise RuntimeError(str(exc)) from None
+        except Exception as exc:
+            raise RuntimeError(f"Failed to list Matter nodes ({type(exc).__name__}).") from None
+
+    return await ctx.cache.get_or_fetch(key, _do)
+
+
 # ---- Cluster D fetch helpers (stats / events / system / vouchers / sessions) ---
 
 
@@ -1757,6 +1807,18 @@ class PortForwardPage:
 @strawberry.type(description="Paginated page of V2 NAT rules.")
 class NatRulePage:
     items: list[NatRule]
+    next_cursor: str | None
+
+
+@strawberry.type(description="Paginated page of Network 11+ Thread networks.")
+class ThreadNetworkPage:
+    items: list[ThreadNetwork]
+    next_cursor: str | None
+
+
+@strawberry.type(description="Paginated page of Network 11+ commissioned Matter nodes.")
+class MatterNodePage:
+    items: list[MatterNode]
     next_cursor: str | None
 
 
@@ -3300,6 +3362,64 @@ class NetworkQuery:
                 except Exception as exc:
                     raise RuntimeError(f"Failed to project NAT rule ({type(exc).__name__}).") from None
         return None
+
+    # ---- Matter / Thread inventory (Network 11+ read-only) ---------------
+
+    @strawberry.field(
+        permission_classes=[IsRead],
+        description=(
+            "List Thread networks detected by the Network 11+ console (session auth required). "
+            "Commissioned Matter nodes link to Thread client records via thread_client_id "
+            "(unifi_list_clients(filter_type='thread'))."
+        ),
+    )
+    async def thread_networks(
+        self,
+        info: Info,
+        controller: strawberry.ID,
+        site: str = "default",
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> ThreadNetworkPage:
+        ctx: GraphQLContext = info.context
+        raw = await _fetch_thread_networks(ctx, controller, site)
+
+        from unifi_api.services.pagination import paginate
+
+        page, next_cursor = paginate(list(raw), limit=limit, cursor=_decode_cursor(cursor), key_fn=_thread_network_key)
+        return ThreadNetworkPage(
+            items=[
+                ThreadNetwork.from_manager_output(item, redact_sensitive=ctx.redact_sensitive_fields) for item in page
+            ],
+            next_cursor=next_cursor.encode() if next_cursor else None,
+        )
+
+    @strawberry.field(
+        permission_classes=[IsRead],
+        description=(
+            "List Matter nodes commissioned through the Network 11+ console (session auth required; "
+            "setup/pairing codes are never returned). thread_client_id links to the matching client "
+            "record retrieved via unifi_list_clients(filter_type='thread')."
+        ),
+    )
+    async def matter_nodes(
+        self,
+        info: Info,
+        controller: strawberry.ID,
+        site: str = "default",
+        limit: int = 50,
+        cursor: str | None = None,
+    ) -> MatterNodePage:
+        ctx: GraphQLContext = info.context
+        raw = await _fetch_matter_nodes(ctx, controller, site)
+
+        from unifi_api.services.pagination import paginate
+
+        page, next_cursor = paginate(list(raw), limit=limit, cursor=_decode_cursor(cursor), key_fn=_matter_node_key)
+        return MatterNodePage(
+            items=[MatterNode.from_manager_output(item, redact_sensitive=ctx.redact_sensitive_fields) for item in page],
+            next_cursor=next_cursor.encode() if next_cursor else None,
+        )
 
     # ---- Port forward domain --------------------------------------------
 

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError, model_validator
+from pydantic import ConfigDict, Field, StrictInt, ValidationError, model_validator
+
+from unifi_core.core_model import CoreModel
 
 
-class Chime(BaseModel):
+class Chime(CoreModel):
     """Canonical Protect chime model."""
 
     # Read-only
@@ -51,7 +53,7 @@ READ_ONLY_FIELDS = frozenset(
 RING_SETTING_UPDATE_FIELDS = frozenset({"camera_id", "volume", "repeat_times"})
 
 
-class _ChimeRingSettingUpdate(BaseModel):
+class _ChimeRingSettingUpdate(CoreModel):
     model_config = ConfigDict(extra="forbid")
 
     camera_id: str = Field(min_length=1)

@@ -11,15 +11,30 @@ from typing import Annotated, Any, Dict, Optional
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
-from unifi_access_mcp.runtime import event_manager, server
+from unifi_access_mcp.runtime import connection_manager, event_manager, server
 from unifi_core.access.managers.event_manager import MAX_EVENT_QUERY_LIMIT
 from unifi_core.access.models.events import (
     activity_summary_from_controller,
     event_from_controller,
 )
 from unifi_core.exceptions import UniFiNotFoundError
+from unifi_mcp_shared.console_resources import resource_uri_for_call
 
 logger = logging.getLogger(__name__)
+
+NO_EVENT_STREAM = (
+    "Real-time events need the Access API key, and this server has no API key connection. An empty result would "
+    "not mean there was no activity. Set UNIFI_ACCESS_API_KEY (or check that the console accepts it) and restart "
+    "the server, or use access_list_events for past events."
+)
+
+
+def _event_stream_unavailable() -> bool:
+    """No API key connection feeds the buffer, and nothing unexpired is left in it.
+
+    Reads the buffer rather than its size, which counts expired events until newer ones push them out.
+    """
+    return not connection_manager.has_api_client and not event_manager.get_recent_from_buffer(limit=1)
 
 
 @server.tool(
@@ -119,13 +134,13 @@ async def access_get_event(
     name="access_recent_events",
     description=(
         "Get recent events from the in-memory websocket buffer. Fast (no API call). "
-        "Supports filtering by event type and door. "
+        "Supports filtering by event type and door. Needs the Access API key. "
         "Use for real-time monitoring; use access_list_events for historical queries."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="event",
     permission_action="read",
-    auth="either",
+    auth="api_key_only",
 )
 async def access_recent_events(
     event_type: Annotated[
@@ -156,6 +171,8 @@ async def access_recent_events(
             door_id=door_id,
             limit=limit,
         )
+        if _event_stream_unavailable():
+            return {"success": False, "error": NO_EVENT_STREAM}
         return {
             "success": True,
             "data": {
@@ -175,25 +192,29 @@ async def access_recent_events(
     description=(
         "Returns instructions for subscribing to real-time Access events. "
         "Provides the MCP resource URI for the event stream and guidance on "
-        "polling intervals. Use this to set up continuous event monitoring."
+        "polling intervals. Use this to set up continuous event monitoring. Needs the Access API key."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="event",
     permission_action="read",
-    auth="either",
+    auth="api_key_only",
 )
 async def access_subscribe_events() -> Dict[str, Any]:
     """Return subscription instructions for event streaming."""
     logger.info("access_subscribe_events called")
+    if _event_stream_unavailable():
+        return {"success": False, "error": NO_EVENT_STREAM}
+    stream = resource_uri_for_call("access://events/stream")
+    summary = resource_uri_for_call("access://events/stream/summary")
     return {
         "success": True,
         "data": {
-            "resource_uri": "access://events/stream",
-            "summary_uri": "access://events/stream/summary",
+            "resource_uri": stream,
+            "summary_uri": summary,
             "instructions": (
                 "To monitor events in real-time:\n"
-                "1. Read the resource at 'access://events/stream' to get recent events as JSON\n"
-                "2. Read 'access://events/stream/summary' for a lightweight event count summary\n"
+                f"1. Read the resource at '{stream}' to get recent events as JSON\n"
+                f"2. Read '{summary}' for a lightweight event count summary\n"
                 "3. Or use the 'access_recent_events' tool for filtered buffer queries\n"
                 "4. Poll every 5-10 seconds for near-real-time updates\n"
                 "\n"

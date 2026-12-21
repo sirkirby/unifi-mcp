@@ -15,7 +15,8 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
+from unifi_core.network.managers.connection_manager import controller_error_code
 from unifi_core.network.models._actions import (
     ConfigurePortAggregationInput,
     ConfigurePortMirrorInput,
@@ -34,7 +35,7 @@ from unifi_core.network.models.switch import (
 from unifi_core.network.models.switch import (
     to_controller_update as pp_to_update,
 )
-from unifi_core.write_verification import format_tool_payload
+from unifi_core.write_verification import WriteVerificationResult, format_tool_payload
 from unifi_network_mcp.runtime import server, switch_manager
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_port_profiles",
+    permission_action="read",
     description="List all port profiles (port configurations) on the controller. "
     "Port profiles define VLAN assignment, port isolation, PoE mode, STP, 802.1X, "
     "and storm control settings. Profiles are assigned to switch ports via port overrides.",
@@ -68,6 +70,7 @@ async def list_port_profiles() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_port_profile_details",
+    permission_action="read",
     description="Get detailed configuration for a specific port profile by ID. "
     "Returns full profile including VLAN, isolation, PoE, STP, 802.1X, storm control, and QoS settings.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -104,6 +107,7 @@ async def get_port_profile_details(
     "stp_bpdu_guard_enabled + stp_uplink (Edge = 'enabled'/true/false). Requires confirmation.",
     permission_category="switch",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_port_profile(
@@ -172,6 +176,26 @@ async def create_port_profile(
         Optional[int],
         Field(description="Unknown-unicast storm-control rate limit in packets per second (0-14,880,000)"),
     ] = None,
+    autoneg: Annotated[
+        Optional[bool],
+        Field(description="Negotiate the link (controller default). False pins it to speed and full_duplex"),
+    ] = None,
+    speed: Annotated[
+        Optional[int],
+        Field(description="Link speed in Mbps when autoneg is false, e.g. 100, 1000 or 2500"),
+    ] = None,
+    full_duplex: Annotated[
+        Optional[bool],
+        Field(description="Full duplex when autoneg is false"),
+    ] = None,
+    flow_control_enabled: Annotated[
+        Optional[bool],
+        Field(description="Enable flow control (pause frames) on ports using this profile"),
+    ] = None,
+    lldpmed_enabled: Annotated[
+        Optional[bool],
+        Field(description="Enable LLDP-MED on ports using this profile"),
+    ] = None,
     confirm: Annotated[
         bool,
         Field(description="When true, creates the profile. When false (default), returns a preview"),
@@ -200,6 +224,11 @@ async def create_port_profile(
             stormctrl_mcast_rate=stormctrl_mcast_rate,
             stormctrl_ucast_enabled=stormctrl_ucast_enabled,
             stormctrl_ucast_rate=stormctrl_ucast_rate,
+            autoneg=autoneg,
+            speed=speed,
+            full_duplex=full_duplex,
+            flow_control_enabled=flow_control_enabled,
+            lldpmed_enabled=lldpmed_enabled,
         )
     except ValueError as e:
         return {"success": False, "error": f"Invalid port profile data: {e}"}
@@ -230,7 +259,8 @@ async def create_port_profile(
     "Note: system profiles with attr_no_edit=true cannot be modified. Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_port_profile(
     profile_id: Annotated[str, Field(description="The ID of the profile to update")],
@@ -248,7 +278,9 @@ async def update_port_profile(
             "dot1x_ctrl ('force_authorized'/'auto'/'force_unauthorized'/'mac_based'/'multi_host'), "
             "stormctrl_bcast_enabled (bool), stormctrl_bcast_rate (int packets/sec, 0-14,880,000), "
             "stormctrl_mcast_enabled (bool), stormctrl_mcast_rate (int packets/sec, 0-14,880,000), "
-            "stormctrl_ucast_enabled (bool), stormctrl_ucast_rate (int packets/sec, 0-14,880,000). "
+            "stormctrl_ucast_enabled (bool), stormctrl_ucast_rate (int packets/sec, 0-14,880,000), "
+            "autoneg (bool), speed (int Mbps) and full_duplex (bool); autoneg=false pins the link, "
+            "flow_control_enabled (bool), lldpmed_enabled (bool). "
             "The controller rewrites forward to agree with tagged_vlan_mgmt, so change them together. "
             "Port State (Active/Disabled) is a separate controller setting that this tool does not expose"
         ),
@@ -286,7 +318,14 @@ async def update_port_profile(
         return {"success": False, "error": "No valid mutable fields provided for update."}
 
     if not confirm:
-        return update_preview(
+        try:
+            reachability = await switch_manager.assess_port_profile_change(profile_id, validated_data)
+        except UniFiValidationError as e:
+            return {"success": False, "error": str(e)}
+        except Exception as e:
+            logger.error("Error checking port profile %s: %s", profile_id, type(e).__name__)
+            return {"success": False, "error": f"Failed to check port profile '{profile_id}': {e}"}
+        preview = update_preview(
             resource_type="port_profile",
             resource_id=profile_id,
             resource_name=profile_id,
@@ -302,6 +341,8 @@ async def update_port_profile(
                 else None
             ),
         )
+        preview["reachability"] = reachability
+        return preview
 
     try:
         write_result = await switch_manager.update_port_profile(profile_id, validated_data)
@@ -314,7 +355,7 @@ async def update_port_profile(
         if ignored_fields:
             result["ignored_fields"] = ignored_fields
         return result
-    except UniFiNotFoundError as e:
+    except (UniFiNotFoundError, UniFiValidationError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating port profile %s: %s", profile_id, e, exc_info=True)
@@ -327,6 +368,7 @@ async def update_port_profile(
     "WARNING: Switch ports using this profile will revert to defaults. Requires confirmation.",
     permission_category="switch",
     permission_action="delete",
+    risk="reachability",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_port_profile(
@@ -337,20 +379,24 @@ async def delete_port_profile(
     ] = False,
 ) -> Dict[str, Any]:
     """Deletes a port profile."""
-    if not confirm:
-        return delete_preview(
-            resource_type="port_profile",
-            resource_id=profile_id,
-            resource_data={"profile_id": profile_id},
-            resource_name=profile_id,
-            warnings=["Switch ports using this profile will revert to defaults."],
-        )
-
     try:
+        if not confirm:
+            preview = delete_preview(
+                resource_type="port_profile",
+                resource_id=profile_id,
+                resource_data={"profile_id": profile_id},
+                resource_name=profile_id,
+                warnings=["Switch ports using this profile will revert to defaults."],
+            )
+            preview["reachability"] = await switch_manager.assess_port_profile_change(profile_id)
+            return preview
+
         success = await switch_manager.delete_port_profile(profile_id)
         if success:
             return {"success": True, "message": f"Port profile '{profile_id}' deleted successfully."}
         return {"success": False, "error": f"Failed to delete port profile '{profile_id}'."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error deleting port profile %s: %s", profile_id, e, exc_info=True)
         return {"success": False, "error": f"Failed to delete port profile '{profile_id}': {e}"}
@@ -361,6 +407,7 @@ async def delete_port_profile(
 
 @server.tool(
     name="unifi_get_switch_ports",
+    permission_action="read",
     description="Get port assignments for a specific switch. Shows which port profile is assigned "
     "to each port, port names, and PoE mode. Use unifi_list_devices to find switch MAC addresses.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -389,6 +436,7 @@ async def get_switch_ports(
 
 @server.tool(
     name="unifi_get_port_stats",
+    permission_action="read",
     description="Get live port statistics for a switch. Returns per-port data including "
     "link speed, duplex, PoE draw (voltage/current/power), error counters, MAC table count, "
     "bytes per second, and enabled state. Use unifi_list_devices to find switch MAC addresses.",
@@ -418,6 +466,7 @@ async def get_port_stats(
 
 @server.tool(
     name="unifi_get_lldp_neighbors",
+    permission_action="read",
     description="Get LLDP neighbor discovery table for a switch. Shows what devices are "
     "connected to each port by their LLDP-advertised chassis ID and descriptions. "
     "Use unifi_list_devices to find switch MAC addresses.",
@@ -447,6 +496,7 @@ async def get_lldp_neighbors(
 
 @server.tool(
     name="unifi_get_switch_capabilities",
+    permission_action="read",
     description="Get switch hardware capabilities including max ACL rules, max VLANs, "
     "max aggregation sessions, max mirror sessions, STP config, and jumbo frame status. "
     "Use unifi_list_devices to find switch MAC addresses.",
@@ -481,6 +531,11 @@ _OVERRIDES_MERGE = (
     "(include every field the port should keep; read them with unifi_get_switch_ports), and every other "
     "port keeps its override. To clear a port's override so it reverts to defaults, list it in "
     "remove_port_idxs. The preview lists each changed port's current and proposed override. "
+    "To pin a port's link, set autoneg=false with speed (Mbps) and full_duplex; on a port with a profile the "
+    "profile's settings are written into the override, because the controller ignores link settings on a "
+    "port that keeps one. After the write the switch is read back, and any key it did not keep is named. "
+    "Keys a sent entry leaves out are removed: removed_override_keys lists them per port, and one the switch "
+    "still stores is named. A pinned link the switch has not confirmed yet is listed under unconfirmed_links. "
 )
 _REMOVE_PORT_IDXS_FIELD = Field(
     description="Ports whose override to remove, reverting them to defaults (1-based port_idx values)"
@@ -505,21 +560,33 @@ async def _port_override_plan(
         "added_ports": [merged[port] for port in plan["added_ports"]],
         "removed_ports": [current[port] for port in plan["removed_ports"]],
         "unchanged_port_count": len(plan["kept_ports"]),
+        "reachability": plan.get("reachability"),
     }
-    return data, (warnings_for(plan) or None) if warnings_for else None
+    warnings = [
+        f"Port {port} pins its link, which the controller ignores on a port with a profile, so the settings of "
+        f"profile '{profile}' are written into its override in place of the profile; it forwards as before but "
+        "no longer follows later edits to the profile."
+        for port, profile in sorted((plan.get("profile_expanded_ports") or {}).items())
+    ]
+    if warnings_for:
+        warnings += warnings_for(plan)
+    return data, warnings or None
 
 
-def _override_outcome(action: str, mac_address: str, success: bool, done: str) -> Dict[str, Any]:
-    if success:
-        return {"success": True, "message": f"{done} on switch '{mac_address}'."}
-    return {"success": False, "error": f"Failed to {action} on '{mac_address}'."}
+def _override_outcome(mac_address: str, result: WriteVerificationResult, done: str) -> Dict[str, Any]:
+    return format_tool_payload(
+        result, site=switch_manager._connection.site, success_message=f"{done} on switch '{mac_address}'."
+    )
 
 
 def _override_failure(action: str, error: Exception) -> Dict[str, Any]:
+    if isinstance(error, UniFiValidationError):
+        return {"success": False, "error": str(error)}
     if isinstance(error, ValueError):
         return {"success": False, "error": f"Failed to {action}: {error}"}
-    logger.error("Error with port overrides (%s): %s", action, type(error).__name__)
-    return {"success": False, "error": f"Failed to {action}: {type(error).__name__}"}
+    detail = controller_error_code(error) or type(error).__name__
+    logger.error("Error with port overrides (%s): %s", action, detail)
+    return {"success": False, "error": f"Failed to {action}: {detail}"}
 
 
 def _aggregation_warnings(plan: Dict[str, Any]) -> List[str]:
@@ -547,7 +614,8 @@ def _aggregation_warnings(plan: Dict[str, Any]) -> List[str]:
     + "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_switch_port_profile(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],
@@ -572,12 +640,12 @@ async def set_switch_port_profile(
 
     if confirm:
         try:
-            success = await switch_manager.set_port_overrides(
+            result = await switch_manager.set_port_overrides(
                 mac_address, port_overrides, remove_port_idxs=remove_port_idxs
             )
         except Exception as e:
             return _override_failure("set port overrides", e)
-        return _override_outcome("set port overrides", mac_address, success, "Port overrides updated")
+        return _override_outcome(mac_address, result, "Port overrides updated")
     try:
         data, warnings = await _port_override_plan(mac_address, port_overrides, remove_port_idxs)
     except Exception as e:
@@ -593,6 +661,7 @@ async def set_switch_port_profile(
     "connected PoE device, causing it to reboot. Requires confirmation.",
     permission_category="switch",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def power_cycle_port(
@@ -634,7 +703,8 @@ async def power_cycle_port(
     + "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def configure_port_mirror(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],
@@ -659,12 +729,12 @@ async def configure_port_mirror(
 
     if confirm:
         try:
-            success = await switch_manager.set_port_overrides(
+            result = await switch_manager.set_port_overrides(
                 mac_address, port_overrides, remove_port_idxs=remove_port_idxs
             )
         except Exception as e:
             return _override_failure("configure port mirror", e)
-        return _override_outcome("configure port mirror", mac_address, success, "Port mirror configured")
+        return _override_outcome(mac_address, result, "Port mirror configured")
     try:
         data, warnings = await _port_override_plan(mac_address, port_overrides, remove_port_idxs)
     except Exception as e:
@@ -683,7 +753,8 @@ async def configure_port_mirror(
     "remove_port_idxs, and the preview warns about any that do. " + _OVERRIDES_MERGE + "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def configure_port_aggregation(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],
@@ -708,12 +779,12 @@ async def configure_port_aggregation(
 
     if confirm:
         try:
-            success = await switch_manager.set_port_overrides(
+            result = await switch_manager.set_port_overrides(
                 mac_address, port_overrides, remove_port_idxs=remove_port_idxs
             )
         except Exception as e:
             return _override_failure("configure port aggregation", e)
-        return _override_outcome("configure port aggregation", mac_address, success, "Link aggregation configured")
+        return _override_outcome(mac_address, result, "Link aggregation configured")
     try:
         data, warnings = await _port_override_plan(mac_address, port_overrides, remove_port_idxs, _aggregation_warnings)
     except Exception as e:
@@ -730,6 +801,7 @@ async def configure_port_aggregation(
     "stp_version: 'stp' or 'rstp' (default). Requires confirmation.",
     permission_category="switch",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_switch_stp(
@@ -775,6 +847,7 @@ async def update_switch_stp(
     "Requires confirmation.",
     permission_category="switch",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def set_jumbo_frames(

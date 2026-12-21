@@ -302,6 +302,14 @@ class Snapshot:
     url: str | None = None
     snapshot_url: str | None = None
     image_base64: str | None = None
+    requested_timestamp: str | None = strawberry.field(
+        default=None,
+        description=(
+            "The time a historical snapshot was requested for (ISO 8601, UTC), as the "
+            "protect_get_snapshot action echoes it; the recorded frame is within a few "
+            "seconds of it. Null for a live snapshot and from the snapshot query."
+        ),
+    )
 
     # Tracks which branch produced the instance so to_dict() can re-emit the
     # exact original dict shape — bytes -> {size,content_type,captured_at};
@@ -336,6 +344,7 @@ class Snapshot:
                 url=obj.get("url"),
                 snapshot_url=obj.get("snapshot_url"),
                 image_base64=obj.get("image_base64"),
+                requested_timestamp=obj.get("requested_timestamp"),
             )
             inst._source = "dict"
             return inst
@@ -365,6 +374,7 @@ class Snapshot:
                 "url": self.url,
                 "snapshot_url": self.snapshot_url,
                 "image_base64": self.image_base64,
+                "requested_timestamp": self.requested_timestamp,
             }
             return {key: value for key, value in payload.items() if value is not None}
         return {

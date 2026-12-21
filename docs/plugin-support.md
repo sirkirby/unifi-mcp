@@ -11,13 +11,16 @@ to update an existing install, see the [plugin upgrade guide](plugin-upgrade.md)
 | `unifi-network` | Listed | Listed | `unifi-network-mcp` |
 | `unifi-protect` | Listed | Listed | `unifi-protect-mcp` |
 | `unifi-access` | Listed | Listed | `unifi-access-mcp` |
-| `unifi-sitemanager` | Listed | Listed | `unifi-sitemanager-mcp==0.1.0` |
-| `unifi-drive` | Listed | Listed | `unifi-drive-mcp==0.1.0` |
+| `unifi-sitemanager` | Listed | Listed | `unifi-sitemanager-mcp` |
+| `unifi-drive` | Listed | Listed | `unifi-drive-mcp` |
+| `unifi-innerspace` | Listed | Listed | `unifi-innerspace-mcp` |
 | `unifi-intelligence` | Listed | Listed | None (skills only) |
 
-Each plugin has its own semantic version for everything it ships. For example,
-plugin `1.0.0` can launch `unifi-network-mcp==0.37.0`; the plugin version and
-server package pin are independent. Every plugin started at `1.0.0` with this
+Each plugin pins one exact server release in its manifests
+(`.claude-plugin/plugin.json` and `.mcp.codex.json`) and has its own semantic
+version for everything it ships. For example, plugin `1.0.0` launched
+`unifi-network-mcp==0.37.1`; the plugin version and server package pin are
+independent. Every plugin started at `1.0.0` with this
 scheme; `unifi-intelligence`, which replaces the unlisted `cross-product`
 bundle, starts there as a new plugin.
 
@@ -131,8 +134,9 @@ the plugin is enabled, and setup saves them with `claude plugin configure`.
 - **Where they live:** non-secret options in user `settings.json`; a raw password
   or API key in the system keychain.
 - **What they cover:** connection settings, password and API-key providers, the
-  server-level create, update and delete gates, permission mode and
-  registration mode. The gates default to off, permission mode to `confirm`
+  server-level create, update and delete gates, the server-level destructive gate
+  (Network and Protect only), permission mode and registration mode. The gates
+  default to off, permission mode to `confirm`
   and registration to `lazy`. The deprecated auto-confirm switch has no option
   and is never exported; use the permission mode.
 - **Dropped for Claude Code:** per-category policy overrides; setup refuses them.
@@ -155,8 +159,8 @@ the plugin is enabled, and setup saves them with `claude plugin configure`.
 The `unifi-intelligence` skills can also be installed as standalone skills (see the
 [install guide](agent-install.md#standalone-skills-through-npm)). Incident
 Investigation uses the incident evidence tools of the local Network and Protect
-servers and needs no relay. With the pinned servers (`unifi-network-mcp` 0.38.1,
-`unifi-protect-mcp` 0.9.1), lazy mode also lists the read-only lookups it uses
+servers and needs no relay. From `unifi-network-mcp` 0.38.1 and
+`unifi-protect-mcp` 0.9.1, lazy mode also lists the read-only lookups it uses
 to tie a camera to the incident device, `protect_get_camera` and
 `unifi_get_client_details`; with an older server or in `meta_only` mode it asks
 the user for that mapping instead. Security Patrol and Visitor Audit need the cloud
@@ -167,9 +171,9 @@ skills read Access events separately.
 
 ## Site Manager: cloud account setup
 
-`unifi-sitemanager` starts at plugin 1.0.0 and pins server 0.1.0. Its nine
+`unifi-sitemanager` started at plugin 1.0.0 with server 0.1.0. Its nine
 read-only domain tools inspect cloud hosts, sites, devices, ISP metrics and
-SD-WAN; five meta-tools provide discovery and execution. It has no writes,
+SD-WAN; six meta-tools provide discovery and execution. It has no writes,
 policy gates or support-bundle tool. IDs belong to Site Manager and cannot be
 passed to console tools.
 
@@ -201,11 +205,13 @@ measure them.
 
 ## Drive: NAS setup
 
-`unifi-drive` starts at plugin 1.0.0 and pins server 0.1.0. Seven domain tools
-read storage pools, RAID state, disk SMART health, shared drives, file services
-and NFS clients; four preview-first writes turn SMB, NFS or Time Machine on or
-off and add, change or remove NFS clients; six meta-tools provide discovery and
-execution. It has no support-bundle tool, so the bundle has no support skill.
+`unifi-drive` started at plugin 1.0.0 with server 0.1.0. Its 23 domain tools
+are 18 reads (system info, storage pools and usage, disks and their stats,
+shared drives and snapshots, file services with their SMB and rsync settings,
+NFS clients, users and groups, the system log, throughput and fan profile) and five preview-first
+writes (turn SMB, NFS or Time Machine on or off, add, change or remove NFS
+clients, and create an empty shared drive); six meta-tools provide discovery
+and execution. It has no support-bundle tool, so the bundle has no support skill.
 
 The NAS is its own UniFi OS console, not part of the gateway. Setup asks for
 the NAS host, a local UniFi OS username on it, and exactly one of
@@ -227,6 +233,46 @@ tool call, so the setup skill verifies with one read.
 Real-client acceptance for Drive on Claude Code, Codex and OpenClaw, on every
 operating system, is **not tested** (not yet measured). Run the Drive
 scenarios in the [acceptance procedure](plugin-acceptance.md#drive-scenarios)
+to measure them.
+
+## InnerSpace: console session setup
+
+`unifi-innerspace` started at plugin 1.0.0 with `unifi-innerspace-mcp==0.2.1`.
+Its domain tools read InnerSpace floor plans, plan image metadata
+(the image itself is an MCP resource), placed devices and walls, and its writes edit a plan's layout, each previewed before it
+is applied; meta-tools provide discovery and execution; there is no support-bundle tool. IDs
+belong to InnerSpace and cannot be passed to other products' tools.
+
+The server uses the console's login session only. Setup asks for the console
+host, a local username and exactly one password source (keychain, `_FILE` or
+`_COMMAND`), the HTTPS port (default 443), Verify SSL or a certificate
+fingerprint, the tool registration mode, and the write permissions: the
+create, update and delete gates (off unless the user opts in, as for Access)
+and the permission mode (`confirm` by default, or `bypass`). Codex and OpenClaw
+also take the category gates, `UNIFI_INNERSPACE_READ_ONLY`,
+`UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN`, the operation-gate budgets and the
+MCP content mode, and their first setup saves the server-level gates off and
+the mode as `confirm` unless the user chose otherwise. Setup refuses any API
+key, the MCP HTTP settings, the redaction switch and the shared `UNIFI_HOST`,
+`UNIFI_USERNAME` and `UNIFI_PASSWORD` keys. Setup writes no shared key, but the
+server still falls back to them key by key for an InnerSpace setting left
+unset (the shared username and password only for the `UNIFI_HOST` console),
+and in Claude Code the server inherits the environment that starts it.
+The setup skill pins the certificate before a password is entered: without
+verification or a pin, anyone on the network path can read the password at
+login.
+
+Claude Code uses the inline server and a sensitive keychain option (or provider
+options). Codex and OpenClaw run `.mcp.codex.json`, which points through
+`UNIFI_SETTINGS_FILE` to `~/.config/unifi-mcp/innerspace.env`
+(`%USERPROFILE%\.config\unifi-mcp\innerspace.env` on Windows). Setup
+creates no client MCP entry and refuses a manual shadowing entry. There is no
+earlier InnerSpace setup to migrate. With no host the server answers in setup
+mode without contacting the console.
+
+Real-client acceptance for InnerSpace on Claude Code, Codex and OpenClaw, on
+every operating system, is **not tested** (not yet measured). Run the InnerSpace
+scenarios in the [acceptance procedure](plugin-acceptance.md#innerspace-scenarios)
 to measure them.
 
 ## Codex: tools on the first turn
@@ -302,6 +348,7 @@ Those checks do not count as `tested`. To produce `tested` evidence, follow the 
 | Transport: local stdio | `not tested` | `not tested` | `not tested` |
 | Transport: remote HTTP from the plugin | `unsupported` | `unsupported` | `unsupported` |
 | Connection: one UniFi product controller per console plugin | `not tested` | `not tested` | `not tested` |
+| Connection: more than one console per server (`--console-add`) | `not tested` | `not tested` | `not tested` |
 | Connection: relay | Not required by product plugins | Not required by product plugins | Not required by product plugins |
 | `unifi-intelligence` from a marketplace | `tested` | `tested` | `tested` |
 | Required plugins installed with `unifi-intelligence` | `tested` | `unsupported` | `unsupported` |
@@ -339,6 +386,8 @@ No minimum client version has been established for any client.
   `api.ui.com` and its separate whole-account cloud key (`unifi-sitemanager-setup`).
   Drive needs the NAS itself reachable, with a local account on it
   (`unifi-drive-setup`).
+  InnerSpace needs a console that runs the InnerSpace application and a local
+  console login (`unifi-innerspace-setup`).
 - Claude Code: setup saves the plugin's options with `claude plugin configure`,
   so the `claude` CLI must be on `PATH`. Its session-start notice runs `sh`
   (Git Bash on Windows).

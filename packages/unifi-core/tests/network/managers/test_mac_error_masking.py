@@ -123,3 +123,17 @@ class TestMaskExceptionMacs:
     def test_returns_the_same_exception_object(self):
         error = ValueError(MAC)
         assert mask_exception_macs(error) is error
+
+    def test_a_named_tuple_argument_keeps_its_type(self):
+        # aiohttp's connector error carries its ConnectionKey, a NamedTuple, in
+        # ``args``; rebuilding it from one positional list raised TypeError.
+        from aiohttp.client_reqrep import ConnectionKey
+
+        key = ConnectionKey(MAC, 443, True, True, None, None, None)
+        error = ValueError(key, f"connect failed {MAC}")
+
+        mask_exception_macs(error)
+
+        assert type(error.args[0]) is ConnectionKey
+        assert error.args[0].port == 443
+        assert MAC not in str(error)

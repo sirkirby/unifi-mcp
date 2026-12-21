@@ -1,4 +1,4 @@
-# Network Server Tool Reference (221 tools)
+# Network Server Tool Reference (225 tools)
 
 Complete reference for `unifi_*` tools. All read tools are always available. Mutating tools require permissions (see main skill for details). Permission variables use the server's config keys (`CLIENT_GROUPS`, `FIREWALL_POLICIES`, `OON_POLICIES`), not the `permission_category` shorthand in `tools_manifest.json` (`client_group`, `firewall`, `oon_policy`); a denied tool's error names the exact variable to set.
 
@@ -114,10 +114,11 @@ Always available, regardless of registration mode.
 ## Firewall
 
 <!-- AUTO:tools:firewall -->
-20 tools.
+22 tools.
 
 | Tool | Type | Description |
 |------|------|-------------|
+| `unifi_compare_firewall_snapshots` | Read | Compare two firewall snapshots from unifi_save_firewall_snapshot and return only what changed: records added and removed (whole), and for... |
 | `unifi_get_firewall_group_details` | Read | Get detailed configuration for a specific firewall group by ID. |
 | `unifi_get_firewall_policy_details` | Read | Get detailed configuration for a specific firewall policy by ID. |
 | `unifi_get_firewall_policy_order` | Read | Get the order of the user-defined firewall policies between two zones through the V2 API, as V2 policy IDs split into before_predefined_i... |
@@ -126,6 +127,7 @@ Always available, regardless of registration mode.
 | `unifi_list_firewall_policies` | Read | List firewall policies configured on the Unifi Network controller. |
 | `unifi_list_firewall_zones` | Read | List controller firewall zones (V2 API) with the network IDs assigned to each (networks; resolve them with unifi_list_networks). |
 | `unifi_list_legacy_firewall_rules` | Read | List legacy pre-zone-based firewall rules from the UniFi controller. |
+| `unifi_save_firewall_snapshot` | Read | Read the whole firewall configuration fresh (policies, zones, firewall groups, legacy rules) and keep it on the server as a snapshot. |
 | `unifi_create_firewall_group` | Mutate | Create a new firewall group (address or port group). |
 | `unifi_create_firewall_policy` | Mutate | Create a V2 zone-based firewall policy with schema validation. |
 | `unifi_create_firewall_zone` | Mutate | Create a new firewall zone. |
@@ -141,7 +143,7 @@ Always available, regardless of registration mode.
 <!-- /AUTO:tools:firewall -->
 
 **Tips:**
-- Use `create_firewall_policy` for all V2 zone-based firewall creates. Discover zone IDs with `unifi_list_firewall_zones` and network IDs with `unifi_list_networks` first; never hardcode them. See the `firewall-manager` skill for worked examples.
+- Use `unifi_create_firewall_policy` for all V2 zone-based firewall creates. Discover zone IDs with `unifi_list_firewall_zones` and network IDs with `unifi_list_networks` first; never hardcode them. See the `firewall-manager` skill for worked examples.
 - Always list existing policies first to understand current rule set before adding new ones
 - Zone IDs come from `unifi_list_firewall_zones` — don't guess them
 
@@ -351,6 +353,22 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 | `unifi_create_route` | Mutate | Create a new static route for advanced routing configuration. |
 | `unifi_update_route` | Mutate | Update an existing static route's properties. |
 <!-- /AUTO:tools:routing -->
+
+---
+
+## Matter & Thread
+
+<!-- AUTO:tools:matter -->
+2 tools.
+
+| Tool | Type | Description |
+|------|------|-------------|
+| `unifi_list_matter_nodes` | Read | List Matter nodes commissioned through the UniFi Network console (Network 11+). |
+| `unifi_list_thread_networks` | Read | List Thread networks detected by the UniFi Network console (Network 11+), including border routers, channel, extended PAN ID, and Matter ... |
+<!-- /AUTO:tools:matter -->
+
+**Tips:**
+- Read-only, Network 11 or later; needs a local session login (an API key alone is refused)
 
 ---
 

@@ -6,7 +6,7 @@ These power the /admin/ UI but are also useful for programmatic access.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel
+from unifi_core.core_model import CoreModel
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -48,7 +48,7 @@ async def get_logs(
     }
 
 
-class SettingsBody(BaseModel):
+class SettingsBody(CoreModel):
     settings: dict[str, str]
 
 

@@ -7,10 +7,12 @@ must retain source_api and integration_id when presenting these partial records.
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+
+from unifi_core.core_model import CoreModel
 
 
-class PublicSite(BaseModel):
+class PublicSite(CoreModel):
     id: UUID
     internalReference: str
     name: str
@@ -22,7 +24,7 @@ class PublicInventory(list[dict[str, Any]]):
     source_api = "integration"
 
 
-class PublicInventoryItem(BaseModel):
+class PublicInventoryItem(CoreModel):
     model_config = ConfigDict(extra="allow")
 
     id: UUID

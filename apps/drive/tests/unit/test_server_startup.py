@@ -26,6 +26,7 @@ DOMAIN_TOOLS = {
     "drive_add_nfs_connection",
     "drive_update_nfs_connection",
     "drive_remove_nfs_connection",
+    "drive_create_shared_drive",
     "drive_list_logs",
     "drive_get_storage_usage",
     "drive_get_smb_advanced_settings",
@@ -108,4 +109,22 @@ def test_policy_denies_a_write_before_any_request(tmp_path):
     payload = run.calls[0]["structuredContent"]
     assert payload["success"] is False
     assert "disabled by policy for nfs_connection" in payload["error"]
+    assert run.network_attempts == ""
+
+
+def test_policy_denies_creating_a_shared_drive_before_any_request(tmp_path):
+    run = run_server(
+        tmp_path,
+        {**CONFIGURED, "UNIFI_TOOL_REGISTRATION_MODE": "eager", "UNIFI_POLICY_DRIVE_SHARED_DRIVES_CREATE": "false"},
+        calls=(
+            (
+                "drive_create_shared_drive",
+                {"name": "Media10", "storage_pool_id": "44444444-4444-4444-8444-444444444444", "confirm": True},
+            ),
+        ),
+    )
+
+    payload = run.calls[0]["structuredContent"]
+    assert payload["success"] is False
+    assert "disabled by policy for shared_drive" in payload["error"]
     assert run.network_attempts == ""

@@ -23,15 +23,19 @@ cycle.
 
 ## Deprecation cycle
 
-1. Mark with `@strawberry.deprecated(reason="use X instead")` on the Python
-   field/type definition.
+1. Mark it deprecated on the Python definition with
+   `strawberry.field(deprecation_reason="use X instead")` (or
+   `strawberry.enum_value(..., deprecation_reason=...)` for an enum value).
 2. Field stays with the deprecation marker for at least one minor release.
 3. Removal in a later release.
 
 ## Enforcement
 
 The CI gate `test_versioning_policy` compares the live schema against the
-checked-in `schema.graphql` artifact. Any field that exists in the artifact
-but not the live schema (i.e., was removed) must have had a `deprecation_reason`
-set in the artifact — otherwise the gate fails. Hard fail on un-deprecated
-removals.
+checked-in `schema.graphql` artifact. Any top-level `Query` field (the product
+namespaces such as `network` and `drive`, and `health`) that exists in the
+artifact but not the live schema must have had a `deprecation_reason` set in
+the artifact, otherwise the gate fails. Fields inside a namespace are not
+checked by this gate; the SDL drift gate shows their removal in the
+regenerated `schema.graphql` diff, so apply the deprecation cycle to them in
+review.

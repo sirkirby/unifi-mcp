@@ -36,7 +36,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 API_ACTION_CATALOG = REPO_ROOT / "apps/api/src/unifi_api/action_catalog.json"
 RUN_PREFIX = "codex-smoke"
 # Drive write tools whose preview arguments come from Drive reads.
-DRIVE_PREVIEW_TOOLS = frozenset({"drive_set_file_service", "drive_add_nfs_connection", "drive_update_nfs_connection"})
+DRIVE_PREVIEW_TOOLS = frozenset(
+    {"drive_set_file_service", "drive_add_nfs_connection", "drive_update_nfs_connection", "drive_create_shared_drive"}
+)
+# A shared drive name the safe phase previews and never creates (Drive refuses "-" in drive names).
+DRIVE_SMOKE_SHARED_DRIVE = "codex_smoke_preview"
 # A documentation address (TEST-NET-1): no real host can mount with it.
 DRIVE_SMOKE_NFS_CLIENT = "192.0.2.123"
 # The API resource phase reads the Drive system log up to the start of today (UTC):
@@ -332,7 +336,7 @@ def parse_args() -> argparse.Namespace:
         ],
         default="safe",
         help=(
-            "'safe' runs readonly, preview, and named safe lifecycles. "
+            "'safe' runs readonly, preview, and lifecycles on objects the run creates. "
             "'support' explicitly authorizes read-only support connectivity probes over stdio "
             "in all registration modes. "
             "'approved' runs explicitly approved mutations. "
@@ -518,6 +522,13 @@ def find_int_by_key(value: Any, keys: tuple[str, ...]) -> int | None:
             if found is not None:
                 return found
     return None
+
+
+# Read tools whose required argument only another read tool returns:
+# {tool: {param: (source tool, key in its successful result)}}.
+READ_ARGUMENT_SOURCES: dict[str, dict[str, tuple[str, str]]] = {
+    "unifi_compare_firewall_snapshots": {"before_snapshot_id": ("unifi_save_firewall_snapshot", "snapshot_id")},
+}
 
 
 class ResourceCache:
@@ -950,6 +961,7 @@ class LiveSmokeRunner:
             "drive_set_file_service": {"drive_get_file_services"},
             "drive_add_nfs_connection": {"drive_list_shared_drives", "drive_list_nfs_connections"},
             "drive_update_nfs_connection": {"drive_list_nfs_connections"},
+            "drive_create_shared_drive": {"drive_list_storage_pools"},
         }
         seed_names: set[str] = set()
         for tool_name, names in dependencies.items():
@@ -958,7 +970,9 @@ class LiveSmokeRunner:
         return seed_names
 
     async def run_readonly(self) -> None:
-        for tool in self.selected_tools():
+        # A read whose argument only another read returns runs after that read.
+        tools = sorted(self.selected_tools(), key=lambda tool: tool["name"] in READ_ARGUMENT_SOURCES)
+        for tool in tools:
             name = tool["name"]
             if not is_read_only(tool):
                 continue
@@ -1041,10 +1055,10 @@ class LiveSmokeRunner:
 
     async def run_lifecycles(self) -> None:
         if self.server_key == "network":
+            # Only objects this run creates; changes to the console's own settings run in approved.
             await self.lifecycle_network_dns()
             await self.lifecycle_network_client_group()
             await self.lifecycle_network_firewall_group()
-            await self.lifecycle_network_gateway_settings()
         elif self.server_key == "access":
             await self.lifecycle_access_visitor()
         elif self.server_key == "innerspace":
@@ -1062,6 +1076,7 @@ class LiveSmokeRunner:
     async def run_approved(self) -> None:
         if self.server_key == "network":
             await self.run_lifecycles()
+            await self.lifecycle_network_gateway_settings()
             await self.lifecycle_network_acl_rule()
             await self.lifecycle_network_ap_group()
             await self.lifecycle_network_network()
@@ -1112,6 +1127,10 @@ class LiveSmokeRunner:
         return args, ""
 
     def value_for_param(self, name: str, param: str) -> Any:
+        if name in READ_ARGUMENT_SOURCES and param in READ_ARGUMENT_SOURCES[name]:
+            source, key = READ_ARGUMENT_SOURCES[name][param]
+            result = self.cache.by_tool.get(source)
+            return result.get(key) if isinstance(result, dict) and result.get("success") is True else None
         if param in {"mac_address", "client_mac"}:
             if name == "unifi_get_device_radio":
                 return self.cache.device_mac("ap")
@@ -1307,6 +1326,18 @@ class LiveSmokeRunner:
             if not isinstance(enabled, bool):
                 return None, "drive_get_file_services did not report whether NFS is on"
             return {"service": "nfs", "enabled": not enabled}, ""
+        if name == "drive_create_shared_drive":
+            pool = next(
+                (
+                    pool
+                    for pool in self.cache.items_from_tool("drive_list_storage_pools", "pools")
+                    if pool.get("id") and pool.get("initializing_status") == "successful"
+                ),
+                None,
+            )
+            if not pool:
+                return None, "no initialized storage pool to preview a shared drive on"
+            return {"name": DRIVE_SMOKE_SHARED_DRIVE, "storage_pool_id": str(pool["id"])}, ""
         if name == "drive_add_nfs_connection":
             drive_id = self.drive_nfs_drive_id()
             if not drive_id:
@@ -1561,9 +1592,9 @@ class LiveSmokeRunner:
             self.report.cleaned_resources.append({"type": "dns_record", "id": record_id, "name": key})
 
     async def lifecycle_network_gateway_settings(self) -> None:
-        """Apply -> re-read -> verify -> revert a low-risk field on the usg singleton.
+        """Apply -> re-read -> verify -> revert a field on the console's own gateway settings (approved only).
 
-        Toggles ``broadcast_ping`` (a benign, instantly-reversible setting), confirms
+        Toggles ``broadcast_ping`` on the existing settings and reverts it, confirms
         the change persisted, asserts no sibling keys were dropped and the nested
         ``dns_verification`` object survived the partial update, then reverts. This
         exercises the full fetch-merge-put-verify path against the live controller.

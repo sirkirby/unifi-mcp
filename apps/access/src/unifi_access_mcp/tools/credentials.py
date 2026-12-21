@@ -95,6 +95,7 @@ async def access_get_credential(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="credential",
     permission_action="create",
+    risk="none",
     auth="local_only",
 )
 async def access_create_credential(
@@ -170,6 +171,7 @@ async def access_create_credential(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="credential",
     permission_action="delete",
+    risk="none",
     auth="local_only",
 )
 async def access_revoke_credential(

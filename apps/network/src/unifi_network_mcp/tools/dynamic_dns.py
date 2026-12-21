@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_dynamic_dns",
+    permission_action="read",
     description="List all Dynamic DNS provider entries configured on the controller. "
     "Returns hostname, service/provider, WAN interface, login, and options for each entry. "
     "The provider password/token is redacted.",
@@ -64,6 +65,7 @@ async def list_dynamic_dns() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_dynamic_dns_entry_details",
+    permission_action="read",
     description="Get details for a specific Dynamic DNS entry by ID. The provider password/token is redacted.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -99,6 +101,7 @@ async def get_dynamic_dns_entry_details(
     "Requires confirmation.",
     permission_category="dynamic_dns",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_dynamic_dns(
@@ -162,6 +165,7 @@ async def create_dynamic_dns(
     "Requires confirmation.",
     permission_category="dynamic_dns",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_dynamic_dns(
@@ -227,6 +231,7 @@ async def update_dynamic_dns(
     description="Delete a Dynamic DNS entry. Use unifi_list_dynamic_dns to find entry IDs. Requires confirmation.",
     permission_category="dynamic_dns",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_dynamic_dns(

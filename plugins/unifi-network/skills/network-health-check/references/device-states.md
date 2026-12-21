@@ -1,18 +1,21 @@
 # Device States Reference
 
-## State Codes
+## Status Labels
 
-| Code | Label | Description |
-|------|-------|-------------|
-| 0 | offline | Device not communicating with controller |
-| 1 | online | Connected and functioning normally |
-| 2 | pending_adoption | Discovered but not yet adopted |
-| 4 | adopting | Being adopted or managed by another controller |
-| 5 | provisioning | Applying configuration changes |
-| 6 | upgrading | Performing firmware upgrade |
-| 11 | heartbeat_missed | Missed heartbeat — may be rebooting or unreachable |
+`unifi_list_devices` returns each device's `status` as a label. The controller's numeric `state` behind it appears only in the raw `unifi_get_device_details` object.
 
-**Key rule:** State 1 = healthy. Any other state for an adopted device = investigate.
+| `status` | Controller `state` | Description |
+|----------|--------------------|-------------|
+| `offline` | 0 | Device not communicating with controller |
+| `online` | 1 | Connected and functioning normally |
+| `pending_adoption` | 2 | Discovered but not yet adopted |
+| `managed_by_other/adopting` | 4 | Being adopted or managed by another controller |
+| `provisioning` | 5 | Applying configuration changes |
+| `upgrading` | 6 | Performing firmware upgrade |
+| `error/heartbeat_missed` | 11 | Missed heartbeat — may be rebooting or unreachable |
+| `unknown_state (<n>)` | any other | A state this server does not map; report it as reported |
+
+**Key rule:** `online` = healthy. Any other status for an adopted device = investigate.
 
 ## Device Type Prefixes
 
@@ -58,13 +61,15 @@ Known power strip models: UP6 (6-outlet strip), UP1 (single plug). These have `i
 | `mem_pct` | float | Memory usage percentage (null if unavailable) |
 | `model_eol` | bool | True if the device model is end-of-life |
 
+Gateways also carry `lan_ip`, the address they serve the LAN on; their `ip` is the active WAN address.
+
 **Extended fields** (with `include_details=true`):
 `serial`, `hw_revision`, `model_display`, `clients`
 
-**Type-specific fields:**
+**Type-specific fields** (with `include_details=true`; `summary=true`, the default, returns the compact form):
 
-| Type | Additional Fields |
-|------|------------------|
-| AP | `radio_table`, `vap_table`, `wifi_bands`, `experience_score`, `num_clients` |
-| Switch | `ports`, `total_ports`, `num_clients`, `poe_info` (current, power, voltage) |
-| Gateway | `wan1`, `wan2`, `num_clients`, `network_table`, `system_stats`, `speedtest_status` |
+| Type | `summary=true` | `summary=false` |
+|------|----------------|-----------------|
+| AP | `radio_count`, `radios`, `vap_count`, `wifi_bands`, `experience_score`, `num_clients` | `radio_table`, `vap_table`, `wifi_bands`, `experience_score`, `num_clients` |
+| Switch | `total_ports`, `ports_up`, `ports_poe_enabled`, `num_clients`, `poe_power`, `poe_voltage` | `ports`, `total_ports`, `num_clients`, `poe_info` (current, power, voltage) |
+| Gateway | `wan1_ip`, `wan1_up` (and further WANs), `num_clients`, `network_count`, `cpu_usage`, `mem_usage` | `wan1`, `wan2`, `num_clients`, `network_table`, `system_stats`, `speedtest_status` |

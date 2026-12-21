@@ -18,14 +18,16 @@ from __future__ import annotations
 
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 # ---------------------------------------------------------------------------
 # Pydantic domain models
 # ---------------------------------------------------------------------------
 
 
-class Door(BaseModel):
+class Door(CoreModel):
     """Canonical Access door model (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Door UUID", json_schema_extra={"mutable": False})
@@ -47,7 +49,7 @@ class Door(BaseModel):
     )
 
 
-class DoorGroup(BaseModel):
+class DoorGroup(CoreModel):
     """Canonical Access door-group model (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Door group UUID", json_schema_extra={"mutable": False})
@@ -60,7 +62,7 @@ class DoorGroup(BaseModel):
     )
 
 
-class DoorStatus(BaseModel):
+class DoorStatus(CoreModel):
     """Canonical Access per-door live status model (read-only)."""
 
     door_id: Optional[str] = Field(default=None, description="Door UUID", json_schema_extra={"mutable": False})

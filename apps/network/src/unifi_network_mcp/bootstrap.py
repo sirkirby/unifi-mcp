@@ -28,7 +28,7 @@ from unifi_core.config import setup_logging as _shared_setup_logging
 # they must not select credential destinations or weaken permissions/redaction.
 # Operators can explicitly load a trusted env file in their launcher, or name a
 # per-user settings file in UNIFI_SETTINGS_FILE.
-from unifi_mcp_shared.bootstrap import load_process_env, report_settings_file
+from unifi_mcp_shared.bootstrap import load_process_env, parse_verify_ssl, report_settings_file
 
 load_process_env()
 
@@ -70,7 +70,9 @@ class UniFiSettings:
             password=str(cfg.password),
             port=int(cfg.get("port", 443)),
             site=str(cfg.get("site", "default")),
-            verify_ssl=bool(cfg.get("verify_ssl", False)),
+            verify_ssl=parse_verify_ssl(
+                str(cfg.get("verify_ssl") or False), key_name="unifi.verify_ssl in the config file"
+            ),
             controller_type=str(cfg.get("controller_type", "auto")),
             api_key=str(cfg.get("api_key", "")),
         )

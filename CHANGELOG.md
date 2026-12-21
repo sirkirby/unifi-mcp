@@ -1,7 +1,7 @@
 # Changelog
 
 User-visible changes to the UniFi MCP plugins (`unifi-network`, `unifi-protect`,
-`unifi-access`, `unifi-sitemanager`, `unifi-drive` and `unifi-intelligence`), newest first. Each plugin has its own
+`unifi-access`, `unifi-sitemanager`, `unifi-drive`, `unifi-innerspace` and `unifi-intelligence`), newest first. Each plugin has its own
 version. A release that only moves a plugin's server pin links to that server's
 release notes. Every server, the API, the relay and the worker publish their own
 notes on [GitHub Releases](https://github.com/sirkirby/unifi-mcp/releases).
@@ -10,6 +10,201 @@ Read the [plugin upgrade guide](docs/plugin-upgrade.md) before updating an
 existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
+
+## 2026-12-21 — unifi-network 1.28.1, unifi-access 1.9.2
+
+- Pins `unifi-network-mcp` [0.60.3](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.3) and `unifi-access-mcp` [0.13.1](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.13.1).
+
+
+## 2026-12-21 — unifi-network 1.28.0, unifi-protect 1.16.0
+
+- Claude Code gets the **Allow data-erasing changes** option that Codex and OpenClaw setup already had. For Network it allows deleting a backup, forgetting a client, and backup retention changes that prune stored backups; for Protect it allows turning off face recognition, plate recognition and object indexing. It is off by default; turn it on in `/plugin` or through setup. The matching update or delete option must be on too.
+- **If you start Claude Code with `UNIFI_POLICY_NETWORK_DESTRUCTIVE` or `UNIFI_POLICY_PROTECT_DESTRUCTIVE` set in your shell,** the new option replaces that value and starts off. Turn the option on after updating.
+- The Network tool reference names `unifi_create_firewall_policy` in full; it had dropped the prefix.
+
+## 2026-12-20 — unifi-network 1.27.3, unifi-protect 1.15.2, unifi-access 1.9.1, unifi-drive 1.4.4, unifi-innerspace 1.3.1, unifi-sitemanager 1.1.13, unifi-intelligence 1.0.2
+
+- The Network, Protect, Access, Drive and InnerSpace skills explain servers set up with more than one console: every tool then takes `console`, a read can name several consoles or `"*"`, and a write names one console and needs the preview token from its own preview, so a batch cannot run it. They also cover the opt-in preview tokens.
+- The Network skill describes write permissions as they work: the server allows a write unless a gate denies it, and plugin setup saves create, update and delete as off. It adds the per-port merge rule for switch port overrides (`removed_override_keys`, `unconfirmed_links`), the refusal of uplink changes unless the new port profile matches what the port runs now, and which writes are read back.
+- The firewall-manager skill and references block an application with an OON policy and look its ID up with `unifi_list_dpi_categories` or `unifi_list_dpi_applications`; content filters block DNS categories and take no DPI IDs. The firewall-auditor fix templates name real tools, and its history records the firewall engine. The network-health-check skill reads batch results with `unifi_batch_status` and uses the device `status` labels, `upgradable`, and the real alarm, event and health fields.
+- The Protect skill lists every write gate, says `protect_ptz_move` pans and tilts, adds `high_quality` live snapshots and the 600x timelapse, and says liveview create and delete only preview. The security digest reads batch results with `protect_batch_status`.
+- The Access skill lists the event topics (`unlocks`, `access_denial` and the rest) and the controller's websocket event names, and adds device config to the devices gate.
+- The Drive skill covers `drive_create_shared_drive` and counts five writes. The InnerSpace skill says setting a plan's scale is gated as a delete.
+- The security-patrol and visitor-audit skills read door events with `topic="unlocks"` and a separate `topic="access_denial"` read; without a topic Access returns only admin events. The intelligence skills explain naming consoles when more than one is in view.
+- Setup: the Network and Protect setup skills explain the destructive gate for erasing tools and AI policy turn-offs, Protect setup lists the alarm webhook and full-HD snapshots among the API key features, Drive setup covers shared-drive creation, Access setup says the API port is Codex and OpenClaw only and shared by every console, and Site Manager setup says a plugin upgrade starts in the next Codex session or the next OpenClaw turn.
+
+## 2026-12-20 — unifi-network 1.27.2
+
+- Pins `unifi-network-mcp` [0.60.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.2).
+
+
+## 2026-12-20 — unifi-network 1.27.1
+
+- Pins `unifi-network-mcp` [0.60.1](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.1).
+
+
+## 2026-12-20 — unifi-protect 1.15.1
+
+- Pins `unifi-protect-mcp` [0.20.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.20.1).
+
+
+## 2026-12-19 — unifi-sitemanager 1.1.12
+
+- Pins `unifi-sitemanager-mcp` [0.2.4](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.4).
+
+
+## 2026-12-19 — unifi-protect 1.15.0
+
+- The Protect skill and tool reference explain historical snapshots: `protect_get_snapshot` with a `timestamp` returns the recorded frame nearest that time. It needs `include_image=true` and the media-read permission, and comes back at full resolution whatever `width` and `height` say. An empty result means nothing was recorded then or the account lacks media permission. Wording by @beezly.
+
+## 2026-12-19 — unifi-protect 1.14.0
+
+- Pins `unifi-protect-mcp` [0.20.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.20.0).
+
+
+## 2026-12-18 — unifi-network 1.27.0
+
+- The firewall-manager skill now snapshots the firewall on the server with `unifi_save_firewall_snapshot` before a change, and checks the change with `unifi_compare_firewall_snapshots`, which returns only what changed. It no longer writes snapshot files to disk.
+
+## 2026-12-18 — unifi-network 1.26.0
+
+- Pins `unifi-network-mcp` [0.60.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.60.0).
+
+
+## 2026-12-18 — unifi-sitemanager 1.1.11
+
+- Pins `unifi-sitemanager-mcp` [0.2.3](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.3).
+
+## 2026-12-18 — unifi-sitemanager 1.1.10
+
+- Site Manager setup now tells you to create the API key with Site Manager ticked and UniFi Applications unticked. A key made with the page's defaults can also read Network and Protect on consoles you own through Ubiquiti's cloud, which the server never uses. If your current key has UniFi Applications, create a new one without it and revoke the old one.
+
+
+## 2026-12-17 — unifi-network 1.25.0
+
+- Pins `unifi-network-mcp` [0.59.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.59.0).
+
+
+## 2026-12-13 — unifi-network 1.24.0, unifi-protect 1.13.0, unifi-access 1.9.0, unifi-innerspace 1.3.0
+
+- Pins `unifi-network-mcp` [0.58.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.58.0), `unifi-protect-mcp` [0.19.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.19.0), `unifi-access-mcp` [0.13.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.13.0) and `unifi-innerspace-mcp` [0.4.0](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.4.0).
+
+
+## 2026-12-11 — unifi-network 1.23.6, unifi-protect 1.12.3, unifi-access 1.8.3, unifi-innerspace 1.2.3, unifi-drive 1.4.3
+
+- Pins `unifi-network-mcp` [0.57.4](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.4), `unifi-protect-mcp` [0.18.2](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.2), `unifi-access-mcp` [0.12.2](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.2), `unifi-innerspace-mcp` [0.3.3](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.3) and `unifi-drive-mcp` [0.4.3](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.3).
+
+
+## 2026-12-11 — unifi-network 1.23.5, unifi-protect 1.12.2, unifi-access 1.8.2, unifi-drive 1.4.2, unifi-innerspace 1.2.2
+
+- Network, Protect, Access, Drive and InnerSpace setup skills now say what naming this server's only console does: the server checks that console's recorded identity before every login and refuses to log in if the address later reaches a different console. If you replaced the console on purpose, set the same name again to re-pin it.
+
+## 2026-12-11 — unifi-network 1.23.4, unifi-protect 1.12.1, unifi-access 1.8.1, unifi-innerspace 1.2.1, unifi-drive 1.4.1
+
+- Pins `unifi-network-mcp` [0.57.3](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.3), `unifi-protect-mcp` [0.18.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.1), `unifi-access-mcp` [0.12.1](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.1), `unifi-innerspace-mcp` [0.3.2](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.2) and `unifi-drive-mcp` [0.4.2](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.2).
+
+
+## 2026-12-10 — unifi-protect 1.12.0, unifi-access 1.8.0, unifi-drive 1.4.0, unifi-innerspace 1.2.0, unifi-network 1.23.3, unifi-sitemanager 1.1.9
+
+- Protect, Access, Drive and InnerSpace: setup can now name this console and add more consoles to one server, as Network does. Name this console first (setup records its identity), then add each other console with `--console-add <name>`; `--console-list` and `--console-remove <name>` manage them. Nothing changes until you add one. Naming a lone console is enough for a gateway such as the cloud worker to reach it by name.
+- Each console file takes only what that product's server uses: Drive and InnerSpace take a password but no API key or site; Access also takes the pin for its API key port (`UNIFI_API_SSL_FINGERPRINT`). Setup refuses anything else, and refuses a certificate pin that is not a SHA-256 fingerprint.
+- Protect, Access, Drive and InnerSpace: Claude Code gains the console name and identity options, and a new session warns when other consoles are set up but this one has no name yet. The Protect and Access support skills pass the console a problem concerns.
+- Every console product: setting this console's name again, even to the same name, reads its identity afresh, which is how a replaced console is re-pinned. The session-start notice stays valid JSON whatever the console directory's path holds.
+- Network and Site Manager: setup shares the updated script. Network's setup skill now says that naming a lone console for a gateway changes nothing else. Nothing else changes for them.
+
+## 2026-12-10 — unifi-network 1.23.2, unifi-innerspace 1.1.1, unifi-drive 1.3.1
+
+- Pins `unifi-network-mcp` [0.57.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.2), `unifi-innerspace-mcp` [0.3.1](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.1) and `unifi-drive-mcp` [0.4.1](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.1).
+
+
+## 2026-12-10 — unifi-protect 1.11.0, unifi-access 1.7.0
+
+- Pins `unifi-protect-mcp` [0.18.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.18.0) and `unifi-access-mcp` [0.12.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.12.0).
+
+
+## 2026-12-10 — unifi-network 1.23.1, unifi-innerspace 1.1.0, unifi-drive 1.3.0
+
+- Pins `unifi-network-mcp` [0.57.1](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.1), `unifi-innerspace-mcp` [0.3.0](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.3.0) and `unifi-drive-mcp` [0.4.0](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.4.0).
+
+
+## 2026-12-10 — unifi-network 1.23.0, unifi-protect 1.10.6, unifi-access 1.6.5, unifi-sitemanager 1.1.8, unifi-innerspace 1.0.6, unifi-drive 1.2.5
+
+- Network: a console added with `--console-add` can set its own `UNIFI_CONTROLLER_TYPE` (`auto`, `proxy` or `direct`), for a server that reaches both a UniFi OS console and a self-hosted controller. Setup refuses any other value, since the server would not start with it.
+- Network: the support skill passes the console a problem concerns to `unifi_get_support_bundle`, and checks every console only when asked.
+- All other plugins: setup shares the updated script. Nothing changes for them.
+
+## 2026-12-10 — unifi-network 1.22.0
+
+- Pins `unifi-network-mcp` [0.57.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.57.0).
+
+
+## 2026-12-10 — unifi-network 1.21.0, unifi-protect 1.10.5, unifi-access 1.6.4, unifi-sitemanager 1.1.7, unifi-innerspace 1.0.5, unifi-drive 1.2.4
+
+- Network: setup can now add more consoles to one server. Name this console first (setup records its identity), then add each other console with `--console-add <name>`; `--console-list` and `--console-remove <name>` manage them. Each console's file holds only its connection settings, credentials and recorded identity. Once a second console exists, every tool call names its console and every change previews first. Nothing changes until you add one.
+- Network: a new session warns when other consoles are set up but this one has no name or recorded identity yet.
+- All plugins: setup shares the updated script. It refuses to name a console for servers that only reach one, and nothing else changes for them.
+
+## 2026-12-10 — unifi-network 1.20.0
+
+- Pins `unifi-network-mcp` [0.56.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.56.0).
+
+
+## 2026-12-10 — unifi-protect 1.10.4
+
+- Pins `unifi-protect-mcp` [0.17.3](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.3).
+
+
+## 2026-12-09 — unifi-network 1.19.3, unifi-protect 1.10.3, unifi-access 1.6.3, unifi-innerspace 1.0.4, unifi-drive 1.2.3
+
+- Pins `unifi-network-mcp` [0.55.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.55.2), `unifi-protect-mcp` [0.17.2](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.2), `unifi-access-mcp` [0.11.2](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.11.2), `unifi-innerspace-mcp` [0.2.4](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.4) and `unifi-drive-mcp` [0.3.3](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.3.3).
+
+
+## 2026-12-09 — unifi-network 1.19.2, unifi-protect 1.10.2, unifi-access 1.6.2, unifi-sitemanager 1.1.6, unifi-innerspace 1.0.3, unifi-drive 1.2.2
+
+- Pins `unifi-network-mcp` [0.55.1](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.55.1), `unifi-protect-mcp` [0.17.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.1), `unifi-access-mcp` [0.11.1](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.11.1), `unifi-sitemanager-mcp` [0.2.2](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.2.2), `unifi-innerspace-mcp` [0.2.3](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.3) and `unifi-drive-mcp` [0.3.2](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.3.2).
+
+
+## 2026-12-09 — unifi-network 1.19.1, unifi-protect 1.10.1, unifi-access 1.6.1
+
+- Network: the skill explains the new safety rules. Deleting a backup and forgetting a client need the destructive switch (`UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE` or `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE`). Changes that can cut a device off always need their own preview first, even in bypass mode, and can't run in a batch. The skill also lists the changes the server refuses outright, such as disabling the gateway or blocking your own access.
+- Protect: the skill explains that turning off face recognition, plate recognition or object indexing needs `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE`, and that `protect_delete_recording` deletes nothing.
+- Access: the skill explains which device settings `access_update_device_config` refuses to change.
+
+## 2026-12-09 — unifi-network 1.19.0, unifi-protect 1.10.0, unifi-access 1.6.0, unifi-innerspace 1.0.2, unifi-drive 1.2.1
+
+- Pins `unifi-network-mcp` [0.55.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.55.0), `unifi-protect-mcp` [0.17.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.17.0), `unifi-access-mcp` [0.11.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.11.0), `unifi-innerspace-mcp` [0.2.2](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.2) and `unifi-drive-mcp` [0.3.1](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.3.1).
+
+
+## 2026-12-08 — unifi-network 1.18.0, unifi-protect 1.9.0, unifi-access 1.5.7, unifi-drive 1.2.0
+
+- Pins `unifi-network-mcp` [0.54.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.54.0), `unifi-protect-mcp` [0.16.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.16.0), `unifi-access-mcp` [0.10.3](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.10.3) and `unifi-drive-mcp` [0.3.0](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.3.0).
+
+
+## 2026-12-08 — unifi-protect 1.8.6
+
+- `unifi-protect`: the tool reference has an AI section, ready for the AI device, AI settings and AI policy tools in the next server release.
+
+## 2026-12-08 — unifi-network 1.17.4, unifi-protect 1.8.5, unifi-access 1.5.6, unifi-sitemanager 1.1.5, unifi-drive 1.1.3, unifi-innerspace 1.0.1
+
+- `unifi-drive`: a first Codex or OpenClaw setup now saves the create, update and delete write gates as `false` and the permission mode as `confirm` unless the run sets them, matching Claude Code and InnerSpace. Existing `drive.env` files are unchanged; see the [plugin upgrade guide](docs/plugin-upgrade.md) if you ran a login-only Drive setup before this release.
+- Setup now checks `UNIFI_VERIFY_SSL` and `UNIFI_*_VERIFY_SSL`: it accepts the values the servers accept (`true`, `1`, `yes`, `false`, `0`, `no`, in any case and with surrounding spaces) and saves them as `true` or `false`, and it refuses anything else (such as a typo, `on` or `off`) without changing your settings, instead of saving a value that silently turns certificate verification off.
+- Claude Code setup refuses a setting it has no option for, such as an operation-gate budget or the read-only switch, without calling it a per-category policy override. Nothing is changed, as before.
+- OpenClaw setup no longer says an open session keeps an unconfigured server after a rerun that changes settings: the session keeps the server it started with, unconfigured or on its earlier settings.
+- `unifi-network`: the tool reference has a Matter & Thread section, ready for the read-only Matter and Thread tools in the next server release.
+
+## 2026-12-02 — unifi-innerspace 1.0.0
+
+- New plugin for the InnerSpace server: read floor plans, placed devices and walls on a UniFi console, read plan images as MCP resources, and edit a plan's layout with a preview before every change. It pins `unifi-innerspace-mcp` [0.2.1](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.2.1).
+- Setup takes the console login only: host, username and one password source, plus port, TLS and registration settings and the write gates. It refuses any API key and the shared `UNIFI_*` login keys, the setup skill pins the console certificate before a password is entered, and every write stays off until you allow it.
+
+## 2026-12-02 — unifi-network 1.17.3, unifi-protect 1.8.4, unifi-access 1.5.5, unifi-sitemanager 1.1.4, unifi-drive 1.1.2
+
+- Setup treats InnerSpace settings found in an older project settings file as another plugin's settings. They are never copied into this plugin's settings or offered for migration. Nothing else about setup changes.
+
+## 2026-12-02 — unifi-network 1.17.2
+
+- Pins `unifi-network-mcp` [0.53.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.53.2).
+
 
 ## 2026-11-29 — unifi-network 1.17.1
 

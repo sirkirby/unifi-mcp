@@ -17,7 +17,9 @@ from __future__ import annotations
 import ipaddress
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 MUTABLE_FIELDS = frozenset({"subnet_cidr"})
 
@@ -33,7 +35,7 @@ MIN_PREFIX = 16
 MAX_PREFIX = 29
 
 
-class TeleportSettings(BaseModel):
+class TeleportSettings(CoreModel):
     """Public read view of the Teleport site setting."""
 
     enabled: bool | None = Field(

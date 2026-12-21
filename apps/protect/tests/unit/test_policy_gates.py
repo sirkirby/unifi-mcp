@@ -30,3 +30,12 @@ def test_shorthand_category_in_env_var_warns_and_names_the_config_key(monkeypatc
 
     assert unknown == ["UNIFI_POLICY_PROTECT_CAMERA_UPDATE"]
     assert "UNIFI_POLICY_PROTECT_CAMERAS_UPDATE" in caplog.text
+
+
+def test_the_ai_destructive_gate_is_a_known_variable(monkeypatch):
+    # protect_update_ai_policy refuses some inputs until this gate is open, so it must not warn as unknown.
+    monkeypatch.setenv("UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE", "true")
+    monkeypatch.setenv("UNIFI_POLICY_PROTECT_DESTRUCTIVE", "false")
+    assert ("ai", "destructive") in policy_gates()
+    unknown = check_unknown_policy_env_vars("protect", logging.getLogger("t"), policy_gates(), PROTECT_CATEGORY_MAP)
+    assert unknown == []

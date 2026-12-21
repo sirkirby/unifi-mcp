@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import aiohttp
 import pytest
+from aiounifi.errors import BadGateway, RequestError
 from unifi_core.access.managers.connection_manager import AccessConnectionManager
+from unifi_core.auth import UniFiAuth
 from unifi_core.exceptions import UniFiAuthError
+from unifi_core.network.managers import connection_manager as network_cm_module
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 
@@ -100,3 +106,97 @@ async def test_access_proxy_path_captures_failure_without_message(monkeypatch: p
     assert status["proxy_session_attempt"]["error_category"] == "authentication"
     assert "private-user" not in repr(status)
     assert "private-password" not in repr(status)
+
+
+@pytest.mark.asyncio
+async def test_network_dual_auth_support_status_reports_connection_not_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When dual-auth login and key fallback both fail, support status keeps connectivity remediation."""
+    monkeypatch.setenv("UNIFI_CONTROLLER_TYPE", "proxy")
+    manager = ConnectionManager(
+        "controller.example.invalid",
+        "private-user",
+        "private-password",
+        auth=UniFiAuth(api_key="private-api-key"),
+        max_retries=1,
+    )
+    controller = MagicMock()
+    controller.connectivity = MagicMock(is_unifi_os=True)
+    controller.login = AsyncMock(
+        side_effect=BadGateway("Call https://controller.example.invalid/api/auth/login received 502 bad gateway")
+    )
+    probe_session = MagicMock()
+    probe_session.closed = False
+    probe_session.get.side_effect = aiohttp.ClientConnectionError("probe failed")
+    probe_session.close = AsyncMock()
+
+    with (
+        patch.object(network_cm_module, "Controller", return_value=controller),
+        patch.object(manager.unifi_auth, "get_api_key_session", new=AsyncMock(return_value=probe_session)),
+    ):
+        try:
+            assert await manager.initialize() is False
+            status = manager.support_status()
+            last_error = manager.last_connection_error
+        finally:
+            await manager.cleanup()
+
+    assert status["last_attempt"] == {
+        "status": "failed",
+        "error_category": "connection",
+        "http_status": 502,
+        "remediation": "check_connectivity",
+    }
+    assert last_error is not None
+    assert last_error.startswith("BadGateway:")
+    serialized = repr(status)
+    for canary in ("private-user", "private-password", "private-api-key", "controller.example.invalid"):
+        assert canary not in serialized
+        assert canary not in last_error
+
+
+@pytest.mark.asyncio
+async def test_network_dual_auth_public_key_fallback_marks_attempt_succeeded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When session fails but public Integration API succeeds, last_attempt is succeeded."""
+    monkeypatch.setenv("UNIFI_CONTROLLER_TYPE", "direct")
+    manager = ConnectionManager(
+        "controller.example.invalid",
+        "private-user",
+        "private-password",
+        auth=UniFiAuth(api_key="private-api-key"),
+        max_retries=1,
+    )
+    controller = MagicMock()
+    controller.connectivity = MagicMock(is_unifi_os=False)
+    controller.login = AsyncMock(
+        side_effect=RequestError("Error requesting data from https://controller.example.invalid/api/login: refused")
+    )
+    legacy_response = AsyncMock()
+    legacy_response.status = 403
+    legacy_ctx = AsyncMock()
+    legacy_ctx.__aenter__.return_value = legacy_response
+    legacy_ctx.__aexit__.return_value = None
+    probe_session = MagicMock()
+    probe_session.closed = False
+    probe_session.get.return_value = legacy_ctx
+    probe_session.close = AsyncMock()
+
+    with (
+        patch.object(network_cm_module, "Controller", return_value=controller),
+        patch.object(manager.unifi_auth, "get_api_key_session", new=AsyncMock(return_value=probe_session)),
+        patch.object(manager, "request_integration", new=AsyncMock(return_value={"data": [], "totalCount": 0})),
+    ):
+        try:
+            assert await manager.initialize() is True
+            assert manager.support_status()["last_attempt"] == {
+                "status": "succeeded",
+                "error_category": None,
+                "http_status": None,
+                "remediation": None,
+            }
+            assert manager.last_connection_error is None
+        finally:
+            await manager.cleanup()

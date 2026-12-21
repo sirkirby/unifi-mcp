@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_usergroups",
+    permission_action="read",
     auth="either",
     description="""List all user groups (bandwidth profiles) for the current site.
 
@@ -46,6 +47,7 @@ async def list_usergroups() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_usergroup_details",
+    permission_action="read",
     auth="either",
     description="Get detailed information about a specific user group by its ID",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -78,6 +80,7 @@ Bandwidth limits are specified in Kbps. Use -1 for unlimited.
 User groups can be assigned to clients to enforce bandwidth policies.""",
     permission_category="usergroups",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_usergroup(
@@ -145,6 +148,7 @@ async def create_usergroup(
 Use -1 for unlimited bandwidth. Changes affect all clients assigned to this group.""",
     permission_category="usergroups",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_usergroup(

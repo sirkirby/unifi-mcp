@@ -58,6 +58,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from unifi_core.core_model import CoreModel
 from unifi_core.merge import deep_merge
 
 # ---------------------------------------------------------------------------
@@ -65,7 +66,7 @@ from unifi_core.merge import deep_merge
 # ---------------------------------------------------------------------------
 
 
-class NatRule(BaseModel):
+class NatRule(CoreModel):
     """Canonical NAT rule model (read + mutable create/update fields)."""
 
     # --- read-only ---
@@ -120,7 +121,7 @@ class NatRule(BaseModel):
     )
 
 
-class NatFilterWriteInput(BaseModel):
+class NatFilterWriteInput(CoreModel):
     """Closed schema for caller supplied IPv4 filter fields only."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -133,7 +134,7 @@ class NatFilterWriteInput(BaseModel):
     network_conf_id: str | None = None
 
 
-class NatRuleWriteInput(BaseModel):
+class NatRuleWriteInput(CoreModel):
     """Strict public write schema; reads retain the tolerant NatRule model."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -154,12 +155,12 @@ class NatRuleWriteInput(BaseModel):
     destination_filter: NatFilterWriteInput | None = None
 
 
-class NatCreateToolInput(BaseModel):
+class NatCreateToolInput(CoreModel):
     rule_data: NatRuleWriteInput
     confirm: bool = False
 
 
-class NatUpdateToolInput(BaseModel):
+class NatUpdateToolInput(CoreModel):
     rule_id: str
     update_data: NatRuleWriteInput
     confirm: bool = False

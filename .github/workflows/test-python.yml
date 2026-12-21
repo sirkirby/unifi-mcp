@@ -1,0 +1,77 @@
+name: "Python: Test"
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    types: [ opened, synchronize, reopened ]
+    branches: [ main, develop ]
+
+jobs:
+  access:
+    name: Access
+    uses: ./.github/workflows/test-access.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  api:
+    name: API
+    uses: ./.github/workflows/test-api.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  core:
+    name: Core
+    uses: ./.github/workflows/test-core.yml
+  drive:
+    name: Drive
+    uses: ./.github/workflows/test-drive.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  innerspace:
+    name: InnerSpace
+    uses: ./.github/workflows/test-innerspace.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  network:
+    name: Network
+    uses: ./.github/workflows/test-network.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  protect:
+    name: Protect
+    uses: ./.github/workflows/test-protect.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  relay:
+    name: Relay
+    uses: ./.github/workflows/test-relay.yml
+  shared:
+    name: Shared
+    uses: ./.github/workflows/test-shared.yml
+  sitemanager:
+    name: Site Manager
+    uses: ./.github/workflows/test-sitemanager.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  gate:
+    # Stable status check name used by branch protection. Keep it unique.
+    name: Python test gate
+    needs: [ access, api, core, drive, innerspace, network, protect, relay, shared, sitemanager ]
+    # If a suite fails or is skipped, GitHub would otherwise skip this job too.
+    if: ${{ always() }}
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all Python suites to pass
+        env:
+          SUITE_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$SUITE_RESULTS"
+          if ! jq -e 'length > 0 and all(.[]; .result == "success")' <<< "$SUITE_RESULTS" >/dev/null; then
+            echo '::error::Every Python suite must succeed.'
+            exit 1
+          fi

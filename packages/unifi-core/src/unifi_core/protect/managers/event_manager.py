@@ -1095,7 +1095,7 @@ class EventManager:
             prefix = label.split(":", 1)[0] if ":" in label else ""
             if prefix not in _VALID_DETECTION_LABEL_PREFIXES:
                 raise ValueError(
-                    f"Invalid label {label!r}. Labels must be 'prefix:value' with prefix "
+                    "labels holds a label that is not 'prefix:value' with prefix "
                     f"in {sorted(_VALID_DETECTION_LABEL_PREFIXES)}."
                 )
 
@@ -1104,7 +1104,7 @@ class EventManager:
 
         normalized_order = order.strip().lower()
         if normalized_order not in _VALID_DETECTION_ORDERS:
-            raise ValueError(f"Invalid order {order!r}. Valid orders: {sorted(_VALID_DETECTION_ORDERS)}.")
+            raise ValueError(f"order is not a supported order. Valid orders: {sorted(_VALID_DETECTION_ORDERS)}.")
 
         if min_confidence is not None and not (
             _DETECTION_CONFIDENCE_MIN <= min_confidence <= _DETECTION_CONFIDENCE_MAX

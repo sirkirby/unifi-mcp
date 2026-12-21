@@ -80,6 +80,7 @@ SECURITY_SENSITIVE_FIELDS: frozenset[str] = frozenset(
 
 @server.tool(
     name="unifi_get_gateway_settings",
+    permission_action="read",
     auth="either",
     description="Get the gateway (USG) settings: security (GeoIP filtering, SYN cookies, ICMP "
     "redirects, DNS verification), NAT/UPnP (UPnP, NAT-PMP, MSS clamp), connection-tracking ALG "
@@ -129,6 +130,7 @@ async def get_gateway_settings() -> Dict[str, Any]:
     "gateway-wide security/NAT/reachability. Requires confirmation.",
     permission_category="gateway_settings",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_gateway_settings(

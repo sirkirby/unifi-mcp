@@ -68,6 +68,10 @@ REGISTERED_PAIRS: list[tuple[str, str, str]] = [
     ("network", "vouchers", "Voucher"),
     ("network", "dpi", "DpiApplication"),
     ("network", "dpi", "DpiCategory"),
+    ("network", "matter", "ThreadBorderRouter"),
+    ("network", "matter", "MatterFabric"),
+    ("network", "matter", "ThreadNetwork"),
+    ("network", "matter", "MatterNode"),
     ("protect", "cameras", "Camera"),
     ("protect", "lights", "Light"),
     ("protect", "chimes", "Chime"),
@@ -125,6 +129,20 @@ def test_cross_layer_symmetry(server: str, domain: str, pydantic_name: str) -> N
 
     errors = compare_pair(pydantic_cls, mutable_fields, strawberry_cls)
     assert not errors, f"\nCross-layer drift in {server}/{domain}:\n  - " + "\n  - ".join(errors)
+
+
+@pytest.mark.parametrize(
+    "model_name",
+    ["ThreadBorderRouter", "MatterFabric", "ThreadNetwork", "MatterNode"],
+)
+def test_matter_read_only_models_match_strawberry_fields(model_name: str) -> None:
+    pydantic_mod = importlib.import_module("unifi_core.network.models.matter")
+    strawberry_mod = importlib.import_module("unifi_api.graphql.types.network.matter")
+
+    pydantic_cls = getattr(pydantic_mod, model_name)
+    strawberry_cls = getattr(strawberry_mod, model_name)
+    errors = compare_pair(pydantic_cls, frozenset(pydantic_cls.model_fields), strawberry_cls)
+    assert not errors, f"\nCross-layer read-only drift in network/matter.{model_name}:\n  - " + "\n  - ".join(errors)
 
 
 # InnerSpace write models live in one module, ``unifi_core.innerspace.models.writes``,

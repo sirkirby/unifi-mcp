@@ -150,7 +150,7 @@ async def test_list_events_future_time_window_returns_empty(
 @pytest.mark.asyncio
 async def test_list_events_timestamp_validation(event_manager: EventManager) -> None:
     """Invalid timestamps and inverted time windows must raise ValueError."""
-    with pytest.raises(ValueError, match="Invalid timestamp"):
+    with pytest.raises(ValueError, match="is not an ISO 8601 timestamp"):
         await event_manager.list_events(start="not-a-timestamp")
 
     with pytest.raises(ValueError, match="must not be after"):

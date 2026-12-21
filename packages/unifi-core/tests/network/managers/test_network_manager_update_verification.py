@@ -14,6 +14,16 @@ from unifi_core.network.managers.network_manager import (
     _apply_minrate_dependencies,
     _unpersisted_fields,
 )
+from unifi_core.network.reachability import Topology
+
+
+@pytest.fixture(autouse=True)
+def _empty_topology(monkeypatch):
+    """These tests cover write verification; the reachability tests cover the topology read and its refusals."""
+    monkeypatch.setattr(
+        "unifi_core.network.managers.network_manager.read_topology", AsyncMock(return_value=Topology(devices=[]))
+    )
+
 
 WLAN_ID = "60c7d8e9f0a1b2c3d4e5f6a7"
 NETWORK_ID = "70d8e9f0a1b2c3d4e5f6a7b8"

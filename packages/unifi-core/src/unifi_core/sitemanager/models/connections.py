@@ -1,9 +1,11 @@
 """Strict inputs for an API-managed Site Manager account connection."""
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic import ConfigDict, Field, SecretStr, field_validator
+
+from unifi_core.core_model import CoreModel
 
 
-class _ConnectionInput(BaseModel):
+class _ConnectionInput(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
     @field_validator("name", check_fields=False)

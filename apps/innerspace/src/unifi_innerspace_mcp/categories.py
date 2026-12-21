@@ -72,3 +72,25 @@ def policy_gates() -> frozenset[tuple[str, str]]:
 def setup_lazy_loading(server, tool_decorator: Callable) -> LazyToolLoader:
     """Setup lazy tool loading, passing this app's TOOL_MODULE_MAP."""
     return _shared_setup_lazy_loading(server, tool_decorator, TOOL_MODULE_MAP)
+
+
+# Reviewed risk class of every create, update or delete tool: erases_data,
+# reachability or none. The manifest must agree (tests/test_manifest_risk_classification.py).
+# Change an entry only as a reviewed edit; a write tool with no entry fails CI.
+RISK_CLASSES: dict[str, str] = {
+    "innerspace_create_attenuation_object_type": "none",
+    "innerspace_create_attenuation_objects": "none",
+    "innerspace_create_wall_type": "none",
+    "innerspace_create_walls": "none",
+    "innerspace_remove_attenuation_objects": "none",
+    "innerspace_remove_walls": "none",
+    "innerspace_rename_floor_plan": "none",
+    "innerspace_reorder_floor_plans": "none",
+    "innerspace_set_floor_attenuation": "none",
+    "innerspace_set_plan_scale": "none",
+    "innerspace_set_project_unit": "none",
+    "innerspace_update_attenuation_object_type": "none",
+    "innerspace_update_attenuation_objects": "none",
+    "innerspace_update_wall_type": "none",
+    "innerspace_update_walls": "none",
+}

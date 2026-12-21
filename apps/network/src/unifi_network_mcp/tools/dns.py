@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_dns_records",
+    permission_action="read",
     auth="either",
     description="List all static DNS records configured on the controller. "
     "Returns hostname, value, record type, enabled state, and TTL for each record.",
@@ -57,6 +58,7 @@ async def list_dns_records() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_dns_record_details",
+    permission_action="read",
     auth="either",
     description="Get details for a specific DNS record by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -90,6 +92,7 @@ async def get_dns_record_details(
     "Requires confirmation.",
     permission_category="dns",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_dns_record(
@@ -149,6 +152,7 @@ async def create_dns_record(
     "Requires confirmation.",
     permission_category="dns",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_dns_record(
@@ -199,6 +203,7 @@ async def update_dns_record(
     description="Delete a static DNS record. Use unifi_list_dns_records to find record IDs. Requires confirmation.",
     permission_category="dns",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_dns_record(

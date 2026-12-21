@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_list_lights",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect floodlight devices with their name, connection "
         "state, brightness level, PIR motion sensitivity, and paired camera. "
@@ -74,6 +75,7 @@ async def protect_list_lights() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="light",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_light(
     light_id: Annotated[str, Field(description="Light device UUID (from protect_list_lights)")],
@@ -141,6 +143,7 @@ async def protect_update_light(
 
 @server.tool(
     name="protect_list_sensors",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect sensor devices (motion, door/window, temperature, "
         "humidity, light level, leak detection). Shows connection state, battery "
@@ -175,6 +178,7 @@ async def protect_list_sensors() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="sensor",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_sensor_settings(
     sensor_id: Annotated[str, Field(description="Sensor device UUID from protect_list_sensors")],
@@ -226,6 +230,7 @@ async def protect_update_sensor_settings(
 
 @server.tool(
     name="protect_list_chimes",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect chime devices with their name, connection state, "
         "volume, ring settings per camera, and available ringtones/tracks. "
@@ -258,6 +263,7 @@ async def protect_list_chimes() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="chime",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_chime(
     chime_id: Annotated[str, Field(description="Chime device UUID (from protect_list_chimes)")],
@@ -325,6 +331,7 @@ async def protect_update_chime(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="chime",
     permission_action="update",
+    risk="none",
 )
 async def protect_trigger_chime(
     chime_id: Annotated[str, Field(description="Chime device UUID (from protect_list_chimes)")],

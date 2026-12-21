@@ -20,6 +20,7 @@ import ipaddress
 import json
 import os
 import queue
+import secrets
 import socket
 import ssl
 import subprocess
@@ -130,6 +131,9 @@ class FakeController:
         self.release = asyncio.Event()
         self.release.set()
         self.seen: list[str] = []
+        # Protect session cookies this instance issued; any other cookie is refused,
+        # as a real console refuses one from an earlier console on the same address.
+        self._issued_tokens: set[str] = set()
         self.app = web.Application()
         self.app.router.add_route("*", "/{tail:.*}", self._handle)
         self._server: Any = None
@@ -161,10 +165,14 @@ class FakeController:
             if self.login_status != 200:
                 return web.json_response({"meta": {"rc": "error", "msg": "api.err.Invalid"}}, status=self.login_status)
             response = web.json_response({"unique_id": "fake-user-id", "meta": {"rc": "ok"}, "data": []})
-            response.set_cookie("TOKEN", self._session_token())
+            token = self._session_token()
+            self._issued_tokens.add(token)
+            response.set_cookie("TOKEN", token)
             response.headers["x-csrf-token"] = "fake-csrf"
             return response
         if self.product == "protect":
+            if request.cookies.get("TOKEN") not in self._issued_tokens:
+                return web.json_response({"error": "unauthorized"}, status=401)
             if path.endswith("/bootstrap"):
                 return web.json_response(_PROTECT_BOOTSTRAP)
             return web.json_response([])
@@ -181,7 +189,11 @@ class FakeController:
             return "fake-session"
         import jwt
 
-        return jwt.encode({"exp": time.time() + 3600}, "fake-signing-key-with-32-characters!", algorithm="HS256")
+        return jwt.encode(
+            {"exp": time.time() + 3600, "jti": secrets.token_hex(8)},
+            "fake-signing-key-with-32-characters!",
+            algorithm="HS256",
+        )
 
 
 class SilentPort:
@@ -252,6 +264,18 @@ m.main()
 """
 
 
+def throwaway_home_env(directory: Path) -> dict[str, str]:
+    """``HOME`` and XDG directories under *directory*, for an app run in a subprocess.
+
+    SDKs keep state under the user's home (``uiprotect`` saves login cookies there,
+    keyed by host and port), so a subprocess pointed at a loopback fake must not
+    write into, or read from, the developer's real one.
+    """
+    home = directory / "home"
+    home.mkdir(parents=True, exist_ok=True)
+    return {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config"), "XDG_CACHE_HOME": str(home / ".cache")}
+
+
 def run_stdio_server(
     tmp_path: Path,
     *,
@@ -274,6 +298,7 @@ def run_stdio_server(
     probe = tmp_path / "stdio_probe.py"
     probe.write_text(_STDIO_PROBE.format(module=module, wait_seconds=wait_seconds), encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith("UNIFI_") and k != "CONFIG_PATH"}
+    env.update(throwaway_home_env(tmp_path))
     env.update(
         {
             f"UNIFI_{env_prefix}_HOST": "127.0.0.1",

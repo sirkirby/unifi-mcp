@@ -95,7 +95,7 @@ Walk through each benchmark in `references/security-benchmarks.md` in order: **S
 - The default severity (`critical`, `warning`, or `info`)
 - A `fix` template you can include in the finding
 
-A benchmark may produce **zero, one, or many findings** — one per offending instance. For example, TOP-02 (firmware updates) produces one finding per device with `upgradeable=true`, not one finding total. Per-instance counting is what makes the score reflect real exposure (rubric §"Why per-instance deductions").
+A benchmark may produce **zero, one, or many findings** — one per offending instance. For example, TOP-02 (firmware updates) produces one finding per device with `upgradable=true`, not one finding total. Per-instance counting is what makes the score reflect real exposure (rubric §"Why per-instance deductions").
 
 For each instance, build a finding object:
 
@@ -145,7 +145,7 @@ A partial audit must not receive a healthy overall score.
 
 ### 4. Append to history
 
-Maintain a single audit history file at `${UNIFI_SKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/unifi-mcp/skills}/audit-history.json`. The file is a JSON array of `{timestamp, overall_score, overall_status, rubric_version}` entries.
+Maintain a single audit history file at `${UNIFI_SKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/unifi-mcp/skills}/audit-history.json`. The file is a JSON array of `{timestamp, overall_score, overall_status, rubric_version, firewall_engine}` entries.
 
 ```bash
 STATE_DIR="${UNIFI_SKILLS_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/unifi-mcp/skills}"
@@ -153,19 +153,21 @@ mkdir -p "$STATE_DIR"
 HIST="$STATE_DIR/audit-history.json"
 [ -f "$HIST" ] || printf '%s\n' '[]' > "$HIST"
 
-# Append the score CLI output ($SCORE_JSON) to the history file. The path and
-# the JSON travel as arguments, so no data is interpolated into the code and a
-# message field containing quotes cannot break the script.
-python3 - "$HIST" "$SCORE_JSON" <<'PY'
+# Append the score CLI output ($SCORE_JSON) and the detected engine ($ENGINE:
+# zone-based or legacy) to the history file. The path and the values travel as
+# arguments, so no data is interpolated into the code and a message field
+# containing quotes cannot break the script.
+python3 - "$HIST" "$SCORE_JSON" "$ENGINE" <<'PY'
 import datetime, json, sys
 
-hist_path, score_json = sys.argv[1], sys.argv[2]
+hist_path, score_json, engine = sys.argv[1], sys.argv[2], sys.argv[3]
 score = json.loads(score_json)
 entry = {
     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
     "overall_score": score["overall_score"],
     "overall_status": score["overall_status"],
     "rubric_version": score["rubric_version"],
+    "firewall_engine": engine,
 }
 try:
     with open(hist_path) as handle:
@@ -250,4 +252,4 @@ For each finding, do **not** call mutating tools yourself. The auditor reads; th
 - **Severity comes from the benchmark, not the situation.** The reference defines the default severity for each benchmark. Don't downgrade a critical finding because the user "isn't worried about it" — record it accurately and let them decide what to act on.
 - **Skip the trend on rubric changes.** A `rubric_version` mismatch with the prior history entry means the math changed; report the new baseline and explain why no trend is shown.
 - **Empty is not absent.** Zero zone-based policies means either "no policies" or "this site runs the legacy engine". Never resolve that ambiguity by assuming the first — check `unifi_list_legacy_firewall_rules`. Scoring a legacy site as having no segmentation is the single most damaging false positive this audit can produce, because it reports a correctly-segmented network as critically exposed.
-- **Call out an engine change in the trend.** If the detected engine differs from the previous history entry (typically a legacy-to-zone-based migration), the two audits examined different rulesets. Report the new baseline and note the migration rather than presenting a score delta as if the security posture changed.
+- **Call out an engine change in the trend.** If the detected engine differs from the previous history entry's `firewall_engine` (typically a legacy-to-zone-based migration), the two audits examined different rulesets. Report the new baseline and note the migration rather than presenting a score delta as if the security posture changed.

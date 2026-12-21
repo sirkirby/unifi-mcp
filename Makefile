@@ -3,7 +3,7 @@
        support-skills check-support-skills pre-commit ci core-test shared-test catalog-test protocol-smoke \
        protocol-smoke-no-sync docs-test relay-test network-test protect-test access-test sitemanager-test innerspace-test drive-test test-parallel \
        worker-install worker-test worker-typecheck worker-build worker-check docker-relay docker-build \
-       docker-up docker-down docker-logs check-plugin-versions check-plugin-tool-refs
+       docker-up docker-down docker-logs check-plugin-versions check-plugin-tool-refs dogfood
 
 help:
 	@echo "UniFi MCP Ecosystem — Top-Level Commands"
@@ -26,6 +26,7 @@ help:
 	@echo "  make support-skills Generate product support-bundle skills"
 	@echo "  make pre-commit     Format + generate + lint + test + drift checks"
 	@echo "  make docs-test      Run documentation site contract tests"
+	@echo "  make dogfood        Update main and the plugins your clients run from this folder"
 	@echo ""
 	@echo "  make docker-build   Build all Docker images"
 	@echo "  make docker-up      Start all servers (docker compose)"
@@ -148,6 +149,9 @@ check-plugin-tool-refs:
 	python3 scripts/plugin_tool_refs.py
 
 check-generated: check-skill-references check-api-action-catalog check-support-skills
+
+dogfood:
+	uv run --no-project --quiet python scripts/dogfood.py
 
 relay-test:
 	uv run --package unifi-mcp-relay pytest packages/unifi-mcp-relay/tests -v

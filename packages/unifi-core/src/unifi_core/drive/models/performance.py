@@ -19,15 +19,16 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, as_list, number, strings, text
 
 #: Fan profile names as Drive reports them, with the labels the Drive web app shows.
 FAN_PROFILE_LABELS: dict[str, str] = {"cooling": "Cooling", "default": "Balanced", "quiet": "Quiet"}
 
 
-class NetworkThroughput(BaseModel):
+class NetworkThroughput(CoreModel):
     """The NAS's network throughput at the moment Drive sampled it."""
 
     model_config = ConfigDict(extra="ignore")
@@ -39,7 +40,7 @@ class NetworkThroughput(BaseModel):
     )
 
 
-class FanProfileOption(BaseModel):
+class FanProfileOption(CoreModel):
     """A fan profile the NAS offers."""
 
     model_config = ConfigDict(extra="ignore")
@@ -54,7 +55,7 @@ class FanProfileOption(BaseModel):
     )
 
 
-class FanProfile(BaseModel):
+class FanProfile(CoreModel):
     """The fan mode in effect. Fan control targets a disk temperature range; the profile sets how hard it works."""
 
     model_config = ConfigDict(extra="ignore")
@@ -64,7 +65,7 @@ class FanProfile(BaseModel):
     available_profiles: list[FanProfileOption] = Field(default_factory=list, description="Profiles the NAS offers")
 
 
-class DiskStatsSample(BaseModel):
+class DiskStatsSample(CoreModel):
     """One time bucket of a disk's activity. Values are rounded to two decimals, as the dashboard shows them."""
 
     model_config = ConfigDict(extra="ignore")
@@ -76,7 +77,7 @@ class DiskStatsSample(BaseModel):
     bad_sector_count: int | None = Field(default=None, description="SMART bad sector count")
 
 
-class DiskActivity(BaseModel):
+class DiskActivity(CoreModel):
     """One disk's activity over the window, summarized, with the samples it was summarized from."""
 
     model_config = ConfigDict(extra="ignore")
@@ -102,7 +103,7 @@ class DiskActivity(BaseModel):
     samples: list[DiskStatsSample] = Field(default_factory=list, description="Per-bucket values, oldest first")
 
 
-class DiskStats(BaseModel):
+class DiskStats(CoreModel):
     """Per-disk temperature, throughput and bad sectors over a time window."""
 
     model_config = ConfigDict(extra="ignore")

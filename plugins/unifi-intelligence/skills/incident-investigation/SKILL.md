@@ -140,6 +140,9 @@ Collect, before any read:
   location never does. Ask for the Protect camera ID, from the UniFi Protect app
   or the Protect server's own camera list tool in eager mode; otherwise leave
   the camera out and report it as unresolved.
+- **Console:** only when a server's tool index lists more than one console
+  under `consoles`: the console the device (and each camera) is on, by its
+  handle from that list. Ask for it; never guess it from a name.
 - **Budgets:** state the values you will pass. Defaults: `max_window_seconds`
   equal to the window length, `max_events=1000`, `max_calls=20`,
   `max_elapsed_ms=30000`, `max_records_returned=25`. A window longer than 86400
@@ -306,6 +309,11 @@ protect_get_incident_evidence(
   skip the Protect call and report "no camera mapped", unless the user asks for
   every camera as unmapped context; then omit `camera_ids`, and report those
   records as unmapped context that is never tied to the device.
+- With more than one console configured, every call here, the mapping lookups
+  included, takes `console`. Pass the one confirmed handle, so each tool returns
+  one view; `"*"` or a list returns one entry per console under
+  `data.results`, each its own document. A call that names no console is
+  refused before any read.
 - A response with `success: false` is a tool failure: report the product as
   unavailable with the error's operation, and make no claim from it.
 

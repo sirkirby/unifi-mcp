@@ -64,7 +64,7 @@ All state-changing tools MUST implement preview-then-confirm:
 All tools MUST include `annotations=ToolAnnotations(...)` in `@server.tool()`:
 - Read-only: `readOnlyHint=True, idempotentHint=True, openWorldHint=False`
 - Mutating: `readOnlyHint=False, destructiveHint=<bool>, idempotentHint=<bool>, openWorldHint=False`
-- `destructiveHint=True` for delete, block, reboot, revoke operations
+- `destructiveHint=True` for delete, block, reboot, revoke operations, and for every tool that declares a risk class (see Risk classes)
 - `idempotentHint=True` for update/rename (same args = same result)
 - All tools: `openWorldHint=False` (closed UniFi domain: the configured controllers, or Ubiquiti's Site Manager API for the Site Manager server)
 
@@ -77,7 +77,7 @@ All tools MUST include `annotations=ToolAnnotations(...)` in `@server.tool()`:
 ### Controller Concurrency
 
 - Controller concurrency is owned by the operation gate: confirmed writes run one at a time per controller application, reads are capped. Do not add ad-hoc write locks in managers, tools or meta-tools.
-- Every tool that is not read-only MUST declare `permission_action`, and every create/update/delete tool MUST declare `confirm`: the gate classifies each call from them.
+- Every tool except the meta-tools MUST declare `permission_action` (`"read"` for a tool that only reads), and every create/update/delete tool MUST declare `confirm`: the gate and console targeting classify each call from them (`tests/test_manifest_targeting.py`).
 - Every MCP app MUST pass `gate_provider` (`None` only for a server with no controller) and hand its connection wait over as `connection_decorator`, never pre-wrapped.
 - Every core transport that can carry a write MUST send through `write_request_bound()`, so a sent request marks the write ticket. Logins, connect probes and support probes stay outside it.
 - **Anchor:** `packages/unifi-core/src/unifi_core/operation_gate.py`, `packages/unifi-mcp-shared/src/unifi_mcp_shared/tool_gate.py`
@@ -231,6 +231,32 @@ All tools MUST remain visible and discoverable regardless of policy gates. Autho
 
 - **Anchor:** `packages/unifi-core/src/unifi_core/policy_gate.py`
 
+**Risk classes** — every create, update or delete tool declares one at registration with `risk=`:
+- `erases_data`: any confirmed call destroys data (formatting, wiping or replacing a disk's contents). Also needs the destructive gate, which is off unless `UNIFI_POLICY_<SERVER>_DESTRUCTIVE` or `UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE` is true. No global level, no `UNIFI_PERMISSIONS_` fallback; action gates never enable it.
+- `reachability`: a wrong call can cut a device off from the controller. Core MUST refuse every unsafe target it can detect, and the preview MUST carry a `reachability` block (current and new management address, checks passed, warning, recovery path).
+- `none`: everything else. Declare it explicitly.
+- A `none` tool whose core refuses some inputs until the category's destructive gate is open (an input that may discard stored data) also declares `destructive_inputs=True`, so the gate's variables are valid at startup and listed on its index entry. The tool itself stays ungated.
+- Any declared class, `none` included, needs a `create`, `update` or `delete` action; registration refuses anything else. Both risk classes also require `destructiveHint=True` and a `confirm` parameter. Bypass mode never confirms them, a `preview_token` is always required, and `*_batch` refuses them.
+- Each server's `RISK_CLASSES` map in `categories.py` MUST list every create, update or delete tool with its class, and the manifest MUST agree with it. Add or change a class only as a reviewed edit to that map.
+- Never ship a write tool before it is classified. Never defer classification to a follow-up.
+- A description that says the tool erases or wipes data, or can leave a device unreachable, MUST declare the matching class.
+- **Anchor:** `packages/unifi-mcp-shared/src/unifi_mcp_shared/risk_classes.py`
+
+## Console Targeting
+
+- Every surface (MCP servers, API server, cloud worker; the relay is a gateway, not a second model) MUST route to a console only through `unifi_core.targeting`: a `ConsoleRegistry` of `ConsoleProfile`s, and `resolve_targets` before any I/O. Never add a surface-local default console, "only one visible" shortcut, or free-text location lookup.
+- One console configured: no console parameter is exposed and behaviour is unchanged.
+- More than one: every request, read or write, names its console; a missing or unknown one is refused. Fan-out (`"*"` or a list of handles) is an explicit read-only form, each result row labelled with its target. A write names exactly one console.
+- Read vs write comes from the declared `permission_action` and risk class (`operation_for`), never `readOnlyHint`. A tool without a declared action cannot be targeted.
+- A console whose identity setup recorded is confirmed before login on every connection (`confirm_console_identity`), a lone named console included: gateways route by that identity. With more than one console every profile must carry one, and every write goes through a preview whose token is bound to its target (`targeting.preview.request_digest`).
+- MCP servers: tool modules reach a console only through the runtime's console-routed managers, resolved inside the call. Never capture a per-console object at import or in a background task outside a targeted call, and never key a cache by anything but the console.
+- A console's settings file holds only its connection, credentials and recorded identity. Policy, permission mode and every other server setting stay server-wide; only setup records an identity.
+- A refusal carries `refused` with the contract's code (`refusal_codes`, or `preview_refusal_code` for a confirm without an accepted preview token) and, for a write, `mutation_applied: false`. Text a caller sees names a console by its handle, never by its host or identity value.
+- The rules and `contract_v1.json` change together. A change to an existing case's outcome is a new contract version, which the worker implements against the same cases.
+- MCP resources name their console in the URI after the scheme (`scheme://consoles/<console>/...`), resolved by `targeting.resources`. Servers register resources only through `console_resource` and hand out URIs through `resource_uri_for_call`; a resource is read from one console, never fanned out, and no resource's own URI starts with `consoles`. A consumer routing for several consoles labels results from a one-console server with `resource_uris_from_console`, never by rewriting text itself.
+- Results merged across consoles are labelled with Core's rule first (incident evidence: `evidence_from_console`). The label is the only change a consumer makes; it never otherwise rewrites what a source reported.
+- **Anchor:** `packages/unifi-core/src/unifi_core/targeting/rules.py`
+
 ## Golden Paths
 
 All changes MUST follow a golden path. If no path applies, ask before inventing a new pattern.
@@ -378,6 +404,7 @@ Branch coverage cannot see a weakened assertion; these rules guard what it misse
 - Before release tags, update downstream `pyproject.toml` dependency ranges when a downstream package requires newly tagged `unifi-core` or `unifi-mcp-shared` code; pip only installs versions allowed by the published wheel metadata.
 - Plugins carry independent semantic versions in their Claude/Codex manifests, never in marketplace entries. Every shipped-file change under `plugins/<name>/` MUST bump that plugin in the same PR; a plugin release is that bump merging to `main`. `make check-plugin-versions` and `make check-plugin-tool-refs` enforce versions, pins and tool references against the pinned release. Bump sizes, writebacks, client updates and release rules live in `monorepo-release-pipeline` (Procedure E).
 - Each app's `tools_manifest.json` MUST be regenerated (`make manifest`) and committed before release.
+- Logic the worker needs from Core (targeting rules, evidence validation, combination and console labelling) is defined in Core and mirrored in the worker, never invented there. The mirror is held to Core-generated cases or fixtures byte for byte; change Core first and regenerate them.
 - The Cloudflare worker lives in `apps/worker/` as a self-contained Node/TypeScript app. It is intentionally excluded from the uv workspace and released from `worker/v*` tags via npm; run `make worker-check` for focused worker changes and root `make check` before merging worker or relay protocol changes.
 
 ## Patterns

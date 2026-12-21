@@ -80,6 +80,7 @@ async def drive_get_rsync_settings() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="file_service",
     permission_action="update",
+    risk="none",
 )
 async def drive_set_file_service(
     service: Annotated[Literal["smb", "nfs", "time_machine"], Field(description="smb, nfs or time_machine")],

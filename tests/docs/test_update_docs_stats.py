@@ -22,7 +22,7 @@ SPEC.loader.exec_module(stats)
 # Packages added to the map whose download totals the committed snapshot does not
 # hold yet. The next stats refresh, run once their first release is published,
 # adds them; the snapshot is never edited by hand.
-AWAITING_FIRST_SNAPSHOT = frozenset({"unifi-sitemanager-mcp"})
+AWAITING_FIRST_SNAPSHOT: frozenset[str] = frozenset()
 
 
 class FixtureClient:
@@ -63,7 +63,7 @@ class FixtureClient:
 
 
 class CollectorContractTests(unittest.TestCase):
-    def test_package_map_pairs_all_six_distribution_families(self):
+    def test_package_map_pairs_every_distribution_family(self):
         self.assertEqual(
             stats.PACKAGE_MAP,
             {
@@ -71,6 +71,8 @@ class CollectorContractTests(unittest.TestCase):
                 "protect": ("unifi-protect-mcp", "unifi-protect-mcp"),
                 "access": ("unifi-access-mcp", "unifi-access-mcp"),
                 "sitemanager": ("unifi-sitemanager-mcp", "unifi-sitemanager-mcp"),
+                "innerspace": ("unifi-innerspace-mcp", "unifi-innerspace-mcp"),
+                "drive": ("unifi-drive-mcp", "unifi-drive-mcp"),
                 "api": ("unifi-api-server", "unifi-api-server"),
                 "relay": ("unifi-mcp-relay", "unifi-mcp-relay"),
             },
@@ -97,9 +99,9 @@ class CollectorContractTests(unittest.TestCase):
             npm_downloads=834,
         )
         result = stats.collect_snapshot(client, "token", datetime(2026, 7, 10, tzinfo=UTC))
-        self.assertEqual(result["python"]["total"], 6_000)
+        self.assertEqual(result["python"]["total"], 8_000)
         self.assertEqual(result["python"]["period"], "trailing_30_days")
-        self.assertEqual(result["containers"]["total"], 60_000)
+        self.assertEqual(result["containers"]["total"], 80_000)
         self.assertEqual(result["containers"]["period"], "lifetime")
         self.assertEqual(result["community"]["merged_pull_requests"], 1)
         self.assertEqual(result["community"]["contributors"], 1)
@@ -472,14 +474,15 @@ class JsonClientTests(unittest.TestCase):
                 ):
                     stats.parse_package_downloads(html, "unifi-network-mcp")
 
-    def test_ghcr_package_totals_fetches_all_six_public_pages_without_auth(self):
-        pages = [f'<span>Total downloads</span><h3 title="{index}">{index}</h3>' for index in range(1, 7)]
+    def test_ghcr_package_totals_fetches_every_public_page_without_auth(self):
         expected_names = [name for _, name in stats.PACKAGE_MAP.values()]
+        totals = range(1, len(expected_names) + 1)
+        pages = [f'<span>Total downloads</span><h3 title="{index}">{index}</h3>' for index in totals]
         with mock.patch.object(stats, "request_text", side_effect=pages) as mocked_request:
             result = stats.JsonClient().ghcr_package_totals("secret-token")
 
-        self.assertEqual(result, dict(zip(expected_names, range(1, 7), strict=True)))
-        self.assertEqual(mocked_request.call_count, 6)
+        self.assertEqual(result, dict(zip(expected_names, totals, strict=True)))
+        self.assertEqual(mocked_request.call_count, len(expected_names))
         for call, package_name in zip(mocked_request.call_args_list, expected_names, strict=True):
             request = call.args[0]
             self.assertEqual(

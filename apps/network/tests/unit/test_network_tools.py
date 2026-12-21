@@ -88,6 +88,7 @@ class TestUpdateNetwork:
     async def test_preview_mode(self):
         """confirm=False returns preview with current state and proposed updates."""
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_NETWORK)
             mock_mgr.update_network = AsyncMock()
 
@@ -334,6 +335,7 @@ class TestUpdateNetworkWanFields:
     @pytest.mark.asyncio
     async def test_firewall_zone_preview_warns_about_security_scope(self):
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_NETWORK)
 
             from unifi_network_mcp.tools.network import update_network
@@ -351,6 +353,7 @@ class TestUpdateNetworkWanFields:
     async def test_wan_preview_warns_on_connectivity_critical(self):
         """confirm=False with a connectivity-critical WAN field surfaces a warning."""
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_WAN)
             mock_mgr.update_network = AsyncMock()
 
@@ -373,6 +376,7 @@ class TestUpdateNetworkWanFields:
     async def test_wan_preview_no_warning_for_safe_field(self, update_data):
         """Non-connectivity-critical WAN fields (smartq, dual-stack IPv6) emit no warning."""
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_WAN)
             mock_mgr.update_network = AsyncMock()
 
@@ -419,6 +423,7 @@ class TestUpdateNetworkWanFields:
         for field in sorted(CONNECTIVITY_CRITICAL_WAN_FIELDS):
             value = valid_values[field]
             with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+                mock_mgr.assess_network_change = AsyncMock(return_value={})
                 mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_WAN)
                 mock_mgr.update_network = AsyncMock()
                 result = await update_network(network_id="wan001", update_data={field: value}, confirm=False)
@@ -447,6 +452,7 @@ class TestUpdateNetworkWanFields:
     @pytest.mark.asyncio
     async def test_wan_manual_dns_with_primary_is_previewed_and_warned(self):
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_WAN)
             mock_mgr.update_network = AsyncMock()
             from unifi_network_mcp.tools.network import update_network
@@ -468,6 +474,7 @@ class TestUpdateNetworkWanFields:
         """A connectivity-critical WAN field on a NON-wan network emits no (mislabeled) warning."""
         lan = {"_id": "lan001", "name": "Test LAN", "purpose": "corporate"}
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=lan)
             mock_mgr.update_network = AsyncMock()
             from unifi_network_mcp.tools.network import update_network
@@ -516,6 +523,7 @@ class TestUpdateNetworkWanFields:
     async def test_wan_ipv6_pd_delegation_preview(self):
         """The controller-native PD value reaches the confirmation preview unchanged."""
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_WAN)
             mock_mgr.update_network = AsyncMock()
             from unifi_network_mcp.tools.network import update_network
@@ -884,6 +892,7 @@ class TestUpdateNetworkIpv6Preview:
     async def test_preview_warns_on_pd_to_static_ipv6(self):
         pd_network = {**SAMPLE_NETWORK, "ipv6_interface_type": "pd"}
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=pd_network)
             mock_mgr.update_network = AsyncMock()
 
@@ -926,6 +935,7 @@ class TestUpdateNetworkIpv6Subnet:
     async def test_preview_accepts_ipv6_subnet_with_static_interface(self):
         update_data = {"ipv6_interface_type": "static", "ipv6_subnet": "fd00:0:0:50::1/64"}
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=SAMPLE_NETWORK)
             mock_mgr.update_network = AsyncMock()
 
@@ -994,6 +1004,7 @@ class TestUpdateNetworkIpv6Subnet:
     async def test_ipv6_subnet_alone_is_accepted_for_stored_static_network(self):
         stored = {**SAMPLE_NETWORK, "ipv6_interface_type": "static"}
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=stored)
             mock_mgr.update_network = AsyncMock()
 
@@ -1019,6 +1030,7 @@ class TestUpdateNetworkIpv6Dns:
             "dhcpdv6_dns_2": "2001:4860:4860::8888",
         }
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value={**SAMPLE_NETWORK, "dhcpdv6_dns_auto": True})
             mock_mgr.update_network = AsyncMock()
 
@@ -1101,6 +1113,7 @@ class TestUpdateNetworkIpv6Dns:
     async def test_auto_off_with_server_already_on_record_is_accepted(self):
         stored = {**SAMPLE_NETWORK, "dhcpdv6_dns_auto": True, "dhcpdv6_dns_1": "2606:4700:4700::1111"}
         with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
+            mock_mgr.assess_network_change = AsyncMock(return_value={})
             mock_mgr.get_network_details = AsyncMock(return_value=stored)
             mock_mgr.update_network = AsyncMock()
 

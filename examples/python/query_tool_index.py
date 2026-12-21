@@ -10,6 +10,7 @@ Usage:
 
 import asyncio
 import json
+import os
 from typing import Any, Dict
 
 from mcp import ClientSession, StdioServerParameters
@@ -20,8 +21,10 @@ async def query_tool_index() -> Dict[str, Any]:
     """Connect to the MCP server and query the tool index."""
     server_params = StdioServerParameters(
         command="unifi-network-mcp",
-        args=["--stdio"],
-        env=None,
+        args=[],
+        # The MCP client passes only a few variables (HOME, PATH, ...) by default;
+        # pass the environment so the server sees UNIFI_* and CONFIG_PATH.
+        env=dict(os.environ),
     )
 
     async with stdio_client(server_params) as (read, write):

@@ -4,17 +4,19 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
+
+from unifi_core.core_model import CoreModel
 
 
-class RecognitionLinks(BaseModel):
+class RecognitionLinks(CoreModel):
     """Pagination links returned by Protect recognition endpoints."""
 
     prev: Optional[str] = Field(default=None, description="Previous page link", json_schema_extra={"mutable": False})
     next: Optional[str] = Field(default=None, description="Next page link", json_schema_extra={"mutable": False})
 
 
-class KnownFace(BaseModel):
+class KnownFace(CoreModel):
     """Canonical Protect Known Face / assigned face group row."""
 
     id: Optional[str] = Field(default=None, description="Face group UUID", json_schema_extra={"mutable": False})
@@ -59,7 +61,7 @@ class KnownFace(BaseModel):
     )
 
 
-class KnownLicensePlate(BaseModel):
+class KnownLicensePlate(CoreModel):
     """Canonical Protect License Plate Identity / vehicle recognition group row.
 
     Mirrors :class:`KnownFace` exactly — the underlying Protect endpoint
@@ -117,7 +119,7 @@ class KnownLicensePlate(BaseModel):
     )
 
 
-class KnownFaceUpdate(BaseModel):
+class KnownFaceUpdate(CoreModel):
     """Mutable fields accepted by Known Face update operations."""
 
     model_config = ConfigDict(extra="forbid")
@@ -246,7 +248,7 @@ def to_controller_update(fields: dict[str, Any]) -> dict[str, Any]:
     return {_TO_CONTROLLER_UPDATE[key]: value for key, value in supplied.items()}
 
 
-class KnownLicensePlateUpdate(BaseModel):
+class KnownLicensePlateUpdate(CoreModel):
     """Mutable fields accepted by Known License Plate update operations."""
 
     model_config = ConfigDict(extra="forbid")

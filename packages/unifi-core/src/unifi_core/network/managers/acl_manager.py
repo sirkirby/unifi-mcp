@@ -12,11 +12,17 @@ import logging
 from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
-from aiounifi.models.api import ApiRequestV2
+from aiounifi.models.api import ApiRequest, ApiRequestV2
 
-from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiOperationError
+from unifi_core.exceptions import (
+    UniFiMalformedResponseError,
+    UniFiNotFoundError,
+    UniFiOperationError,
+    UniFiValidationError,
+)
 from unifi_core.merge import deep_merge
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.models.acl import acl_lockout_refusal, default_lan_ids, device_macs_on_network
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -108,6 +114,29 @@ class AclManager:
             raise UniFiNotFoundError("acl_rule", rule_id)
         return match
 
+    async def _records(self, path: str) -> List[Dict[str, Any]]:
+        response = await self._connection.request(ApiRequest(method="get", path=path))
+        rows = response.get("data", []) if isinstance(response, dict) else response
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
+    async def check_acl_rule_lockout(self, rule: Dict[str, Any]) -> None:
+        """Refuse a rule that would cut UniFi devices off (:func:`acl_lockout_refusal`).
+
+        ``rule`` is the whole rule as it would be stored. Only an enabled BLOCK
+        rule reads the devices and networks.
+
+        Raises:
+            UniFiValidationError: The rule would cut devices off from the controller.
+        """
+        if rule.get("enabled") is False or str(rule.get("action") or "").upper() != "BLOCK":
+            return
+        devices = await self._records("/stat/device")
+        defaults = default_lan_ids(await self._records("/rest/networkconf"))
+        macs = device_macs_on_network(devices, rule.get("mac_acl_network_id"), defaults)
+        reason = acl_lockout_refusal(rule, macs)
+        if reason:
+            raise UniFiValidationError(reason)
+
     async def create_acl_rule(self, rule_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Create a new MAC ACL rule.
 
@@ -133,6 +162,8 @@ class AclManager:
         if missing:
             logger.error("Missing required keys for ACL rule: %s", missing)
             return None
+
+        await self.check_acl_rule_lockout(rule_data)
 
         try:
             api_request = ApiRequestV2(method="post", path="/acl-rules", data=rule_data)
@@ -191,6 +222,7 @@ class AclManager:
             side = merged_data.get(side_key)
             if isinstance(side, dict) and side.get("mac_mask", "keep") is None:
                 side.pop("mac_mask", None)
+        await self.check_acl_rule_lockout(merged_data)
         api_request = ApiRequestV2(method="put", path=f"/acl-rules/{object_id(rule_id, 'ACL rule')}", data=merged_data)
         await self._connection.request(api_request)
         self._invalidate_cache()

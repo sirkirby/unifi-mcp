@@ -33,7 +33,11 @@ def entries() -> dict[str, dict]:
 @pytest.mark.parametrize("tool", sorted(CASES))
 def test_schema_has_only_the_three_real_arguments(entries, tool):
     id_arg = CASES[tool][0]
-    assert set(entries[tool]["schema"]["input"]["properties"]) == {id_arg, "update_data", "confirm"}
+    expected = {id_arg, "update_data", "confirm"}
+    if entries[tool].get("risk") in {"erases_data", "reachability"}:
+        # A risk class forces a preview, so the schema also carries its token.
+        expected.add("preview_token")
+    assert set(entries[tool]["schema"]["input"]["properties"]) == expected
 
 
 @pytest.mark.parametrize("tool", sorted(CASES))

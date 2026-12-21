@@ -17,14 +17,16 @@ import json
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 SYNTHETIC_EVENT_ID_PREFIX = "access-syslog-v1-"
 _SYSTEM_LOG_IDENTITY_FIELDS = frozenset({"published", "log_key", "event_type"})
 _LOCAL_EVENT_FIELDS = frozenset({"_buffered_at"})
 
 
-class Event(BaseModel):
+class Event(CoreModel):
     """Canonical Access event model (read-only)."""
 
     id: Optional[str] = Field(
@@ -57,7 +59,7 @@ class Event(BaseModel):
     )
 
 
-class ActivitySummary(BaseModel):
+class ActivitySummary(CoreModel):
     """Canonical Access activity histogram summary model (read-only)."""
 
     period_start: Optional[str] = Field(

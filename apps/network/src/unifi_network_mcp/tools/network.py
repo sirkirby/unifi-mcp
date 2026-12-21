@@ -13,6 +13,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import create_preview, delete_preview, toggle_preview, update_preview
+from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.models.ap_group import (
     from_controller as ap_group_from_controller,
 )
@@ -44,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_networks",
+    permission_action="read",
     auth="either",
     description=(
         "Returns configured networks (LAN, WAN, VLAN-only) with name, purpose, "
@@ -158,6 +160,7 @@ async def list_networks(
 
 @server.tool(
     name="unifi_get_network_details",
+    permission_action="read",
     auth="either",
     description=(
         "Get details for a specific network by ID. By default (summary=false) returns the full raw "
@@ -319,7 +322,8 @@ VPN_FIREWALL_ZONE_WARNING = (
     "A failed result may represent a partial write and is not a rollback. Requires confirmation.",
     permission_category="networks",
     permission_action="update",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    risk="reachability",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_network(
     network_id: Annotated[
@@ -510,17 +514,23 @@ async def update_network(
                 "addresses. Verify before setting confirm=true."
             )
         warnings = warnings or None
-        return redact_sensitive_fields(
-            update_preview(
-                resource_type="network",
-                resource_id=network_id,
-                resource_name=current.get("name"),
-                current_state=current,
-                updates=validated_data,
-                warnings=warnings,
-            ),
-            redact_sensitive=redact_sensitive,
+        try:
+            reachability = await network_manager.assess_network_change(network_id, validated_data, existing=current)
+        except UniFiValidationError as e:
+            return {"success": False, "error": str(e)}
+        except Exception as e:
+            logger.error("Error checking network %s: %s", network_id, type(e).__name__)
+            return {"success": False, "error": f"Failed to check network update for {network_id}: {e}"}
+        preview = update_preview(
+            resource_type="network",
+            resource_id=network_id,
+            resource_name=current.get("name"),
+            current_state=current,
+            updates=validated_data,
+            warnings=warnings,
         )
+        preview["reachability"] = reachability
+        return redact_sensitive_fields(preview, redact_sensitive=redact_sensitive)
 
     updated_fields_list = list(validated_data.keys())
     logger.info("Attempting to update network '%s' with fields: %s", network_id, ", ".join(updated_fields_list))
@@ -540,6 +550,8 @@ async def update_network(
             logger.error("Network update had unpersisted fields (%s): %s", network_id, write_result.error)
         return redact_sensitive_fields(payload, redact_sensitive=redact_sensitive)
 
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating network %s: %s", network_id, e, exc_info=True)
         return {"success": False, "error": f"Failed to update network {network_id}: {e}"}
@@ -554,6 +566,7 @@ async def update_network(
     ),
     permission_category="networks",
     permission_action="delete",
+    risk="reachability",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_network(
@@ -580,18 +593,18 @@ async def delete_network(
                 ),
             }
         if not confirm:
-            return redact_sensitive_fields(
-                delete_preview(
-                    resource_type="network",
-                    resource_id=network_id,
-                    resource_data=current,
-                    resource_name=current.get("name", network_id),
-                    warnings=[
-                        "Dependent WLANs, clients, routes, and firewall policies may lose connectivity or become invalid"
-                    ],
-                ),
-                redact_sensitive=redact_sensitive,
+            reachability = await network_manager.assess_network_change(network_id, existing=current)
+            preview = delete_preview(
+                resource_type="network",
+                resource_id=network_id,
+                resource_data=current,
+                resource_name=current.get("name", network_id),
+                warnings=[
+                    "Dependent WLANs, clients, routes, and firewall policies may lose connectivity or become invalid"
+                ],
             )
+            preview["reachability"] = reachability
+            return redact_sensitive_fields(preview, redact_sensitive=redact_sensitive)
 
         success = await network_manager.delete_network(network_id)
         if success:
@@ -601,6 +614,8 @@ async def delete_network(
                 "message": f"Network '{current.get('name', network_id)}' deleted successfully.",
             }
         return {"success": False, "error": f"Failed to delete network '{network_id}'."}
+    except UniFiValidationError as e:
+        return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error deleting network %s: %s", network_id, e, exc_info=True)
         return {"success": False, "error": f"Failed to delete network {network_id}: {e}"}
@@ -618,6 +633,7 @@ async def delete_network(
     ),
     permission_category="networks",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_network(
@@ -751,6 +767,7 @@ async def create_network(
 
 @server.tool(
     name="unifi_list_wlans",
+    permission_action="read",
     auth="either",
     description=(
         "List configured Wireless LANs (WLANs) on the Unifi Network controller.\n\n"
@@ -825,6 +842,7 @@ async def list_wlans(
 
 @server.tool(
     name="unifi_get_wlan_details",
+    permission_action="read",
     auth="either",
     description="Get details for a specific WLAN by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -915,6 +933,7 @@ async def get_wlan_details(
     "A failed result may represent a partial write and is not a rollback. Requires confirmation.",
     permission_category="wlans",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_wlan(
@@ -1024,6 +1043,7 @@ async def update_wlan(
     ),
     permission_category="wlans",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_wlan(
@@ -1131,6 +1151,7 @@ async def create_wlan(
     ),
     permission_category="wlans",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_wlan(
@@ -1193,6 +1214,7 @@ async def delete_wlan(
     description="Toggle a WLAN/SSID on or off. Requires confirmation.",
     permission_category="wlans",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_wlan(
@@ -1254,6 +1276,7 @@ async def toggle_wlan(
 
 @server.tool(
     name="unifi_list_ap_groups",
+    permission_action="read",
     auth="either",
     description=(
         "List all AP groups configured on the controller. "
@@ -1280,6 +1303,7 @@ async def list_ap_groups() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_ap_group_details",
+    permission_action="read",
     auth="either",
     description="Get details of a specific AP group by ID, including member APs and WLANs.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -1310,6 +1334,7 @@ async def get_ap_group_details(
     description="Create a new AP group to control which APs broadcast which SSIDs. Requires confirmation.",
     permission_category="wlans",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_ap_group(
@@ -1369,6 +1394,7 @@ async def create_ap_group(
     ),
     permission_category="wlans",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_ap_group(
@@ -1436,6 +1462,7 @@ async def update_ap_group(
     ),
     permission_category="wlans",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_ap_group(

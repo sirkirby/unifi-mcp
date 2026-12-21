@@ -55,7 +55,8 @@ async def test_real_core_transport_log_hides_account_ids(tmp_path, monkeypatch, 
         records = [record for record in caplog.records if record.name.startswith("unifi_core.sitemanager")]
         assert len(records) == 1
         template = "/v1/sd-wan-configs/{id}" if surface == "graphql" else "/v1/hosts/{id}"
-        assert records[0].getMessage() == f"Site Manager request GET {template} failed (ClientConnectorError)"
+        expected = f"Site Manager request GET {template} failed (ClientConnectorError: connection_refused)"
+        assert records[0].getMessage() == expected
         assert marker not in caplog.text and marker not in response.text
         assert KEY not in caplog.text and KEY not in response.text
         assert all(record.exc_info is None for record in caplog.records)

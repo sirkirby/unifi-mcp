@@ -11,13 +11,30 @@ from functools import wraps
 from typing import Annotated, Any, Callable
 
 from pydantic import Field
+from unifi_core.jobs import current_job_id
 from unifi_core.permission import _infer_input_schema
-from unifi_core.policy_gate import resolve_permission_mode
+from unifi_core.policy_gate import (
+    FORCED_PREVIEW_RISKS,
+    RISK_CLASSES,
+    RISK_ERASES_DATA,
+    RISK_NONE,
+    resolve_permission_mode,
+)
+from unifi_core.targeting import PreviewTokenStore as TargetedPreviewTokenStore
+from unifi_core.targeting import TargetRefused, operation_for
+from unifi_core.targeting import request_digest as targeted_request_digest
 
 from unifi_mcp_shared.call_arguments import caller_supplied
+from unifi_mcp_shared.console_targeting import (
+    active_console_registry,
+    add_console_property,
+    current_target,
+    targeting_tool_decorator,
+)
 from unifi_mcp_shared.metadata import tool_title_from_name
 from unifi_mcp_shared.output_schema import apply_unifi_tool_response_signature, get_unifi_tool_response_output_schema
 from unifi_mcp_shared.preview_token import (
+    PREVIEW_REFUSAL_CODE,
     PREVIEW_TOKEN_ARGUMENT,
     PREVIEW_TOKEN_DESCRIPTION,
     PreviewTokenStore,
@@ -30,6 +47,7 @@ from unifi_mcp_shared.preview_token import (
     takes_preview_token,
 )
 from unifi_mcp_shared.tool_gate import (
+    MUTATING_ACTIONS,
     GateProvider,
     admission_tool_decorator,
     gating_tool_decorator,
@@ -38,7 +56,15 @@ from unifi_mcp_shared.tool_gate import (
 from unifi_mcp_shared.tool_index import normalize_tool_annotations
 
 # Registration kwargs this package understands and FastMCP does not.
-_PROJECT_TOOL_KWARGS = ("permission_category", "permission_action", "auth", "input_schema", "output_schema")
+_PROJECT_TOOL_KWARGS = (
+    "permission_category",
+    "permission_action",
+    "risk",
+    "destructive_inputs",
+    "auth",
+    "input_schema",
+    "output_schema",
+)
 
 # Tools that accept ``preview_token`` in this process, for StrictKwargFastMCP.
 _preview_token_tools: set[str] = set()
@@ -74,7 +100,9 @@ def require_policy_check_for_mutating_tool(
     A tool is policy-checked only when it declares both ``permission_category``
     and ``permission_action``. Any other tool is only allowed when it is
     annotated ``readOnlyHint=True``; a missing annotation counts as not
-    read-only, matching the MCP default.
+    read-only, matching the MCP default. Such a tool may still declare
+    ``permission_action="read"`` on its own, which is what console targeting
+    reads; no other action is accepted without a category.
 
     Returns:
         True if the tool is policy-checked.
@@ -84,12 +112,84 @@ def require_policy_check_for_mutating_tool(
     """
     if category and action:
         return True
+    if action is not None and str(action).lower() != "read":
+        raise ValueError(
+            f"Tool {tool_name!r} declares permission_action={action!r} without a permission_category; "
+            "a tool that can change state declares both"
+        )
     if (annotations or {}).get("readOnlyHint") is not True:
         raise ValueError(
             f"Tool {tool_name!r} is not annotated readOnlyHint=True, so it must declare both "
             "permission_category and permission_action"
         )
     return False
+
+
+def validate_destructive_inputs(tool_name: str, destructive_inputs: Any, risk: str | None) -> bool:
+    """Refuse ``destructive_inputs`` where it cannot mean anything. Returns the flag.
+
+    ``destructive_inputs=True`` marks a routine (``risk="none"``) write tool whose
+    core refuses some inputs unless the category's destructive gate is open, such
+    as a retention change that would prune backups. The tool itself is never
+    gated; the flag only makes the gate's variables valid at startup and lists
+    them on the tool's index entry. An ``erases_data`` tool already carries the
+    gate, and a ``reachability`` tool does not use it.
+
+    Raises:
+        ValueError: If the flag is not a bool or the tool does not declare ``risk="none"``.
+    """
+    if destructive_inputs is None or destructive_inputs is False:
+        return False
+    if destructive_inputs is not True:
+        raise ValueError(f"Tool {tool_name!r} declares destructive_inputs={destructive_inputs!r}; use True or omit it")
+    if risk != RISK_NONE:
+        raise ValueError(
+            f"Tool {tool_name!r} declares destructive_inputs=True, so it must declare risk={RISK_NONE!r} (got {risk!r})"
+        )
+    return True
+
+
+def validate_risk_declaration(
+    tool_name: str,
+    risk: str | None,
+    action: str | None,
+    annotations: dict[str, Any] | None,
+    parameter_names: Any,
+) -> str | None:
+    """Refuse a risk class the tool cannot honor. Returns the risk, or None when none is declared.
+
+    Risk classes describe write tools, so any declared class, ``none``
+    included, needs a ``create``, ``update`` or ``delete`` permission_action.
+    Anything else (a typo such as ``udpate``) would be scheduled as a read and
+    skip exclusive write scheduling. ``erases_data`` and ``reachability`` also
+    force a preview before every confirmed call, so the tool must take
+    ``confirm`` and be annotated ``destructiveHint=True``.
+
+    Raises:
+        ValueError: If the risk class is unknown or the tool lacks what it requires.
+    """
+    if risk is None:
+        return None
+    if risk not in RISK_CLASSES:
+        raise ValueError(f"Tool {tool_name!r} declares unknown risk {risk!r}; use one of {sorted(RISK_CLASSES)}")
+    is_write = isinstance(action, str) and action.lower() in MUTATING_ACTIONS
+    if risk == RISK_NONE:
+        if not is_write:
+            raise ValueError(
+                f"Tool {tool_name!r} declares risk={risk!r}, so it must declare a create, update or delete "
+                f"permission_action (got {action!r})"
+            )
+        return risk
+    problems = []
+    if not is_write:
+        problems.append(f"declare a create, update or delete permission_action (got {action!r})")
+    if "confirm" not in parameter_names:
+        problems.append("take a confirm parameter")
+    if (annotations or {}).get("destructiveHint") is not True:
+        problems.append("be annotated destructiveHint=True")
+    if problems:
+        raise ValueError(f"Tool {tool_name!r} declares risk={risk!r}, so it must {', '.join(problems)}")
+    return risk
 
 
 def create_import_time_tool_decorator(original_tool_decorator: Callable, *, logger: Any) -> Callable:
@@ -206,7 +306,8 @@ def create_permissioned_tool(
             (``lambda d: reconnecting_tool_decorator(d, connection_manager)``).
             Pass it here instead of pre-applying it to
             ``original_tool_decorator``, so a call takes its gate turn before
-            it waits for the controller connection.
+            it waits for the controller connection. A tool with a policy check
+            connects only after that check and its preview-token check pass.
 
     Returns:
         A ``permissioned_tool`` decorator function that acts like ``@server.tool``.
@@ -216,27 +317,87 @@ def create_permissioned_tool(
     parameter gains an optional ``preview_token`` argument, its preview
     responses carry a token, and ``confirm=true`` is refused without a token
     issued for the same arguments. The setting is read once, here, and logged at startup.
+
+    A tool registered with ``risk="erases_data"`` or ``risk="reachability"``
+    always takes a ``preview_token``, whatever that setting says: bypass mode
+    never confirms it, ``confirm=true`` needs a token from its own preview,
+    and a batch job cannot run it. ``erases_data`` also needs the destructive
+    gate (``PolicyGateChecker.check_destructive``), checked before the preview.
     """
     check_preview_token_settings(server_prefix, logger)
     preview_tokens = PreviewTokenStore(preview_token_ttl_seconds()) if preview_token_required(server_prefix) else None
     set_preview_token_mode(preview_tokens is not None)
+    # Tokens for risky tools: the server-wide store, or one of their own when that mode is off.
+    token_store = preview_tokens if preview_tokens is not None else PreviewTokenStore(preview_token_ttl_seconds())
+    # More than one console: every tool takes ``console``, resolved before anything else runs.
+    console_registry = active_console_registry()
+    multi_console = console_registry is not None and console_registry.mode == "multi"
+    if multi_console:
+        # Core's store, whose digests bind the console and site.
+        token_store = TargetedPreviewTokenStore(preview_token_ttl_seconds())
 
-    def registrar(tool_name: str, classify: Callable[[dict[str, Any]], Any]) -> Callable:
-        """The ``tool(...)`` decorator one tool registers through: gate, then connection, then MCP.
+    def tool_operation(tool_name: str, action: str | None, risk: str | None) -> str:
+        """Read or write, from the declared classification. Refuses an undeclared tool when targeting."""
+        declared = action.lower() if isinstance(action, str) else action
+        if not multi_console:
+            # One console: classification is unchanged, and nothing is targeted.
+            return "write" if isinstance(declared, str) and declared in MUTATING_ACTIONS else "read"
+        try:
+            return operation_for(declared, risk)
+        except TargetRefused:
+            raise ValueError(
+                f"Tool {tool_name!r} declares no read, create, update or delete permission_action; with more "
+                "than one console configured every tool must declare one (permission_action='read' for a tool "
+                "that only reads)"
+            ) from None
+
+    def registrar(
+        tool_name: str, classify: Callable[[dict[str, Any]], Any], operation: str, *, connect: bool = True
+    ) -> Callable:
+        """The ``tool(...)`` decorator one tool registers through: target, gate, connection, then MCP.
 
         With no gate provider the tool still signals batch admission, or a
         batch's chained jobs would each wait for the one before to finish.
+        Applied first, the targeting transformer runs outermost, so the gate
+        and the connection wait see the call's console.
         """
         tool_decorator = original_tool_decorator
+        if multi_console:
+            tool_decorator = targeting_tool_decorator(
+                tool_decorator,
+                tool_name=tool_name,
+                operation=operation,  # type: ignore[arg-type]
+                registry=console_registry,  # type: ignore[arg-type]
+            )
         if gate_provider is not None:
             tool_decorator = gating_tool_decorator(
                 tool_decorator, tool_name=tool_name, gate_provider=gate_provider, classify=classify
             )
         else:
             tool_decorator = admission_tool_decorator(tool_decorator, tool_name=tool_name)
-        if connection_decorator is not None:
+        if connect and connection_decorator is not None:
             tool_decorator = connection_decorator(tool_decorator)
         return tool_decorator
+
+    def connected(func: Callable, d_args: tuple, d_kwargs: dict) -> Callable:
+        """*func* behind the connection transformer, for a gated tool to call once its own checks pass.
+
+        A policy, batch or preview-token refusal then never waits for, or
+        opens, a connection to the console.
+        """
+        if connection_decorator is None:
+            return func
+        wrapped: list[Callable] = []
+
+        def capture(*_args: Any, **_kwargs: Any) -> Callable:
+            def register(target: Callable) -> Callable:
+                wrapped.append(target)
+                return target
+
+            return register
+
+        connection_decorator(capture)(*d_args, **d_kwargs)(func)
+        return wrapped[0]
 
     def permissioned_tool(*d_args, **d_kwargs):
         """Decorator that registers the tool and checks policy gates at call time."""
@@ -245,6 +406,8 @@ def create_permissioned_tool(
 
         category = d_kwargs.pop("permission_category", None)
         action = d_kwargs.pop("permission_action", None)
+        risk = d_kwargs.pop("risk", None)
+        destructive_inputs = d_kwargs.pop("destructive_inputs", None)
         auth_method = d_kwargs.pop("auth", None)
 
         # Default to local_only when auth is not specified (backward compatible)
@@ -274,8 +437,14 @@ def create_permissioned_tool(
             if input_schema is None:
                 input_schema = _infer_input_schema(func, tool_name, logger)
 
-            # Fast path: read-only tool with no permission declared, just register.
+            # Fast path: read-only tool with no permission category, just register.
             if not require_policy_check_for_mutating_tool(str(tool_name), category, action, annotations):
+                validate_risk_declaration(str(tool_name), risk, None, annotations, ())
+                validate_destructive_inputs(str(tool_name), destructive_inputs, risk)
+                operation = tool_operation(str(tool_name), action, None)
+                declared = {"permission_action": action} if action is not None else {}
+                if multi_console:
+                    input_schema = add_console_property(input_schema, console_registry, operation)  # type: ignore[arg-type]
                 register_tool_fn(
                     name=tool_name,
                     title=title,
@@ -284,6 +453,7 @@ def create_permissioned_tool(
                     output_schema=output_schema,
                     auth_method=resolved_auth,
                     annotations=annotations,
+                    **declared,
                 )
                 wrapped = (
                     wrap_tool_fn(func, tool_name or getattr(func, "__name__", "<tool>"))
@@ -292,13 +462,43 @@ def create_permissioned_tool(
                 )
                 wrapped = apply_unifi_tool_response_signature(wrapped)
                 read_only = make_call_classifier(action=None, parameters=None, bypass_mode=lambda: False)
-                return registrar(str(tool_name), read_only)(*d_args, **d_kwargs)(wrapped)
+                return registrar(str(tool_name), read_only, operation)(*d_args, **d_kwargs)(wrapped)
 
             func_sig = inspect.signature(func)
-            uses_preview_token = preview_tokens is not None and takes_preview_token(action, func_sig.parameters)
+            validate_risk_declaration(str(tool_name), risk, action, annotations, func_sig.parameters)
+            run = connected(func, d_args, d_kwargs)
+            gated_inputs = validate_destructive_inputs(str(tool_name), destructive_inputs, risk)
+            operation = tool_operation(str(tool_name), action, risk)
+            if multi_console and operation == "write" and "confirm" not in func_sig.parameters:
+                # Without confirm there is no preview to bind to a console, so it could not be forced.
+                raise ValueError(
+                    f"Tool {tool_name!r} declares permission_action={action!r} but takes no confirm parameter; "
+                    "with more than one console every write must preview first."
+                )
+            # With more than one console, every write follows its own preview, so the
+            # confirmed call lands on the console and site the preview showed.
+            forced_preview = risk in FORCED_PREVIEW_RISKS or (
+                multi_console and operation == "write" and "confirm" in func_sig.parameters
+            )
+            erases_data = risk == RISK_ERASES_DATA
+            uses_preview_token = forced_preview or (
+                preview_tokens is not None and takes_preview_token(action, func_sig.parameters)
+            )
             if uses_preview_token:
                 _preview_token_tools.add(str(tool_name))
                 input_schema = add_preview_token_property(input_schema)
+            if multi_console:
+                input_schema = add_console_property(input_schema, console_registry, operation)  # type: ignore[arg-type]
+            risk_metadata: dict[str, Any] = {}
+            if risk is not None:
+                risk_metadata["risk"] = risk
+            if erases_data or gated_inputs:
+                risk_metadata["destructive_gate"] = policy_gate_checker.destructive_env_var_names(category)
+
+            def allowed() -> bool:
+                if not policy_gate_checker.check(category, action):
+                    return False
+                return not erases_data or policy_gate_checker.check_destructive(category)
 
             # ALWAYS register in tool index (for discovery)
             register_tool_fn(
@@ -311,6 +511,7 @@ def create_permissioned_tool(
                 annotations=annotations,
                 permission_category=category,
                 permission_action=action,
+                **risk_metadata,
             )
 
             # Wrap function with policy gate + bypass injection
@@ -319,47 +520,73 @@ def create_permissioned_tool(
                 # 1. Policy gate check at call time
                 if not policy_gate_checker.check(category, action):
                     return {"success": False, "error": policy_gate_checker.denial_message(category, action)}
+                # A data-erasing tool also needs the destructive gate, before its preview.
+                if erases_data and not policy_gate_checker.check_destructive(category):
+                    return {"success": False, "error": policy_gate_checker.destructive_denial_message(category)}
+                # A batch job cannot carry a token from the tool's own preview.
+                if forced_preview and current_job_id() is not None:
+                    return {
+                        "success": False,
+                        "error": (
+                            f"{tool_name} cannot run in a batch: it needs a preview_token from its own preview. "
+                            "Call it directly with confirm=false, then repeat the same arguments with "
+                            "confirm=true and the preview_token from that response."
+                        ),
+                    }
 
                 token = kwargs.pop(PREVIEW_TOKEN_ARGUMENT, None) if uses_preview_token else None
 
-                # 2. Bypass injection — only for mutation actions with confirm param
+                # 2. Bypass injection — only for mutation actions with confirm param,
+                #    and never for a tool whose risk class forces a preview.
                 #    Only inject if the caller didn't provide confirm. Over MCP the
                 #    kwargs always carry confirm (FastMCP fills defaults), so ask
                 #    which arguments the caller actually sent.
                 mode = None
                 if action.lower() != "read":
                     mode = resolve_permission_mode(server_prefix)
-                    if mode == "bypass":
+                    if mode == "bypass" and not forced_preview:
                         if "confirm" in func_sig.parameters and not caller_supplied("confirm", kwargs):
                             kwargs["confirm"] = True
 
-                # 3. Preview tokens. Bypass mode skips previews by design, so it skips tokens too.
-                if uses_preview_token and mode != "bypass":
+                # 3. Preview tokens. Bypass mode skips previews by design, so it skips tokens too,
+                #    except for a tool whose risk class forces a preview.
+                if uses_preview_token and (mode != "bypass" or forced_preview):
                     return await _call_with_preview_token(args, kwargs, token)
 
-                return await func(*args, **kwargs)
+                return await run(*args, **kwargs)
 
             async def _call_with_preview_token(args: tuple, kwargs: dict, token: Any) -> Any:
-                if preview_tokens is None:
-                    return await func(*args, **kwargs)
                 try:
                     bound = func_sig.bind(*args, **kwargs)
                 except TypeError:
                     return {"success": False, "error": f"Failed to run {tool_name}: invalid arguments."}
                 bound.apply_defaults()
-                digest = request_digest(str(tool_name), bound.arguments)
+                if multi_console:
+                    # Bound to the console and site this call resolved to.
+                    if current_target() is None:
+                        return {"success": False, "error": f"Failed to run {tool_name}: no console was resolved."}
+                    try:
+                        digest = targeted_request_digest(str(tool_name), bound.arguments, target=current_target())
+                    except ValueError:
+                        return {"success": False, "error": f"Failed to run {tool_name}: invalid arguments."}
+                else:
+                    digest = request_digest(str(tool_name), bound.arguments)
 
                 if bound.arguments.get("confirm"):
                     if not isinstance(token, str) or not token:
                         return {
                             "success": False,
                             "error": (
-                                f"Failed to execute {tool_name}: this server requires a preview_token. "
+                                f"Failed to execute {tool_name}: "
+                                + ("this tool" if forced_preview else "this server")
+                                + " requires a preview_token. "
                                 "Call it with confirm=false first, then repeat the same arguments with "
                                 "confirm=true and the preview_token from that response."
                             ),
+                            "refused": PREVIEW_REFUSAL_CODE,
+                            "mutation_applied": False,
                         }
-                    reason = preview_tokens.redeem(token, digest)
+                    reason = token_store.redeem(token, digest)
                     if reason is not None:
                         return {
                             "success": False,
@@ -367,15 +594,17 @@ def create_permissioned_tool(
                                 f"Failed to execute {tool_name}: the preview_token was refused because {reason}. "
                                 "Request a new preview with confirm=false."
                             ),
+                            "refused": PREVIEW_REFUSAL_CODE,
+                            "mutation_applied": False,
                         }
-                    return await func(*args, **kwargs)
+                    return await run(*args, **kwargs)
 
-                result = await func(*args, **kwargs)
+                result = await run(*args, **kwargs)
                 if isinstance(result, dict) and result.get("success") is True and result.get("requires_confirmation"):
                     result = {
                         **result,
-                        PREVIEW_TOKEN_ARGUMENT: preview_tokens.issue(digest),
-                        "preview_token_expires_in": preview_tokens.ttl_seconds,
+                        PREVIEW_TOKEN_ARGUMENT: token_store.issue(digest),
+                        "preview_token_expires_in": token_store.ttl_seconds,
                     }
                     if isinstance(result.get("message"), str):
                         result["message"] += " Send the preview_token from this response with confirm=true."
@@ -394,12 +623,12 @@ def create_permissioned_tool(
             classify = make_call_classifier(
                 action=action,
                 parameters=func_sig.parameters,
-                bypass_mode=lambda: resolve_permission_mode(server_prefix) == "bypass",
-                policy_allows=lambda: policy_gate_checker.check(category, action),
+                bypass_mode=lambda: not forced_preview and resolve_permission_mode(server_prefix) == "bypass",
+                policy_allows=allowed,
             )
 
             # ALWAYS register with MCP
-            return registrar(str(tool_name), classify)(*d_args, **d_kwargs)(wrapped)
+            return registrar(str(tool_name), classify, operation, connect=False)(*d_args, **d_kwargs)(wrapped)
 
         return decorator
 

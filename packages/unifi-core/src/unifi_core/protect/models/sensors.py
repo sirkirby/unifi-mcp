@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Annotated, Any, Dict, Optional
 
 from pydantic import (
-    BaseModel,
     BeforeValidator,
     ConfigDict,
     Field,
@@ -16,6 +15,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from unifi_core.core_model import CoreModel
 
 
 def _read_only(description: str) -> Any:
@@ -40,23 +41,23 @@ def _stringify_dt(value: Any) -> Optional[str]:
 IsoTimestamp = Annotated[Optional[str], BeforeValidator(_stringify_dt)]
 
 
-class SensorBattery(BaseModel):
+class SensorBattery(CoreModel):
     percentage: Optional[int] = Field(default=None, description="Battery charge percentage")
     is_low: Optional[bool] = Field(default=None, description="Whether the controller flags the battery as low")
 
 
-class SensorStatReading(BaseModel):
+class SensorStatReading(CoreModel):
     value: Optional[float] = Field(default=None, description="Current reading value")
     status: Optional[str] = Field(default=None, description="Controller status for the reading (safe, low, high, ...)")
 
 
-class SensorStats(BaseModel):
+class SensorStats(CoreModel):
     light: Optional[SensorStatReading] = Field(default=None, description="Ambient light reading")
     humidity: Optional[SensorStatReading] = Field(default=None, description="Humidity reading")
     temperature: Optional[SensorStatReading] = Field(default=None, description="Temperature reading")
 
 
-class Sensor(BaseModel):
+class Sensor(CoreModel):
     """Canonical Protect sensor model (read-only).
 
     Field names and nested shapes match ``SensorManager._format_sensor_summary``
@@ -146,7 +147,7 @@ _NESTED_PUBLIC_SETTING_FIELDS: dict[str, dict[str, str]] = {
 _SUPPORTED_SCHEDULE_MODES = frozenset({"always", "when_armed", "unknown"})
 
 
-class _SensorThresholdSettingsUpdate(BaseModel):
+class _SensorThresholdSettingsUpdate(CoreModel):
     model_config = ConfigDict(extra="forbid")
 
     is_enabled: Optional[StrictBool] = None
@@ -161,7 +162,7 @@ class _SensorThresholdSettingsUpdate(BaseModel):
         return self
 
 
-class _SensorSensitivitySettingsUpdate(BaseModel):
+class _SensorSensitivitySettingsUpdate(CoreModel):
     model_config = ConfigDict(extra="forbid")
 
     is_enabled: Optional[StrictBool] = None
@@ -175,7 +176,7 @@ class _SensorSensitivitySettingsUpdate(BaseModel):
         return self
 
 
-class _SensorAlarmSettingsUpdate(BaseModel):
+class _SensorAlarmSettingsUpdate(CoreModel):
     model_config = ConfigDict(extra="forbid")
 
     is_enabled: Optional[StrictBool] = None
@@ -187,7 +188,7 @@ class _SensorAlarmSettingsUpdate(BaseModel):
         return self
 
 
-class _SensorPublicUpdate(BaseModel):
+class _SensorPublicUpdate(CoreModel):
     model_config = ConfigDict(extra="forbid")
 
     name: Optional[str] = Field(default=None, min_length=1)

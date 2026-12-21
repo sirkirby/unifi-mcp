@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_client_groups",
+    permission_action="read",
     auth="either",
     description="List client groups (network member groups). "
     "Groups organize devices by MAC address for use in OON policies and firewall rules.",
@@ -58,6 +59,7 @@ async def list_client_groups() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_client_group_details",
+    permission_action="read",
     auth="either",
     description="Get detailed configuration for a specific client group by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -97,6 +99,7 @@ async def get_client_group_details(
     "Requires confirmation.",
     permission_category="client_group",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_client_group(
@@ -156,6 +159,7 @@ async def create_client_group(
     "current values are automatically preserved. Requires confirmation.",
     permission_category="client_group",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_client_group(
@@ -211,6 +215,7 @@ async def update_client_group(
     "WARNING: Deleting a group may affect OON policies and firewall rules that reference it.",
     permission_category="client_group",
     permission_action="delete",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def delete_client_group(

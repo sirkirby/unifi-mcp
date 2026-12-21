@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.sitemanager.models._coerce import as_dict, as_list, flag, text, timestamp
 
 # reportedState entries left out of the full view: account identifiers, device
@@ -18,7 +19,7 @@ from unifi_core.sitemanager.models._coerce import as_dict, as_list, flag, text, 
 _FULL_STATE_EXCLUDED = frozenset({"anonid", "location", "uidb"})
 
 
-class HostApplication(BaseModel):
+class HostApplication(CoreModel):
     """One UniFi application (Network, Protect, Access, ...) on a host."""
 
     model_config = ConfigDict(extra="ignore")
@@ -34,7 +35,7 @@ class HostApplication(BaseModel):
     update_available: str | None = Field(default=None, description="Version available as an update, if any")
 
 
-class Host(BaseModel):
+class Host(CoreModel):
     """A host as the Site Manager API reports it."""
 
     model_config = ConfigDict(extra="ignore")

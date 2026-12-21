@@ -10,6 +10,7 @@ Usage:
 
 import asyncio
 import json
+import os
 from typing import Any, Dict, List
 
 from mcp import ClientSession, StdioServerParameters
@@ -28,8 +29,10 @@ class UniFiMCPClient:
         """Connect to the MCP server."""
         server_params = StdioServerParameters(
             command="unifi-network-mcp",
-            args=["--stdio"],
-            env=None,
+            args=[],
+            # The MCP client passes only a few variables (HOME, PATH, ...) by default;
+            # pass the environment so the server sees UNIFI_* and CONFIG_PATH.
+            env=dict(os.environ),
         )
 
         self._context = stdio_client(server_params)
@@ -89,7 +92,7 @@ class UniFiMCPClient:
     async def get_top_clients(self, limit: int = 10) -> List[Dict[str, Any]]:
         """Get top clients by traffic."""
         result = await self.call_tool("unifi_get_top_clients", {"limit": limit})
-        return result.get("clients", []) if isinstance(result, dict) else []
+        return result.get("top_clients", []) if isinstance(result, dict) else []
 
 
 async def main():
@@ -139,8 +142,9 @@ async def main():
 
             for i, client_data in enumerate(top_clients, 1):
                 name = client_data.get("name") or client_data.get("hostname") or client_data.get("mac", "Unknown")
-                tx = client_data.get("tx_bytes", 0)
-                rx = client_data.get("rx_bytes", 0)
+                # Byte counts the controller did not report come back as null.
+                tx = client_data.get("tx_bytes") or 0
+                rx = client_data.get("rx_bytes") or 0
                 total = tx + rx
 
                 # Convert to human-readable

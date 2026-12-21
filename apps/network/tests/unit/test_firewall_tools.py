@@ -496,9 +496,14 @@ class TestCreatePortAndClientTargetingValidation:
     async def test_preview_echoes_port_and_passes_unknown_enums_through(self, destination, present, absent):
         from unifi_network_mcp.tools.firewall import create_firewall_policy
 
-        result = await create_firewall_policy(policy_data=self._policy(**destination), confirm=False)
+        # A BLOCK between zones reads the zones for the lockout check; that check has its own tests.
+        with patch(
+            "unifi_network_mcp.tools.firewall.firewall_manager.check_firewall_policy_lockout", AsyncMock()
+        ) as lockout:
+            result = await create_firewall_policy(policy_data=self._policy(**destination), confirm=False)
 
         assert result["success"] is True
+        lockout.assert_awaited_once()
         dumped = json.dumps(result)
         for text in present:
             assert text in dumped
@@ -1219,6 +1224,8 @@ class TestUpdateFirewallPolicyV2Fields:
 
         with patch("unifi_network_mcp.tools.firewall.firewall_manager") as mock_fm:
             mock_fm.get_firewall_policy_by_id = AsyncMock(return_value=mock_policy)
+            # REJECT between zones is judged by the lockout check, which has its own tests.
+            mock_fm.check_firewall_policy_lockout = AsyncMock()
 
             from unifi_network_mcp.tools.firewall import update_firewall_policy
 

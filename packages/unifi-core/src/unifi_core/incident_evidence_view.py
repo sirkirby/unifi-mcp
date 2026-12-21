@@ -48,8 +48,9 @@ import re
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
+from pydantic import ConfigDict, Field, StrictInt, StrictStr, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.incident_evidence import (
     CONFLICT_GROUP_PATTERN,
     EVIDENCE_ID_PATTERN,
@@ -257,7 +258,7 @@ def _cut(text: str, limit: int) -> str:
 # --- model -----------------------------------------------------------------------------------
 
 
-class _ClosedModel(BaseModel):
+class _ClosedModel(CoreModel):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
 
@@ -740,7 +741,7 @@ def incident_evidence_view_json_schema() -> dict[str, Any]:
     return schema
 
 
-class EvidencePresentation(BaseModel):
+class EvidencePresentation(CoreModel):
     """How an adapter returns collected evidence: the bounded view, or the full document.
 
     Validated with the collection request, before any controller I/O.

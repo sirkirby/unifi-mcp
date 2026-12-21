@@ -90,6 +90,7 @@ async def access_get_door(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="door",
     permission_action="update",
+    risk="none",
     auth="either",
 )
 async def access_unlock_door(
@@ -140,6 +141,7 @@ async def access_unlock_door(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="door",
     permission_action="update",
+    risk="none",
     auth="either",
 )
 async def access_lock_door(

@@ -8,26 +8,28 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, field_validator
+from pydantic import ConfigDict, Field, StrictStr, ValidationError, field_validator
+
+from unifi_core.core_model import CoreModel
 
 ADDRESS_PATTERN = re.compile(r"^_[a-zA-Z0-9._-]+\._(tcp|udp)(\.local)?$")
 MUTABLE_FIELDS = frozenset({"mode", "predefined_services", "custom_services"})
 
 
-class PredefinedService(BaseModel):
+class PredefinedService(CoreModel):
     """Tolerant projection of a controller service entry."""
 
     code: str | None = None
 
 
-class CustomService(BaseModel):
+class CustomService(CoreModel):
     """Older controllers may omit either field or add new nested keys."""
 
     name: str | None = None
     address: str | None = None
 
 
-class _WritePredefinedService(BaseModel):
+class _WritePredefinedService(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     code: StrictStr
 
@@ -39,7 +41,7 @@ class _WritePredefinedService(BaseModel):
         return value
 
 
-class _WriteCustomService(BaseModel):
+class _WriteCustomService(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: StrictStr
     address: StrictStr
@@ -52,7 +54,7 @@ class _WriteCustomService(BaseModel):
         return value
 
 
-class MdnsSettings(BaseModel):
+class MdnsSettings(CoreModel):
     """Public read view. Unknown controller mode values remain visible."""
 
     mode: str | None = None
@@ -64,7 +66,7 @@ class MdnsSettings(BaseModel):
     enabled_for_network_ids: list[str] = Field(default_factory=list, json_schema_extra={"mutable": False})
 
 
-class _MdnsUpdate(BaseModel):
+class _MdnsUpdate(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     mode: StrictStr | None = None
     predefined_services: list[_WritePredefinedService] | None = None

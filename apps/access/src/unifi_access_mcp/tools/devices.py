@@ -96,6 +96,7 @@ async def access_get_device(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="device",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def access_reboot_device(
@@ -189,6 +190,7 @@ async def access_get_device_configs(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="device",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def access_update_device_config(

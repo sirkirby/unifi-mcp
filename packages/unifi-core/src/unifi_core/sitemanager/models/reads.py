@@ -1,8 +1,10 @@
 """Closed inventory/detail arguments for account-scoped API reads."""
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import UniFiValidationError
+from unifi_core.sitemanager.validation import page_params, path_segment, rfc3339
 
 
 def checked(check, *args, message: str):
@@ -17,7 +19,7 @@ def checked(check, *args, message: str):
         raise ValueError(message) from None
 
 
-class SiteManagerEmptyInput(BaseModel):
+class SiteManagerEmptyInput(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 
@@ -27,8 +29,6 @@ class SiteManagerPageInput(SiteManagerEmptyInput):
 
     @model_validator(mode="after")
     def page(self):
-        from unifi_core.sitemanager.managers.inventory_manager import page_params
-
         checked(page_params, self.page_size, self.cursor, message="Provide a valid page size and cursor")
         return self
 
@@ -48,8 +48,6 @@ class SiteManagerDevicesInput(SiteManagerPageInput):
     @classmethod
     def timestamp(cls, value):
         if value is not None:
-            from unifi_core.sitemanager.managers.inventory_manager import rfc3339
-
             return checked(rfc3339, value, "updated_since", message="Provide a valid RFC 3339 timestamp")
         return value
 
@@ -61,8 +59,6 @@ class SiteManagerHostInput(SiteManagerEmptyInput):
     @field_validator("host_id")
     @classmethod
     def identifier(cls, value):
-        from unifi_core.sitemanager.managers.connection_manager import path_segment
-
         checked(path_segment, value, "host", message="Provide a valid Site Manager host identifier")
         return value
 
@@ -73,7 +69,5 @@ class SiteManagerConfigInput(SiteManagerEmptyInput):
     @field_validator("config_id")
     @classmethod
     def identifier(cls, value):
-        from unifi_core.sitemanager.managers.connection_manager import path_segment
-
         checked(path_segment, value, "configuration", message="Provide a valid Site Manager configuration identifier")
         return value

@@ -8,8 +8,9 @@ we test the parsing logic by mocking FastMCP before import.
 """
 
 import os
-import sys
 from unittest.mock import patch
+
+from tool_module_isolation import drop_package_modules, restore_package_modules
 
 
 class TestAllowedHostsParsing:
@@ -24,9 +25,7 @@ class TestAllowedHostsParsing:
         3. Verifying TransportSecuritySettings passed to FastMCP
         """
         # Remove runtime from sys.modules to force reimport with new env
-        modules_to_remove = [key for key in sys.modules if key.startswith("unifi_network_mcp.")]
-        for mod in modules_to_remove:
-            del sys.modules[mod]
+        saved_modules = drop_package_modules("unifi_network_mcp")
 
         # Set up environment with required config vars + test vars
         test_env = {
@@ -69,10 +68,8 @@ class TestAllowedHostsParsing:
                 )
 
             finally:
-                # Clean up modules for next test
-                modules_to_remove = [key for key in sys.modules if key.startswith("unifi_network_mcp.")]
-                for mod in modules_to_remove:
-                    del sys.modules[mod]
+                # Drop the re-imported copies and put back the modules every other test uses.
+                restore_package_modules("unifi_network_mcp", saved_modules)
 
     def test_default_allowed_hosts(self):
         """Test default allowed hosts when env var is not set."""
@@ -154,9 +151,7 @@ class TestDnsRebindingProtection:
         3. Verifying enable_dns_rebinding_protection in TransportSecuritySettings
         """
         # Remove runtime from sys.modules to force reimport with new env
-        modules_to_remove = [key for key in sys.modules if key.startswith("unifi_network_mcp.")]
-        for mod in modules_to_remove:
-            del sys.modules[mod]
+        saved_modules = drop_package_modules("unifi_network_mcp")
 
         # Set up environment with required config vars + test vars
         test_env = {
@@ -195,9 +190,8 @@ class TestDnsRebindingProtection:
                 )
 
             finally:
-                modules_to_remove = [key for key in sys.modules if key.startswith("unifi_network_mcp.")]
-                for mod in modules_to_remove:
-                    del sys.modules[mod]
+                # Drop the re-imported copies and put back the modules every other test uses.
+                restore_package_modules("unifi_network_mcp", saved_modules)
 
     def test_dns_rebinding_protection_enabled_by_default(self):
         """Test that DNS rebinding protection is enabled by default."""

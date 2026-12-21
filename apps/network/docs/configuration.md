@@ -63,12 +63,27 @@ The server auto-detects whether your controller uses UniFi OS proxy paths (`/pro
 - `proxy` — UniFi OS controllers (Cloud Gateway, UDM-Pro, UniFi OS 4.x+)
 - `direct` — Standalone UniFi Network controllers
 
+## More Than One Console
+
+One server can reach several consoles. The console configured above stays as it is and gets a name; each further console is one file, `<name>.env`, in `~/.config/unifi-mcp/network.d/` (or the absolute path in `UNIFI_NETWORK_CONSOLES_DIR`). The plugin's setup (`--console-add`) writes these files and records each console's identity for you.
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_NETWORK_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
+| `UNIFI_NETWORK_CONSOLE_IDENTITY` | Identity recorded for that console; setup reads it |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` or `UNIFI_API_KEY` (or their `_FILE`/`_COMMAND` provider), `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`, `UNIFI_CONTROLLER_TYPE` and `UNIFI_CONSOLE_IDENTITY`. A console's `UNIFI_CONTROLLER_TYPE` applies to that console only; without one it uses the server-wide setting. A console with no `UNIFI_SITE` uses `default`. Policy and permission settings apply to every console and stay in the server's own settings, so a file that sets anything else stops the server. The directory must be owned by you and not writable by others.
+
+Without setup, read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login the server checks that the console still reports the identity recorded for it.
+
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. `unifi_get_support_bundle` takes `console` the same way, so `"*"` gives one bundle per console. Each MCP resource URI names its console after the scheme (`network://consoles/<console>/events/stream`), and `unifi_subscribe_events` returns the URIs for the console it ran on. A resource is read from one console, so `"*"` and lists are refused.
+
 ## Server Settings
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Logging level |
-| `UNIFI_AUTO_CONFIRM` | `false` | Skip preview-then-confirm for mutations (for automation) |
+| `UNIFI_AUTO_CONFIRM` | unset | Deprecated. `true` acts as `UNIFI_TOOL_PERMISSION_MODE=bypass` when no permission mode is set, and logs a warning at startup; use the permission mode instead |
 | `UNIFI_TOOL_REGISTRATION_MODE` | `lazy` | Tool loading: `lazy`, `eager`, or `meta_only` |
 | `UNIFI_DEFER_CONTROLLER_INIT` | `false` | By default the server answers the MCP client at once and connects to the controller in the background; tool calls wait for that connection for up to 15 seconds. Set `true` to make no connection at startup and connect on the first tool call instead. The real-time event listener starts in the background after the connection succeeds. |
 | `UNIFI_META_TOOLS_ENABLED` | `true` | Eager mode only. Set to `false` to omit indirect meta-tools, including `unifi_get_support_bundle`; `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS` is then required. |
@@ -76,6 +91,7 @@ The server auto-detects whether your controller uses UniFi OS proxy paths (`/pro
 | `UNIFI_ENABLED_TOOLS` | — | Comma-separated tool names to register (eager mode only) |
 | `CONFIG_PATH` | — | Path to a custom config YAML file |
 | `UNIFI_SETTINGS_FILE` | — | Absolute path to a per-user file of `UNIFI_*` settings, read at startup; the process environment wins ([details](../../../README.md#configuration)) |
+| `UNIFI_NETWORK_REDACT_SENSITIVE_FIELDS` / `UNIFI_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-bearing fields (passphrases, VPN keys, SNMP secrets) in responses and previews; set `false` only for a trusted local process ([details](../README.md#sensitive-response-fields)) |
 
 ## MCP Response Content
 
@@ -169,6 +185,9 @@ Authorization is enforced at call time. All tools remain visible regardless of p
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_NETWORK_TOOL_PERMISSION_MODE` / `UNIFI_TOOL_PERMISSION_MODE` | `confirm` | `confirm` (preview-then-confirm flow) or `bypass` (skip confirmations) |
+| `UNIFI_NETWORK_READ_ONLY` / `UNIFI_READ_ONLY` | `false` | Deny every create, update and delete, whatever the policy gates say; an unrecognized value turns it on |
+| `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN` / `UNIFI_REQUIRE_PREVIEW_TOKEN` | `false` | `confirm=true` also needs the `preview_token` from that request's preview; an unrecognized value turns it on |
+| `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | `300` | Preview token lifetime, clamped to 10 to 3600 |
 
 Policy gates follow the pattern `UNIFI_POLICY_NETWORK_<CATEGORY>_<ACTION>` (most specific) down to `UNIFI_POLICY_<ACTION>` (global). Most specific wins.
 
@@ -187,25 +206,37 @@ Valid values for `UNIFI_ENABLED_CATEGORIES` (eager mode):
 
 | Category | Description |
 |----------|-------------|
-| `clients` | Client listing, blocking, guest auth |
-| `devices` | Device listing, radio config, reboot, upgrade |
-| `events` | Events and alarms |
 | `acl` | MAC ACL rules (Layer 2 access control) |
-| `firewall` | Firewall policies and IP groups |
+| `client_groups` | Client groups |
+| `clients` | Client listing, details, blocking, guest auth, fixed IPs |
+| `content_filtering` | Content filtering profiles |
+| `devices` | Devices, radios, LEDs, IP settings, WiFi scans, PDU outlets, speed test start |
+| `dns` | Static DNS records |
+| `dpi` | DPI application and category lookup (API key) |
+| `dynamic_dns` | Dynamic DNS entries |
+| `events` | Events and alarms |
+| `firewall` | Firewall policies, ordering, zones, groups, legacy rules, snapshots |
+| `gateway_settings` | Gateway security, NAT and conntrack settings |
 | `hotspot` | Vouchers for guest network |
-| `network` | Network/VLAN management |
+| `incident_evidence` | Bounded incident evidence |
+| `matter` | Matter nodes and Thread networks (Network 11+) |
+| `nat` | V2 NAT rules |
+| `network` | Networks, WLANs and AP groups |
+| `oon` | OON policies |
 | `port_forwards` | Port forwarding rules |
 | `qos` | QoS/traffic shaping rules |
-| `routing` | Static routes |
-| `stats` | Statistics and metrics |
-| `system` | System info, health, settings |
+| `routing` | Static routes and the active routing table |
+| `stats` | Statistics, DPI traffic, speed test status and results |
+| `switch` | Port profiles, switch ports, mirroring, aggregation, STP |
+| `system` | System info, health, settings, mDNS, threat management, SNMP, backups |
+| `traffic_flows` | Traffic Flows and their statistics |
 | `traffic_routes` | Policy-based routing |
 | `usergroups` | Bandwidth profiles |
-| `vpn` | VPN servers and clients |
+| `vpn` | VPN servers, clients and Teleport |
 
 ## YAML Config Reference
 
-The full config file lives at `src/unifi_network_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence:
+The full config file lives at `src/unifi_network_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence. Permissions are not in the YAML file; they come only from the environment variables in [Permissions](#permissions).
 
 ```yaml
 unifi:
@@ -215,6 +246,7 @@ unifi:
   port: ${oc.env:UNIFI_NETWORK_PORT,443}
   site: ${oc.env:UNIFI_NETWORK_SITE,default}
   verify_ssl: ${oc.env:UNIFI_NETWORK_VERIFY_SSL,false}
+  ssl_fingerprint: ""
   controller_type: ${oc.env:UNIFI_NETWORK_CONTROLLER_TYPE,auto}
   api_key: ${oc.env:UNIFI_NETWORK_API_KEY,""}
 
@@ -225,17 +257,29 @@ server:
   tool_registration_mode: ${oc.env:UNIFI_TOOL_REGISTRATION_MODE,lazy}
   defer_controller_init: ${oc.env:UNIFI_DEFER_CONTROLLER_INIT,false}
   meta_tools_enabled: ${oc.env:UNIFI_META_TOOLS_ENABLED,true}
-
+  enabled_categories: ${oc.env:UNIFI_ENABLED_CATEGORIES,null}
+  enabled_tools: ${oc.env:UNIFI_ENABLED_TOOLS,null}
   http:
     enabled: ${oc.env:UNIFI_MCP_HTTP_ENABLED,false}
+    force: ${oc.env:UNIFI_MCP_HTTP_FORCE,false}
     transport: ${oc.env:UNIFI_MCP_HTTP_TRANSPORT,streamable-http}
+    auth_token: ${oc.env:UNIFI_MCP_HTTP_AUTH_TOKEN,""}
+  diagnostics:
+    enabled: ${oc.env:UNIFI_MCP_DIAGNOSTICS,false}
+    log_tool_args: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_ARGS,true}
+    log_tool_result: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_RESULT,true}
+    max_payload_chars: ${oc.env:UNIFI_MCP_DIAG_MAX_PAYLOAD,2000}
 
-permissions:
-  # See permissions.md for the full defaults
-  default:
-    create: true
-    update: true
-    delete: false
+network:
+  events:
+    buffer_size: ${oc.env:UNIFI_NETWORK_EVENT_BUFFER_SIZE,100}
+    buffer_ttl_seconds: ${oc.env:UNIFI_NETWORK_EVENT_BUFFER_TTL,300}
+    websocket_enabled: ${oc.env:UNIFI_NETWORK_WEBSOCKET_ENABLED,true}
+
+policy:
+  response:
+    redact_sensitive_fields: ${oc.env:UNIFI_NETWORK_REDACT_SENSITIVE_FIELDS,true}
+    mcp_content_mode: ${oc.env:UNIFI_NETWORK_MCP_CONTENT_MODE,adaptive}
 ```
 
 You can override the config file location with `CONFIG_PATH=/absolute/path/to/config.yaml` in the process environment. Relative paths are rejected. The server never automatically loads `config/config.yaml` from the working directory; existing custom YAML deployments must select their trusted file explicitly.

@@ -1,0 +1,111 @@
+import { loadConfig, saveConfig } from "../lib/config.mjs";
+import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
+import { ensureNamespace, deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
+import { checkRemoteOAuth, oauthRequest, oauthStatus } from "../lib/api.mjs";
+import { showError, showOAuthStatus } from "../lib/display.mjs";
+
+async function configure(config, enable) {
+  const { oauth, worker_name: name } = config;
+  if (!enable) {
+    // Revoke before even starting Wrangler. A failed redeploy must leave access closed.
+    const status = await oauthRequest(config, "disable", "POST");
+    if (status?.enabled !== false) throw new Error("The Worker did not confirm OAuth disable.");
+    oauth.enabled = false;
+    delete oauth.enabling;
+    saveConfig(config);
+    console.log("OAuth disabled. All grants revoked and outstanding pairings voided.");
+  }
+  if (!await ensureWrangler()) throw new Error("Wrangler is required to deploy.");
+  if (!await checkWranglerAuth()) await login();
+  if (enable) {
+    await checkRemoteOAuth(config);
+    oauth.kv_namespace_id ??= await ensureNamespace(name);
+    // Preserve bindings on any intervening redeploy, including a lost enable response.
+    oauth.enabling = true;
+    saveConfig(config);
+  }
+  await deploy(name, deploymentOptions(config));
+  if (enable) {
+    const status = await oauthRequest(config, "enable", "POST");
+    if (status?.enabled !== true) throw new Error("The Worker did not confirm OAuth enable.");
+    oauth.enabled = true;
+    delete oauth.enabling;
+    saveConfig(config);
+    console.log(`Connector URL: ${oauth.public_origin}/oauth/mcp`);
+    console.log("Next, run 'unifi-mcp-worker oauth pair'.");
+  }
+}
+
+async function pair(config, flags) {
+  const locations = flags.locations?.split(",").map(name => name.trim());
+  if (locations?.includes("")) throw new Error("Supply comma-separated location names or IDs.");
+  const response = await oauthRequest(config, "pairings", "POST", {
+    name: flags.name, read_only: !flags["allow-writes"], locations,
+  });
+  const expiry = new Date(response.expires_at).toISOString();
+  console.log(`One-time pairing code (expires ${expiry}): ${response.code}`);
+  console.log(`Connector URL: ${config.oauth.public_origin}/oauth/mcp`);
+  console.log("In ChatGPT add a custom MCP server with OAuth. In Claude add a custom connector.");
+  console.log("Use the connector URL. Enter the code only on your Worker’s sign-in page.");
+  console.log("Check the client, redirect host and permissions before approving.");
+}
+
+const clean = value => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+
+async function grants(config) {
+  let cursor;
+  do {
+    const path = cursor ? "grants?cursor=" + encodeURIComponent(cursor) : "grants";
+    const page = await oauthRequest(config, path);
+    for (const grant of page.grants) {
+      const scope = grant.read_only ? "read-only" : "writes allowed";
+      const locations = grant.locations?.map(clean).join(", ") ?? "all locations";
+      const used = grant.last_used_at == null ? "never" : new Date(grant.last_used_at).toISOString();
+      console.log(`${clean(grant.key)}  ${clean(grant.name ?? "(unlabelled)")}  ${clean(grant.state)}`);
+      console.log(`  Client: ${clean(grant.client_id)}  Scope: ${scope}, ${locations}`);
+      console.log(`  Created: ${new Date(grant.created_at).toISOString()}  Last used: ${used}`);
+    }
+    if (!cursor && !page.grants.length) console.log("No OAuth grants.");
+    if (page.cursor && page.cursor <= (cursor ?? "")) throw new Error("Invalid OAuth grant cursor.");
+    cursor = page.cursor;
+  } while (cursor);
+}
+
+export async function run(flags) {
+  const [action, key, extra] = flags.positionals;
+  try {
+    const config = loadConfig();
+    if (!config) throw new Error("No deployment config. Restore it or run 'unifi-mcp-worker install'.");
+    if (extra !== undefined || (key !== undefined && action !== "revoke")) throw new Error("Unexpected argument.");
+    switch (action) {
+      case "enable":
+      case "disable":
+        return await configure(config, action === "enable");
+      case "pair":
+        return await pair(config, flags);
+      case "grants":
+        return await grants(config);
+      case "revoke":
+        if (!key || !/^[a-f0-9-]+$/.test(key)) throw new Error("Use 'oauth revoke <key>' with a key from 'oauth grants'.");
+        await oauthRequest(config, "grants/" + key, "DELETE");
+        console.log("Grant revoked.");
+        return;
+      case "status": {
+        const { enabled, public_origin, enabling, kv_namespace_id } = config.oauth;
+        console.log(`  Local OAuth: ${enabled ? "on" : "off"}${enabling ? " (enable incomplete)" : ""}`);
+        console.log(`  Origin: ${public_origin}  KV namespace: ${kv_namespace_id ?? "none"}`);
+        const remote = await oauthStatus(config).catch(() => null);
+        showOAuthStatus(remote);
+        if (remote && (remote.enabled !== enabled || remote.configured !== enabled)) {
+          console.log("  Local and deployed OAuth settings disagree. Re-run the intended enable or disable command.");
+        }
+        return;
+      }
+      default:
+        throw new Error("Use 'oauth enable|disable|status|pair|grants|revoke <key>'.");
+    }
+  } catch (err) {
+    showError(err.message);
+    process.exitCode = 1;
+  }
+}

@@ -14,10 +14,12 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class LockDoorInput(BaseModel):
+class LockDoorInput(CoreModel):
     """Input for ``access_lock_door``."""
 
     __action_input__: ClassVar[bool] = True
@@ -25,7 +27,7 @@ class LockDoorInput(BaseModel):
     door_id: str = Field(description="Door UUID")
 
 
-class UnlockDoorInput(BaseModel):
+class UnlockDoorInput(CoreModel):
     """Input for ``access_unlock_door``."""
 
     __action_input__: ClassVar[bool] = True
@@ -34,7 +36,7 @@ class UnlockDoorInput(BaseModel):
     duration: int = Field(default=2, ge=1, le=300, description="Unlock duration in seconds (1-300)")
 
 
-class RebootDeviceInput(BaseModel):
+class RebootDeviceInput(CoreModel):
     """Input for ``access_reboot_device``."""
 
     __action_input__: ClassVar[bool] = True
@@ -42,7 +44,7 @@ class RebootDeviceInput(BaseModel):
     device_id: str = Field(description="Device UUID")
 
 
-class RevokeCredentialInput(BaseModel):
+class RevokeCredentialInput(CoreModel):
     """Input for ``access_revoke_credential``."""
 
     __action_input__: ClassVar[bool] = True
@@ -50,7 +52,7 @@ class RevokeCredentialInput(BaseModel):
     credential_id: str = Field(description="Credential UUID")
 
 
-class DeleteVisitorInput(BaseModel):
+class DeleteVisitorInput(CoreModel):
     """Input for ``access_delete_visitor``."""
 
     __action_input__: ClassVar[bool] = True

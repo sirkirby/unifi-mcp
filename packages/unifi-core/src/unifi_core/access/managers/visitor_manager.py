@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
 from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError, UniFiNotFoundError
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +182,7 @@ class VisitorManager:
         """Return one Developer API visitor by its family-scoped UUID."""
         if not visitor_id:
             raise ValueError("visitor_id is required")
+        visitor_id = object_id(visitor_id, "visitor")
         try:
             visitor = await self._request(
                 "GET",
@@ -246,6 +248,7 @@ class VisitorManager:
         """Fetch current state and preview a Developer API visitor deletion."""
         if not visitor_id:
             raise ValueError("visitor_id is required")
+        visitor_id = object_id(visitor_id, "visitor")
         current = await self.get_visitor(visitor_id)
         return {
             "visitor_id": visitor_id,
@@ -258,6 +261,7 @@ class VisitorManager:
         """Revoke a visitor through Developer API DELETE, leaving cancelled history."""
         if not visitor_id:
             raise ValueError("visitor_id is required")
+        visitor_id = object_id(visitor_id, "visitor")
         try:
             await self._request(
                 "DELETE",

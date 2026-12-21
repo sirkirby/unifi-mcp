@@ -1,5 +1,5 @@
 {
-  "count": 68,
+  "count": 72,
   "generated_by": "scripts/generate_tool_manifest.py",
   "module_map": {
     "protect_acknowledge_event": "unifi_protect_mcp.tools.events",
@@ -21,6 +21,7 @@
     "protect_delete_recording": "unifi_protect_mcp.tools.recordings",
     "protect_detection_search_labels": "unifi_protect_mcp.tools.events",
     "protect_export_clip": "unifi_protect_mcp.tools.recordings",
+    "protect_get_ai_settings": "unifi_protect_mcp.tools.ai",
     "protect_get_camera": "unifi_protect_mcp.tools.cameras",
     "protect_get_camera_analytics": "unifi_protect_mcp.tools.cameras",
     "protect_get_camera_streams": "unifi_protect_mcp.tools.cameras",
@@ -32,6 +33,8 @@
     "protect_get_recording_status": "unifi_protect_mcp.tools.recordings",
     "protect_get_snapshot": "unifi_protect_mcp.tools.cameras",
     "protect_get_system_info": "unifi_protect_mcp.tools.system",
+    "protect_list_ai_devices": "unifi_protect_mcp.tools.ai",
+    "protect_list_ai_policies": "unifi_protect_mcp.tools.ai",
     "protect_list_camera_detection_areas": "unifi_protect_mcp.tools.cameras",
     "protect_list_cameras": "unifi_protect_mcp.tools.cameras",
     "protect_list_chimes": "unifi_protect_mcp.tools.devices",
@@ -56,6 +59,7 @@
     "protect_toggle_recording": "unifi_protect_mcp.tools.cameras",
     "protect_toggle_rtsp": "unifi_protect_mcp.tools.cameras",
     "protect_trigger_chime": "unifi_protect_mcp.tools.devices",
+    "protect_update_ai_policy": "unifi_protect_mcp.tools.ai",
     "protect_update_camera_settings": "unifi_protect_mcp.tools.cameras",
     "protect_update_chime": "unifi_protect_mcp.tools.devices",
     "protect_update_known_face": "unifi_protect_mcp.tools.recognition",
@@ -78,6 +82,7 @@
       "name": "protect_acknowledge_event",
       "permission_action": "update",
       "permission_category": "event",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -192,6 +197,7 @@
       "name": "protect_alarm_arm",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -303,6 +309,7 @@
       "name": "protect_alarm_create_rule",
       "permission_action": "create",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -417,6 +424,7 @@
       "name": "protect_alarm_delete_rule",
       "permission_action": "delete",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -531,6 +539,7 @@
       "name": "protect_alarm_disarm",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -642,6 +651,7 @@
       "name": "protect_alarm_fire_webhook",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -753,6 +763,7 @@
       "auth_method": "local_only",
       "description": "Returns the triggers and actions a UniFi OS Alarm Manager (Global-mode) console accepts in alarm rules, read from the Alarm Manager manifest. Each trigger has trigger_id, title, category_id, category_title and options_schema (the JSON schema of the data the trigger takes); each action has action_id, title, category_id, category_title, options_schema and target_ids. scope is the schema for a rule's scope. Use these ids with protect_alarm_create_rule and protect_alarm_update_rule. options_schema and scope are left out unless include_schemas is true; the full catalog is large, so filter with search and ask for schemas only for the entries you will write.",
       "name": "protect_alarm_get_catalog",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -861,6 +872,7 @@
       "auth_method": "local_only",
       "description": "Fetches a single UniFi Protect alarm rule by id (normalized: id, title, enabled, triggers, actions, scope, stats), including AI-powered alarms.",
       "name": "protect_alarm_get_rule",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -968,6 +980,7 @@
       "auth_method": "local_only",
       "description": "Returns the current armed/disarmed state of the UniFi Protect Alarm Manager, including the active profile, raw status string, armed-at timestamp, and any breach info. Use this to check whether the security system is currently active.",
       "name": "protect_alarm_get_status",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -1067,6 +1080,7 @@
       "auth_method": "local_only",
       "description": "Lists all configured UniFi Protect Alarm Manager profiles with their id, name, state, state_set_at timestamp, activation delay, schedule count, automation count, id_family, and arm_compatible flag. On Global-mode consoles (id_family alarm_manager_v2) protect_alarm_arm and protect_alarm_disarm take these profile ids or names; on legacy (Local-mode) consoles they take the legacy profile id. Requires Protect 6.1+ with Alarm Manager configured in the web UI. Legacy fallback responses include _meta with complete=false because v2-only fields are unavailable.",
       "name": "protect_alarm_list_profiles",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -1166,6 +1180,7 @@
       "auth_method": "local_only",
       "description": "Lists every UniFi Protect alarm rule, including AI-powered alarms (e.g. AI Natural Language). Each rule is normalized to id, title, enabled, triggers, actions, scope, and stats. Use protect_alarm_get_rule for a single rule.",
       "name": "protect_alarm_list_rules",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -1268,6 +1283,7 @@
       "name": "protect_alarm_update_rule",
       "permission_action": "update",
       "permission_category": "alarm",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1617,6 +1633,7 @@
       "name": "protect_create_liveview",
       "permission_action": "create",
       "permission_category": "liveview",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1736,6 +1753,7 @@
       "name": "protect_delete_known_face",
       "permission_action": "delete",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1850,6 +1868,7 @@
       "name": "protect_delete_known_license_plate",
       "permission_action": "delete",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -1964,6 +1983,7 @@
       "name": "protect_delete_liveview",
       "permission_action": "delete",
       "permission_category": "liveview",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2068,16 +2088,17 @@
     },
     {
       "annotations": {
-        "destructiveHint": true,
+        "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": false,
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Attempts to delete recordings for a camera in a time range. Note: Individual recording deletion is NOT supported by the uiprotect API. Recording retention is managed automatically by the NVR. This tool returns information about the limitation and alternative approaches.",
+      "description": "Explains how to remove recordings for a camera in a time range. It deletes nothing: Protect has no API to delete individual recordings, and the NVR manages retention by its storage settings. Every call returns that explanation as an error, with or without confirm.",
       "name": "protect_delete_recording",
       "permission_action": "delete",
       "permission_category": "recording",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2199,6 +2220,7 @@
       "auth_method": "local_only",
       "description": "List the detection-search filter vocabulary supported by this controller. Returns the legal label values (colors, vehicle types, smart detection types, event types, etc.) that the 'Find Anything' panel offers. Use the returned values as labels for protect_search_detections.",
       "name": "protect_detection_search_labels",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -2335,6 +2357,7 @@
       "auth_method": "local_only",
       "description": "Exports a video clip from a camera for a specified time range. Returns metadata about the export (size, duration) but not the video data itself (too large for MCP responses). Maximum duration is 2 hours. For timelapse exports, pass fps (4=60x, 8=120x, 20=300x, 40=600x). Times must be ISO-8601 format (e.g., '2026-03-16T12:00:00Z').",
       "name": "protect_export_clip",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -2458,8 +2481,109 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
+      "description": "Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags.",
+      "name": "protect_get_ai_settings",
+      "permission_action": "read",
+      "schema": {
+        "input": {
+          "properties": {},
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "Get Ai Settings"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
       "description": "Returns detailed information for a single camera including firmware, IP address, MAC, mic/speaker settings, IR/HDR mode, stream channels, smart detection types, and PTZ capability. Use to inspect one camera.",
       "name": "protect_get_camera",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -2567,6 +2691,7 @@
       "auth_method": "local_only",
       "description": "Returns motion and smart detection analytics for a camera including current detection state, last-detected timestamps for each type (person, vehicle, animal, etc.), and zone counts. For historical events, use the events API tools.",
       "name": "protect_get_camera_analytics",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -2674,6 +2799,7 @@
       "auth_method": "local_only",
       "description": "Returns RTSP/RTSPS stream URLs for a camera organized by channel (High, Medium, Low). Includes resolution, FPS, and bitrate for each stream. Use to connect a video player or integration to camera feeds.",
       "name": "protect_get_camera_streams",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -2781,6 +2907,7 @@
       "auth_method": "local_only",
       "description": "Get detailed information for a single event by ID. Returns event type, camera, timestamps, score, smart detection types, thumbnail info, and recognized Known Face and license-plate (LPR) identity fields when Protect provides them.",
       "name": "protect_get_event",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -2892,6 +3019,7 @@
       "auth_method": "local_only",
       "description": "Get the thumbnail image for an event. Returns a base64-encoded JPEG. Thumbnails are generated after an event ends; in-progress events may not have thumbnails yet. Optionally specify width/height to resize.",
       "name": "protect_get_event_thumbnail",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -3007,6 +3135,7 @@
       "auth_method": "local_only",
       "description": "Returns firmware update availability for the NVR and all adopted devices (cameras, lights, sensors, viewers, chimes, bridges, doorlocks). Use to check whether any device needs a firmware update.",
       "name": "protect_get_firmware_status",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -3106,6 +3235,7 @@
       "auth_method": "local_only",
       "description": "Returns NVR health summary including CPU load and temperature, memory usage, and storage utilization. Use to diagnose performance issues or storage pressure.",
       "name": "protect_get_health",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -3205,6 +3335,7 @@
       "auth_method": "local_only",
       "description": "Collects bounded, read-only Protect event evidence for one incident window. Returns a unifi-incident-evidence-view by default: every source's coverage, failures and budget usage plus a bounded list of record citations, with omitted records counted; detail='full' returns the whole unifi-incident-evidence document. Each camera ID is its own source. Stops at the first spent budget and says so; check coverage_complete before treating an empty result as an all-clear.",
       "name": "protect_get_incident_evidence",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -3361,6 +3492,7 @@
       "auth_method": "local_only",
       "description": "Returns the current recording state for one or all cameras. Shows recording mode (always, never, detections), whether actively recording, and available recording time range from NVR stats. Pass a camera_id to check a single camera, or omit for all cameras.",
       "name": "protect_get_recording_status",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -3463,8 +3595,9 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Fetches a JPEG snapshot from a camera. When include_image is True, returns the image as a base64-encoded string. When False (default), returns a reference URL. Optionally specify width and height to resize.",
+      "description": "Fetches a JPEG snapshot from a camera. When include_image is True, returns the image as a base64-encoded string. When False (default), returns a reference URL. Pass a timestamp for a recorded frame.",
       "name": "protect_get_snapshot",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -3473,15 +3606,23 @@
               "type": "string"
             },
             "height": {
-              "description": "Resize the snapshot to this height in pixels. Aspect ratio is preserved if only width or height is set.",
+              "description": "Requested height in pixels for a live snapshot. The controller decides the final resolution and may ignore it. Not applied to a recorded frame (timestamp) or a public API snapshot (high_quality).",
               "type": "integer"
+            },
+            "high_quality": {
+              "description": "Live snapshot from the Protect public API instead of the default endpoint; needs include_image=true and a Protect API key. true asks for the camera's full-HD frame (several times larger), false for its standard frame. Leave unset for the default live snapshot. Not used with timestamp. There is no fallback: if the public API refuses the request or returns no image, the tool returns an error naming the likely cause (a rejected API key, or a camera without full-HD support).",
+              "type": "boolean"
             },
             "include_image": {
               "description": "When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI.",
               "type": "boolean"
             },
+            "timestamp": {
+              "description": "Fetch the recorded frame nearest this time instead of the live view. ISO 8601, e.g. '2026-01-15T14:30:00Z' or '2026-01-15T14:30:00+01:00'; a time without an offset is read as UTC. Must not be in the future. Approximate (+/- a few seconds). Requires include_image=true and the media-read permission on the camera. Recorded frames come back full size (often 1-2 MB) and the controller ignores width and height for them. The result echoes the requested time as requested_timestamp.",
+              "type": "string"
+            },
             "width": {
-              "description": "Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set.",
+              "description": "Requested width in pixels for a live snapshot. The controller decides the final resolution and may ignore it. Not applied to a recorded frame (timestamp) or a public API snapshot (high_quality).",
               "type": "integer"
             }
           },
@@ -3636,6 +3777,7 @@
       "auth_method": "local_only",
       "description": "Returns NVR model, firmware version, uptime, storage usage, and connected device counts. Use for basic 'is the NVR healthy?' checks and capacity overview.",
       "name": "protect_get_system_info",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -3733,8 +3875,209 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
+      "description": "List the AI Keys and AI Ports adopted by Protect: connection state, firmware, and for AI Ports the paired cameras and capacity.",
+      "name": "protect_list_ai_devices",
+      "permission_action": "read",
+      "schema": {
+        "input": {
+          "properties": {},
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "List Ai Devices"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
+      "description": "List the AI policies the NVR reports, with each policy's switch and camera scope.",
+      "name": "protect_list_ai_policies",
+      "permission_action": "read",
+      "schema": {
+        "input": {
+          "properties": {},
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "List Ai Policies"
+    },
+    {
+      "annotations": {
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
       "description": "Lists a camera's crossing lines, smart-detect zones and loiter zones, read fresh from the NVR. Each area has its id, name, kind (line, zone or loiter_zone), object_types and, for a line, its direction. Motion zones are not included. Use the ids with protect_rename_camera_detection_area.",
       "name": "protect_list_camera_detection_areas",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -3842,6 +4185,7 @@
       "auth_method": "local_only",
       "description": "Lists all cameras adopted by the Protect NVR with their name, model, connection state, recording mode, and whether they are currently recording. Use to get an overview of all cameras in the system.",
       "name": "protect_list_cameras",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -3941,6 +4285,7 @@
       "auth_method": "local_only",
       "description": "Lists all UniFi Protect chime devices with their name, connection state, volume, ring settings per camera, and available ringtones/tracks. Use to see chime configuration and which cameras trigger which chimes.",
       "name": "protect_list_chimes",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -4040,6 +4385,7 @@
       "auth_method": "local_only",
       "description": "Query events from the NVR with optional filters. Returns events from the Protect controller's database via REST API. Supports filtering by time range, event type (motion, smartDetectZone, ring, etc.), camera ID, and result limit. Face events include recognized Known Face identity fields, and license-plate (LPR) events include recognized plate identity fields, when Protect provides them. For real-time buffer events use protect_recent_events.",
       "name": "protect_list_events",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -4168,6 +4514,8 @@
       "auth_method": "local_only",
       "description": "List UniFi Protect face recognition groups, including assigned Known Faces by default and unlabeled groups when group_types includes unknown. Returns metadata and controller image references only; image bytes are not fetched.",
       "name": "protect_list_known_faces",
+      "permission_action": "read",
+      "permission_category": "recognition",
       "schema": {
         "input": {
           "properties": {
@@ -4300,6 +4648,8 @@
       "auth_method": "local_only",
       "description": "List UniFi Protect license-plate identities (vehicle recognition groups), including named/known license plates by default and unlabeled plate groups when group_types includes unknown. Each entry's `id` is the value to use in a `license_plate_known` alarm-rule condition. Returns metadata (incl. color/vehicleType when Protect provides them) and controller image references only; image bytes are not fetched.",
       "name": "protect_list_known_license_plates",
+      "permission_action": "read",
+      "permission_category": "recognition",
       "schema": {
         "input": {
           "properties": {
@@ -4432,6 +4782,7 @@
       "auth_method": "local_only",
       "description": "Lists all UniFi Protect floodlight devices with their name, connection state, brightness level, PIR motion sensitivity, and paired camera. Use to get an overview of all lights in the system.",
       "name": "protect_list_lights",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -4531,6 +4882,7 @@
       "auth_method": "local_only",
       "description": "Lists all liveview configurations from the Protect NVR. Each liveview defines a multi-camera layout with slots, camera assignments, and cycle settings. Shows name, layout grid size, slot count, camera count, and whether it is the default or global view.",
       "name": "protect_list_liveviews",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -4630,6 +4982,7 @@
       "auth_method": "local_only",
       "description": "Returns recording availability information for a camera within a time range. Shows the recording window and whether footage exists. UniFi Protect stores recordings as continuous streams, not discrete segments. Defaults to the last 24 hours if no time range is specified. Times should be ISO-8601 format (e.g., '2026-03-16T00:00:00Z').",
       "name": "protect_list_recordings",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -4745,6 +5098,7 @@
       "auth_method": "local_only",
       "description": "Lists all UniFi Protect sensor devices (motion, door/window, temperature, humidity, light level, leak detection). Shows connection state, battery status, current readings, and recent detection timestamps. Use to monitor environmental conditions and sensor health.",
       "name": "protect_list_sensors",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -4844,6 +5198,7 @@
       "auth_method": "local_only",
       "description": "List smart detection events (person, vehicle, animal, package, etc.) with optional filters. Filters by detection type, camera, confidence score, and time range. Only returns events above the minimum confidence threshold (default 50, configurable via PROTECT_SMART_DETECTION_MIN_CONFIDENCE). Face detections include recognized Known Face identity fields, and license-plate (LPR) detections include recognized plate identity fields, when Protect provides them.",
       "name": "protect_list_smart_detections",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -4976,6 +5331,7 @@
       "auth_method": "local_only",
       "description": "Lists all connected Protect viewers (e.g., UP-Viewer, Viewport) with their connection state, firmware version, and assigned liveview.",
       "name": "protect_list_viewers",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -5127,6 +5483,7 @@
       "name": "protect_merge_known_faces",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5246,6 +5603,7 @@
       "name": "protect_ptz_move",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5374,6 +5732,7 @@
       "name": "protect_ptz_preset",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5493,6 +5852,7 @@
       "name": "protect_ptz_zoom",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5619,6 +5979,7 @@
       "name": "protect_reboot_camera",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5730,6 +6091,7 @@
       "auth_method": "local_only",
       "description": "Get recent events from the in-memory websocket buffer. This is fast (no API call) and returns events received via the real-time websocket stream. Supports filtering by event_type, camera_id, min_confidence, and limit. Face events include recognized Known Face identity fields, and license-plate (LPR) events include recognized plate identity fields, when Protect provides them. Use this for real-time monitoring; use protect_list_events for historical queries.",
       "name": "protect_recent_events",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -5853,6 +6215,7 @@
       "name": "protect_rename_camera_detection_area",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -5984,6 +6347,7 @@
       "auth_method": "local_only",
       "description": "Search detections across all cameras using Protect's 'Find Anything' filter vocabulary. Pass one or more labels of the form 'prefix:value' (e.g. 'vehicleType:truck', 'color:black', 'smartDetectType:vehicle'); labels are applied conjunctively. Call protect_detection_search_labels first to discover the legal labels for this controller. Returns matching smart detection events. excludeMotion defaults to true so plain motion events are filtered out.",
       "name": "protect_search_detections",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
@@ -6117,6 +6481,7 @@
       "auth_method": "local_only",
       "description": "Returns instructions for subscribing to real-time Protect events. Provides the MCP resource URI for the event stream and guidance on polling intervals. Use this to set up continuous event monitoring.",
       "name": "protect_subscribe_events",
+      "permission_action": "read",
       "schema": {
         "input": {
           "properties": {},
@@ -6219,6 +6584,7 @@
       "name": "protect_toggle_recording",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6338,6 +6704,7 @@
       "name": "protect_toggle_rtsp",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6521,6 +6888,7 @@
       "name": "protect_trigger_chime",
       "permission_action": "update",
       "permission_category": "chime",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6639,10 +7007,143 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
+      "description": "Switch one NVR-wide AI policy on or off (preview, then confirm=True). Turning off face, plate or object-index policies needs the Protect AI destructive gate. Camera-scoped policies are refused; an 'outcome unknown' error means check protect_list_ai_policies before retrying.",
+      "destructive_gate": [
+        "UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE",
+        "UNIFI_POLICY_PROTECT_DESTRUCTIVE"
+      ],
+      "name": "protect_update_ai_policy",
+      "permission_action": "update",
+      "permission_category": "ai",
+      "risk": "none",
+      "schema": {
+        "input": {
+          "properties": {
+            "confirm": {
+              "description": "When true, executes the change. When false (default), returns a preview.",
+              "type": "boolean"
+            },
+            "enabled": {
+              "description": "True to turn the policy on, false to turn it off",
+              "type": "boolean"
+            },
+            "policy_type": {
+              "description": "AI policy type, as listed by protect_list_ai_policies",
+              "enum": [
+                "objectIndexing",
+                "aiSummary",
+                "speechToText",
+                "lprLegacy",
+                "faceRecognitionLegacy",
+                "deepUnderstanding"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "policy_type",
+            "enabled"
+          ],
+          "type": "object"
+        },
+        "output": {
+          "additionalProperties": true,
+          "description": "Structured view of the existing UniFi MCP tool response contract.",
+          "properties": {
+            "data": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Successful result payload.",
+              "title": "Data"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Actionable error message for handled failures.",
+              "title": "Error"
+            },
+            "mutation_applied": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "For a confirmed write: true when it took effect, false when it did not, null when the outcome is unknown and the change may be live.",
+              "title": "Mutation Applied"
+            },
+            "preview": {
+              "anyOf": [
+                {},
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Mutation preview payload returned before confirmation.",
+              "title": "Preview"
+            },
+            "requires_confirmation": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when a mutation preview requires caller confirmation.",
+              "title": "Requires Confirmation"
+            },
+            "success": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "True when the tool call succeeded; false for handled errors.",
+              "title": "Success"
+            }
+          },
+          "title": "UniFiToolResponse",
+          "type": "object"
+        }
+      },
+      "title": "Update Ai Policy"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "auth_method": "local_only",
       "description": "Updates camera settings such as IR LED mode, HDR mode, mic/speaker volume, status light, and motion detection. Requires confirm=True to apply. HDR and microphone volume require UNIFI_PROTECT_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console). Supported keys: ir_led_mode, hdr_mode, mic_enabled, mic_volume, status_light_on, speaker_volume, name, motion_detection.",
       "name": "protect_update_camera_settings",
       "permission_action": "update",
       "permission_category": "camera",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6762,6 +7263,7 @@
       "name": "protect_update_chime",
       "permission_action": "update",
       "permission_category": "chime",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -6881,6 +7383,7 @@
       "name": "protect_update_known_face",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -7034,6 +7537,7 @@
       "name": "protect_update_known_license_plate",
       "permission_action": "update",
       "permission_category": "recognition",
+      "risk": "none",
       "schema": {
         "input": {
           "additionalProperties": false,
@@ -7187,6 +7691,7 @@
       "name": "protect_update_light",
       "permission_action": "update",
       "permission_category": "light",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7306,6 +7811,7 @@
       "name": "protect_update_sensor_settings",
       "permission_action": "update",
       "permission_category": "sensor",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -7425,6 +7931,7 @@
       "name": "protect_update_viewer",
       "permission_action": "update",
       "permission_category": "system",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {

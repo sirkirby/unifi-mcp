@@ -54,7 +54,7 @@ The Access server has two independent auth paths. At least one must be configure
 
 ### Path 1: API Key (port 12445)
 
-Uses the `py-unifi-access` library to connect to the dedicated Access API port. Best for read-only queries and device listing.
+Uses the `py-unifi-access` library to connect to the dedicated Access API port. Visitor passes and the real-time event websocket need it. Door, device and system reads and door lock/unlock use it when it is configured and fall back to the proxy session otherwise.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -73,17 +73,35 @@ Logs in via `/api/auth/login` on the UniFi OS Console and proxies requests throu
 
 When both paths are available, each tool selects the appropriate one. Visitor list/get/create/delete operations require the Access Developer API token on port 12445; credential management, policies, and other proxy-backed capabilities require the local session. See the `auth` metadata on each tool for its exact requirement.
 
+## More Than One Console
+
+One server can reach several consoles. The console configured above stays as it is and gets a name; each further console is one file, `<name>.env`, in `~/.config/unifi-mcp/access.d/` (or the absolute path in `UNIFI_ACCESS_CONSOLES_DIR`).
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_ACCESS_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
+| `UNIFI_ACCESS_CONSOLE_IDENTITY` | Identity recorded for that console |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` and `UNIFI_API_KEY` (or their `_FILE`/`_COMMAND` provider), `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`, `UNIFI_API_SSL_FINGERPRINT` (the pin for that console's API key port) and `UNIFI_CONSOLE_IDENTITY`. The API key port, policy, permission and event settings apply to every console and stay in the server's own settings, so a file that sets anything else stops the server. The directory must be owned by you and not writable by others.
+
+Read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every connection, reconnection and proxy re-login the server checks that the console still reports the identity recorded for it, and sends no credentials if it does not.
+
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. Each console has its own connection, operation gate and event listener, and `access_recent_events` reads the buffer of the console it names. `access_get_support_bundle` takes `console` the same way. Each resource URI names its console after the scheme (`access://consoles/<console>/events/stream`); a resource is read from one console, so `"*"` and lists are refused.
+
+Logs name a console by its handle, never by its address; the server also rewrites the address out of the Access SDK's own log lines (such as its certificate warning), with one console or several.
+
 ## Server Settings
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Logging level |
-| `UNIFI_AUTO_CONFIRM` | `false` | Skip preview-then-confirm for mutations (for automation) |
+| `UNIFI_AUTO_CONFIRM` | unset | Deprecated. `true` acts as `UNIFI_TOOL_PERMISSION_MODE=bypass` when no permission mode is set, and logs a warning at startup; use the permission mode instead |
 | `UNIFI_TOOL_REGISTRATION_MODE` | `lazy` | Tool loading: `lazy`, `eager`, or `meta_only` |
 | `UNIFI_ENABLED_CATEGORIES` | -- | Comma-separated tool categories to load (eager mode only) |
 | `UNIFI_ENABLED_TOOLS` | -- | Comma-separated tool names to register (eager mode only) |
 | `CONFIG_PATH` | -- | Path to a custom config YAML file |
 | `UNIFI_SETTINGS_FILE` | -- | Absolute path to a per-user file of `UNIFI_*` settings, read at startup; the process environment wins ([details](../../../README.md#configuration)) |
+| `UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS` / `UNIFI_REDACT_SENSITIVE_FIELDS` | `true` | Redact credential `token` and `pin_code` values and other secret-bearing fields in responses; set `false` only for a trusted local process ([details](../README.md#secret-redaction)) |
 
 ## MCP Response Content
 
@@ -125,6 +143,13 @@ HTTP is disabled by default. The stdio transport is recommended for most MCP cli
 
 **Note:** The Access server defaults to port 3002 (vs. 3000 for Network, 3001 for Protect) to allow running all servers simultaneously.
 
+## Security
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `UNIFI_MCP_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Allowed hostnames (for reverse proxy setups) |
+| `UNIFI_MCP_ENABLE_DNS_REBINDING_PROTECTION` | `true` | DNS rebinding protection |
+
 ## Diagnostics
 
 | Variable | Default | Description |
@@ -160,7 +185,7 @@ Every tool call takes its turn at this server's operation gate for the controlle
 | `UNIFI_ACCESS_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). Batch jobs wait as long as the queue keeps moving. |
 | `UNIFI_ACCESS_READ_CONCURRENCY` / `UNIFI_READ_CONCURRENCY` | `8` | Reads that may run at once (1 to 64). |
 
-A value that is not a number in range stops the server at startup, naming the variable. Unlike the preview-token lifetime, which is clamped, these are not guessed at: a wrong lock budget is a configuration error to fix. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write. `access_batch_cancel` withdraws batch jobs that are still queued. The support bundle reports the gate's state as flags and bucketed counts. This server has one gate, for its own controller, so a call never waits for one gate while holding another. MCP resources (the event buffers) are not tool calls and are read outside the gate.
+A value that is not a number in range stops the server at startup, naming the variable. Unlike the preview-token lifetime, which is clamped, these are not guessed at: a wrong lock budget is a configuration error to fix. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write. `access_batch_cancel` withdraws batch jobs that are still queued. The support bundle reports the gate's state as flags and bucketed counts. This server has one gate per console, and a call takes only the gate of the console it names, so it never waits for one gate while holding another. MCP resources (the event buffers) are not tool calls and are read outside the gate.
 
 ## Permissions
 
@@ -169,6 +194,9 @@ Authorization is enforced at call time. All tools remain visible regardless of p
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_ACCESS_TOOL_PERMISSION_MODE` / `UNIFI_TOOL_PERMISSION_MODE` | `confirm` | `confirm` (preview-then-confirm flow) or `bypass` (skip confirmations) |
+| `UNIFI_ACCESS_READ_ONLY` / `UNIFI_READ_ONLY` | `false` | Deny every create, update and delete, whatever the policy gates say; an unrecognized value turns it on |
+| `UNIFI_ACCESS_REQUIRE_PREVIEW_TOKEN` / `UNIFI_REQUIRE_PREVIEW_TOKEN` | `false` | `confirm=true` also needs the `preview_token` from that request's preview; an unrecognized value turns it on |
+| `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | `300` | Preview token lifetime, clamped to 10 to 3600 |
 
 Policy gates follow the pattern `UNIFI_POLICY_ACCESS_<CATEGORY>_<ACTION>` (most specific) down to `UNIFI_POLICY_<ACTION>` (global). Most specific wins.
 
@@ -209,7 +237,7 @@ execution, batch orchestration, and optional direct registration. See [MCP Disco
 
 ## YAML Config Reference
 
-The full config file lives at `src/unifi_access_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence:
+The full config file lives at `src/unifi_access_mcp/config/config.yaml`. All values use OmegaConf interpolation so environment variables take precedence. Permissions are not in the YAML file; they come only from the environment variables in [Permissions](#permissions).
 
 ```yaml
 unifi:
@@ -219,6 +247,8 @@ unifi:
   port: ${oc.env:UNIFI_ACCESS_PORT,443}
   site: ${oc.env:UNIFI_ACCESS_SITE,default}
   verify_ssl: ${oc.env:UNIFI_ACCESS_VERIFY_SSL,false}
+  ssl_fingerprint: ""
+  api_ssl_fingerprint: ""
   api_key: ${oc.env:UNIFI_ACCESS_API_KEY,""}
 
 server:
@@ -226,6 +256,23 @@ server:
   port: ${oc.env:UNIFI_MCP_PORT,3002}
   log_level: INFO
   tool_registration_mode: ${oc.env:UNIFI_TOOL_REGISTRATION_MODE,lazy}
+  enabled_categories: ${oc.env:UNIFI_ENABLED_CATEGORIES,null}
+  enabled_tools: ${oc.env:UNIFI_ENABLED_TOOLS,null}
+  http:
+    enabled: ${oc.env:UNIFI_MCP_HTTP_ENABLED,false}
+    force: ${oc.env:UNIFI_MCP_HTTP_FORCE,false}
+    transport: ${oc.env:UNIFI_MCP_HTTP_TRANSPORT,streamable-http}
+    auth_token: ${oc.env:UNIFI_MCP_HTTP_AUTH_TOKEN,""}
+  diagnostics:
+    enabled: ${oc.env:UNIFI_MCP_DIAGNOSTICS,false}
+    log_tool_args: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_ARGS,true}
+    log_tool_result: ${oc.env:UNIFI_MCP_DIAG_LOG_TOOL_RESULT,true}
+    max_payload_chars: ${oc.env:UNIFI_MCP_DIAG_MAX_PAYLOAD,2000}
+
+policy:
+  response:
+    redact_sensitive_fields: ${oc.env:UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS,true}
+    mcp_content_mode: ${oc.env:UNIFI_ACCESS_MCP_CONTENT_MODE,adaptive}
 
 access:
   api_port: ${oc.env:UNIFI_ACCESS_API_PORT,12445}
@@ -233,12 +280,6 @@ access:
     buffer_size: ${oc.env:ACCESS_EVENT_BUFFER_SIZE,100}
     buffer_ttl_seconds: ${oc.env:ACCESS_EVENT_BUFFER_TTL,300}
     websocket_enabled: ${oc.env:ACCESS_WEBSOCKET_ENABLED,true}
-
-permissions:
-  default:
-    create: false
-    update: false
-    delete: false
 ```
 
 You can override the config file location with `CONFIG_PATH=/absolute/path/to/config.yaml` in the process environment. Relative paths are rejected. The server never automatically loads `config/config.yaml` from the working directory; existing custom YAML deployments must select their trusted file explicitly.

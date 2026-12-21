@@ -15,8 +15,9 @@ from __future__ import annotations
 import re
 from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.innerspace.frames import Coordinates
 from unifi_core.innerspace.models.reads import _identifier
 from unifi_core.innerspace.units import Unit
@@ -47,7 +48,7 @@ WritableWallVariant = Literal[
 _COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
-class InnerSpaceWriteInput(BaseModel):
+class InnerSpaceWriteInput(CoreModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True, allow_inf_nan=False)
 
 

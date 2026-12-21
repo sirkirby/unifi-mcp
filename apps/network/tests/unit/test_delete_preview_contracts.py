@@ -13,6 +13,13 @@ os.environ.setdefault("UNIFI_USERNAME", "test")
 os.environ.setdefault("UNIFI_PASSWORD", "test")
 
 
+@pytest.fixture(autouse=True)
+def _no_reachability_read():
+    """Port-profile delete previews read the site to judge reachability; Core's reachability tests cover that."""
+    with patch("unifi_network_mcp.tools.switch.switch_manager.assess_port_profile_change", AsyncMock(return_value={})):
+        yield
+
+
 DELETE_PREVIEW_CASES = [
     (
         "unifi_network_mcp.tools.acl",

@@ -1,4 +1,4 @@
-# Protect Server Tool Reference (68 tools)
+# Protect Server Tool Reference (72 tools)
 
 Complete reference for `protect_*` tools. All read tools are always available. All mutations are **disabled by default** — the user must explicitly enable them because Protect controls physical security hardware.
 
@@ -58,7 +58,7 @@ Always available, regardless of registration mode.
 <!-- /AUTO:tools:cameras -->
 
 **Tips:**
-- `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline — useful for quick visual checks
+- `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline — useful for quick visual checks. Pass `timestamp` (ISO 8601, in the past; a time without an offset is UTC) for the recorded frame nearest that time, for example to see what an event showed. It needs `include_image=true` and the media-read permission and comes back at full resolution. If it comes back empty, nothing was recorded then or the account lacks media permission.
 - `protect_get_camera_streams` gives RTSP URL metadata for video player integration. Raw aliases and URLs are redacted by default and require redaction policy to be disabled for a trusted local process before sharing.
 - Camera settings use a dict: `settings={"ir_led_mode": "auto", "hdr_mode": true, "mic_enabled": true}`
 - PTZ pan/tilt uses `protect_ptz_move`; PTZ zoom uses `protect_ptz_zoom`; saved positions use `protect_ptz_preset`
@@ -118,7 +118,7 @@ Always available, regardless of registration mode.
 | `protect_export_clip` | Read | Exports a video clip from a camera for a specified time range. |
 | `protect_get_recording_status` | Read | Returns the current recording state for one or all cameras. |
 | `protect_list_recordings` | Read | Returns recording availability information for a camera within a time range. |
-| `protect_delete_recording` | Mutate | Attempts to delete recordings for a camera in a time range. |
+| `protect_delete_recording` | Mutate | Explains how to remove recordings for a camera in a time range. |
 <!-- /AUTO:tools:recordings -->
 
 **Tips:**
@@ -243,6 +243,27 @@ Lists and manages UniFi Protect Known Faces / named face recognition groups. Rea
 
 ---
 
+## AI
+
+Reads the console's AI devices (such as an AI Key) and NVR-wide AI settings, and switches individual AI policies (such as AI summaries or face and plate recognition) on or off. Policy switches are gated by the `ai` permission category.
+
+<!-- AUTO:tools:ai -->
+4 tools.
+
+| Tool | Type | Description |
+|------|------|-------------|
+| `protect_get_ai_settings` | Read | Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags. |
+| `protect_list_ai_devices` | Read | List the AI Keys and AI Ports adopted by Protect: connection state, firmware, and for AI Ports the paired cameras and capacity. |
+| `protect_list_ai_policies` | Read | List the AI policies the NVR reports, with each policy's switch and camera scope. |
+| `protect_update_ai_policy` | Mutate | Switch one NVR-wide AI policy on or off (preview, then confirm=True). |
+<!-- /AUTO:tools:ai -->
+
+**Tips:**
+- Read the policies first: the update tool previews the current and proposed state before it changes anything.
+- A policy switch applies to the whole NVR, not one camera; camera scope is shown on the policy, not set here.
+
+---
+
 ## Common Scenarios
 
 ### "What's happening on the cameras right now?"
@@ -282,6 +303,6 @@ protect_batch(operations=[
 
 1. **Liveview create/delete** — Not supported by the uiprotect API. Tools validate inputs but the actual operations must be done in the Protect web UI.
 2. **Recording deletion** — Managed by NVR retention policy, not per-request.
-3. **PTZ pan/tilt** — Only zoom is supported via the API. For pan/tilt control, use saved preset positions via `protect_ptz_preset`.
+3. **PTZ** — `protect_ptz_move` pans and tilts, `protect_ptz_zoom` zooms, and `protect_ptz_preset` goes to a saved position.
 4. **Video data** — `protect_export_clip` returns metadata about the exported clip, not the video bytes (too large for MCP responses).
-5. **Snapshot size** — Base64 snapshots can be large. Use width/height params to resize, or use `include_image=false` for just the reference URI.
+5. **Snapshot size** — Base64 snapshots can be large. `width`/`height` are requests the controller may ignore: they can shrink a live snapshot, but not a recorded frame (`timestamp`) or a `high_quality` one, which come back at full resolution. Fetch historical frames one at a time, and use `include_image=false` for just the live reference URI.

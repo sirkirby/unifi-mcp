@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class Light(BaseModel):
+class Light(CoreModel):
     """Canonical Protect light model."""
 
     # Read-only

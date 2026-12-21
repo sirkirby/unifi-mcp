@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, model_validator
+from pydantic import model_validator
+from unifi_core.core_model import CoreModel
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -21,12 +22,13 @@ from unifi_api.services.controllers import (
     list_controllers,
     update_controller,
     validate_controller_credentials,
+    validate_tls_fingerprint,
 )
 
 router = APIRouter()
 
 
-class ControllerIn(BaseModel):
+class ControllerIn(CoreModel):
     name: str
     base_url: str
     username: str = ""
@@ -35,14 +37,16 @@ class ControllerIn(BaseModel):
     product_kinds: list[Literal["network", "protect", "access", "innerspace", "drive"]]
     verify_tls: bool = True
     is_default: bool = False
+    tls_fingerprint: str | None = None
 
     @model_validator(mode="after")
     def validate_credentials(self) -> ControllerIn:
         validate_controller_credentials(self.product_kinds, self.username, self.password, self.api_token)
+        validate_tls_fingerprint(self.tls_fingerprint)
         return self
 
 
-class ControllerPatch(BaseModel):
+class ControllerPatch(CoreModel):
     name: str | None = None
     base_url: str | None = None
     product_kinds: list[Literal["network", "protect", "access", "innerspace", "drive"]] | None = None
@@ -51,15 +55,22 @@ class ControllerPatch(BaseModel):
     username: str | None = None
     password: str | None = None
     api_token: str | None = None
+    # An empty string removes the pin.
+    tls_fingerprint: str | None = None
+    # Forget the recorded console identity; the next connection records it again.
+    reset_identity: bool = False
 
 
-class ControllerOut(BaseModel):
+class ControllerOut(CoreModel):
     id: str
     name: str
     base_url: str
     product_kinds: list[str]
     verify_tls: bool
     is_default: bool
+    tls_pinned: bool
+    # Whether the console's identity is recorded; it is checked before every login.
+    identity_recorded: bool
     created_at: str
     updated_at: str
 
@@ -72,6 +83,8 @@ def _row_to_out(row) -> ControllerOut:
         product_kinds=[p for p in row.product_kinds.split(",") if p],
         verify_tls=row.verify_tls,
         is_default=row.is_default,
+        tls_pinned=bool(row.tls_fingerprint),
+        identity_recorded=bool(row.console_identity),
         created_at=row.created_at.isoformat(),
         updated_at=row.updated_at.isoformat(),
     )
@@ -128,6 +141,9 @@ async def get_endpoint(request: Request, cid: str) -> ControllerOut:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> ControllerOut:
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     async with sm() as session:
@@ -149,6 +165,9 @@ async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> C
     dependencies=[Depends(require_scope(Scope.ADMIN))],
 )
 async def delete_endpoint(request: Request, cid: str) -> None:
+    # Before the change is written: no confirm previewed against the controller
+    # as it was may run on what it reaches afterwards.
+    request.app.state.preview_tokens.revoke_controller(cid)
     sm = request.app.state.sessionmaker
     async with sm() as session:
         try:

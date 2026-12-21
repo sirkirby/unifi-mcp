@@ -1,23 +1,25 @@
 // src/commands/install.mjs
 import prompts from "prompts";
-import { loadConfig, saveConfig, deleteConfig } from "../lib/config.mjs";
+import { loadConfig, saveConfig, publicOrigin } from "../lib/config.mjs";
 import { generateToken } from "../lib/tokens.mjs";
 import { ensureWrangler, checkWranglerAuth } from "../lib/prerequisites.mjs";
-import { deploy, putSecret, login } from "../lib/wrangler.mjs";
-import { createLocationToken } from "../lib/api.mjs";
-import { showInstallSuccess, showError } from "../lib/display.mjs";
+import { assertWorkerAbsent, deploy, deploymentOptions, putSecret, login } from "../lib/wrangler.mjs";
+import { checkRemoteOAuth, createLocationToken } from "../lib/api.mjs";
+import { showInstallSuccess, showRotatedToken, showError } from "../lib/display.mjs";
 
 export async function run(flags) {
   const existing = loadConfig();
-  if (existing && !existing.setup_incomplete) {
-    if (flags.force) {
-      console.log("Overwriting existing config (--force).");
-      deleteConfig();
-    } else {
-      showError("A deployment already exists. Run 'unifi-mcp-worker status' to see it.");
-      showError("To start fresh, run 'unifi-mcp-worker destroy' first, or use 'unifi-mcp-worker install --force'.");
-      process.exit(1);
-    }
+  const resuming = existing?.pending_install ?? (existing?.setup_incomplete ? existing : null);
+  if (existing && !resuming && !flags.force) {
+    showError("A deployment already exists. Run 'unifi-mcp-worker status' to see it.");
+    showError("Use 'unifi-mcp-worker install --force' to reinstall or 'unifi-mcp-worker destroy' to start fresh.");
+    process.exit(1);
+  }
+  const replacing = existing && !existing.setup_incomplete;
+  const reinstall = replacing || flags.force || resuming?._reinstall;
+  if (replacing && flags["worker-name"] && flags["worker-name"] !== existing.worker_name) {
+    showError("Use a separate UNIFI_MCP_WORKER_CONFIG_DIR for another Worker or destroy the existing deployment first.");
+    process.exit(1);
   }
 
   const wranglerOk = await ensureWrangler();
@@ -29,18 +31,16 @@ export async function run(flags) {
     await login();
   }
 
-  const resuming = existing?.setup_incomplete;
-  const resumeFrom = resuming ? existing._resume_step || "deploy" : "deploy";
-
+  const resumeFrom = resuming?._resume_step ?? "deploy";
   let workerName, locationName, customDomain, observability;
 
-  if (resuming) {
+  if (existing) {
     workerName = existing.worker_name;
-    customDomain = existing.custom_domain || null;
-    locationName = existing._location_name || flags["location-name"] || "Home Lab";
-    observability = existing.observability || false;
-    console.log(`Resuming install for "${workerName}" from ${resumeFrom} step...`);
-  } else if (flags["non-interactive"]) {
+    customDomain = existing.custom_domain;
+    locationName = resuming?._location_name || flags["location-name"] || "Home Lab";
+    observability = resuming?.observability ?? (existing.observability || !!flags.observability);
+    if (resuming) console.log(`Resuming install for "${workerName}" from ${resumeFrom} step...`);
+  } else if (flags["non-interactive"] || (flags.force && flags["worker-name"])) {
     workerName = flags["worker-name"] || "unifi-mcp-relay";
     locationName = flags["location-name"] || "Home Lab";
     observability = flags.observability || false;
@@ -82,34 +82,41 @@ export async function run(flags) {
     process.exit(1);
   }
 
-  const agentToken = resuming ? existing.agent_token : generateToken();
-  const adminToken = resuming ? existing.admin_token : generateToken();
+  // Once both secrets have been applied, rotations and recovery use the
+  // same top-level credentials as every other command.
+  const credentials = resumeFrom === "location" ? existing : resuming;
+  const agentToken = credentials?.agent_token ?? generateToken();
+  const adminToken = credentials?.admin_token ?? generateToken();
+  const tokens = { agent_token: agentToken, admin_token: adminToken };
+  function checkpoint(step) {
+    const pending = { _resume_step: step, _location_name: locationName, _reinstall: reinstall, observability };
+    if (!replacing) {
+      saveConfig({ ...deployment, ...tokens, ...pending, setup_incomplete: true });
+    } else if (step === "secrets") {
+      saveConfig({ ...existing, pending_install: { ...pending, ...tokens } });
+    } else {
+      saveConfig({ ...existing, ...tokens, pending_install: pending });
+    }
+  }
 
+  const deployment = { ...existing, worker_name: workerName, custom_domain: customDomain || null, observability };
   try {
-    let workerUrl = existing?.worker_url;
-
     if (resumeFrom === "deploy") {
-      console.log(`\nDeploying worker "${workerName}"...`);
-      const result = await deploy(workerName, { customDomain, observability });
-      workerUrl = result.workerUrl;
-      if (!workerUrl) {
-        workerUrl = `https://${workerName}.workers.dev`;
+      if (flags.force || existing) {
+        const target = await checkRemoteOAuth(existing, flags, workerName);
+        deployment.custom_domain = target.custom_domain;
+      } else {
+        await assertWorkerAbsent(workerName);
       }
-      console.log(`Deployed to ${workerUrl}`);
-
-      saveConfig({
-        setup_incomplete: true,
-        _resume_step: "secrets",
-        _location_name: locationName,
-        worker_name: workerName,
-        worker_url: workerUrl,
-        custom_domain: customDomain || null,
-        observability,
-        agent_token: agentToken,
-        admin_token: adminToken,
-        locations: [],
-        created_at: new Date().toISOString(),
-      });
+      console.log(`\nDeploying worker "${workerName}"...`);
+      const result = await deploy(workerName, deploymentOptions(deployment));
+      if (!result.workerUrl) throw new Error("Wrangler did not report a Worker URL.");
+      if (existing && publicOrigin({ worker_url: result.workerUrl }) !== existing.oauth.public_origin) {
+        throw new Error("Deployment URL changed. Verify the Cloudflare account and saved Worker URL.");
+      }
+      deployment.worker_url = result.workerUrl;
+      console.log(`Deployed to ${deployment.worker_url}`);
+      checkpoint("secrets");
     }
 
     if (resumeFrom === "deploy" || resumeFrom === "secrets") {
@@ -117,53 +124,40 @@ export async function run(flags) {
       await putSecret(workerName, "AGENT_TOKEN", agentToken);
       console.log("Setting ADMIN_TOKEN...");
       await putSecret(workerName, "ADMIN_TOKEN", adminToken);
-
-      const cfg = loadConfig();
-      cfg._resume_step = "location";
-      saveConfig(cfg);
+      checkpoint("location");
     }
 
-    if (resumeFrom === "deploy" || resumeFrom === "secrets" || resumeFrom === "location") {
-      console.log(`Creating location "${locationName}"...`);
-      await new Promise((r) => setTimeout(r, 3000));
+    console.log(`Creating location "${locationName}"...`);
+    await new Promise((r) => setTimeout(r, 3000));
+    const workerUrl = publicOrigin(deployment);
+    const loc = await createLocationToken(workerUrl, adminToken, locationName);
+    if (!loc.locationId || !loc.relayToken) throw new Error("The Worker did not confirm location creation.");
 
-      const loc = await createLocationToken(
-        workerUrl || existing?.worker_url,
-        adminToken || existing?.admin_token,
-        locationName
-      );
-
-      saveConfig({
-        worker_name: workerName,
-        worker_url: workerUrl || existing?.worker_url,
-        custom_domain: customDomain || null,
-        observability,
-        agent_token: agentToken || existing?.agent_token,
-        admin_token: adminToken || existing?.admin_token,
-        locations: [
-          {
-            location_name: locationName,
-            relay_token: loc.relayToken,
-            location_id: loc.locationId,
-            created_at: new Date().toISOString(),
-          },
-        ],
-        auto_update_repo: null,
-        created_at: existing?.created_at || new Date().toISOString(),
-        last_upgraded: new Date().toISOString(),
-      });
-
-      showInstallSuccess({
-        workerUrl: workerUrl || existing?.worker_url,
-        agentToken: agentToken || existing?.agent_token,
-        adminToken: adminToken || existing?.admin_token,
-        relayToken: loc.relayToken,
-        locationName,
-      });
+    const { pending_install, setup_incomplete, _resume_step, _location_name, _reinstall, ...complete } = deployment;
+    const now = new Date().toISOString();
+    saveConfig({
+      ...complete, ...tokens,
+      locations: [
+        ...(deployment.locations ?? []).filter(row => row.location_id !== loc.locationId),
+        { location_name: locationName, relay_token: loc.relayToken, location_id: loc.locationId, created_at: now },
+      ],
+      auto_update_repo: deployment.auto_update_repo ?? null,
+      created_at: deployment.created_at ?? now, last_upgraded: now,
+    });
+    if (reinstall) {
+      console.log(`Reinstalled ${workerUrl}. OAuth grants are unchanged.`);
+      showRotatedToken("AGENT_TOKEN", "agent_token", agentToken, "Update bearer-token clients.");
+      showRotatedToken("ADMIN_TOKEN", "admin_token", adminToken, "Update other admin clients.");
+      showRotatedToken("RELAY_TOKEN", "locations", loc.relayToken, `Update the relay for "${locationName}".`);
+    } else {
+      showInstallSuccess({ workerUrl, agentToken, adminToken, relayToken: loc.relayToken, locationName });
     }
   } catch (err) {
     showError(`Install failed: ${err.message}`);
-    console.error("\nPartial state saved. Re-run 'unifi-mcp-worker install' to resume.");
+    const saved = loadConfig();
+    if (saved?.setup_incomplete || saved?.pending_install) {
+      console.error("Partial state saved. Re-run 'unifi-mcp-worker install' to resume.");
+    }
     process.exit(1);
   }
 }

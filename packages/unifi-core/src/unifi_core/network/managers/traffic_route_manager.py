@@ -20,6 +20,7 @@ from unifi_core.network.models.traffic_routes import (
     validate_create_payload,
     validate_update_fields,
 )
+from unifi_core.network.operator_path import local_subnets, route_path_refusal, traffic_route_destinations
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -170,6 +171,38 @@ class TrafficRouteManager:
             except UniFiNotFoundError:
                 raise TrafficRoutePreflightError("Target network was not found.") from None
 
+    async def check_traffic_route_destinations(
+        self,
+        route: Dict[str, Any],
+        *,
+        existing: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        """Refuse an enabled IP route whose destinations overlap a local network.
+
+        A traffic route is policy-based, matched before the routing table, so a
+        destination overlapping a local network sends the targeted clients'
+        traffic for that network (the controller's, when it is on it) away. An
+        already-enabled route whose destinations are unchanged is not re-judged.
+
+        Raises:
+            TrafficRoutePreflightError: A destination overlaps a local network.
+        """
+        if route.get("enabled", True) is False:
+            return
+        destinations = traffic_route_destinations(route)
+        if not destinations:
+            return
+        if (
+            existing is not None
+            and existing.get("enabled", True) is not False
+            and traffic_route_destinations(existing) == destinations
+        ):
+            return
+        subnets = local_subnets(await self._network_manager.get_networks(force_refresh=True))
+        reason = route_path_refusal(destinations, subnets, "traffic route")
+        if reason:
+            raise TrafficRoutePreflightError(reason)
+
     async def get_traffic_routes(self, *, force_refresh: bool = False) -> List[Dict[str, Any]]:
         """Get all traffic routes for the current site.
 
@@ -243,6 +276,7 @@ class TrafficRouteManager:
                 "Could not verify the target network before creating the route. "
                 "Check controller connectivity and session authentication."
             ) from None
+        await self.check_traffic_route_destinations(payload)
         api_request = ApiRequestV2(method="post", path="/trafficroutes", data=payload)
         # A POST may commit before its response is lost. Clear both cache
         # representations after every request attempt, before validating a returned body.
@@ -287,6 +321,7 @@ class TrafficRouteManager:
             payload.update(updates)
 
             await self._validate_internet_route_payload(payload, existing_payload=current)
+            await self.check_traffic_route_destinations(payload, existing=current)
 
             api_request = ApiRequestV2(
                 method="put",

@@ -25,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_qos_rules",
+    permission_action="read",
     auth="either",
     description="List all QoS rules on the Unifi Network controller for the current site.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -75,6 +76,7 @@ async def list_qos_rules() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_qos_rule_details",
+    permission_action="read",
     auth="either",
     description="Get details for a specific QoS rule by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -136,6 +138,7 @@ async def get_qos_rule_details(
     description="Enable or disable a specific QoS rule by ID. Requires confirmation.",
     permission_category="qos_rules",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_qos_rule_enabled(
@@ -234,6 +237,7 @@ async def toggle_qos_rule_enabled(
     description="Update specific fields of an existing QoS rule. Requires confirmation.",
     permission_category="qos_rules",
     permission_action="update",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
 )
 async def update_qos_rule(
@@ -324,6 +328,7 @@ async def update_qos_rule(
     description="Create a new QoS rule on the Unifi Network controller. Requires confirmation.",
     permission_category="qos_rules",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_qos_rule(
@@ -426,6 +431,7 @@ async def create_qos_rule(
     description=("Create a QoS rule using a simplified high-level schema. Returns a preview unless confirm=true."),
     permission_category="qos_rules",
     permission_action="create",
+    risk="none",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
 )
 async def create_simple_qos_rule(

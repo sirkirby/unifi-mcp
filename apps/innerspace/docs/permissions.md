@@ -31,6 +31,11 @@ There is no API key path: a console's local `UNIFI_API_KEY` is never used for In
 
 To limit which tools are registered, use eager mode with `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS`. See [configuration.md](configuration.md#tool-categories). This changes what the client sees; it does not change what the account can read or write. To keep the tools listed but refuse every change, use read-only mode instead. The plan image resource follows `innerspace_get_plan_asset`: a filter that leaves that tool out leaves the resource unregistered too.
 
+## Risk classes
+
+Every write tool declares a risk class, shown as `risk` in `innerspace_tool_index`. Every
+InnerSpace write tool is routine (`none`): none erases data or needs a destructive gate.
+
 ## Meta-tools and read-only clients
 
 The meta-tools carry conservative annotations, because a dispatcher's hint has to hold for any tool it could run:

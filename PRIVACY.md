@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-11-12
+**Last updated:** 2026-12-20
 
 ## Summary
 
@@ -20,7 +20,7 @@ Your AI Agent <--local--> MCP Server (on your machine) <--your network--> UniFi 
 - **No network traffic.** We do not monitor, log, or transmit your network traffic or device data.
 - **No credentials.** Your UniFi username, password, and API keys are stored only in your local environment variables or config files. They are never sent to us or any third party.
 - **No personal data.** We do not collect names, email addresses, IP addresses, or any identifying information.
-- **No cookies or tracking.** There is no web interface, no cookies, no tracking pixels.
+- **No cookies or tracking.** The MCP servers have no web interface, no cookies and no tracking pixels. The optional [self-hosted API server](#self-hosted-api-server-optional) has an administration UI for its operator.
 
 ## Data Flow
 
@@ -69,6 +69,16 @@ The Drive server is local-first: it logs in to the UniFi NAS you name with a loc
 - It reads storage metadata, never file contents: pools, disks with model and serial number, shared drive names and usage, file service settings, NFS client addresses, and the NAS's name, model and MAC address. Response redaction hides secret-looking fields by name; it does not mask serial numbers, MAC addresses, client addresses or drive names, so review results before you share them.
 - The server stores nothing. The Cloud Relay does not include it by default; if you add it, a relay token for that location can read the NAS's storage layout and use its write tools.
 
+### Self-hosted API server (optional)
+
+`unifi-api-server` is an independent HTTP service you run for your own applications. Unlike the MCP servers, it keeps state in an operator-controlled SQLite database:
+
+- Controller registrations and their credentials, stored as encrypted controller credentials (application-layer AES-256-GCM). The SQLite file itself is not encrypted.
+- API-key hashes and scopes, sessions, audit records and application settings.
+- If an administrator adds one, the Site Manager cloud connection, whose key is stored encrypted and never returned. The API sends that key to `https://api.ui.com` for Site Manager reads, and any API key with the `read` scope can read the whole account through it.
+
+Responses redact known secret fields by default. You choose its bind address, state volume, encryption-key handling and audit retention; see the [API server README](apps/api/README.md).
+
 ### Relay Mode (optional)
 
 If you choose to enable the [cloud relay](packages/unifi-mcp-relay/), your tool calls are proxied through a Cloudflare Worker:
@@ -80,9 +90,33 @@ If you choose to enable the [cloud relay](packages/unifi-mcp-relay/), your tool 
 **In relay mode:**
 - The Cloudflare Worker processes tool calls in transit but does not store them
 - Communication is encrypted (WSS/TLS)
-- Access is scoped by a token you generate and control
+- Access is scoped by an agent token or an OAuth grant you control
 - No inbound ports are exposed on your network
-- You can revoke relay access at any time by rotating or deleting your token
+- Rotate or delete a token to stop access through that token. OAuth connections have separate grants.
+
+#### Optional OAuth connections
+
+When you [enable OAuth](apps/worker/README.md#connecting-chatgpt-and-claude),
+your Cloudflare account stores the following data:
+
+- The Worker’s Durable Object stores a hash of each single-use pairing code,
+  its label and permissions. Codes expire after 10 minutes. The Worker also
+  stores short-lived browser consent records and hashes client IP addresses
+  for rate limiting.
+- A grant records the client ID, optional label, allowed locations, write
+  permission, state, and creation, last-use and end times. The Worker tracks
+  refresh token hashes to detect reuse. Grants allow up to 30 days of access.
+  The Worker keeps ended, expired and revoked grant records for 90 days.
+- The OAuth provider uses Workers KV for client registrations, consent and
+  grant data, and hashed token identifiers. Access tokens last one hour.
+  The local CLI saves the public origin, enablement state and namespace ID
+  alongside your existing deployment credentials. It does not save pairing codes.
+
+Run `unifi-mcp-worker oauth grants` to find a grant key, then
+`unifi-mcp-worker oauth revoke <key>` to stop that connection on the next
+request. `unifi-mcp-worker oauth disable` revokes all grants and voids open
+pairings. It retains the namespace. `unifi-mcp-worker destroy` removes the
+Worker and its namespace.
 
 ### Trace Export (optional)
 
@@ -99,7 +133,7 @@ If you set an OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`), the MCP servers sen
 |---------|-----------|-------------|
 | **Your UniFi Controller** | Network, Protect, Access, InnerSpace and Drive servers | Tool requests (queries, mutations) over your local network; for InnerSpace, the console login, read requests and confirmed layout writes; for Drive, the NAS login and its requests |
 | **Ubiquiti Site Manager API (`api.ui.com`)** | Only if you run the Site Manager server | Your Site Manager API key and every read request it makes, over HTTPS |
-| **Cloudflare Workers** | Only if you enable relay mode | Tool calls in transit (encrypted, not stored) |
+| **Cloudflare Workers** | Only if you enable relay mode | Encrypted tool calls in transit and relay access records, including [OAuth data](#optional-oauth-connections) when enabled |
 | **Your OTLP collector** | Only if you set an OTLP endpoint | Trace spans: MCP method, tool name, request ID, timing, error messages of failed requests |
 | **PyPI** | Only during installation | Standard package download (pip/uv install) |
 | **GitHub** | Only during plugin installation | Plugin source code download |
@@ -108,19 +142,19 @@ We do not integrate with any analytics, advertising, or data broker services.
 
 ## Your Controller Credentials
 
-- Credentials are stored in your local environment variables, `.env` file, or Claude Code `settings.json`
+- Credentials are stored in your local environment variables, an env file your launcher loads, the plugin's Claude Code options, or a per-user settings file such as `~/.config/unifi-mcp/<product>.env` and its `<product>.d/` console files
 - They are read at startup and used to authenticate with your controller
-- They are never logged, transmitted externally, or stored in any persistent database
+- The MCP servers never log them, send them anywhere but the console they belong to, or store them in a database. The optional API server stores the credentials of the controllers you register, encrypted, in its own database
 - API keys (if used) follow the same local-only pattern
 - The exception is the Site Manager API key: it is stored locally the same way, but the Site Manager server sends it to Ubiquiti's cloud API with every request, because that is the only place it works
 
-MCP and API responses redact known controller secret fields by default, including Wi-Fi passphrases, VPN private or preshared keys, whole VPN configuration blobs (imported WireGuard/OpenVPN config files, which embed private keys and certificates), API tokens, device-SSH credentials and the site management key (the stored SSH password hash, management key and API token are reported only as present or absent), Protect stream URLs/aliases, and credential token/PIN values. Redaction is controlled by policy, not per request: keep `UNIFI_REDACT_SENSITIVE_FIELDS=true` for normal AI-agent use, and set the global flag or a server-specific override such as `UNIFI_NETWORK_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_PROTECT_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_SITEMANAGER_REDACT_SENSITIVE_FIELDS=false`, or `UNIFI_API_REDACT_SENSITIVE_FIELDS=false` only for trusted local administration workflows that require raw secret values.
+MCP and API responses redact known controller secret fields by default, including Wi-Fi passphrases, VPN private or preshared keys, whole VPN configuration blobs (imported WireGuard/OpenVPN config files, which embed private keys and certificates), API tokens, device-SSH credentials and the site management key (the stored SSH password hash, management key and API token are reported only as present or absent), Protect stream URLs/aliases, and credential token/PIN values. Redaction is controlled by policy, not per request: keep `UNIFI_REDACT_SENSITIVE_FIELDS=true` for normal AI-agent use, and set the global flag or a server-specific override such as `UNIFI_NETWORK_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_PROTECT_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_SITEMANAGER_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_INNERSPACE_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_DRIVE_REDACT_SENSITIVE_FIELDS=false`, or `UNIFI_API_REDACT_SENSITIVE_FIELDS=false` only for trusted local administration workflows that require raw secret values.
 
 Redaction targets secret/credential material, not hardware inventory. Some read-only tools — for example switch port statistics (`unifi_get_port_stats`) — return physical device identifiers such as SFP/transceiver module serial numbers by default, because they are needed for legitimate inventory and audit workflows. These identifiers are not treated as secrets and are not redacted.
 
 ## Data Retention
 
-UniFi MCP stores **nothing**. There is no database, no cache, no log files, and no session state. All data lives on your UniFi controller, or for Site Manager on your UI account at Ubiquiti. When the MCP server process stops, no data persists.
+The MCP servers store **nothing** on disk. They have no database and write no log files: logs go to standard error, and your MCP client or service manager decides what is kept. Login sessions, preview tokens and firewall snapshots stay in process memory, and when the MCP server process stops, none of it persists. All data lives on your UniFi controller, or for Site Manager on your UI account at Ubiquiti. The optional API server and Cloud Relay keep the state described in [Self-hosted API server](#self-hosted-api-server-optional) and [Relay Mode](#relay-mode-optional).
 
 ## Children's Privacy
 

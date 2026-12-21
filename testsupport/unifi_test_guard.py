@@ -44,6 +44,23 @@ def protect_test_session() -> None:
     install_network_guard()
 
 
+def isolate_protect_session_store() -> None:
+    """Point the Protect SDK's saved sessions at a throwaway directory for this process.
+
+    ``uiprotect`` saves each login cookie under the user's config directory, keyed
+    by host and port, and reuses it on the next login to that address. Tests log in
+    to loopback fakes on reused ports, so without this they write into the
+    developer's real session file and can pick up a cookie another test saved.
+    """
+    import tempfile
+
+    import uiprotect.api
+
+    store = tempfile.mkdtemp(prefix="unifi-test-uiprotect-")
+    uiprotect.api.user_config_dir = lambda *args, **kwargs: store
+    uiprotect.api.user_cache_dir = lambda *args, **kwargs: store
+
+
 def scrub_controller_settings() -> None:
     """Delete ``UNIFI_*`` variables; tests that need a setting set it themselves."""
     for name in [name for name in os.environ if name.startswith("UNIFI_")]:

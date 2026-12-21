@@ -21,6 +21,7 @@ V1 = "/proxy/drive/api/v1"
 V2 = "/proxy/drive/api/v2"
 NFS_SETTINGS = f"{V1}/services/nfs/advanced-settings"
 HOSTNAME_CHECK = f"{V1}/services/nfs/test-hostnames"
+SHARED = f"{V1}/shared"
 
 POOL_ID = "11111111-1111-4111-8111-111111111111"
 RAID_GROUP_ID = "aaaaaaaa:bbbbbbbb:cccccccc:dddddddd"
@@ -360,6 +361,10 @@ def connection(client: str, *grants: tuple[str, str, str], async_writes: bool = 
     }
 
 
+RESERVED_NAMES = ["root", "homes", "users"]
+NEW_SHARED_DRIVE_ID = "77777777-7777-4777-8777-777777777777"
+
+
 def _envelope(data: Any) -> dict[str, Any]:
     return {"err": None, "type": "single", "data": data}
 
@@ -375,6 +380,7 @@ class FakeDrive:
             connection(OTHER_CLIENT, (OTHER_DRIVE_ID, "Media", "ro")),
         ]
     )
+    drives: dict[str, Any] = field(default_factory=lambda: copy.deepcopy(DRIVES))
     requests: list[tuple[str, str, Any]] = field(default_factory=list)
     # (method, path) -> HTTP status to answer instead, or an exception to raise as the transport failure.
     faults: dict[tuple[str, str], Any] = field(default_factory=dict)
@@ -386,7 +392,9 @@ class FakeDrive:
         return [
             (method, path, body)
             for method, path, body in self.requests
-            if method in ("PUT", "PATCH", "DELETE") and not path.startswith("/api/auth")
+            if method in ("PUT", "PATCH", "POST", "DELETE")
+            and not path.startswith("/api/auth")
+            and path != HOSTNAME_CHECK
         ]
 
     def _grant_names(self, grants: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -416,7 +424,21 @@ class FakeDrive:
         if (method, path) == ("GET", f"{V2}/storage"):
             return 200, {}, copy.deepcopy(STORAGE)
         if (method, path) == ("GET", f"{V2}/drives"):
-            return 200, {}, copy.deepcopy(DRIVES)
+            return 200, {}, copy.deepcopy(self.drives)
+        if (method, path) == ("POST", SHARED):
+            self.drives["drives"].append(
+                {
+                    "id": NEW_SHARED_DRIVE_ID,
+                    "type": "shared",
+                    "name": json_body["name"],
+                    "status": "active",
+                    "storagePoolId": json_body["storagePoolId"],
+                    "quota": json_body["quota"],
+                    "usage": 0,
+                    "role": "admin",
+                }
+            )
+            return 200, {}, _envelope({})
         if method == "GET" and path.startswith(f"{V2}/drives/"):
             drive_id = path.rsplit("/", 1)[1]
             found = next((drive for drive in DRIVES["drives"] if drive["id"] == drive_id), None)
@@ -477,6 +499,7 @@ class FakeDrive:
             f"{V1}/systems/info": SYSTEMS_INFO,
             f"{V1}/systems/snapshot": SNAPSHOT_OVERVIEW,
             f"{V1}/users": USERS,
+            f"{V1}/blacklist": RESERVED_NAMES,
         }
         if route in enveloped:
             return 200, {}, _envelope(copy.deepcopy(enveloped[route]))

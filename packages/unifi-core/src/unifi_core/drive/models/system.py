@@ -10,12 +10,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, as_list, flag, number, text
 
 
-class DriveSystemInfo(BaseModel):
+class DriveSystemInfo(CoreModel):
     """Identity, firmware and health of the NAS console."""
 
     model_config = ConfigDict(extra="ignore")

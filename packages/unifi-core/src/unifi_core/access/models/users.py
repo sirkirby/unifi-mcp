@@ -12,10 +12,12 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class User(BaseModel):
+class User(CoreModel):
     """Canonical Access user model (read-only)."""
 
     id: Optional[str] = Field(default=None, description="User UUID", json_schema_extra={"mutable": False})

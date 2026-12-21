@@ -1,6 +1,6 @@
 // test/mcp-handler.test.ts
 import { describe, it, expect, vi } from "vitest";
-import { handleMcpRequest, type RelayStub } from "../src/mcp-handler";
+import { handleMcpRequest, ResourceReadError, type RelayStub } from "../src/mcp-handler";
 import type { JsonRpcRequest, ToolInfo } from "../src/types";
 import { FULL_AGENT_SCOPE } from "../src/types";
 
@@ -9,6 +9,9 @@ function mockStub(overrides: Partial<RelayStub> = {}): RelayStub {
     getToolList: vi.fn().mockResolvedValue([]),
     handleToolCall: vi.fn().mockResolvedValue({ success: true }),
     isMultiLocation: vi.fn().mockResolvedValue(false),
+    listResources: vi.fn().mockResolvedValue([]),
+    listResourceTemplates: vi.fn().mockResolvedValue([]),
+    readResource: vi.fn().mockResolvedValue({ contents: [] }),
     ...overrides,
   };
 }
@@ -21,16 +24,22 @@ function req(method: string, params?: Record<string, unknown>): JsonRpcRequest {
 // initialize
 // ---------------------------------------------------------------------------
 describe("initialize", () => {
-  it("returns server info with protocol version", async () => {
+  it.each([
+    ["2025-03-26", "2025-03-26"],
+    ["2025-06-18", "2025-06-18"],
+    ["2025-11-25", "2025-11-25"],
+    ["2026-01-01", "2025-11-25"],
+    [undefined, "2025-11-25"],
+  ])("returns server info and negotiates requested version %j as %s", async (requested, expected) => {
     const stub = mockStub();
-    const response = await handleMcpRequest(req("initialize"), stub, "lazy");
+    const response = await handleMcpRequest(req("initialize", { protocolVersion: requested }), stub, "lazy");
 
     expect(response!.jsonrpc).toBe("2.0");
     expect(response!.id).toBe(1);
     expect(response!.error).toBeUndefined();
 
     const result = response!.result as Record<string, unknown>;
-    expect(result.protocolVersion).toBe("2025-03-26");
+    expect(result.protocolVersion).toBe(expected);
     const serverInfo = result.serverInfo as Record<string, unknown>;
     expect(serverInfo.name).toBe("unifi-mcp-relay");
     expect(serverInfo.version).toBe("1.0.0");
@@ -42,7 +51,7 @@ describe("initialize", () => {
         sizes: ["192x192"],
       }),
     ]);
-    expect(result.capabilities).toEqual({ tools: {} });
+    expect(result.capabilities).toEqual({ tools: {}, resources: {} });
   });
 });
 
@@ -71,7 +80,7 @@ describe("notifications", () => {
 describe("tools/list", () => {
   it("calls stub.getToolList with the provided mode when single-location", async () => {
     const tools: ToolInfo[] = [
-      { name: "list_clients", title: "List Clients", description: "List all clients" },
+      { name: "list_clients", title: "List Clients", description: "List all clients", inputSchema: { type: "object" } },
     ];
     const stub = mockStub({
       getToolList: vi.fn().mockResolvedValue(tools),
@@ -86,6 +95,29 @@ describe("tools/list", () => {
     const result = response!.result as Record<string, unknown>;
     expect(result.tools).toEqual(tools);
     expect(response!.error).toBeUndefined();
+  });
+
+  it("supplies the required inputSchema for catalog entries without a canonical schema", async () => {
+    const legacySchema = { type: "object", properties: { id: { type: "string" } }, required: ["id"] };
+    const tools: ToolInfo[] = [
+      { name: "list_clients", description: "List all clients" },
+      { name: "get_client", description: "Get a client", input_schema: legacySchema },
+    ];
+    const response = await handleMcpRequest(req("tools/list"), mockStub({
+      getToolList: vi.fn().mockResolvedValue(tools),
+    }), "eager");
+
+    expect(response!.result).toEqual({
+      tools: [
+        { name: "list_clients", description: "List all clients", inputSchema: { type: "object" } },
+        {
+          name: "get_client",
+          description: "Get a client",
+          input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+          inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        },
+      ],
+    });
   });
 
   it("forces lazy mode when multi-location regardless of mode param", async () => {
@@ -227,11 +259,57 @@ describe("unknown method", () => {
   it("returns -32601 error for an unrecognized method", async () => {
     const stub = mockStub();
 
-    const response = await handleMcpRequest(req("resources/list"), stub, "lazy");
+    const response = await handleMcpRequest(req("prompts/list"), stub, "lazy");
 
     expect(response!.result).toBeUndefined();
     const error = response!.error as Record<string, unknown>;
     expect(error.code).toBe(-32601);
-    expect((error.message as string)).toContain("resources/list");
+    expect((error.message as string)).toContain("prompts/list");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// resources
+// ---------------------------------------------------------------------------
+describe("resources", () => {
+  it("lists resources and templates for the caller's scope", async () => {
+    const scope = { readOnly: true, locations: ["loc-1"] };
+    const stub = mockStub({
+      listResources: vi.fn().mockResolvedValue([{ uri: "access://events/stream", name: "Events" }]),
+      listResourceTemplates: vi.fn().mockResolvedValue([{ uriTemplate: "protect://cameras/{camera_id}/snapshot", name: "Snapshot" }]),
+    });
+
+    const listed = await handleMcpRequest(req("resources/list"), stub, "lazy", scope);
+    const templates = await handleMcpRequest(req("resources/templates/list"), stub, "lazy", scope);
+
+    expect(listed!.result).toEqual({ resources: [{ uri: "access://events/stream", name: "Events" }] });
+    expect(templates!.result).toEqual({
+      resourceTemplates: [{ uriTemplate: "protect://cameras/{camera_id}/snapshot", name: "Snapshot" }],
+    });
+    expect(stub.listResources).toHaveBeenCalledWith(scope);
+    expect(stub.listResourceTemplates).toHaveBeenCalledWith(scope);
+  });
+
+  it("reads a resource by the URI the caller sent", async () => {
+    const contents = [{ uri: "access://events/stream", mimeType: "application/json", text: "[]" }];
+    const stub = mockStub({ readResource: vi.fn().mockResolvedValue({ contents }) });
+
+    const response = await handleMcpRequest(req("resources/read", { uri: "access://events/stream" }), stub, "lazy");
+
+    expect(response!.result).toEqual({ contents });
+    expect(stub.readResource).toHaveBeenCalledWith("access://events/stream", FULL_AGENT_SCOPE);
+  });
+
+  it("answers a refused or failed read with its JSON-RPC error", async () => {
+    const refused = mockStub({
+      readResource: vi.fn().mockRejectedValue(new ResourceReadError(-32602, "Failed to read the resource: x (refused: unknown_console)")),
+    });
+    const failed = mockStub({ readResource: vi.fn().mockRejectedValue(new Error("boom")) });
+
+    const a = await handleMcpRequest(req("resources/read", { uri: "protect://consoles/attic/x" }), refused, "lazy");
+    const b = await handleMcpRequest(req("resources/read", { uri: "protect://x" }), failed, "lazy");
+
+    expect(a!.error).toEqual({ code: -32602, message: "Failed to read the resource: x (refused: unknown_console)" });
+    expect(b!.error).toEqual({ code: -32000, message: "boom" });
   });
 });

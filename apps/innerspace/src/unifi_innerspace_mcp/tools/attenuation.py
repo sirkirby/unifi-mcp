@@ -79,6 +79,7 @@ ObjectTypeId = Annotated[str, Field(description=f"Attenuation-object type id, fr
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="attenuation",
     permission_action="create",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_create_attenuation_objects(
@@ -122,6 +123,7 @@ async def innerspace_create_attenuation_objects(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="attenuation",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_update_attenuation_objects(
@@ -159,6 +161,7 @@ async def innerspace_update_attenuation_objects(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="attenuation",
     permission_action="delete",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_remove_attenuation_objects(
@@ -188,6 +191,7 @@ async def innerspace_remove_attenuation_objects(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="attenuation",
     permission_action="create",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_create_attenuation_object_type(
@@ -226,6 +230,7 @@ async def innerspace_create_attenuation_object_type(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="attenuation",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_update_attenuation_object_type(

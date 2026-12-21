@@ -1,46 +1,36 @@
 {
   "mcpServers": {
-    "unifi": {
-      "command": "uv",
-      "args": [
-        "--directory",
-        "/path/to/unifi-network-mcp",
-        "run",
-        "python",
-        "-m",
-        "src.main"
-      ],
+    "unifi-network": {
+      "command": "uvx",
+      "args": ["unifi-network-mcp@latest"],
       "env": {
-        "UNIFI_HOST": "192.168.1.1",
-        "UNIFI_USERNAME": "admin",
-        "UNIFI_PASSWORD": "your-password",
-        "UNIFI_PORT": "443",
-        "UNIFI_SITE": "default",
-        "UNIFI_VERIFY_SSL": "false",
+        "UNIFI_NETWORK_HOST": "192.0.2.1",
+        "UNIFI_NETWORK_USERNAME": "unifi-mcp",
+        "UNIFI_NETWORK_PASSWORD_FILE": "/absolute/path/to/password-file",
+        "UNIFI_NETWORK_PORT": "443",
+        "UNIFI_NETWORK_SITE": "default",
+        "UNIFI_NETWORK_SSL_FINGERPRINT": "<sha256 fingerprint>",
+        "UNIFI_NETWORK_TOOL_PERMISSION_MODE": "confirm",
+        "UNIFI_POLICY_NETWORK_CREATE": "false",
+        "UNIFI_POLICY_NETWORK_UPDATE": "false",
+        "UNIFI_POLICY_NETWORK_DELETE": "false",
         "UNIFI_TOOL_REGISTRATION_MODE": "meta_only"
       }
     }
   },
-  "_comment": "This configuration uses meta_only mode for maximum efficiency",
-  "_benefits": [
-    "Only 4 meta-tools registered initially (vs. 67 in eager mode)",
-    "Saves ~4,800 tokens in context (96% reduction!)",
-    "Claude will use unifi_tool_index to discover tools on-demand",
-    "Faster initial responses due to smaller context",
-    "Same functionality, better performance"
-  ],
+  "_comment": "meta_only mode: the smallest initial tool list. See docs/context-optimization-comparison.md for measured sizes.",
   "_how_it_works": [
-    "Claude starts with only: unifi_tool_index, unifi_execute, unifi_batch, unifi_batch_status",
-    "When user asks about UniFi, Claude calls unifi_tool_index to discover tools",
-    "Tool index returns all 80+ tools with schemas",
-    "Claude then uses unifi_execute to run the specific tool needed",
-    "For parallel ops: unifi_batch + unifi_batch_status"
+    "tools/list starts with 6 tools: unifi_tool_index, unifi_execute, unifi_batch, unifi_batch_status, unifi_batch_cancel and unifi_get_support_bundle",
+    "unifi_tool_index starts with only the registered meta-tools in this mode, so use it when Claude already knows the tool names; the default lazy mode lists the full catalog of 225 tools",
+    "Claude runs a domain tool by name with unifi_execute, or several with unifi_batch and unifi_batch_status",
+    "A client that allows only read-only tools reaches no domain tool in this mode, because unifi_execute is not read-only; use the default lazy mode for such a client",
+    "Writes stay off until you set the policy gates to true, and preview first in confirm mode",
+    "Pin the controller certificate with UNIFI_NETWORK_SSL_FINGERPRINT (see docs/tls-verification.md), or remove that line to run without the check"
   ],
   "_example_prompts": [
     "What can you do with my UniFi network?",
-    "Show me my top 10 wireless clients by bandwidth",
+    "Show me my top 10 clients by traffic over the last day",
     "List all my UniFi devices",
-    "Which devices are offline?",
-    "Start a background job to reboot my access points"
+    "Which devices are offline?"
   ]
 }

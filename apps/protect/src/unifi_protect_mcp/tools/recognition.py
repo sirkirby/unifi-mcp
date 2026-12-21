@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
+    permission_action="read",
 )
 async def protect_list_known_faces(
     page: Annotated[
@@ -111,6 +112,7 @@ async def protect_list_known_faces(
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
+    permission_action="read",
 )
 async def protect_list_known_license_plates(
     page: Annotated[
@@ -232,6 +234,7 @@ async def protect_list_known_license_plates(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_known_face(
     face_id: Annotated[str, Field(description="Face group UUID from protect_list_known_faces.")],
@@ -285,6 +288,7 @@ async def protect_update_known_face(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="recognition",
     permission_action="update",
+    risk="none",
 )
 async def protect_merge_known_faces(
     source_face_id: Annotated[str, Field(description="Face group UUID to fold into the target group.")],
@@ -344,6 +348,7 @@ async def protect_merge_known_faces(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
     permission_action="delete",
+    risk="none",
 )
 async def protect_delete_known_face(
     face_id: Annotated[str, Field(description="Face group UUID from protect_list_known_faces.")],
@@ -418,6 +423,7 @@ async def protect_delete_known_face(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
     permission_action="update",
+    risk="none",
 )
 async def protect_update_known_license_plate(
     plate_id: Annotated[str, Field(description="License-plate group id from protect_list_known_license_plates.")],
@@ -471,6 +477,7 @@ async def protect_update_known_license_plate(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
     permission_action="delete",
+    risk="none",
 )
 async def protect_delete_known_license_plate(
     plate_id: Annotated[str, Field(description="License-plate group id from protect_list_known_license_plates.")],

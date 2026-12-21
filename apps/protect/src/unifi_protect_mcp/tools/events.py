@@ -21,6 +21,7 @@ from unifi_core.protect.models.events import (
     smart_detection_from_controller,
     thumbnail_from_controller,
 )
+from unifi_mcp_shared.console_resources import resource_uri_for_call
 from unifi_protect_mcp.runtime import event_manager, server
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,7 @@ def _default_window(start: Optional[datetime], end: Optional[datetime]) -> tuple
 
 @server.tool(
     name="protect_list_events",
+    permission_action="read",
     description=(
         "Query events from the NVR with optional filters. Returns events from "
         "the Protect controller's database via REST API. Supports filtering by "
@@ -142,6 +144,7 @@ async def protect_list_events(
 
 @server.tool(
     name="protect_get_event",
+    permission_action="read",
     description=(
         "Get detailed information for a single event by ID. Returns event type, "
         "camera, timestamps, score, smart detection types, thumbnail info, and "
@@ -179,6 +182,7 @@ async def protect_get_event(
 
 @server.tool(
     name="protect_get_event_thumbnail",
+    permission_action="read",
     description=(
         "Get the thumbnail image for an event. Returns a base64-encoded JPEG. "
         "Thumbnails are generated after an event ends; in-progress events may "
@@ -215,6 +219,7 @@ async def protect_get_event_thumbnail(
 
 @server.tool(
     name="protect_list_smart_detections",
+    permission_action="read",
     description=(
         "List smart detection events (person, vehicle, animal, package, etc.) "
         "with optional filters. Filters by detection type, camera, confidence "
@@ -303,6 +308,7 @@ async def protect_list_smart_detections(
 
 @server.tool(
     name="protect_search_detections",
+    permission_action="read",
     description=(
         "Search detections across all cameras using Protect's 'Find Anything' "
         "filter vocabulary. Pass one or more labels of the form 'prefix:value' "
@@ -386,6 +392,7 @@ async def protect_search_detections(
 
 @server.tool(
     name="protect_detection_search_labels",
+    permission_action="read",
     description=(
         "List the detection-search filter vocabulary supported by this controller. "
         "Returns the legal label values (colors, vehicle types, smart detection "
@@ -409,6 +416,7 @@ async def protect_detection_search_labels() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_recent_events",
+    permission_action="read",
     description=(
         "Get recent events from the in-memory websocket buffer. This is fast "
         "(no API call) and returns events received via the real-time websocket "
@@ -498,6 +506,7 @@ async def protect_recent_events(
 
 @server.tool(
     name="protect_subscribe_events",
+    permission_action="read",
     description=(
         "Returns instructions for subscribing to real-time Protect events. "
         "Provides the MCP resource URI for the event stream and guidance on "
@@ -508,15 +517,17 @@ async def protect_recent_events(
 async def protect_subscribe_events() -> Dict[str, Any]:
     """Return subscription instructions for event streaming."""
     logger.info("protect_subscribe_events called")
+    stream = resource_uri_for_call("protect://events/stream")
+    summary = resource_uri_for_call("protect://events/stream/summary")
     return {
         "success": True,
         "data": {
-            "resource_uri": "protect://events/stream",
-            "summary_uri": "protect://events/stream/summary",
+            "resource_uri": stream,
+            "summary_uri": summary,
             "instructions": (
                 "To monitor events in real-time:\n"
-                "1. Read the resource at 'protect://events/stream' to get recent events as JSON\n"
-                "2. Read 'protect://events/stream/summary' for a lightweight event count summary\n"
+                f"1. Read the resource at '{stream}' to get recent events as JSON\n"
+                f"2. Read '{summary}' for a lightweight event count summary\n"
                 "3. Or use the 'protect_recent_events' tool for filtered buffer queries\n"
                 "4. Poll every 5-10 seconds for near-real-time updates\n"
                 "\n"
@@ -543,6 +554,7 @@ async def protect_subscribe_events() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="event",
     permission_action="update",
+    risk="none",
 )
 async def protect_acknowledge_event(
     event_id: Annotated[

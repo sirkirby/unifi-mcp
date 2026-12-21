@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, as_list, flag, number, text
 
 EMPTY_DISK_STATE = "empty"
 
 
-class RaidGroup(BaseModel):
+class RaidGroup(CoreModel):
     """One RAID group inside a storage pool.
 
     ``current_level`` differs from ``config_level`` while the pool has fewer
@@ -38,7 +39,7 @@ class RaidGroup(BaseModel):
     remnant_reason: str | None = Field(default=None, description="Why the group is a remnant, if it is one")
 
 
-class StoragePool(BaseModel):
+class StoragePool(CoreModel):
     """A storage pool and its RAID groups."""
 
     model_config = ConfigDict(extra="ignore")
@@ -56,7 +57,7 @@ class StoragePool(BaseModel):
     raid_groups: list[RaidGroup] = Field(default_factory=list, description="RAID groups in the pool")
 
 
-class DiskSlot(BaseModel):
+class DiskSlot(CoreModel):
     """A drive bay (HDD) or cache slot (SSD) and the disk in it, with its SMART counters."""
 
     model_config = ConfigDict(extra="ignore")
@@ -90,7 +91,7 @@ class DiskSlot(BaseModel):
     )
 
 
-class StoragePoolUsage(BaseModel):
+class StoragePoolUsage(CoreModel):
     """What a storage pool's used space is used by."""
 
     model_config = ConfigDict(extra="ignore")

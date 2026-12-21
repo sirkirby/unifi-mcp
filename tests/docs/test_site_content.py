@@ -37,8 +37,7 @@ MCP_SERVER_LINKS = {
     "unifi-sitemanager-mcp": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/sitemanager",
 }
 
-# The InnerSpace and Drive servers are on the homepage once released, but the
-# download-stats snapshot and the site's package lists (app.js) do not cover them yet.
+# Kept apart from the servers above because each has its own release gate below.
 INNERSPACE_SERVER_LINKS = {
     "unifi-innerspace-mcp": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/innerspace",
 }
@@ -175,7 +174,7 @@ COUNT_SURFACES = {
         Path("docs/ARCHITECTURE.md"),
         Path("apps/innerspace/docs/tools.md"),
     ],
-    # Drive counts its domain tools the same way: 22, without the meta-tools.
+    # Drive counts its domain tools the same way: 23, without the meta-tools.
     "drive": [
         Path("README.md"),
         Path("docs/ARCHITECTURE.md"),
@@ -683,7 +682,7 @@ class PrivacyDataFlowContractTests(unittest.TestCase):
                 self.assertIn(phrase, self.privacy_lower)
 
     def test_privacy_has_current_revision_date(self):
-        self.assertIn("Last updated: November 12, 2026", self.privacy)
+        self.assertIn("Last updated: December 20, 2026", self.privacy)
 
     def test_privacy_discloses_site_manager_cloud_path(self):
         section = self.privacy.split('<h2 id="site-manager">', 1)[1].split("<h2", 1)[0].lower()
@@ -905,7 +904,10 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
 
         self.assertEqual(expected_names, sorted(expected_names))
         self.assertEqual(set(expected_names), set(refreshed_names))
-        for name in MCP_SERVER_LINKS:
+        released = {**MCP_SERVER_LINKS, **DRIVE_SERVER_LINKS}
+        if INNERSPACE_RELEASED:
+            released |= INNERSPACE_SERVER_LINKS
+        for name in released:
             with self.subTest(package=name):
                 self.assertEqual(name in expected_names, SITEMANAGER_RELEASED or name != "unifi-sitemanager-mcp")
 
@@ -952,6 +954,33 @@ class ContentReconciliationTests(unittest.TestCase):
                         f"{path} must state the current {product} tool count ({counts[product]})",
                     )
 
+    def test_app_pages_state_no_other_total(self):
+        """A page that states the right total once can still carry an old one elsewhere."""
+        counts = manifest_counts()
+        for product in ("network", "protect", "access"):
+            manifest = json.loads(MANIFESTS[product].read_text(encoding="utf-8"))
+            allowed = {counts[product], len(manifest["module_map"])}
+            for path in (Path(f"apps/{product}/README.md"), Path(f"apps/{product}/docs/tools.md")):
+                stated = {
+                    int(number)
+                    for number in re.findall(
+                        r"(?<![\d.,])(\d+) (?:[\w-]+ ){0,4}?tools\b", path.read_text(encoding="utf-8")
+                    )
+                }
+                # Categories hold far fewer tools than the server; anything near its size is a total.
+                totals = {number for number in stated if number > counts[product] // 2}
+                with self.subTest(path=path):
+                    self.assertLessEqual(totals, allowed)
+
+    def test_config_comments_list_exactly_the_tool_modules(self):
+        for product in ("network", "protect", "access"):
+            package = Path(f"apps/{product}/src/unifi_{product}_mcp")
+            config = (package / "config/config.yaml").read_text(encoding="utf-8")
+            listed = re.findall(r"^  #     - (\w+) +#", config, flags=re.MULTILINE)
+            modules = {path.stem for path in (package / "tools").glob("*.py") if not path.stem.startswith("_")}
+            with self.subTest(product=product):
+                self.assertCountEqual(listed, modules)
+
     def test_plugin_count_surfaces_match_the_pinned_server(self):
         counts = pinned_counts()
         for product, paths in PLUGIN_COUNT_SURFACES.items():
@@ -963,6 +992,29 @@ class ContentReconciliationTests(unittest.TestCase):
                         f"{path} must state the tool count of the {product} release its plugin pins "
                         f"({counts[product]})",
                     )
+
+    def test_tool_catalogs_match_manifests(self):
+        # Only count entries, since a tool can also appear in examples and cross-references.
+        for product, prefix in (("network", "unifi"), ("protect", "protect"), ("access", "access")):
+            with self.subTest(product=product):
+                manifest = json.loads(MANIFESTS[product].read_text(encoding="utf-8"))
+                catalog = Path(f"apps/{product}/docs/tools.md").read_text(encoding="utf-8")
+                entry = re.compile(rf"^- `({prefix}_[a-z0-9_]+)`", re.MULTILINE)
+                expected = [tool["name"] for tool in manifest["tools"]]
+                self.assertCountEqual(entry.findall(catalog), expected)
+
+                # The module map contains only domain tools. Shared meta-tools register separately.
+                meta = set(expected) - set(manifest["module_map"])
+                sections = catalog.split("\n## ")
+                meta_section = next(part for part in sections if part.startswith("Meta-Tools\n"))
+                self.assertCountEqual(entry.findall(meta_section), meta)
+                if product == "protect":
+                    self.assertIn(f"including {len(meta)} meta-tools", sections[0])
+
+                for section in sections[1:]:
+                    heading, _, body = section.partition("\n")
+                    if count := re.search(r"\((\d+) tools?\)$", heading):
+                        self.assertEqual(len(entry.findall(body)), int(count[1]), heading)
 
     def test_network_traffic_route_catalog_matches_manifest(self):
         manifest = json.loads(MANIFESTS["network"].read_text(encoding="utf-8"))
@@ -1274,13 +1326,21 @@ class ContentReconciliationTests(unittest.TestCase):
         if not INNERSPACE_RELEASED:
             self.skipTest("unifi-innerspace-mcp is not released")
         expected = {
-            Path("README.md"): ("img.shields.io/pypi/v/unifi-innerspace-mcp", "uvx unifi-innerspace-mcp@latest"),
-            Path("QUICKSTART.md"): ("uvx unifi-innerspace-mcp@latest",),
+            Path("README.md"): (
+                "img.shields.io/pypi/v/unifi-innerspace-mcp",
+                "uvx unifi-innerspace-mcp@latest",
+                "/plugin install unifi-innerspace@unifi-plugins",
+            ),
+            Path("QUICKSTART.md"): (
+                "uvx unifi-innerspace-mcp@latest",
+                "/plugin install unifi-innerspace@unifi-plugins",
+            ),
             Path("SECURITY.md"): ("| unifi-innerspace-mcp | Latest release (beta) |",),
             Path("apps/innerspace/README.md"): (
                 "pypi.org/project/unifi-innerspace-mcp",
                 "pip install unifi-innerspace-mcp",
                 "docker pull ghcr.io/sirkirby/unifi-innerspace-mcp",
+                "/plugin install unifi-innerspace@unifi-plugins",
             ),
             Path("docs/index.html"): (
                 'uvx <span class="value">unifi-innerspace-mcp@latest</span>',
@@ -1297,8 +1357,7 @@ class ContentReconciliationTests(unittest.TestCase):
             content = " ".join(path.read_text(encoding="utf-8").split())
             with self.subTest(path=path):
                 self.assertNotRegex(content, r"(?i)innerspace[^.|]*not (?:yet )?(?:published|released)")
-                # No plugin bundle exists yet; drop this check when one ships.
-                self.assertNotIn("unifi-innerspace@unifi-plugins", content)
+                self.assertNotRegex(content, r"(?i)no plugin (?:for it )?yet")
 
     def test_innerspace_is_listed_where_the_products_are_enumerated(self):
         surfaces = {

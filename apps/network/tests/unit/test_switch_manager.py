@@ -9,6 +9,15 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.network.reachability import Topology
+
+
+@pytest.fixture(autouse=True)
+def _empty_topology(monkeypatch):
+    """These tests cover switch writes; Core's reachability tests cover the topology read and its refusals."""
+    monkeypatch.setattr(
+        "unifi_core.network.managers.switch_manager.read_topology", AsyncMock(return_value=Topology(devices=[]))
+    )
 
 
 class TestSwitchManager:
@@ -306,18 +315,21 @@ class TestSwitchManager:
     @pytest.mark.asyncio
     async def test_set_port_overrides_success(self, switch_manager, mock_connection):
         """Test set_port_overrides writes to device endpoint."""
-        mock_connection.request.side_effect = [
-            {"data": [{"_id": "dev1", "name": "Switch"}]},  # _get_device_stat for ID
-            {},  # PUT response
-        ]
+        device = {"_id": "dev1", "name": "Switch"}
+
+        async def request(api_request):
+            if api_request.method == "put":
+                device["port_overrides"] = api_request.data["port_overrides"]
+                return {}
+            return {"data": [device]}
+
+        mock_connection.request.side_effect = request
 
         result = await switch_manager.set_port_overrides("aa:bb:cc:dd:ee:ff", [{"port_idx": 1, "portconf_id": "p1"}])
 
-        assert result is True
-        put_call = mock_connection.request.call_args_list[1]
-        api_request = put_call[0][0]
-        assert api_request.path == "/rest/device/dev1"
-        assert api_request.method == "put"
+        assert result.success is True
+        puts = [c[0][0] for c in mock_connection.request.call_args_list if c[0][0].method == "put"]
+        assert [p.path for p in puts] == ["/rest/device/dev1"]
 
     @pytest.mark.asyncio
     async def test_set_port_overrides_device_not_found(self, switch_manager, mock_connection):

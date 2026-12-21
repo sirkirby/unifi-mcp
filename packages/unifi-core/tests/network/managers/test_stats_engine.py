@@ -370,7 +370,10 @@ async def test_the_monthly_duration_fits_one_read() -> None:
     manager, connection = _manager({"/source": ["MODERN"], "/recent/series": []})
 
     assert await manager.get_network_stats(duration_hours=720, granularity="daily") == []
-    assert all("period=MONTH" in path for path in _series_paths(connection))
+    # One MONTH read per schema covers the window; the WEEK reads add the last week's hourly points.
+    paths = _series_paths(connection)
+    assert sum("period=MONTH" in path for path in paths) == 2
+    assert sum("period=WEEK" in path for path in paths) == 2
 
 
 @pytest.mark.asyncio

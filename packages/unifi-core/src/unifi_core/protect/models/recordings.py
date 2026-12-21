@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class Recording(BaseModel):
+class Recording(CoreModel):
     """Canonical Protect recording window for a camera (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Recording UUID", json_schema_extra={"mutable": False})
@@ -30,7 +32,7 @@ class Recording(BaseModel):
     )
 
 
-class RecordingStatusList(BaseModel):
+class RecordingStatusList(CoreModel):
     """Wrapper shape returned by `protect_get_recording_status` (read-only)."""
 
     cameras: Optional[Dict[str, Any]] = Field(

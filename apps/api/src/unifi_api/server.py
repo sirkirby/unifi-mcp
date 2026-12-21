@@ -22,6 +22,7 @@ from starlette.middleware.cors import CORSMiddleware
 from strawberry.fastapi import GraphQLRouter
 from strawberry.http import GraphQLHTTPResponse
 from strawberry.types import ExecutionResult
+from unifi_core.core_model import value_free_errors
 from unifi_core.operation_gate import BUSY_RETRY_AFTER_SECONDS, ControllerBusyError, GateSettings
 
 from unifi_api._version import __version__ as _api_version
@@ -127,6 +128,7 @@ from unifi_api.routes.resources.network import (
 from unifi_api.routes.resources.network import (
     firewall_rules as net_firewall_routes,
 )
+from unifi_api.routes.resources.network import firewall_snapshots as net_firewall_snapshots_routes
 from unifi_api.routes.resources.network import (
     firewall_zones as net_firewall_zones_routes,
 )
@@ -144,6 +146,7 @@ from unifi_api.routes.resources.network import (
 from unifi_api.routes.resources.network import (
     lookup as net_lookup_routes,
 )
+from unifi_api.routes.resources.network import matter as net_matter_routes
 from unifi_api.routes.resources.network import mdns as net_mdns_routes
 from unifi_api.routes.resources.network import (
     mgmt as net_mgmt_routes,
@@ -263,9 +266,10 @@ from unifi_api.services.capability_cache import CapabilityCache
 from unifi_api.services.console_product import ConsoleProductAPIError
 from unifi_api.services.controllers import list_controllers
 from unifi_api.services.log_reader import LogReader
-from unifi_api.services.managers import ManagerFactory
+from unifi_api.services.managers import ControllerConsoleRefused, ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry
 from unifi_api.services.operation_gate import configure_gate_settings, hold_controller_read_slots
+from unifi_api.services.preview_tokens import PreviewTokenStore
 from unifi_api.services.settings import SettingsService
 from unifi_api.services.sitemanager_errors import SiteManagerAPIError
 from unifi_api.services.sitemanager_managers import SiteManagerFactory
@@ -324,7 +328,8 @@ async def _request_validation_error(request: Request, exc: RequestValidationErro
     """FastAPI's 422 body without the rejected input it would otherwise echo.
 
     Keeps each error's type, location and message, the parts that say what
-    to fix, and drops ``input``, ``ctx`` and ``url``.
+    to fix, and drops ``input``, ``ctx`` and ``url``; a message that would
+    quote the input is restated from the schema side.
     """
     if request.url.path.startswith(("/v1/sitemanager/", "/admin/sitemanager")):
         return JSONResponse(
@@ -340,7 +345,7 @@ async def _request_validation_error(request: Request, exc: RequestValidationErro
                 }
             },
         )
-    detail = [{key: error[key] for key in ("type", "loc", "msg") if key in error} for error in exc.errors()]
+    detail = value_free_errors(exc.errors())
     return JSONResponse(status_code=422, content={"detail": jsonable_encoder(detail)})
 
 
@@ -507,6 +512,11 @@ def create_app(config: ApiConfig) -> FastAPI:
             headers={"Retry-After": str(exc.retry_after)},
         )
 
+    @app.exception_handler(ControllerConsoleRefused)
+    async def _console_refused(request: Request, exc: ControllerConsoleRefused):
+        """The controller's console is not the one recorded for it (or cannot be confirmed): nothing was sent."""
+        return JSONResponse(status_code=409, content={"detail": {"kind": "console_not_confirmed", "message": str(exc)}})
+
     @app.exception_handler(ServiceUnavailable)
     async def _controller_unavailable(request: Request, exc: ServiceUnavailable):
         """The controller's application answered 503 (restarting or busy): a retryable 503.
@@ -641,6 +651,8 @@ def create_app(config: ApiConfig) -> FastAPI:
     app.state.log_file_path = None  # Task 11 may override this if log file is enabled
     app.state.log_reader = LogReader(Path("/dev/null"))  # Task 11 may override
     app.state.manifest_registry = ManifestRegistry.load()
+    # Tokens from risk-class action previews; process memory, lost on restart.
+    app.state.preview_tokens = PreviewTokenStore()
     manifest_tool_names = set(app.state.manifest_registry.all_tools())
 
     # Phase 6 close — every read tool/resource is projected via a Strawberry
@@ -700,6 +712,7 @@ def create_app(config: ApiConfig) -> FastAPI:
         net_oon_routes,
         net_port_forwards_routes,
         net_nat_rules_routes,
+        net_matter_routes,
         net_vouchers_routes,
         net_snmp_routes,
         net_mdns_routes,
@@ -709,6 +722,7 @@ def create_app(config: ApiConfig) -> FastAPI:
         net_threat_management_routes,
         net_threat_posture_routes,
         net_incident_evidence_routes,
+        net_firewall_snapshots_routes,
         # Cluster 6: stats / events / system. The network events router owns
         # the bare /events path for both products via a capability-aware
         # dispatcher; it must be included before protect_events_routes so the

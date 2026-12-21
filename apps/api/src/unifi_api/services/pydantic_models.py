@@ -9,19 +9,20 @@ from __future__ import annotations
 
 from typing import Generic, TypeVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
+from unifi_core.core_model import CoreModel
 
 T = TypeVar("T")
 
 
-class Page(BaseModel, Generic[T]):
+class Page(CoreModel, Generic[T]):
     model_config = ConfigDict(extra="allow")
     items: list[T]
     next_cursor: str | None = None
     render_hint: dict | None = None
 
 
-class Detail(BaseModel, Generic[T]):
+class Detail(CoreModel, Generic[T]):
     """Single-resource detail envelope: {data, render_hint}.
 
     Mirrors what detail handlers return and lets ``response_model=Detail[ItemModel]``

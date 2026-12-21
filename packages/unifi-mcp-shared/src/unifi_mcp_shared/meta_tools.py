@@ -23,9 +23,16 @@ from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
 from pydantic import SkipValidation
 from unifi_core.operation_gate import signal_admitted
+from unifi_core.policy_gate import FORCED_PREVIEW_RISKS
 
+from unifi_mcp_shared.console_targeting import (
+    active_console_registry,
+    add_console_property,
+    multi_console,
+    targeting_tool_decorator,
+)
 from unifi_mcp_shared.response_serialization import normalize_call_tool_result
-from unifi_mcp_shared.tool_index import normalize_tool_annotations
+from unifi_mcp_shared.tool_index import TOOL_REGISTRY, normalize_tool_annotations
 
 if TYPE_CHECKING:
     from unifi_mcp_shared.lazy_tools import LazyToolLoader
@@ -66,6 +73,13 @@ def _default_cancel_job() -> Callable:
     return cancel_job
 
 
+def forced_preview_risk(name: str) -> str | None:
+    """The risk class of a registered tool that must not run without its own preview, if any."""
+    meta = TOOL_REGISTRY.get(name)
+    risk = getattr(meta, "risk", None)
+    return risk if risk in FORCED_PREVIEW_RISKS else None
+
+
 def is_meta_tool(name: str) -> bool:
     """Return True if ``name`` is one of the shared server-control meta-tools."""
     return name.endswith(META_TOOL_SUFFIXES)
@@ -104,6 +118,7 @@ def register_meta_tools(
     domain_hint: str | None = None,
     *,
     support_bundle_handler: Callable | None = None,
+    support_bundle_per_console: bool = False,
     cancel_job: Callable | None = None,
 ) -> None:
     """Register meta-tools with the MCP server.
@@ -130,6 +145,10 @@ def register_meta_tools(
         register_tool: Function to register in tool index
         support_bundle_handler: Optional runtime callback. Omit for legacy apps
             that do not expose support bundles.
+        support_bundle_per_console: The handler reports on whichever console
+            the call targets. With more than one console the support bundle
+            then takes ``console`` like any read tool: one console, a list, or
+            ``"*"`` for one bundle per console. Off, it takes no console.
         cancel_job: Cancels one job by id (``unifi_core.jobs.cancel_job`` when
             omitted, which serves jobs in the process-wide job store).
         prefix: Tool name prefix (e.g. "unifi", "protect", "access").
@@ -179,8 +198,28 @@ def register_meta_tools(
     # it must never pass through ordinary diagnostic argument/result logging.
     # =========================================================================
     if support_bundle_handler is not None:
+        support_input_schema: dict = {
+            "type": "object",
+            "properties": {
+                "probe": {
+                    "type": "string",
+                    "enum": ["summary", "connectivity", "resource_shape"],
+                    "default": "summary",
+                },
+                "resource": {"type": ["string", "null"], "default": None},
+            },
+        }
+        support_decorator = tool_decorator
+        console_registry = active_console_registry()
+        if support_bundle_per_console and multi_console() and console_registry is not None:
+            # Settled before the handler runs, like every targeted read: the
+            # handler reads the console from the current target.
+            support_decorator = targeting_tool_decorator(
+                tool_decorator, tool_name=support_name, operation="read", registry=console_registry
+            )
+            support_input_schema = add_console_property(support_input_schema, console_registry, "read")
 
-        @tool_decorator(
+        @support_decorator(
             name=support_name,
             title=support_title,
             description=(
@@ -234,17 +273,7 @@ def register_meta_tools(
                 f"Generate sanitized {server_label} support evidence for user review. "
                 "Summary is local/cache-only; live probes are bounded and explicitly allowlisted."
             ),
-            input_schema={
-                "type": "object",
-                "properties": {
-                    "probe": {
-                        "type": "string",
-                        "enum": ["summary", "connectivity", "resource_shape"],
-                        "default": "summary",
-                    },
-                    "resource": {"type": ["string", "null"], "default": None},
-                },
-            },
+            input_schema=support_input_schema,
             output_schema={
                 "type": "object",
                 "properties": {
@@ -446,11 +475,33 @@ def register_meta_tools(
         previous_job_id: str | None = None
 
         for i, op in enumerate(operations):
+            if not isinstance(op, dict):
+                errors.append({"index": i, "error": "Each operation must be an object with a 'tool' field"})
+                continue
             tool = op.get("tool")
             arguments = op.get("arguments", {})
 
-            if not tool:
+            if tool is None or tool == "":
                 errors.append({"index": i, "error": "Missing 'tool' field"})
+                continue
+            # Checked before any lookup: a list or dict here would raise outside
+            # the per-operation handling and abort jobs already started.
+            if not isinstance(tool, str):
+                errors.append({"index": i, "error": "'tool' must be a tool name string"})
+                continue
+            risk = forced_preview_risk(tool)
+            if risk is not None:
+                errors.append(
+                    {
+                        "index": i,
+                        "tool": tool,
+                        "error": (
+                            f"{tool} cannot run in a batch: its risk class ({risk}) needs a preview_token "
+                            f"from its own preview. Call it with {exec_name} or directly: confirm=false, "
+                            "then the same arguments with confirm=true and the preview_token."
+                        ),
+                    }
+                )
                 continue
 
             try:

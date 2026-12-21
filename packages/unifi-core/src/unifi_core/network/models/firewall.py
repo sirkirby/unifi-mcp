@@ -30,8 +30,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import Field, ValidationError
 
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import canonical_mac, looks_like_mac, normalize_mac
 from unifi_core.merge import deep_merge
 
@@ -40,7 +41,7 @@ from unifi_core.merge import deep_merge
 # ---------------------------------------------------------------------------
 
 
-class FirewallRule(BaseModel):
+class FirewallRule(CoreModel):
     """Canonical V2 zone-based firewall policy model."""
 
     # --- read-only ---
@@ -163,7 +164,7 @@ _LEGACY_MIGRATION_ERROR = (
 # ---------------------------------------------------------------------------
 
 
-class FirewallGroup(BaseModel):
+class FirewallGroup(CoreModel):
     """Canonical firewall address/port group model."""
 
     # --- read-only ---
@@ -207,7 +208,7 @@ FIREWALLGROUP_UPDATE_FIELDS: frozenset[str] = frozenset({"name", "members"})
 # ---------------------------------------------------------------------------
 
 
-class FirewallZone(BaseModel):
+class FirewallZone(CoreModel):
     """Canonical firewall zone model (mutable name only)."""
 
     id: Optional[str] = Field(
@@ -270,7 +271,7 @@ LEGACY_RULESETS: frozenset[str] = frozenset(
 LEGACY_ACTIONS: frozenset[str] = frozenset({"accept", "drop", "reject"})
 
 
-class LegacyFirewallRule(BaseModel):
+class LegacyFirewallRule(CoreModel):
     """Canonical pre-zone-based (legacy) firewall rule model (read-only).
 
     Distinct from :class:`FirewallRule`, which models the V2 zone-based engine.
@@ -548,6 +549,99 @@ def validate_policy_port_targeting(fields: Dict[str, Any]) -> None:
         port = endpoint.get("port")
         if endpoint.get("port_matching_type") == "SPECIFIC" and not (isinstance(port, str) and port.strip()):
             raise ValueError("%s.port must be a non-empty string when port_matching_type is 'SPECIFIC'." % direction)
+
+
+# ---------------------------------------------------------------------------
+# Management lockout
+# ---------------------------------------------------------------------------
+# A BLOCK or REJECT policy into the Gateway zone that matches the controller's
+# management ports from the zones devices and operators reach it from cuts device
+# management site-wide. Only the cases a policy shows on its face are detected.
+
+MANAGEMENT_PORTS: tuple[int, ...] = (22, 443, 8080)  # SSH, HTTPS, device inform
+_MANAGEMENT_SOURCE_ZONE_KEYS = frozenset({"internal", "vpn"})
+_TCP_PROTOCOLS = frozenset({"", "all", "tcp", "tcp_udp"})
+
+
+def _zone_kind(zone_id: Any, zones: List[Dict[str, Any]]) -> str:
+    """The zone's canonical key, or ``""``.
+
+    Built-in zones carry ``zone_key`` (internal, external, gateway, vpn, ...); a
+    custom zone carries ``zone_key: ""`` and never matches a built-in, whatever
+    its name. Only a zone record with no ``zone_key`` field falls back to its name.
+    """
+    for zone in zones:
+        if isinstance(zone, dict) and zone_id and zone_id in (zone.get("_id"), zone.get("id")):
+            key = zone["zone_key"] if "zone_key" in zone else zone.get("name")
+            return str(key or "").lower()
+    return ""
+
+
+def _port_spec_hits(spec: Any, ports: tuple[int, ...]) -> bool:
+    """Whether a port string such as ``"22,443"`` or ``"1-1024"`` covers any of ``ports``."""
+    for part in str(spec or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        low, _, high = part.partition("-")
+        try:
+            start, stop = int(low), int(high or low)
+        except ValueError:
+            continue
+        if any(start <= port <= stop for port in ports):
+            return True
+    return False
+
+
+def firewall_lockout_candidate(policy: Dict[str, Any]) -> bool:
+    """Whether ``policy`` needs the zones read to judge it: an enabled BLOCK/REJECT between two zones."""
+    if policy.get("enabled") is False or str(policy.get("action") or "").upper() not in ("BLOCK", "REJECT"):
+        return False
+    sides = [policy.get(side) for side in ("source", "destination")]
+    return all(isinstance(side, dict) and side.get("zone_id") for side in sides)
+
+
+def firewall_lockout_refusal(policy: Dict[str, Any], zones: List[Dict[str, Any]]) -> Optional[str]:
+    """Why an enabled policy would cut off device management, or ``None``.
+
+    Refused: an enabled BLOCK or REJECT policy from the Internal or VPN zone to
+    the Gateway zone that matches every source and destination in those zones,
+    over TCP (or all protocols) and IPv4, on SSH, HTTPS or the inform port
+    (any port, or a specific list or range that covers one). A policy that
+    narrows the source or destination to specific clients, networks or IPs,
+    restricts source ports, or matches a port group, is not judged.
+    """
+    if policy.get("enabled") is False:
+        return None
+    if str(policy.get("action") or "").upper() not in ("BLOCK", "REJECT"):
+        return None
+    if str(policy.get("protocol") or "").lower() not in _TCP_PROTOCOLS:
+        return None
+    if str(policy.get("ip_version") or "").upper() == "IPV6":
+        return None
+    source = policy.get("source") if isinstance(policy.get("source"), dict) else {}
+    destination = policy.get("destination") if isinstance(policy.get("destination"), dict) else {}
+    if _zone_kind(destination.get("zone_id"), zones) != "gateway":
+        return None
+    source_zone = _zone_kind(source.get("zone_id"), zones)
+    if source_zone not in _MANAGEMENT_SOURCE_ZONE_KEYS:
+        return None
+    for endpoint in (source, destination):
+        if str(endpoint.get("matching_target") or "ANY").upper() != "ANY":
+            return None
+    if str(source.get("port_matching_type") or "ANY").upper() != "ANY":
+        return None
+    port_matching = str(destination.get("port_matching_type") or "ANY").upper()
+    if port_matching == "SPECIFIC":
+        if not _port_spec_hits(destination.get("port"), MANAGEMENT_PORTS):
+            return None
+    elif port_matching != "ANY":
+        return None
+    return (
+        f"Refusing this policy: it blocks traffic from the {source_zone.capitalize()} zone to the Gateway zone on "
+        "the controller's management ports (SSH 22, HTTPS 443, device inform 8080), which would cut off device "
+        "management and this server's access. Narrow its source or destination, or its ports."
+    )
 
 
 # ---------------------------------------------------------------------------

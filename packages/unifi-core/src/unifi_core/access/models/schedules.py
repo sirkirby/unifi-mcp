@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 
-class Schedule(BaseModel):
+class Schedule(CoreModel):
     """Canonical Access schedule model (read-only)."""
 
     id: Optional[str] = Field(default=None, description="Schedule UUID", json_schema_extra={"mutable": False})

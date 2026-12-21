@@ -67,6 +67,7 @@ def test_categories(check):
             "recognition",
             "system",
             "alarm",
+            "ai",
         }
 
 

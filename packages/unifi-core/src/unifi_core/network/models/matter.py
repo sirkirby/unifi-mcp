@@ -21,7 +21,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
 
 MUTABLE_FIELDS: frozenset[str] = frozenset()
 
@@ -49,7 +51,7 @@ def _int(value: Any) -> Optional[int]:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-class ThreadBorderRouter(BaseModel):
+class ThreadBorderRouter(CoreModel):
     """A Thread border router the console has seen on the network."""
 
     name: Optional[str] = _ro("Border router name")
@@ -66,7 +68,7 @@ class ThreadBorderRouter(BaseModel):
     last_seen: Optional[str] = _ro("Last seen (ISO 8601 UTC)")
 
 
-class MatterFabric(BaseModel):
+class MatterFabric(CoreModel):
     """A Matter fabric (controller ecosystem) present on a Thread network."""
 
     label: Optional[str] = _ro("Fabric label")
@@ -74,7 +76,7 @@ class MatterFabric(BaseModel):
     vendor_name: Optional[str] = _ro("Vendor name when the controller knows it")
 
 
-class ThreadNetwork(BaseModel):
+class ThreadNetwork(CoreModel):
     """A Thread network detected by the console."""
 
     name: Optional[str] = _ro("Thread network name")
@@ -91,7 +93,7 @@ class ThreadNetwork(BaseModel):
     last_seen: Optional[str] = _ro("Last seen (ISO 8601 UTC)")
 
 
-class MatterNode(BaseModel):
+class MatterNode(CoreModel):
     """A Matter node commissioned through the console (never its setup code)."""
 
     node_id: Optional[int] = _ro("Matter node ID")

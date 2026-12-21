@@ -16,6 +16,7 @@ from unifi_api.services.dispatch_overrides import (
 from unifi_api.services.managers import _PRODUCT_BUILDERS
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+MCP_ENVELOPE_ARGUMENTS = frozenset({"confirm", "preview_token"})
 PRODUCT_PACKAGES = {
     "network": "unifi_network_mcp",
     "protect": "unifi_protect_mcp",
@@ -70,8 +71,9 @@ def test_every_catalog_action_can_invoke_its_core_manager_signature() -> None:
     for action in catalog["actions"]:
         name = action["name"]
         input_schema = manifests[name]["schema"]["input"]
-        public_parameters = set(input_schema.get("properties", {})) - {"confirm"}
-        public_required = set(input_schema.get("required", [])) - {"confirm"}
+        # confirm and preview_token are the MCP confirmation envelope, not action inputs.
+        public_parameters = set(input_schema.get("properties", {})) - MCP_ENVELOPE_ARGUMENTS
+        public_required = set(input_schema.get("required", [])) - MCP_ENVELOPE_ARGUMENTS
         manager_type = manager_types[(action["product"], action["manager_attr"])]
         method = getattr(manager_type, action["manager_method"])
         signature = inspect.signature(method)

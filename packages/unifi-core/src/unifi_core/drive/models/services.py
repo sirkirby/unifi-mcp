@@ -35,8 +35,9 @@ import ipaddress
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.drive.models._coerce import as_dict, as_list, flag, text
 
 FileService = Literal["smb", "nfs", "time_machine"]
@@ -59,7 +60,7 @@ _CONNECTION_READ_ONLY_KEYS = frozenset({"errorCodes"})
 _GRANT_READ_ONLY_KEYS = frozenset({"name", "status", "encryptionStatus", "errorCodes"})
 
 
-class NetworkInterface(BaseModel):
+class NetworkInterface(CoreModel):
     """A network interface clients can reach the NAS on."""
 
     model_config = ConfigDict(extra="ignore")
@@ -73,7 +74,7 @@ class NetworkInterface(BaseModel):
     mac: str | None = Field(default=None, description="Interface MAC address")
 
 
-class FileServices(BaseModel):
+class FileServices(CoreModel):
     """Which file-sharing protocols are on, and where clients connect."""
 
     model_config = ConfigDict(extra="ignore")
@@ -89,7 +90,7 @@ class FileServices(BaseModel):
     )
 
 
-class SmbAdvancedSettings(BaseModel):
+class SmbAdvancedSettings(CoreModel):
     """SMB Trash for personal drives: whether files removed over SMB go to Trash instead of being deleted."""
 
     model_config = ConfigDict(extra="ignore")
@@ -107,7 +108,7 @@ class SmbAdvancedSettings(BaseModel):
     )
 
 
-class RsyncSettings(BaseModel):
+class RsyncSettings(CoreModel):
     """The rsync-over-SSH service other servers use to back up to or from the NAS."""
 
     model_config = ConfigDict(extra="ignore")
@@ -122,7 +123,7 @@ class RsyncSettings(BaseModel):
     )
 
 
-class NfsSharedDriveGrant(BaseModel):
+class NfsSharedDriveGrant(CoreModel):
     """One shared drive an NFS client may mount, and how."""
 
     model_config = ConfigDict(extra="ignore")
@@ -141,7 +142,7 @@ class NfsSharedDriveGrant(BaseModel):
     )
 
 
-class NfsConnection(BaseModel):
+class NfsConnection(CoreModel):
     """An NFS client allowed to mount one or more shared drives."""
 
     model_config = ConfigDict(extra="ignore")
@@ -156,7 +157,7 @@ class NfsConnection(BaseModel):
     )
 
 
-class NfsSharedDriveAccess(BaseModel):
+class NfsSharedDriveAccess(CoreModel):
     """Input: a shared drive to grant an NFS client, and the permission.
 
     The read-only fields of a listed grant (``name``, ``status``,
@@ -219,7 +220,7 @@ def is_world_client(client: str) -> bool:
         return prefix.isdigit() and int(prefix) == 0
 
 
-class NfsConnectionInput(BaseModel):
+class NfsConnectionInput(CoreModel):
     """Input: an NFS client connection to add.
 
     The read-only ``error_codes`` of a listed connection is accepted and

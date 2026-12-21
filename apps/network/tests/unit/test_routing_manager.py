@@ -287,6 +287,7 @@ class TestRoutingManager:
         """Test update_route with network and nexthop changes."""
         mock_connection.request.side_effect = [
             [{"_id": "r1", "name": "Test"}],
+            [{"_id": "lan", "purpose": "corporate", "ip_subnet": "10.0.0.1/24"}],  # local networks
             {},
         ]
 
@@ -297,7 +298,7 @@ class TestRoutingManager:
             static_route_distance=5,
         )
 
-        update_call = mock_connection.request.call_args_list[1]
+        update_call = mock_connection.request.call_args_list[2]
         api_request = update_call[0][0]
         assert api_request.data["static-route_network"] == "192.168.0.0/24"
         assert api_request.data["static-route_nexthop"] == "10.0.0.1"

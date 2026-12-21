@@ -80,7 +80,7 @@ async def test_rejected_login_is_classified_and_later_success_decodes_bootstrap(
 
         class LocalClient(ProtectApiClient):
             def __init__(self, **kwargs):
-                super().__init__(**kwargs, store_sessions=False)
+                super().__init__(**kwargs)
                 self._url = URL(f"http://{nvr.host}:{nvr.port}")
 
         monkeypatch.setattr(pcm, "ProtectApiClient", LocalClient)

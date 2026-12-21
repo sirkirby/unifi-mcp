@@ -57,3 +57,19 @@ new_sqlite_classes = ["RelayObject"]`;
     assert.equal(matches.length, 1);
   });
 });
+
+import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+
+it("combines OAuth with existing vars, routes, flags and logs, omitting it when disabled", () => {
+  const base = readFileSync(new URL("../../worker/wrangler.toml", import.meta.url), "utf8");
+  const oauth = { enabled: true, public_origin: "https://relay.example.com", kv_namespace_id: randomUUID().replaceAll("-", "") };
+  const toml = buildWranglerToml(base, { oauth, observability: true, customDomain: "relay.example.com" });
+  assert.match(toml, /\[vars\]\nOAUTH_PUBLIC_ORIGIN = "https:\/\/relay.example.com"\nTOOL_REGISTRATION_MODE/);
+  assert.ok(toml.includes('[[kv_namespaces]]\nbinding = "OAUTH_KV"\nid = "' + oauth.kv_namespace_id + '"'));
+  for (const block of ["global_fetch_strictly_public", "[[routes]]", "[observability.logs]"]) assert.ok(toml.includes(block));
+  assert.equal(buildWranglerToml(base, { oauth: { ...oauth, enabled: false } }), base);
+  const minimal = buildWranglerToml('name = "relay"', { oauth });
+  assert.ok(minimal.includes('[vars]\nOAUTH_PUBLIC_ORIGIN = "https://relay.example.com"'));
+  assert.throws(() => buildWranglerToml(base, { oauth: { ...oauth, kv_namespace_id: null } }), /namespace/i);
+});

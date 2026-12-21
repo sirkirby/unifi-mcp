@@ -103,6 +103,7 @@ async def access_list_schedules() -> Dict[str, Any]:
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="policy",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def access_update_policy(

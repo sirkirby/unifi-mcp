@@ -31,6 +31,7 @@ from unifi_innerspace_mcp.runtime import (
     write_preview,
     write_result,
 )
+from unifi_mcp_shared.console_resources import resource_uri_for_call
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +78,8 @@ async def innerspace_get_plan_asset(plan_id: PlanId) -> Dict[str, Any]:
         asset = await floor_plan_manager.get_plan_asset(plan_id)
         uri = plan_image_uri(plan_id, asset["content_type"])
         if uri is not None:
-            asset = {**asset, "resource_uri": uri}
+            # With more than one console the URI names the console this call ran on.
+            asset = {**asset, "resource_uri": resource_uri_for_call(uri)}
         return tool_success(asset)
     except Exception as e:
         return tool_failure("get InnerSpace plan asset", e)
@@ -104,6 +106,7 @@ LineLength = Annotated[float, Field(description="The real length of the scale li
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_rename_floor_plan(plan_id: PlanId, title: Title, confirm: Confirm = False) -> Dict[str, Any]:
@@ -129,6 +132,7 @@ async def innerspace_rename_floor_plan(plan_id: PlanId, title: Title, confirm: C
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_set_floor_attenuation(
@@ -157,6 +161,7 @@ async def innerspace_set_floor_attenuation(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_reorder_floor_plans(plan_ids: PlanOrder, confirm: Confirm = False) -> Dict[str, Any]:
@@ -193,6 +198,7 @@ async def innerspace_reorder_floor_plans(plan_ids: PlanOrder, confirm: Confirm =
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="floor_plans",
     permission_action="delete",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_set_plan_scale(

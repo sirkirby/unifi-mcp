@@ -1,9 +1,9 @@
 # Quick Start
 
 UniFi MCP ships independent MCP servers for Network, Protect, and Access, a
-read-only Site Manager server for a whole UniFi cloud account, a read-only
-InnerSpace server for a console's floor plans, a Drive server for the storage
-on a UniFi NAS, an HTTP API for custom
+read-only Site Manager server for a whole UniFi cloud account, an InnerSpace
+server for a console's floor plans that makes confirmed layout writes, a Drive
+server for the storage on a UniFi NAS, an HTTP API for custom
 applications, and optional Cloud Relay components for remote MCP clients.
 
 This guide starts with the MCP servers. If you are building software that
@@ -50,7 +50,10 @@ key. Every request goes to that fixed cloud address, even when your client runs
 the server locally over stdio.
 
 Create an API key at [unifi.ui.com](https://unifi.ui.com) under Settings > API
-Keys, save it in a file only you can read, and run the server:
+Keys with **Site Manager** ticked and **UniFi Applications** unticked. The
+default also grants Network and Protect access to consoles you own through
+Ubiquiti's cloud, which this server never uses. Save the key in a file only you
+can read, and run the server:
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY_FILE="$HOME/.config/unifi-mcp/sitemanager-api-key"
@@ -80,8 +83,8 @@ export UNIFI_INNERSPACE_PASSWORD_FILE="$HOME/.config/unifi-mcp/innerspace-passwo
 uvx unifi-innerspace-mcp@latest
 ```
 
-There is no plugin for it yet; add it to your MCP client's config with the same
-command and variables. The container image is
+In Claude Code, `/plugin install unifi-innerspace@unifi-plugins` installs it
+with a setup skill. The container image is
 `ghcr.io/sirkirby/unifi-innerspace-mcp:latest`.
 
 It has nine read tools and 15 write tools for walls, attenuation objects and plan
@@ -106,9 +109,9 @@ uvx unifi-drive-mcp@latest
 In Claude Code, `/plugin install unifi-drive@unifi-plugins` installs it with
 guided setup. The container image is `ghcr.io/sirkirby/unifi-drive-mcp:latest`.
 
-It has 22 domain tools: eighteen reads, and four writes that preview before they
-change anything: SMB, NFS and Time Machine on or off, and NFS client access to
-shared drives. Turning SMB off also turns Time Machine off, because Time Machine
+It has 23 domain tools: eighteen reads, and five writes that preview before they
+change anything: SMB, NFS and Time Machine on or off, NFS client access to
+shared drives, and new shared drives. Turning SMB off also turns Time Machine off, because Time Machine
 runs over SMB. Stdio is the default; HTTP is opt-in and listens on port 3004.
 See the [Drive README](apps/drive/README.md).
 
@@ -181,6 +184,18 @@ export UNIFI_RELAY_TOKEN=your-relay-token
 export UNIFI_RELAY_LOCATION_NAME="Home Lab"
 unifi-mcp-relay
 ```
+
+The relay reaches the local servers over HTTP. `UNIFI_RELAY_SERVERS` lists their
+URLs and defaults to `http://localhost:3000`, the Network server, and each
+server needs `UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true`
+when it is not a container's main process; see
+[HTTP deployment](apps/network/docs/transports.md#http-deployment-security).
+
+Remote clients send MCP requests to the Worker's `/mcp` endpoint with an agent
+token. For ChatGPT and Claude connectors, `unifi-mcp-worker oauth enable` turns
+on OAuth sign-in at `/oauth/mcp`, and `unifi-mcp-worker oauth pair` prints the
+one-time code a client signs in with; see
+[Connecting ChatGPT and Claude](apps/worker/README.md#connecting-chatgpt-and-claude).
 
 See [apps/worker](apps/worker/) and [packages/unifi-mcp-relay](packages/unifi-mcp-relay/) for relay details.
 

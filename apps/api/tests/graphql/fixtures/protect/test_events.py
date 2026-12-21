@@ -412,6 +412,50 @@ async def test_protect_alarm_get_rule(tmp_path, monkeypatch):
     assert result["enabled"] is True
 
 
+_WEBHOOK_ACTION = {
+    "type": "HTTP_REQUEST",
+    "metadata": {
+        "url": "https://hooks.example.test/api/webhook/abc123secret",
+        "method": "POST",
+        "headers": [{"name": "Authorization", "value": "Bearer s3cr3t"}],
+    },
+}
+
+
+@pytest.mark.asyncio
+async def test_protect_alarm_rules_redact_webhook_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await bootstrap(tmp_path, product="protect")
+    rule = {"id": "rule1", "title": "Webhook", "enabled": True, "actions": [_WEBHOOK_ACTION]}
+    stub_managers(
+        monkeypatch,
+        {
+            ("protect", "alarm_facade", "get_rule"): (rule, True),
+            ("protect", "alarm_facade", "list_rules"): ([rule], True),
+        },
+    )
+    body = await graphql_query(
+        app,
+        key,
+        f'''{{
+        protect {{
+            alarmRule(controller: "{cid}", id: "rule1") {{ actions }}
+            alarmRules(controller: "{cid}") {{ rules }}
+        }}
+    }}''',
+    )
+    assert body.get("errors") is None, body
+    text = str(body)
+    assert "abc123secret" not in text
+    assert "s3cr3t" not in text
+    metadata = body["data"]["protect"]["alarmRule"]["actions"][0]["metadata"]
+    assert metadata["url"] == "***REDACTED***"
+    assert metadata["headers"] == [{"name": "Authorization", "value": "***REDACTED***"}]
+    assert metadata["method"] == "POST"
+    listed = body["data"]["protect"]["alarmRules"]["rules"][0]["actions"][0]["metadata"]
+    assert listed["url"] == "***REDACTED***"
+
+
 @pytest.mark.asyncio
 async def test_protect_alarm_get_catalog(tmp_path, monkeypatch):
     monkeypatch.setenv("UNIFI_API_DB_KEY", "k")

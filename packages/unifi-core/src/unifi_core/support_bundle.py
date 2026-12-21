@@ -8,8 +8,11 @@ resource objects to allowlisted structure without serializing scalar values.
 
 from __future__ import annotations
 
+import errno
 import json
 import re
+import socket
+import ssl
 from collections.abc import Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -20,6 +23,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from unifi_core.core_model import CoreModel
 from unifi_core.exceptions import (
     UniFiAuthError,
     UniFiConnectionError,
@@ -50,7 +54,7 @@ _RFC3339_UTC_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-
 _FIELD_RE = re.compile(r"^[a-z][a-z0-9_]{0,95}$")
 
 
-class _ClosedModel(BaseModel):
+class _ClosedModel(CoreModel):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always")
 
 
@@ -93,6 +97,19 @@ class RemediationCode(str, Enum):
     WAIT_AND_RETRY = "wait_and_retry"
     CHECK_CONNECTIVITY = "check_connectivity"
     UPDATE_DEPENDENCIES = "update_dependencies"
+
+
+class TransportReason(str, Enum):
+    """The operating system's reason a connection failed, from a fixed vocabulary."""
+
+    HOST_UNREACHABLE = "host_unreachable"
+    NETWORK_UNREACHABLE = "network_unreachable"
+    CONNECTION_REFUSED = "connection_refused"
+    CONNECTION_RESET = "connection_reset"
+    TIMED_OUT = "timed_out"
+    NAME_NOT_RESOLVED = "name_not_resolved"
+    TLS_FAILED = "tls_failed"
+    NOT_PERMITTED = "not_permitted"
 
 
 class PathMode(str, Enum):
@@ -175,10 +192,17 @@ class SafeConnectionAttempt(_ClosedModel):
     error_category: ErrorCategory | None = None
     http_status: int | None = Field(default=None, ge=100, le=599)
     remediation: RemediationCode | None = None
+    # Left out of the record when unknown, so attempts without one keep their shape.
+    transport_reason: TransportReason | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def _failure_fields_match_status(self) -> SafeConnectionAttempt:
-        has_failure = self.error_category is not None or self.http_status is not None or self.remediation is not None
+        has_failure = (
+            self.error_category is not None
+            or self.http_status is not None
+            or self.remediation is not None
+            or self.transport_reason is not None
+        )
         if self.status is AttemptStatus.FAILED and (self.error_category is None or self.remediation is None):
             raise ValueError("failed attempts require an error category and remediation")
         if self.status is not AttemptStatus.FAILED and has_failure:
@@ -186,12 +210,43 @@ class SafeConnectionAttempt(_ClosedModel):
         return self
 
 
+def _valid_http_status(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and 100 <= value <= 599 else None
+
+
 def _safe_http_status(exc: BaseException) -> int | None:
     try:
         status = getattr(exc, "status", None)
     except Exception:
         return None
-    return status if isinstance(status, int) and 100 <= status <= 599 else None
+    return _valid_http_status(status)
+
+
+_AUTH_ERROR_NAMES = frozenset({"LoginRequired", "Unauthorized", "TwoFaTokenRequired"})
+_PERMISSION_ERROR_NAMES = frozenset({"Forbidden", "NoPermission"})
+_CONNECTION_ERROR_NAMES = frozenset(
+    {
+        "ServerDisconnectedError",
+        "ClientConnectionError",
+        "ClientConnectorError",
+        "ClientConnectorSSLError",
+        "ClientConnectorCertificateError",
+        "ClientSSLError",
+        "ClientOSError",
+        "ServerFingerprintMismatch",
+        "RequestError",
+    }
+)
+_INVALID_RESPONSE_ERROR_NAMES = frozenset(
+    {
+        "ContentTypeError",
+        "JSONDecodeError",
+        "ClientPayloadError",
+        "BadHttpMessage",
+        "UniFiMalformedResponseError",
+        "ResponseError",
+    }
+)
 
 
 def classify_error(exc: BaseException) -> tuple[ErrorCategory, int | None, RemediationCode]:
@@ -208,24 +263,102 @@ def classify_error(exc: BaseException) -> tuple[ErrorCategory, int | None, Remed
     if isinstance(exc, (UniFiConnectionError, ConnectionError, OSError)):
         return ErrorCategory.CONNECTION, status, RemediationCode.CHECK_CONNECTIVITY
 
-    name = type(exc).__name__
-    if name == "AuthenticationRateLimitError":
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    if "AuthenticationRateLimitError" in names:
         return ErrorCategory.RATE_LIMITED, status, RemediationCode.WAIT_AND_RETRY
-    if name in {"LoginRequired", "Unauthorized", "TwoFaTokenRequired"}:
+    if names & _AUTH_ERROR_NAMES:
         return ErrorCategory.AUTHENTICATION, status, RemediationCode.CHECK_CREDENTIALS
-    if name in {"Forbidden", "NoPermission"}:
+    if names & _PERMISSION_ERROR_NAMES:
         return ErrorCategory.PERMISSION, status, RemediationCode.CHECK_PERMISSIONS
-    if name in {
-        "ServerDisconnectedError",
-        "ClientConnectionError",
-        "ClientConnectorError",
+    if "BadGateway" in names:
+        return ErrorCategory.CONNECTION, status or 502, RemediationCode.CHECK_CONNECTIVITY
+    if "ServiceUnavailable" in names:
+        return ErrorCategory.CONNECTION, status or 503, RemediationCode.CHECK_CONNECTIVITY
+    if names & _CONNECTION_ERROR_NAMES:
+        return ErrorCategory.CONNECTION, status, RemediationCode.CHECK_CONNECTIVITY
+    if names & _INVALID_RESPONSE_ERROR_NAMES:
+        return ErrorCategory.INVALID_RESPONSE, status, RemediationCode.UPDATE_DEPENDENCIES
+    if status is not None and 500 <= status <= 599:
+        return ErrorCategory.CONNECTION, status, RemediationCode.CHECK_CONNECTIVITY
+    return ErrorCategory.UNKNOWN, status, RemediationCode.UPDATE_DEPENDENCIES
+
+
+_REASON_BY_ERRNO: Final[Mapping[int, TransportReason]] = MappingProxyType(
+    {
+        code: reason
+        for name, reason in (
+            ("EHOSTUNREACH", TransportReason.HOST_UNREACHABLE),
+            ("EHOSTDOWN", TransportReason.HOST_UNREACHABLE),
+            ("ENETUNREACH", TransportReason.NETWORK_UNREACHABLE),
+            ("ENETDOWN", TransportReason.NETWORK_UNREACHABLE),
+            ("ECONNREFUSED", TransportReason.CONNECTION_REFUSED),
+            ("ECONNRESET", TransportReason.CONNECTION_RESET),
+            ("ECONNABORTED", TransportReason.CONNECTION_RESET),
+            ("EPIPE", TransportReason.CONNECTION_RESET),
+            ("ETIMEDOUT", TransportReason.TIMED_OUT),
+            ("EPERM", TransportReason.NOT_PERMITTED),
+            ("EACCES", TransportReason.NOT_PERMITTED),
+        )
+        if (code := getattr(errno, name, None)) is not None
+    }
+)
+_TLS_ERROR_NAMES = frozenset(
+    {
+        "ClientSSLError",
+        "ClientConnectorSSLError",
         "ClientConnectorCertificateError",
         "ServerFingerprintMismatch",
-    }:
-        return ErrorCategory.CONNECTION, status, RemediationCode.CHECK_CONNECTIVITY
-    if name in {"ContentTypeError", "JSONDecodeError"}:
-        return ErrorCategory.INVALID_RESPONSE, status, RemediationCode.UPDATE_DEPENDENCIES
-    return ErrorCategory.UNKNOWN, status, RemediationCode.UPDATE_DEPENDENCIES
+        "CertificateVerificationError",
+    }
+)
+_CHAIN_LIMIT = 8
+
+
+def _one_transport_reason(exc: BaseException) -> TransportReason | None:
+    names = {cls.__name__ for cls in type(exc).__mro__}
+    if isinstance(exc, ssl.SSLError) or names & _TLS_ERROR_NAMES:
+        return TransportReason.TLS_FAILED
+    # Resolver errors reuse small numbers that collide with errno codes, so they
+    # are named before any errno is read.
+    try:
+        os_error = getattr(exc, "os_error", None)
+    except Exception:
+        os_error = None
+    if isinstance(exc, socket.gaierror) or isinstance(os_error, socket.gaierror) or "ClientConnectorDNSError" in names:
+        return TransportReason.NAME_NOT_RESOLVED
+    if isinstance(exc, OSError):
+        code = exc.errno
+        if isinstance(code, int) and not isinstance(code, bool) and code in _REASON_BY_ERRNO:
+            return _REASON_BY_ERRNO[code]
+    if isinstance(exc, TimeoutError):
+        return TransportReason.TIMED_OUT
+    return None
+
+
+def transport_reason(exc: BaseException) -> TransportReason | None:
+    """The operating system's reason behind a connection failure, or ``None``.
+
+    SDKs wrap the socket error (aiounifi raises its ``RequestError`` ``from
+    None``), so this follows ``__cause__`` and then ``__context__``, which Python
+    keeps even when the context is suppressed. Only exception types and
+    ``errno`` are read, never message text, so the result is safe to log.
+    """
+    seen: set[int] = set()
+    current: BaseException | None = exc
+    while current is not None and id(current) not in seen and len(seen) < _CHAIN_LIMIT:
+        seen.add(id(current))
+        reason = _one_transport_reason(current)
+        if reason is not None:
+            return reason
+        current = current.__cause__ or current.__context__
+    return None
+
+
+def failure_label(exc: BaseException) -> str:
+    """The exception's class, plus its transport reason when one is known; safe to log."""
+    reason = transport_reason(exc)
+    name = type(exc).__name__
+    return f"{name}: {reason.value}" if reason is not None else name
 
 
 def connection_attempt_not_configured() -> dict[str, Any]:
@@ -249,18 +382,26 @@ _REMEDIATION_BY_CATEGORY = {
 }
 
 
-def connection_attempt_failed(exc: BaseException, *, category: ErrorCategory | None = None) -> dict[str, Any]:
-    """A failed attempt record; ``category`` overrides the classification when the caller knows it."""
-    classified, status, remediation = classify_error(exc)
+def connection_attempt_failed(
+    exc: BaseException,
+    *,
+    category: ErrorCategory | None = None,
+    http_status: int | None = None,
+) -> dict[str, Any]:
+    """A failed attempt record; ``category`` and ``http_status`` override what ``exc`` exposes directly."""
+    classified, classified_status, remediation = classify_error(exc)
     if category is not None and category is not classified:
         remediation = _REMEDIATION_BY_CATEGORY.get(category, RemediationCode.UPDATE_DEPENDENCIES)
     else:
         category = classified
+    validated_status = _valid_http_status(http_status)
+    status = validated_status if validated_status is not None else classified_status
     return SafeConnectionAttempt(
         status=AttemptStatus.FAILED,
         error_category=category,
         http_status=status,
         remediation=remediation,
+        transport_reason=transport_reason(exc),
     ).model_dump(mode="json")
 
 

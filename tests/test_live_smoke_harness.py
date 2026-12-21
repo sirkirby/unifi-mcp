@@ -1984,6 +1984,17 @@ def _drive_reads(tool):
         )
     if tool == "drive_get_file_services":
         return _ok({"smb_enabled": True, "nfs_enabled": True, "time_machine_enabled": False})
+    if tool == "drive_list_storage_pools":
+        # A pool still being created cannot take a drive; the preview uses the ready one.
+        return _ok(
+            {
+                "pools": [
+                    {"id": "pool-new", "number": 2, "initializing_status": "inProgress"},
+                    {"id": "pool-1", "number": 1, "initializing_status": "successful"},
+                ],
+                "count": 2,
+            }
+        )
     if tool == "drive_list_nfs_connections":
         return _ok({"connections": [dict(_DRIVE_NFS)], "count": 1})
     return _ok({})
@@ -2014,6 +2025,10 @@ def test_drive_safe_phase_reads_everything_and_only_previews_writes():
                 "shared_drives": [{"id": "drive-1", "permission": "ro"}],
                 "confirm": False,
             },
+        ),
+        (
+            "drive_create_shared_drive",
+            {"name": live_smoke.DRIVE_SMOKE_SHARED_DRIVE, "storage_pool_id": "pool-1", "confirm": False},
         ),
         ("drive_set_file_service", {"service": "nfs", "enabled": False, "confirm": False}),
         ("drive_update_nfs_connection", {"client": "192.0.2.76", "async_writes": True, "confirm": False}),
@@ -2917,6 +2932,27 @@ def test_innerspace_lifecycles_that_change_the_projects_own_objects_run_only_in_
         assert [name for name in names if mocks[name].await_count] == expected
 
 
+def test_the_network_gateway_settings_lifecycle_runs_only_in_the_approved_phase() -> None:
+    """The gateway settings exist before the run, so ``lifecycle`` and ``safe`` never change them."""
+    import live_smoke
+
+    own = ["lifecycle_network_dns", "lifecycle_network_client_group", "lifecycle_network_firewall_group"]
+    gateway = "lifecycle_network_gateway_settings"
+    for phase, expected in (("lifecycle", own), ("approved", [*own, gateway])):
+        runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase=phase, tool=[], delay=0))
+        mocks = {name: AsyncMock() for name in [*own, gateway]}
+        for name, mock in mocks.items():
+            setattr(runner, name, mock)
+        if phase == "approved":
+            for name in dir(runner):
+                if name.startswith("lifecycle_network_") and name not in mocks:
+                    setattr(runner, name, AsyncMock())
+            asyncio.run(runner.run_approved())
+        else:
+            asyncio.run(runner.run_lifecycles())
+        assert [name for name in mocks if mocks[name].await_count] == expected
+
+
 def test_a_wall_is_not_counted_gone_when_the_cleanup_list_was_cut_short() -> None:
     runner, _calls, walls = _innerspace_wall_runner(truncated_cleanup_list=True)
 
@@ -3401,3 +3437,44 @@ def test_an_untargeted_api_actions_run_selects_everything():
 
     assert sample == live_smoke.API_ACTIONS_SAMPLE
     assert derived == live_smoke.API_ACTION_DERIVED_READS
+
+
+def test_compare_firewall_snapshots_runs_after_save_with_its_snapshot_id():
+    import live_smoke
+
+    manifest = {
+        "tools": [
+            {"name": name, "annotations": {"readOnlyHint": True}, "schema": {"input": schema}}
+            for name, schema in (
+                ("unifi_compare_firewall_snapshots", {"type": "object", "required": ["before_snapshot_id"]}),
+                ("unifi_save_firewall_snapshot", {"type": "object"}),
+            )
+        ]
+    }
+    runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase="readonly", tool=[], delay=0))
+    runner.manifest = manifest
+    calls = []
+
+    async def call(name, args, phase):
+        calls.append((name, args))
+        if name == "unifi_save_firewall_snapshot":
+            runner.cache.remember(name, {"success": True, "snapshot_id": "fws_abc"})
+
+    runner.call = call
+    asyncio.run(runner.run_readonly())
+
+    assert calls == [
+        ("unifi_save_firewall_snapshot", {}),
+        ("unifi_compare_firewall_snapshots", {"before_snapshot_id": "fws_abc"}),
+    ]
+
+
+def test_compare_firewall_snapshots_is_skipped_when_save_failed():
+    import live_smoke
+
+    runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase="readonly", tool=[], delay=0))
+    runner.cache.remember("unifi_save_firewall_snapshot", {"success": False, "error": "unreachable"})
+
+    args, reason = runner.args_for_tool("unifi_compare_firewall_snapshots", ["before_snapshot_id"])
+
+    assert (args, reason) == (None, "could not discover required argument before_snapshot_id")

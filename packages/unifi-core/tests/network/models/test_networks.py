@@ -290,7 +290,7 @@ class TestStrictValidation:
         ],
     )
     def test_update_rejects_unknown_enum_values(self, field: str, value: str) -> None:
-        with pytest.raises(ValueError, match=f"Invalid '{field}'"):
+        with pytest.raises(ValueError, match=f"'{field}'"):
             validate_update({field: value})
 
     @pytest.mark.parametrize("value", ["none", "pd", "single_network", "static"])

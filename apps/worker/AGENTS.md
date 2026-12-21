@@ -38,10 +38,12 @@ Two workspaces live in one repo:
 ### 3.2 Worker Structure
 
 - `worker/src/index.ts` — HTTP fetch handler and routing. All inbound requests enter here.
-- `worker/src/relay-object.ts` — Durable Object (`RelayObject`). All persistent state and WebSocket management lives here.
+- `worker/src/relay-object.ts` — Durable Object (`RelayObject`). Owns SQLite state and WebSocket management.
+- `worker/src/oauth.ts` — OAuth routing, provider configuration, browser consent and exchange checks. The outer Worker owns exact paths, methods, Origin and CORS.
+- `worker/src/oauth-state.ts` — SQLite pairing, grant, redemption, rate limit and reconciliation logic owned by the singleton RelayObject.
 - `worker/src/mcp-handler.ts` — MCP JSON-RPC dispatch. Pure function, no side effects beyond calling the `RelayStub` interface.
 - `worker/src/auth.ts` — Token generation, hashing, and validation. All auth primitives live here.
-- `worker/src/cors.ts` — The `CORS_ALLOWED_ORIGINS` allowlist. Responses MUST take CORS headers from `corsHeaders`; never echo an `Origin` outside it. An unset or empty allowlist echoes any Origin; a set one narrows to its entries.
+- `worker/src/cors.ts` — The API allowlist is `CORS_ALLOWED_ORIGINS`. API responses MUST take CORS headers from `corsHeaders`. An unset or empty allowlist echoes any Origin. A configured list allows only its entries.
 - `worker/src/types.ts` — All TypeScript interfaces and protocol constants. Shared types MUST be defined here, not inline.
 
 New Worker source files SHOULD be added to `worker/src/` only when they represent a clearly distinct concern. Do not fragment into deep directory trees.
@@ -51,10 +53,19 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 - `bin/cli.mjs` — Entry point. Parses args and dispatches to command modules. MUST NOT contain business logic.
 - `src/commands/*.mjs` — One file per CLI command. Each MUST export a `run(options)` function.
 - `src/lib/*.mjs` — Shared utilities (config, API helpers, Wrangler wrappers, display, tokens, prerequisites).
+- `src/commands/oauth.mjs` — `oauth enable|disable|status|pair|grants|revoke <key>`. Pass positional arguments through the entry point. Print a pairing code once to the operator and never save it.
+- Config version 2 adds `oauth.enabled`, `oauth.public_origin` and `oauth.kv_namespace_id`. Load version 1 as OAuth off and migrate on save. Keep the namespace ID through interrupts and disable. Only destroy deletes the namespace.
+- Every deployment MUST use `deploymentOptions` in `src/lib/wrangler.mjs`. Deploy the binding before enabling. Revoke through the disable route before removing the binding. Confirm a fresh Worker name is unused. Check deployed OAuth state before upgrades, forced installs, observability changes and OAuth enablement. Only a saved deployment may treat a missing status route (404) as pre-OAuth.
 
 ### 3.4 Authentication
 
-- All endpoints except `/health` MUST require Bearer token authentication.
+- Public endpoints are `/health` and, only when configured and enabled, OAuth discovery, `/authorize`, `/token` and `/register`. The provider validates OAuth clients and browser consent. OPTIONS preflight needs no credentials. All other public routes require Bearer authentication.
+- `/authorize` is a browser navigation surface. Never send CORS headers on it. GET allows cross-origin navigation. POST requires an Origin exactly matching `OAUTH_PUBLIC_ORIGIN`, independent of the API allowlist.
+- `/api/*` requires `ADMIN_TOKEN`, including OAuth administration. `/ws` requires a relay token.
+- `/oauth/mcp` accepts only a provider-verified access token for the canonical resource with scope `mcp`. Pass only the verified grant key from provider props to the private Durable Object route. Never forward external requests to private routes.
+- The Durable Object MUST check enabled state and grant admission on exchange, refresh and every OAuth MCP call. Resolve the active record to an explicit `AgentScope` with principal `oauth:<grant key>` for every listing, tool, batch, resource, timeline and preview. Never default an OAuth request to full scope. Agent token changes are independent of grants.
+- Store only SHA-256 hashes of pairing codes and refresh tokens. Track issuance and redemption separately. Track each replacement against its parent. A retry is valid only within 60 seconds of first redemption and before any replacement is redeemed. A provider rejection with `invalid_grant` revokes the local grant only for a refresh token we issued.
+- A pairing defaults to read-only. Consume it and create the pending grant in one transaction before completing authorization.
 - `/mcp` accepts the static `AGENT_TOKEN` (full scope) or a scoped agent token from the `agent_tokens` table. The Durable Object resolves the bearer to an `AgentScope` before parsing the body, and every tool listing and routing path MUST take that scope. A new route to a relay client that skips it is a scope bypass.
 - Token comparison MUST use the constant-time `timingSafeEqual` function from `worker/src/auth.ts`.
 - Relay tokens and scoped agent tokens MUST be stored as SHA-256 hashes (via `hashToken`), never plaintext.
@@ -62,7 +73,11 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 
 ### 3.5 Protocol
 
-- The relay uses JSON-RPC 2.0 for the MCP interface (POST `/mcp`).
+- The relay uses JSON-RPC 2.0 for the MCP interface (POST `/mcp` and `/oauth/mcp`).
+- `MCP_SUPPORTED_PROTOCOL_VERSIONS` in `worker/src/types.ts` defines the supported MCP revisions. Initialize returns the requested revision if supported and the newest supported revision otherwise.
+- On both MCP routes, GET and other unsupported methods return 405 with `Allow: POST, OPTIONS`. The CORS preflight continues to handle OPTIONS.
+- On either MCP route, other than OPTIONS, a present Origin outside a configured allowlist returns 403 before authentication or body handling.
+- After bearer authentication, an unsupported `MCP-Protocol-Version` returns 400 with a JSON-RPC error. An absent header defaults to `2025-03-26`.
 - WebSocket messages between relay clients and the Durable Object use the typed message format defined in `worker/src/types.ts` (`InboundMessage`, `OutboundMessage`).
 - Protocol constants (`PROTOCOL_VERSION`, `TOOL_CALL_TIMEOUT_MS`, etc.) MUST be defined in `worker/src/types.ts`, not hardcoded elsewhere.
 
@@ -70,12 +85,13 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 
 - The relay uses a singleton Durable Object (`env.RELAY.idFromName("singleton")`).
 - The Durable Object uses SQLite for persistent location/token storage (configured in `wrangler.toml` via `new_sqlite_classes`).
+- The only external store is the optional `OAUTH_KV` binding. Only the OAuth provider uses it. The Durable Object owns enablement, generation, scope and immediate revocation. Reconcile through provider helpers on grant listing and alarms. Preserve pending and active grants, including during the redirect before code exchange. Revoke only grants whose local record is terminal or absent.
 - Meta-tools (`unifi_tool_index`, `unifi_execute`, `unifi_batch`, `unifi_location_timeline`) are defined in `relay-object.ts` (`unifi_location_timeline` in `location-timeline-tool.json`, which repository checks read) and handled by the relay itself — they MUST NOT be forwarded to relay clients.
 
 ### 3.7 Dependencies
 
 - The CLI has minimal runtime dependencies (`prompts`, `chalk`). Do not add heavy dependencies without justification.
-- The Worker has zero runtime dependencies — only `devDependencies` for types, TypeScript, Vitest, and Wrangler.
+- The Worker has zero runtime dependencies — only `devDependencies` for types, TypeScript, tests, Wrangler and the bundled OAuth provider.
 - Worker MUST NOT add runtime `dependencies`. Cloudflare Workers bundle everything at deploy time; only `devDependencies` are appropriate.
 
 ---
@@ -94,7 +110,7 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 ### 4.2 Add a New Worker Endpoint
 
 1. Add the route handler in `worker/src/index.ts` following the existing `if (url.pathname === ...)` pattern.
-2. All authenticated routes MUST call `validateBearerToken` before proceeding, except `/mcp` and `/ws`, whose tokens live in Durable Object storage and are validated there.
+2. All authenticated routes MUST call `validateBearerToken` before proceeding, except `/mcp` and `/ws`, validated by the Durable Object, and `/oauth/mcp`, validated by the provider and the Durable Object.
 3. Add tests at `worker/test/<module>.test.ts` using Vitest.
 4. Run `make check` to verify.
 
@@ -141,7 +157,7 @@ This runs:
 - **CLI tests** MUST use `node:test` (`describe`, `it`) and `node:assert/strict`. No third-party test runners.
 - **Worker tests** MUST use Vitest (`describe`, `it`, `expect`).
 - Test files MUST mirror source files: `src/lib/foo.mjs` -> `test/cli/foo.test.mjs`, `worker/src/bar.ts` -> `worker/test/bar.test.ts`.
-- Tests MUST NOT depend on network access, running workers, or real Cloudflare infrastructure.
+- Tests MUST NOT depend on network access, deployed workers, or real Cloudflare infrastructure. Run `test/*.integration.ts` in the local Workers pool with synthetic bindings and intercepted outbound requests.
 
 ### CI
 
@@ -171,4 +187,4 @@ Releases are tag-triggered. Do NOT manually edit `package.json` version on `main
 - Secrets (`AGENT_TOKEN`, `ADMIN_TOKEN`, relay tokens, scoped agent tokens) MUST NEVER appear in logs, error messages, or test output. CLI commands that rotate a secret MUST NOT print it; save it to the config file and show `maskToken`.
 - The `.dev.vars` and `.env` files are gitignored and MUST remain so.
 - Config files written to disk MUST use restrictive permissions (`0o600` for files, `0o700` for directories).
-- Token generation MUST use `crypto.getRandomValues` (32 bytes, URL-safe base64).
+- Token generation MUST use `crypto.getRandomValues` (32 bytes, URL-safe base64). Short-lived pairing codes use 80 random bits encoded as grouped base32.

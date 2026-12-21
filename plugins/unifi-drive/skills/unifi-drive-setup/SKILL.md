@@ -39,10 +39,11 @@ in chat, and never put one in a command argument, tool call or output.
    a reinstall; follow the helper's value-free guidance rather than saving two
    forms.
 5. **Optional settings.** Defaults: port `443`, SSL verification off, lazy tool
-   loading. To customize, set `UNIFI_DRIVE_PORT`, `UNIFI_DRIVE_VERIFY_SSL` or
-   `UNIFI_TOOL_REGISTRATION_MODE`. A certificate pin checks the NAS even on its
-   factory self-signed certificate. Get it with the host and port, show it to
-   the user to confirm, and save it as `UNIFI_DRIVE_SSL_FINGERPRINT`:
+   loading. To customize, set `UNIFI_DRIVE_PORT`, `UNIFI_DRIVE_VERIFY_SSL`
+   (`true` or `false`) or `UNIFI_TOOL_REGISTRATION_MODE`. A certificate pin
+   checks the NAS even on its factory self-signed certificate. Get it with the
+   host and port, show it to the user to confirm, and save it as
+   `UNIFI_DRIVE_SSL_FINGERPRINT`:
 
    ```bash
    openssl s_client -connect <host>:<port> </dev/null 2>/dev/null \
@@ -52,14 +53,19 @@ in chat, and never put one in a command argument, tool call or output.
    A pin overrides SSL verification and fails once the NAS certificate changes,
    until it is updated.
 6. **Write permissions.** Every write stays off unless the user opts in, and
-   keep `UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm` so each one is previewed.
-   Turning SMB, NFS or Time Machine on or off and changing an NFS client are
-   updates; adding a client is a create; removing one is a delete. Tell the user
-   that turning SMB off also stops Time Machine. Claude Code's options hold only
-   the server-level gates `UNIFI_POLICY_DRIVE_CREATE`, `UNIFI_POLICY_DRIVE_UPDATE`
-   and `UNIFI_POLICY_DRIVE_DELETE`. Codex and OpenClaw also take category gates
-   that override them: `UNIFI_POLICY_DRIVE_FILE_SERVICES_UPDATE` and
-   `UNIFI_POLICY_DRIVE_NFS_CONNECTIONS_<CREATE|UPDATE|DELETE>`. For read-only
+   keep `UNIFI_DRIVE_TOOL_PERMISSION_MODE=confirm` so each one is previewed. On
+   Codex and OpenClaw, a first setup run saves the create, update and delete
+   gates as `false` and the permission mode as `confirm` unless the run sets
+   them. Turning SMB, NFS or Time Machine on or off and changing an NFS client
+   are updates; adding a client or creating a shared drive is a create;
+   removing a client is a delete. Tell the
+   user that turning SMB off also stops Time Machine. Claude Code's options hold
+   only the server-level gates `UNIFI_POLICY_DRIVE_CREATE`,
+   `UNIFI_POLICY_DRIVE_UPDATE` and `UNIFI_POLICY_DRIVE_DELETE`. Codex and
+   OpenClaw also take category gates that override them:
+   `UNIFI_POLICY_DRIVE_FILE_SERVICES_UPDATE`,
+   `UNIFI_POLICY_DRIVE_NFS_CONNECTIONS_<CREATE|UPDATE|DELETE>` and
+   `UNIFI_POLICY_DRIVE_SHARED_DRIVES_CREATE`. For read-only
    setup, set all three server-level gates to `false`.
 7. **Write the configuration.** Pass only values the user gave or chose:
 
@@ -100,3 +106,37 @@ in chat, and never put one in a command argument, tool call or output.
 On a validation or write failure the previous settings stay in place. After a
 forced termination, remove adjacent `.setup-lock` and `.unifi-setup-*` staging
 entries only once no setup is running, without displaying their contents.
+
+## More than one NAS
+
+Only when the user asks to reach another NAS from this server, or a gateway
+such as the cloud worker asks them to name this NAS (once named, the
+server also refuses to log in if that address later answers as a different
+NAS; nothing else changes). With more than one NAS, every tool call must name its console
+(`console`), so do not add a NAS for a single-NAS user.
+
+- **Name this NAS** (lower-case letters, digits, inner hyphens, for example
+  `home`). Setup reads and records its identity itself; never set
+  `UNIFI_DRIVE_CONSOLE_IDENTITY`:
+  `set-env.sh --target <target> UNIFI_DRIVE_CONSOLE_NAME=<name>`
+- **Add each other NAS** from JSON on stdin, which holds only its connection
+  settings and password: `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
+  `UNIFI_PASSWORD` or its `_FILE`/`_COMMAND` provider, `UNIFI_VERIFY_SSL`,
+  `UNIFI_SSL_FINGERPRINT` (in a console file the names carry no `DRIVE_`
+  part). Drive has no sites and no API key, so setup refuses `UNIFI_SITE` and
+  `UNIFI_API_KEY`. Have the user supply it from a private file, as for any raw
+  password:
+  `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
+  (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the NAS's
+  identity and writes `~/.config/unifi-mcp/drive.d/<name>.env`, readable by
+  the user only. Policy and permission settings stay server-wide.
+- **List or remove** them with `--console-list` and `--console-remove <name>`
+  (PowerShell: `-ConsoleList`, `-ConsoleRemove <name>`).
+
+Every change takes effect when the server restarts. If the server later
+refuses to log in because a NAS reports a different identity, the address now
+reaches another NAS: confirm the user meant to replace it, then
+record the new identity. For this server's own NAS, set its name again (the
+same name is fine): setting the name always reads the identity afresh. For
+another NAS, `--console-remove` it and `--console-add` it again with its
+settings; adding over an unchanged address keeps the old identity.

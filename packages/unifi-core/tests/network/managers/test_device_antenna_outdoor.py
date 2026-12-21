@@ -326,7 +326,7 @@ async def test_outdoor_mode_refuses_a_device_without_the_field():
 async def test_outdoor_mode_refuses_an_unknown_mode_before_any_read():
     manager, connection = _manager(_raw())
 
-    with pytest.raises(UniFiValidationError, match="Invalid outdoor mode"):
+    with pytest.raises(UniFiValidationError, match="mode is not an outdoor mode"):
         await manager.set_device_outdoor_mode(MAC, "auto")
     manager.get_device_details.assert_not_called()
     connection.request.assert_not_called()

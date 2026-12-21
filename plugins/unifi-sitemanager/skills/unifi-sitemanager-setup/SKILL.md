@@ -15,7 +15,10 @@ description: Configure the UniFi Site Manager plugin for Claude Code, Codex or O
    Python 3.13 or newer (uv can supply it); setup needs Python 3.11 or newer and
    falls back to uv. Internet access to Ubiquiti's `https://api.ui.com` is required.
 3. **Explain the scope.** A Site Manager API key grants visibility across the
-   whole UniFi account. Ask the user to create a cloud key in Site Manager and
+   whole UniFi account. Ask the user to create a cloud key in Site Manager with
+   **Site Manager** ticked and **UniFi Applications** unticked, and say why: the
+   default also lets the key read Network and Protect on consoles they own
+   through Ubiquiti's cloud, which this server never uses. Then have them
    choose exactly one source below. Never ask for the value in chat. This server
    has no console host, username, password, port, site or TLS setting and no
    permission or policy options. Never reuse or migrate `UNIFI_API_KEY` or a
@@ -58,7 +61,8 @@ description: Configure the UniFi Site Manager plugin for Claude Code, Codex or O
    new options; use `/mcp reconnect plugin:unifi-sitemanager:unifi-sitemanager`
    only if `/mcp` shows the server as failed. Codex: start a new session.
    OpenClaw: start a new session or restart the Gateway when an open session
-   keeps the unconfigured server. Plugin upgrades take effect from the next agent turn. Codex setup warms the pinned package
+   keeps the unconfigured server. A plugin upgrade takes effect in the next
+   Codex session, and from the next agent turn in OpenClaw. Codex setup warms the pinned package
    without a settings file or credential; it performs no authenticated read.
    With no key the server starts in keyless setup mode instead of connecting.
    Once the user agrees to an account-wide read, discover a bounded inventory

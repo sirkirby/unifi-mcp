@@ -21,7 +21,6 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote
 
 import aiohttp
 from yarl import URL
@@ -36,6 +35,8 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.sitemanager.validation import path_segment as path_segment
+from unifi_core.support_bundle import failure_label
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +47,6 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 # Longest total time one call may spend waiting out 429 responses.
 DEFAULT_RATE_LIMIT_WAIT_SECONDS = 10.0
 _MAX_RATE_LIMIT_RETRIES = 2
-_MAX_ID_LENGTH = 256
-_UNSAFE_SEGMENT = re.compile(r"[/?#%\\\s\x00-\x1f\x7f]")
 _UPSTREAM_MESSAGE_LIMIT = 200
 _LOG_ROUTES = (
     (r"/v1/hosts", "/v1/hosts"),
@@ -92,26 +91,6 @@ class SiteManagerResponse:
     data: Any
     next_token: str | None = None
     trace_id: str | None = None
-
-
-def path_segment(value: Any, kind: str) -> str:
-    """Return ``value`` percent-encoded for use as exactly one URL path segment.
-
-    Site Manager ids are opaque and contain characters such as ``:``, so they
-    are encoded rather than restricted to an alphabet. Separators, dot
-    segments, existing percent-encoding and control characters are refused: an
-    id must not be able to address a different resource. The rejected value is
-    not echoed.
-    """
-    if (
-        not isinstance(value, str)
-        or not value
-        or len(value) > _MAX_ID_LENGTH
-        or value in {".", ".."}
-        or _UNSAFE_SEGMENT.search(value)
-    ):
-        raise UniFiValidationError(f"Invalid {kind} id")
-    return quote(value, safe="")
 
 
 class SiteManagerConnectionManager:
@@ -182,7 +161,7 @@ class SiteManagerConnectionManager:
         if not self.configured:
             raise SiteManagerNotConfiguredError(
                 f"No Site Manager API key is configured. Set {API_KEY_ENV_VAR} to a key created at "
-                "unifi.ui.com > Settings > API Keys."
+                "unifi.ui.com > Settings > API Keys, with Site Manager ticked and UniFi Applications unticked."
             )
         url = self._url(path)
         if params:
@@ -245,8 +224,8 @@ class SiteManagerConnectionManager:
         except asyncio.TimeoutError:
             failure = "timed out"
         except aiohttp.ClientError as exc:
-            # Name the class only: the exception text and its request_info can carry the key.
-            failure = f"failed ({type(exc).__name__})"
+            # Class and transport reason only: the exception text and its request_info can carry the key.
+            failure = f"failed ({failure_label(exc)})"
         logger.warning("Site Manager request %s %s %s", method, _log_route(path), failure)
         raise UniFiConnectionError(f"Site Manager API request {failure}.") from None
 
@@ -292,7 +271,8 @@ def _interpret(status: int, payload: Any, resource: tuple[str, str] | None, *, s
         )
     if status == 403:
         raise UniFiPermissionError(
-            "Site Manager API refused this request (403). The API key may lack the Site Manager scope, "
+            "Site Manager API refused this request (403). The API key may lack the Site Manager scope "
+            "(it needs Site Manager ticked; UniFi Applications is not needed), "
             f"or the account may not have access to the requested resource{suffix}."
         )
     if status == 404 and resource is not None:

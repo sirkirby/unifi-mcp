@@ -607,6 +607,146 @@ async def test_ips_fallback_valid_empty_page_remains_cacheable(page) -> None:
     assert connection.request.await_count == 2
 
 
+# --- IPS paging -----------------------------------------------------------------------
+
+
+def _ips_row(number: int) -> Dict[str, Any]:
+    return {"category": "SECURITY", "subcategory": "SECURITY_INTRUSION_PREVENTION", "id": f"t{number}"}
+
+
+def _serve_ips_log(connection: MagicMock, log: list[Any], totals: bool) -> None:
+    """Answer like a controller whose IPS events live only in the v2 system log."""
+
+    async def respond(request: Any) -> Any:
+        if request.path == "/stat/ips/event":
+            return []
+        size = request.data["pageSize"]
+        first = request.data["pageNumber"] * size
+        page: Dict[str, Any] = {"data": log[first : first + size]}
+        if totals:
+            page |= {"total_element_count": len(log), "total_page_count": -(-len(log) // size)}
+        return [page]
+
+    connection.request.side_effect = respond
+
+
+def _serve_legacy_ips(connection: MagicMock, events: list[Dict[str, Any]]) -> None:
+    """Answer like a controller that still serves the legacy endpoint and has no v2 log."""
+
+    async def respond(request: Any) -> Any:
+        if request.path != "/stat/ips/event":
+            raise ResponseError("Call https://fixture.invalid received 404")
+        first = request.data.get("_start", 0)
+        return events[first : first + request.data["_limit"]]
+
+    connection.request.side_effect = respond
+
+
+async def _read_all_ips_pages(manager: StatsManager, limit: int) -> tuple[list[str], int]:
+    """Follow ``next_offset`` to the end; returns the event ids read and the number of calls."""
+    ids: list[str] = []
+    start, calls = 0, 0
+    while start is not None:
+        assert calls < 50, "paging does not end"
+        page = await manager.get_ips_events_page(limit=limit, start=start)
+        ids.extend(row["id"] for row in page.rows)
+        start, calls = page.next_offset, calls + 1
+    return ids, calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("totals", [True, False])
+async def test_ips_read_stopped_by_page_bound_says_where_to_continue(totals: bool) -> None:
+    """A limit above what one call reads must not look like the whole window."""
+    bound = stats_module._IPS_V2_PAGE_SIZE * stats_module._IPS_V2_MAX_PAGES
+    manager, connection = _manager()
+    _serve_ips_log(connection, [_ips_row(n) for n in range(bound + 5)], totals)
+
+    first = await manager.get_ips_events_page(limit=bound * 5)
+    rest = await manager.get_ips_events_page(limit=bound * 5, start=first.next_offset)
+
+    assert len(first.rows) == bound
+    # Without totals a full last page shows neither an end nor more.
+    assert first.has_more is (True if totals else None)
+    assert first.next_offset == bound
+    assert [row["id"] for row in rest.rows] == [f"t{n}" for n in range(bound, bound + 5)]
+    assert (rest.has_more, rest.next_offset) == (False, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("totals", [True, False])
+@pytest.mark.parametrize("limit,calls", [(7, 36), (100, 3), (250, 1), (5000, 1)])
+async def test_ips_pages_cover_the_log_once(limit: int, calls: int, totals: bool) -> None:
+    """Offsets need not line up with the controller's pages."""
+    manager, connection = _manager()
+    _serve_ips_log(connection, [_ips_row(n) for n in range(249)], totals)
+
+    assert await _read_all_ips_pages(manager, limit) == ([f"t{n}" for n in range(249)], calls)
+
+
+@pytest.mark.asyncio
+async def test_ips_pages_skip_no_threat_between_firewall_and_junk_rows() -> None:
+    """Offsets count log rows, so a controller that ignores the filter still pages without gaps."""
+    firewall = {"category": "SECURITY", "subcategory": "SECURITY_FIREWALL"}
+    log = [_ips_row(n) if n % 60 == 59 else "junk" if n % 60 == 30 else firewall for n in range(1500)]
+    manager, connection = _manager()
+    _serve_ips_log(connection, log, totals=True)
+
+    ids, _ = await _read_all_ips_pages(manager, 3)
+
+    assert ids == [f"t{n}" for n in range(59, 1500, 60)]
+
+
+@pytest.mark.asyncio
+async def test_ips_page_bound_without_a_threat_still_says_where_to_continue() -> None:
+    firewall = {"category": "SECURITY", "subcategory": "SECURITY_FIREWALL"}
+    bound = stats_module._IPS_V2_PAGE_SIZE * stats_module._IPS_V2_MAX_PAGES
+    manager, connection = _manager()
+    _serve_ips_log(connection, [firewall] * bound + [_ips_row(1)], totals=True)
+
+    page = await manager.get_ips_events_page(limit=5)
+
+    assert page.rows == []
+    assert (page.has_more, page.next_offset) == (True, bound)
+    assert await manager.get_ips_events(limit=5, start=bound) == [_ips_row(1)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit,calls", [(4, 3), (5, 3), (20, 1)])
+async def test_legacy_ips_pages_cover_the_events_once(limit: int, calls: int) -> None:
+    """With 10 events and a limit of 5 the last call is empty; that is the end, not a missing endpoint."""
+    manager, connection = _manager()
+    _serve_legacy_ips(connection, [_ips_row(n) for n in range(10)])
+
+    assert await _read_all_ips_pages(manager, limit) == ([f"t{n}" for n in range(10)], calls)
+    assert {call[0][0].path for call in connection.request.call_args_list} == {"/stat/ips/event"}
+
+
+@pytest.mark.asyncio
+async def test_first_legacy_ips_request_carries_no_offset() -> None:
+    manager, connection = _manager([_ips_row(0)])
+
+    await manager.get_ips_events(limit=5)
+
+    assert connection.request.await_count == 1
+    assert "_start" not in connection.request.call_args[0][0].data
+
+
+@pytest.mark.asyncio
+async def test_only_the_first_ips_page_is_cached() -> None:
+    """A cached later page behind a newer first one would hide the events that moved between them."""
+    manager, connection = _manager(cached=True)
+    _serve_ips_log(connection, [_ips_row(n) for n in range(6)], totals=True)
+
+    for start in (0, 3):
+        first = await manager.get_ips_events_page(limit=3, start=start)
+        requests = connection.request.await_count
+        # Rows only: the page also records the window it asked for, which moves with the clock.
+        assert (await manager.get_ips_events_page(limit=3, start=start)).rows == first.rows
+        assert (connection.request.await_count == requests) is (start == 0)
+    assert connection._update_cache.call_count == 1
+
+
 # --- window bound parsing -------------------------------------------------------------
 
 

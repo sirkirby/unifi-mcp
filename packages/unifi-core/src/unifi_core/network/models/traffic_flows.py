@@ -13,15 +13,16 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
 from unifi_core.auth import api_key_variables
+from unifi_core.core_model import CoreModel
 from unifi_core.mac import normalize_mac
 
 Port = Annotated[int, Field(ge=0, le=65535)]
 
 
-class TrafficFlowQuery(BaseModel):
+class TrafficFlowQuery(CoreModel):
     """Typed inputs for a traffic-flows query (maps to the v2 request body).
 
     Intentional typed-input model for the wide (~16-field) filter surface;
@@ -108,7 +109,7 @@ def _get(obj: Any, key: str, default: Any = None) -> Any:
     return getattr(obj, key, default)
 
 
-class TrafficFlowEndpoint(BaseModel):
+class TrafficFlowEndpoint(CoreModel):
     """A source or destination endpoint of a flow."""
 
     name: Optional[str] = Field(default=None, description="Client or host name", json_schema_extra={"mutable": False})
@@ -133,7 +134,7 @@ class TrafficFlowEndpoint(BaseModel):
     )
 
 
-class TrafficFlow(BaseModel):
+class TrafficFlow(CoreModel):
     """A single completed traffic flow."""
 
     id: Optional[str] = Field(default=None, description="Flow record ID", json_schema_extra={"mutable": False})
@@ -241,7 +242,7 @@ MUTABLE_FIELDS = TRAFFICFLOW_MUTABLE_FIELDS
 # ---------------------------------------------------------------------------
 
 
-class TrafficFlowTopClient(BaseModel):
+class TrafficFlowTopClient(CoreModel):
     """A client in a Top-Talkers ranking (by flow count)."""
 
     count: Optional[int] = Field(default=None, description="Flow count", json_schema_extra={"mutable": False})
@@ -253,7 +254,7 @@ class TrafficFlowTopClient(BaseModel):
     )
 
 
-class TrafficFlowTopDestination(BaseModel):
+class TrafficFlowTopDestination(CoreModel):
     """A destination in a Top-Talkers ranking (by flow count)."""
 
     count: Optional[int] = Field(default=None, description="Flow count", json_schema_extra={"mutable": False})
@@ -267,7 +268,7 @@ class TrafficFlowTopDestination(BaseModel):
     )
 
 
-class TrafficFlowTopApplication(BaseModel):
+class TrafficFlowTopApplication(CoreModel):
     """An application in a Top-Talkers ranking (by bytes).
 
     The V2 traffic-flow endpoint separates the low application ID from its
@@ -297,7 +298,7 @@ class TrafficFlowTopApplication(BaseModel):
     )
 
 
-class TrafficFlowTopPolicy(BaseModel):
+class TrafficFlowTopPolicy(CoreModel):
     """A firewall/protection policy in a blocked-flow ranking (by flow count)."""
 
     count: Optional[int] = Field(default=None, description="Blocked-flow count", json_schema_extra={"mutable": False})
@@ -332,7 +333,7 @@ def dpi_names_api_key_remediation(env_prefix: str | None) -> str:
     )
 
 
-class TrafficFlowDpiNameResolution(BaseModel):
+class TrafficFlowDpiNameResolution(CoreModel):
     """Why ``top_applications`` names are or are not resolved.
 
     An entry counts as resolved only when both its application name and its
@@ -365,7 +366,7 @@ class TrafficFlowDpiNameResolution(BaseModel):
     )
 
 
-class TrafficFlowStatistics(BaseModel):
+class TrafficFlowStatistics(CoreModel):
     """Aggregated Insights > Flows summary (v2 /traffic-flow-latest-statistics).
 
     Risk keys are ``low``/``medium``/``high`` (the UI surfaces these as Low /

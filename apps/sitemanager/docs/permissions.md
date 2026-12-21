@@ -11,6 +11,8 @@ Every tool on this server is read-only. The Site Manager API has no write operat
 
 The API key. A Site Manager key can read every console the account can see, and the server returns whatever the key allows. To narrow what the server can read, narrow the account or the key at [unifi.ui.com](https://unifi.ui.com). The server cannot narrow it for you.
 
+The key can also reach more than the server uses. With the key page's default **UniFi Applications** scope, it can read Network and Protect on consoles the account owns through Ubiquiti's cloud connector. The server never makes those requests, but anyone who has the key can. Untick **UniFi Applications** when you create the key; the Site Manager scope alone is all the server needs.
+
 To limit which tools are registered, use eager mode with `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS`. See [configuration.md](configuration.md#tool-categories). This changes what the client sees; it does not change what the key can read.
 
 ## Meta-tools and read-only clients

@@ -6,17 +6,18 @@ Standard MCP clients should use `tools/list` for currently registered tools. For
 
 ## Meta-Tools
 
-These are always registered regardless of mode:
+By default, all registration modes include these tools.
 
 - `access_tool_index` -- Discover tools (names+descriptions by default; use `category`/`search`/`include_schemas` to filter)
 - `access_execute` -- Execute a tool by name (for lazy/meta_only modes)
 - `access_batch` -- Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap
 - `access_batch_status` -- Check batch job status
 - `access_batch_cancel` -- Cancel batch jobs that are still queued
+- `access_get_support_bundle` -- Generate a sanitized [support bundle](../../../docs/support-bundles.md) for review. The default summary uses only local and cached data.
 
 In lazy mode, an additional meta-tool is available:
 
-- `access_load_tools` -- Load a set of tools by category or name for direct calling
+- `access_load_tools` -- Load named tools into `tools/list` for direct calls
 
 ## Doors (6 tools)
 
@@ -24,8 +25,8 @@ In lazy mode, an additional meta-tool is available:
 - `access_get_door` -- Detailed door info: lock state, configuration, connected devices
 - `access_get_door_status` -- Lightweight lock and position status for a single door
 - `access_list_door_groups` -- List all door groups (used for policy assignment). Proxy session only.
-- `access_unlock_door` -- Unlock a door for a specified duration (default 2s). Confirm required. Proxy session only.
-- `access_lock_door` -- Lock a door immediately. Confirm required. Proxy session only.
+- `access_unlock_door` -- Unlock a door for a specified duration (default 2s). Confirm required. Uses the API key when one is configured, otherwise the proxy session.
+- `access_lock_door` -- Lock a door immediately. Confirm required. Uses the API key when one is configured, otherwise the proxy session.
 
 ## Events (5 tools)
 
@@ -56,10 +57,12 @@ In lazy mode, an additional meta-tool is available:
 - `access_create_visitor` -- Create a time-bounded visitor with optional contact/company metadata. Confirm and Access API token required.
 - `access_delete_visitor` -- Revoke a Developer API visitor pass; Access retains a cancelled historical record. Confirm and Access API token required.
 
-## Devices (3 tools)
+## Devices (5 tools)
 
 - `access_list_devices` -- List all hardware (hubs, readers, relays, intercoms) with type, state, firmware
 - `access_get_device` -- Detailed device info: name, type, connection state, firmware, MAC, IP
+- `access_get_device_configs` -- List device settings by key and tag with sensitive values redacted. Proxy session only.
+- `access_update_device_config` -- Update settings the device exposes, such as the reader greeting. Credential and secret keys are refused. Confirm required. Proxy session only.
 - `access_reboot_device` -- Reboot an access device (temporarily offline during reboot). Confirm required. Proxy session only.
 
 ## System (3 tools)

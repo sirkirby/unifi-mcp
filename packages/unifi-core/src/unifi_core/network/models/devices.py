@@ -23,9 +23,12 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import Field
+
+from unifi_core.core_model import CoreModel
+from unifi_core.mac import mac_equal
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +37,7 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 
-class Device(BaseModel):
+class Device(CoreModel):
     """Canonical network device model.
 
     Most device mutations are action-shaped (reboot, locate, adopt — handled
@@ -91,7 +94,7 @@ class Device(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class DeviceRadio(BaseModel):
+class DeviceRadio(CoreModel):
     """Canonical per-radio entry model for device radio updates.
 
     Mutable fields mirror the DEVICE_RADIO_UPDATE_SCHEMA.  The model is used
@@ -313,19 +316,19 @@ def validate_radio_update(radio: str, fields: Dict[str, Any]) -> Dict[str, Any]:
     """Validate cross-field radio rules and return the controller update payload."""
     if radio not in VALID_RADIOS and not radio.startswith("wifi"):
         raise ValueError(
-            f"Invalid radio '{radio}'. Must be a band code ({', '.join(sorted(VALID_RADIOS))}) "
+            f"radio is not a radio. Must be a band code ({', '.join(sorted(VALID_RADIOS))}) "
             "or an internal radio name (e.g. 'wifi0', 'wifi1')."
         )
     tx_power_mode = fields.get("tx_power_mode")
     if tx_power_mode is not None and tx_power_mode not in VALID_TX_POWER_MODES:
         raise ValueError(
-            f"Invalid tx_power_mode '{tx_power_mode}'. Must be one of: {', '.join(sorted(VALID_TX_POWER_MODES))}"
+            f"tx_power_mode is not a power mode. Must be one of: {', '.join(sorted(VALID_TX_POWER_MODES))}"
         )
     if fields.get("tx_power") is not None and tx_power_mode != "custom":
         raise ValueError("tx_power can only be set when tx_power_mode is 'custom'.")
     ht = fields.get("ht")
     if ht is not None and ht not in VALID_HT_VALUES:
-        raise ValueError(f"Invalid ht '{ht}'. Must be one of: {', '.join(sorted(VALID_HT_VALUES))}")
+        raise ValueError(f"ht is not a channel width. Must be one of: {', '.join(sorted(VALID_HT_VALUES))}")
     if fields.get("min_rssi") is not None and fields.get("min_rssi_enabled") is not True:
         raise ValueError("min_rssi can only be set when min_rssi_enabled is true.")
     if fields.get("sens_level") is not None and fields.get("sens_level_enabled") is not True:
@@ -407,7 +410,7 @@ def antenna_change(device_raw: Dict[str, Any], antenna_id: int) -> Dict[str, Any
     target = next((option for option in options if _same_id(option.get("id"), antenna_id)), None)
     if target is None:
         choices = ", ".join(f"{option.get('id')} ({option.get('name')})" for option in options)
-        raise ValueError(f"antenna_id {antenna_id} is not one of this device's antennas. Choose one of: {choices}.")
+        raise ValueError(f"antenna_id is not one of this device's antennas. Choose one of: {choices}.")
 
     default = next((option for option in options if option.get("default") is True), None)
 
@@ -462,7 +465,10 @@ def _ipv4(value: str, label: str) -> ipaddress.IPv4Address:
     try:
         return ipaddress.IPv4Address(value)
     except ValueError:
-        raise ValueError(f"{label} '{value}' is not an IPv4 address.") from None
+        pass
+    # Raised outside the handler: the parser's error quotes the value, and even a
+    # suppressed context stays reachable on the exception.
+    raise ValueError(f"{label} is not an IPv4 address.")
 
 
 def _static_config(current: Dict[str, Any], given: Dict[str, str]) -> Dict[str, Any]:
@@ -478,9 +484,11 @@ def _static_config(current: Dict[str, Any], given: Dict[str, str]) -> Dict[str, 
     try:
         network = ipaddress.IPv4Network(f"{address}/{str(merged['netmask']).lstrip('/')}", strict=False)
     except ValueError:
-        raise ValueError(f"netmask '{merged['netmask']}' is not an IPv4 netmask.") from None
+        network = None
+    if network is None:
+        raise ValueError("netmask is not an IPv4 netmask (dotted, such as 255.255.255.0, or a prefix length).")
     if network.prefixlen > 30:
-        raise ValueError(f"netmask '{merged['netmask']}' leaves no room for a gateway; use /30 or wider.")
+        raise ValueError(f"netmask /{network.prefixlen} leaves no room for a gateway; use /30 or wider.")
     if address in (network.network_address, network.broadcast_address):
         raise ValueError(f"ip {address} is the network or broadcast address of {network}.")
     if gateway not in network:
@@ -531,7 +539,7 @@ def ip_settings_change(
     if not isinstance(current, dict):
         raise ValueError("This device reports no IP settings (config_network), so they cannot be set.")
     if mode not in IP_SETTINGS_MODES:
-        raise ValueError(f"Invalid mode '{mode}'. Must be one of: {', '.join(IP_SETTINGS_MODES)}")
+        raise ValueError(f"mode is not an IP settings mode. Must be one of: {', '.join(IP_SETTINGS_MODES)}")
 
     fields = {"ip": ip, "netmask": netmask, "gateway": gateway, "dns1": dns1, "dns2": dns2}
     given = {key: str(value).strip() for key, value in fields.items() if value is not None}
@@ -553,3 +561,62 @@ def ip_settings_change(
         "requested": requested_view,
         "unchanged": current_view == requested_view,
     }
+
+
+# ---------------------------------------------------------------------------
+# Disabling a device
+# ---------------------------------------------------------------------------
+
+
+def _uplink_parent_mac(device_raw: Dict[str, Any]) -> Optional[str]:
+    """The MAC of the device this one uplinks through: ``uplink``, else ``last_uplink``."""
+    for key in ("uplink", "last_uplink"):
+        block = device_raw.get(key)
+        if isinstance(block, dict) and block.get("uplink_mac"):
+            return str(block["uplink_mac"])
+    return None
+
+
+def _is_gateway(device_raw: Dict[str, Any]) -> bool:
+    device_type = str(device_raw.get("type") or "").lower()
+    return device_type.startswith(_GATEWAY_TYPE_PREFIXES) or isinstance(device_raw.get("wan1"), dict)
+
+
+def device_disable_refusal(device_raw: Dict[str, Any], site_devices: List[Dict[str, Any]]) -> Optional[str]:
+    """Why disabling a device would cut others off, or ``None`` when it would not.
+
+    A disabled device stays adopted and can be re-enabled remotely, but it
+    stops passing traffic, so disabling one that others depend on cuts them
+    off and can cut the controller off too. Refused:
+
+    * a gateway (type ``ugw``/``udm``/``uxg``, or a device reporting a ``wan1``
+      interface), which carries the site's routing;
+    * any device another device uplinks through: some other device's
+      ``uplink.uplink_mac`` (or ``last_uplink.uplink_mac`` when ``uplink``
+      names none) is this device's MAC.
+
+    Re-enabling is never refused; callers check only when disabling.
+    """
+    name = device_raw.get("name") or device_raw.get("mac") or "this device"
+    if _is_gateway(device_raw):
+        return (
+            f"Refusing to disable {name}: it is the site's gateway, and disabling it would cut every device "
+            "and client off, including this server's path to the controller."
+        )
+    mac = device_raw.get("mac")
+    if not mac:
+        return None
+    dependents = sorted(
+        str(other.get("name") or other.get("mac") or "a device")
+        for other in site_devices
+        if isinstance(other, dict)
+        and not mac_equal(other.get("mac"), mac)
+        and mac_equal(_uplink_parent_mac(other), mac)
+    )
+    if dependents:
+        shown = ", ".join(dependents[:5]) + (f" and {len(dependents) - 5} more" if len(dependents) > 5 else "")
+        return (
+            f"Refusing to disable {name}: {len(dependents)} device(s) uplink through it ({shown}), and "
+            "disabling it would cut them off from the controller. Disable those devices first, or move them."
+        )
+    return None

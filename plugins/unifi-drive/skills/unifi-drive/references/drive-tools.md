@@ -1,4 +1,4 @@
-# Drive Server Tool Reference (22 domain tools, plus 6 meta-tools)
+# Drive Server Tool Reference (23 domain tools, plus 6 meta-tools)
 
 UniFi Drive tools for a UniFi NAS, pinned to `unifi-drive-mcp==0.1.0`.
 Writes preview by default and apply with `confirm=true`. These IDs are scoped
@@ -40,12 +40,13 @@ to the Drive tool family — do not pass them to Network, Protect or Access tool
 ## Shared Drives
 
 <!-- AUTO:tools:shared_drives -->
-2 tools.
+3 tools.
 
 | Tool | Type | Description |
 |------|------|-------------|
 | `drive_get_shared_drive` | Read | Returns one shared drive by ID (from drive_list_shared_drives). |
 | `drive_list_shared_drives` | Read | Lists shared drives with their storage pool, usage, quota, status, encryption, snapshot and remote-backup flags. |
+| `drive_create_shared_drive` | Mutate | Creates a shared drive on a storage pool, as the Drive web app's Create Shared Drive form does: no members or groups (Drive administrator... |
 <!-- /AUTO:tools:shared_drives -->
 
 ## File Services

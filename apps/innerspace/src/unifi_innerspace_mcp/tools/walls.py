@@ -62,6 +62,7 @@ WallIds = id_list("walls", MAX_REMOVE)
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="walls",
     permission_action="create",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_create_walls(
@@ -100,6 +101,7 @@ async def innerspace_create_walls(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
     permission_category="walls",
     permission_action="update",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_update_walls(
@@ -135,6 +137,7 @@ async def innerspace_update_walls(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="walls",
     permission_action="delete",
+    risk="none",
     auth="local_only",
 )
 async def innerspace_remove_walls(plan_id: PlanId, wall_ids: WallIds, confirm: Confirm = False) -> Dict[str, Any]:

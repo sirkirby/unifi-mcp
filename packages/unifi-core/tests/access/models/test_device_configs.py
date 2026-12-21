@@ -9,6 +9,7 @@ from unifi_core.access.models.device_configs import (
     is_camera_device_id,
     is_sensitive_config,
     redact_config_entries,
+    unwritable_config_reason,
     validate_config_updates,
 )
 from unifi_core.redaction import REDACTED
@@ -193,6 +194,84 @@ class TestValidateConfigUpdates:
         ok, err = validate_config_updates({"api_token": "new"}, current)
         assert ok is False
         assert "api_token" in err
+
+
+class TestUnwritableConfigKeys:
+    """Keys that can cut a device off, and telemetry, are refused.
+
+    Key names are the ones a live UA-Hub-Door-Mini and UA-G3 reader expose.
+    """
+
+    @staticmethod
+    def _entry(key: str, tag: str = "device_setting") -> dict:
+        return {key: {"key": key, "value": "x", "tag": tag}}
+
+    @pytest.mark.parametrize("key", ["cert_fingerprint", "nacl_public_key"])
+    def test_pairing_identity_refused(self, key: str) -> None:
+        ok, err = validate_config_updates({key: "y"}, self._entry(key, "device_extra"))
+        assert ok is False
+        assert key in err
+        assert unwritable_config_reason(key, "device_extra") is not None
+
+    @pytest.mark.parametrize(
+        "key",
+        ["ip", "static_ip", "ipv4_addr", "netmask", "gateway", "dns-server", "vlan_id", "dhcp", "uplink.mode", "mtu"],
+    )
+    def test_network_addressing_refused(self, key: str) -> None:
+        ok, err = validate_config_updates({key: "10.0.0.2"}, self._entry(key))
+        assert ok is False
+        assert "network addressing" in err
+
+    @pytest.mark.parametrize(
+        ("key", "tag"),
+        [
+            ("power_budget_mw", "device_extra"),
+            ("power_d1_ocp", "device_extra"),
+            ("power_poe_p1_mw", "device_extra"),
+            ("wiring_state_bitmap", "device_extra"),
+            ("wiring_state_d1-lock-com", "device_extra"),
+            ("wiring_state_poe-p0", "device_extra"),
+            ("anything_reported", "hub_power"),
+            ("anything_sensed", "wiring_state"),
+        ],
+    )
+    def test_telemetry_refused(self, key: str, tag: str) -> None:
+        ok, err = validate_config_updates({key: "1"}, self._entry(key, tag))
+        assert ok is False
+        assert "read-only telemetry" in err
+
+    @pytest.mark.parametrize(
+        "key",
+        [
+            "alias",
+            "input_d1_button",
+            "input_d1_dps",
+            "output_d1_lock_relay",
+            "apple_pass",
+            "brightness",
+            "bt_tap",
+            "door_entry_method",
+            "greeting_text",
+            "ibeacon_major",
+            "mobile_unlock_ver2",
+            "nfc",
+            "ps_sensitivity",
+            "show_entry_greet",
+            "volume",
+            "wave",
+        ],
+    )
+    def test_ordinary_settings_stay_writable(self, key: str) -> None:
+        assert unwritable_config_reason(key, "device_setting") is None
+        ok, err = validate_config_updates({key: "1"}, self._entry(key))
+        assert ok is True, err
+
+    def test_refusal_lists_the_writable_keys(self) -> None:
+        current = {**self._entry("cert_fingerprint", "device_extra"), **self._entry("volume")}
+        ok, err = validate_config_updates({"cert_fingerprint": "y"}, current)
+        assert ok is False
+        assert "volume" in err
+        assert "Writable keys on this device: ['volume']" in err
 
 
 class TestBuildConfigWriteBody:

@@ -1,6 +1,6 @@
 # Local plugins and trustworthy incident investigation
 
-Status: delivered; [tracking issue #787](https://github.com/sirkirby/unifi-mcp/issues/787).
+Status: delivered.
 This document defines the target behavior and contributor boundaries. The tracking
 issues hold the acceptance evidence; [what shipped](#what-shipped) summarizes it.
 
@@ -83,8 +83,8 @@ in chat, command arguments or acceptance artifacts.
 
 | Phase | Work | Exit evidence |
 | --- | --- | --- |
-| A: Plugin health | [Packaging/matrix #788](https://github.com/sirkirby/unifi-mcp/issues/788), [safe setup #789](https://github.com/sirkirby/unifi-mcp/issues/789), [skills/docs #790](https://github.com/sirkirby/unifi-mcp/issues/790), then [host acceptance #791](https://github.com/sirkirby/unifi-mcp/issues/791) | Clean marketplace install, skill/tool discovery, MCP initialize/tools/list, harmless authenticated reads and upgrade preservation in both local clients; exact versions and sanitized evidence. |
-| B: Trustworthy investigation | [Core/adapters #792](https://github.com/sirkirby/unifi-mcp/issues/792), then [bounded slice #793](https://github.com/sirkirby/unifi-mcp/issues/793), then [acceptance/readiness #794](https://github.com/sirkirby/unifi-mcp/issues/794) | Shared golden fixtures across consumers, equivalent MCP/API evidence and canonical-skill reports in both clients, plus a bounded live Network+Protect read against an identified installable artifact. |
+| A: Plugin health | Packaging and support matrix, safe setup, skills and docs, then host acceptance | Clean marketplace install, skill/tool discovery, MCP initialize/tools/list, harmless authenticated reads and upgrade preservation in both local clients; exact versions and sanitized evidence. |
+| B: Trustworthy investigation | Core and adapters, then the bounded slice, then acceptance and readiness | Shared golden fixtures across consumers, equivalent MCP/API evidence and canonical-skill reports in both clients, plus a bounded live Network+Protect read against an identified installable artifact. |
 
 Core evidence design and fixtures may proceed alongside Phase A. Feature release
 requires **both Gate A and Gate B**. The common corpus covers complete, empty,
@@ -123,9 +123,12 @@ is insufficient. No dates or staffing commitments are implied.
 
 This design does not add remediation, mutations, continuous monitoring, alerting,
 a controller replacement, persistent evidence storage, personal identification,
-or a broad multi-product feature suite. Hosted ChatGPT distribution is a separate
-future decision with its own [submission requirements](https://developers.openai.com/plugins/guides/submit-claude-plugin).
-Local client acceptance does not establish hosted eligibility.
+or a broad multi-product feature suite. Hosted ChatGPT plugin distribution is a
+separate future decision with its own [submission requirements](https://developers.openai.com/plugins/guides/submit-claude-plugin).
+Local client acceptance does not establish hosted eligibility. Remote clients
+such as ChatGPT and Claude can already reach the tools through the cloud
+worker's opt-in OAuth connector; see the
+[worker README](../apps/worker/README.md#connecting-chatgpt-and-claude).
 
 The tracking issues hold audit motivation and execution evidence. Recheck current
 source before implementation and reuse independently completed maintenance work;

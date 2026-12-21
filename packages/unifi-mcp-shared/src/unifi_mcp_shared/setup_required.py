@@ -29,6 +29,11 @@ def controller_host_configured(cfg: Any) -> bool:
         return False
 
 
+# Products an earlier plugin version configured through .claude/settings.local.json, so their
+# Claude Code setup can migrate those settings. A product added since has nothing to migrate.
+MIGRATING_PRODUCTS = frozenset({"NETWORK", "PROTECT", "ACCESS"})
+
+
 def setup_required_message(*, plugin_name: str, env_prefix: str, report: SettingsFileReport | None) -> str:
     """The client-neutral setup guidance for an unconfigured server.
 
@@ -37,13 +42,15 @@ def setup_required_message(*, plugin_name: str, env_prefix: str, report: Setting
     """
     product = env_prefix.lower()
     var = f"UNIFI_{env_prefix}_"
+    claude = f"- Claude Code: run /{plugin_name}:{plugin_name}-setup."
+    if env_prefix in MIGRATING_PRODUCTS:
+        claude += " It also migrates settings an older plugin version saved in .claude/settings.local.json."
     lines = [
         f"The {plugin_name} MCP server is not configured: no controller host is set. It is running in "
         "setup mode with no controller tools and makes no controller connections.",
         "",
         "To configure it:",
-        f"- Claude Code: run /{plugin_name}:{plugin_name}-setup. It also migrates settings an older plugin "
-        "version saved in .claude/settings.local.json.",
+        claude,
         f"- Codex or OpenClaw: run the {plugin_name}-setup skill. It writes ~/.config/unifi-mcp/{product}.env, "
         f"which this server reads through {SETTINGS_FILE_VAR}.",
         f"- Any other launcher: set {var}HOST, {var}USERNAME and {var}PASSWORD in the server's environment, "
@@ -61,7 +68,8 @@ def setup_required_message(*, plugin_name: str, env_prefix: str, report: Setting
         "- OpenClaw: start a new session or run openclaw gateway restart.",
         "- Standalone: restart the server.",
         "",
-        "Any other UniFi plugins you have installed (Network, Protect, Access) need the same setup or migration.",
+        "Any other UniFi plugin you have installed needs its own setup. Network, Protect and Access setup also "
+        "migrate settings an older plugin version saved.",
     ]
     return "\n".join(lines)
 

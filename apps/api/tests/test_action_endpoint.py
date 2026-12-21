@@ -230,6 +230,43 @@ async def test_action_endpoint_unwraps_alarm_profile_facade_tuple(tmp_path, monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("timestamp", [None, "2026-01-15T15:30:00+01:00"])
+async def test_action_endpoint_snapshot_echoes_requested_timestamp(tmp_path, monkeypatch, timestamp) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path, product_kinds="protect", scopes="admin")
+
+    manager = MagicMock()
+    manager.get_snapshot = AsyncMock(return_value=b"\xff\xd8JPEG")
+    factory = MagicMock()
+    factory.get_domain_manager = AsyncMock(return_value=manager)
+    app.state.manager_factory = factory
+
+    args = {"camera_id": "camera-1", "include_image": True}
+    if timestamp is not None:
+        args["timestamp"] = timestamp
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/v1/actions/protect_get_snapshot",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"site": "default", "controller": cid, "args": args, "confirm": False},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["success"] is True
+    expected = {"content_type": "image/jpeg", "image_base64": "/9hKUEVH"}
+    if timestamp is not None:
+        expected["requested_timestamp"] = "2026-01-15T14:30:00+00:00"
+    assert body["data"] == expected
+    if timestamp is None:
+        manager.get_snapshot.assert_awaited_once_with(camera_id="camera-1")
+    else:
+        manager.get_snapshot.assert_awaited_once_with(
+            camera_id="camera-1", dt=datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)
+        )
+
+
+@pytest.mark.asyncio
 async def test_action_endpoint_alarm_catalog_and_webhook_fire(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
     app, key, cid = await _bootstrap(tmp_path, product_kinds="protect", scopes="admin")

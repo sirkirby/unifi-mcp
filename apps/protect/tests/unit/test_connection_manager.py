@@ -115,6 +115,7 @@ class TestInitialize:
             api_key="test-api-key",
             verify_ssl=False,
             max_retries=0,
+            store_sessions=False,
         )
         mock_client.update.assert_awaited_once()
 

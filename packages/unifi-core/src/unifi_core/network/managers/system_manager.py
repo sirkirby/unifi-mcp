@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import math
+import time
 from copy import deepcopy
 from dataclasses import replace
 from typing import Any, Dict, List, Optional
@@ -9,7 +10,13 @@ import aiohttp
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.site import Site  # Import Site model
 
-from unifi_core.network.managers.connection_manager import ConnectionManager, SettingsControllerRejection
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
+from unifi_core.network.managers.connection_manager import (
+    SANITIZED_CORE_ERRORS,
+    ConnectionManager,
+    SettingsControllerRejection,
+    sanitized_controller_error,
+)
 from unifi_core.network.models.ips_suppression import (
     IpsSuppressionCreate,
     IpsSuppressionDelete,
@@ -25,6 +32,7 @@ from unifi_core.network.models.mdns import (
     mdns_to_controller_update,
     validate_mdns_service_selection,
 )
+from unifi_core.network.models.system import autobackup_prune_refusal
 from unifi_core.network.models.threat_management import (
     ThreatManagementSettings,
     ThreatManagementValidationError,
@@ -34,11 +42,25 @@ from unifi_core.network.models.threat_management import (
 )
 from unifi_core.network.models.threat_posture import ThreatPosture, threat_posture_from_controller
 from unifi_core.operation_gate import write_request_bound
+from unifi_core.policy_gate import PolicyGateChecker
 from unifi_core.redaction import collect_secret_values, sanitize_exception
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import WriteVerificationResult, failed_write, noop_write, verify_write
 
 logger = logging.getLogger("unifi-network-mcp")
+
+
+def _backup_failure(operation: str, error: Exception) -> Exception:
+    """Log a failed backup command by operation and class only; return its sanitized replacement.
+
+    aiounifi's error text quotes the request URL (with the controller's address),
+    so neither the log line nor the raised error repeats it. Raise the result
+    ``from None`` so the original is not chained onto it either.
+    """
+    sanitized = sanitized_controller_error(error, "backup")
+    logger.error("Error %s: %s", operation, str(sanitized))
+    return sanitized
+
 
 CACHE_PREFIX_SYSINFO = "system_info"
 CACHE_PREFIX_SETTINGS = "settings"
@@ -187,11 +209,14 @@ class SystemManager:
             if isinstance(response, dict) and response.get("url"):
                 logger.info("Backup creation requested successfully.")
                 return response
-            logger.error("Unexpected backup response: %s", response)
+            logger.error("Unexpected backup response: %s", type(response).__name__)
             return None
-        except Exception as e:
-            logger.error("Error creating backup: %s", e, exc_info=True)
+        except SANITIZED_CORE_ERRORS:
+            # Already fixed text; the class and its attributes (a cut-off write's
+            # ``request_sent``) are what the caller acts on.
             raise
+        except Exception as e:
+            raise _backup_failure("creating a backup", e) from None
 
     async def restore_backup(self, backup_data: bytes) -> bool:
         """Restore a controller configuration from backup.
@@ -252,9 +277,12 @@ class SystemManager:
             if isinstance(response, dict):
                 return response.get("data", [])
             return []
-        except Exception as e:
-            logger.error("Error listing backups: %s", e, exc_info=True)
+        except SANITIZED_CORE_ERRORS:
+            # Already fixed text; the class and its attributes (a cut-off write's
+            # ``request_sent``) are what the caller acts on.
             raise
+        except Exception as e:
+            raise _backup_failure("listing backups", e) from None
 
     async def delete_backup(self, filename: str) -> bool:
         """Delete a backup file from the controller.
@@ -274,9 +302,12 @@ class SystemManager:
             await self._connection.request(api_request)
             logger.info("Backup '%s' deleted successfully.", filename)
             return True
-        except Exception as e:
-            logger.error("Error deleting backup '%s': %s", filename, e, exc_info=True)
+        except SANITIZED_CORE_ERRORS:
+            # Already fixed text; the class and its attributes (a cut-off write's
+            # ``request_sent``) are what the caller acts on.
             raise
+        except Exception as e:
+            raise _backup_failure(f"deleting backup '{filename}'", e) from None
 
     async def get_autobackup_settings(self) -> Dict[str, Any]:
         """Get auto-backup settings from the controller.
@@ -301,15 +332,41 @@ class SystemManager:
             logger.error("Error getting auto-backup settings: %s", type(e).__name__)
             raise
 
+    async def check_autobackup_retention(self, settings: Dict[str, Any]) -> None:
+        """Refuse a retention change that would delete existing auto backups.
+
+        Allowed when the Network ``system`` destructive gate is open, the gate
+        that also enables deleting a backup directly.
+
+        Raises:
+            UniFiValidationError: The change would prune backups and the gate is closed.
+        """
+        if not any(key in settings for key in ("autobackup_days", "autobackup_max_files")):
+            return
+        if PolicyGateChecker("network").check_destructive("system"):
+            return
+        current = await self.get_autobackup_settings()
+        backups = await self.list_backups()
+        reason = autobackup_prune_refusal(current, settings, backups, time.time())
+        if reason:
+            raise UniFiValidationError(reason)
+
     async def update_autobackup_settings(self, settings: Dict[str, Any]) -> bool:
         """Update auto-backup settings on the controller.
+
+        A retention change that would delete existing auto backups is refused
+        unless the destructive gate is open (:meth:`check_autobackup_retention`).
 
         Args:
             settings: Dict of auto-backup fields to update.
 
         Returns:
             True on success, False on failure.
+
+        Raises:
+            UniFiValidationError: The retention change is refused.
         """
+        await self.check_autobackup_retention(settings)
         try:
             # update_settings handles cache invalidation with correct site-qualified key
             return await self.update_settings("super_mgmt", settings)
@@ -703,7 +760,8 @@ class SystemManager:
         try:
             if self._connection.controller is None:
                 raise RuntimeError("Network controller session unavailable")
-            await self._connection.refresh_handler("devices")
+            if await self._connection.refresh_handler("devices") is False:
+                raise UniFiMalformedResponseError("Unexpected response shape from /stat/device")
             controller = self._connection.controller
             if controller is None:
                 raise RuntimeError("Network controller session unavailable")

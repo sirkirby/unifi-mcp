@@ -91,6 +91,7 @@ async def access_get_visitor(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
     permission_category="visitor",
     permission_action="create",
+    risk="none",
     auth="api_key_only",
 )
 async def access_create_visitor(
@@ -201,6 +202,7 @@ async def access_create_visitor(
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="visitor",
     permission_action="delete",
+    risk="none",
     auth="api_key_only",
 )
 async def access_delete_visitor(

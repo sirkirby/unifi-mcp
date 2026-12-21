@@ -15,6 +15,7 @@ if (!isNodeVersionSupported()) {
 }
 
 const COMMANDS = {
+  oauth: () => import("../src/commands/oauth.mjs"),
   install: () => import("../src/commands/install.mjs"),
   upgrade: () => import("../src/commands/upgrade.mjs"),
   "add-location": () => import("../src/commands/add-location.mjs"),
@@ -35,6 +36,9 @@ const { values, positionals } = parseArgs({
     "location-name": { type: "string" },
     "worker-url": { type: "string" },
     "admin-token": { type: "string" },
+    name: { type: "string" },
+    "allow-writes": { type: "boolean" },
+    locations: { type: "string" },
     token: { type: "string" },
     force: { type: "boolean", short: "f" },
     enable: { type: "boolean" },
@@ -66,6 +70,13 @@ Commands:
   rotate-tokens   Rotate agent, admin, or relay tokens
   status          Show deployment info and token summary
   destroy         Remove the worker and clean up
+  oauth enable    Deploy OAuth and show the connector URL
+  oauth disable   Revoke every grant, void pairings and remove the binding
+  oauth status    Compare local settings and deployed OAuth state
+  oauth pair [--name <label>] [--allow-writes] [--locations a,b]
+                  Issue a single-use code (read-only by default)
+  oauth grants    List grants and their keys
+  oauth revoke <key>  Revoke one grant
   observability   Show or toggle Workers Logs observability
 
 Options:
@@ -75,10 +86,10 @@ Options:
   --yes, -y              Skip confirmation prompts
   --worker-name <name>   Worker name (default: unifi-mcp-relay)
   --location-name <name> Location name (default: Home Lab)
-  --worker-url <url>     Worker URL (for add-location, rotate-tokens)
+  --worker-url <url>     Worker URL (required with --admin-token for config-free upgrade or forced install)
   --admin-token <token>  Admin token override
   --token <type>         Token to rotate: agent, admin, relay, all
-  --force, -f            Overwrite existing config on install
+  --force, -f            Reinstall after checking deployed OAuth state
   --enable               Enable observability (for observability command)
   --disable              Disable observability (for observability command)
   --observability        Enable observability during install
@@ -93,4 +104,4 @@ if (!COMMANDS[command]) {
 }
 
 const mod = await COMMANDS[command]();
-await mod.run(values);
+await mod.run({ ...values, positionals: positionals.slice(1) });

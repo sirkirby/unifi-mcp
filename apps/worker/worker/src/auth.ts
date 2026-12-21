@@ -1,4 +1,5 @@
 // src/auth.ts
+import type { Env } from "./types";
 
 /**
  * Constant-time string comparison to prevent timing attacks.
@@ -80,4 +81,23 @@ export function generateToken(): string {
   const base64 = btoa(String.fromCharCode(...bytes));
   // Convert to URL-safe base64 and strip padding
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
+}
+
+/** Sixteen independent base32 digits give a typeable 80-bit pairing code. */
+export function pairingCode(): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte, i) => (i && i % 4 === 0 ? "-" : "") + alphabet[byte & 31]).join("");
+}
+
+export function pairingHash(code: string): Promise<string> {
+  return hashToken(code.replace(/[ -]/g, "").toUpperCase());
+}
+
+/** Accept only a canonical HTTPS origin supplied by the deployment. */
+export function oauthOrigin(env: Env): string | null {
+  const origin = env.OAUTH_PUBLIC_ORIGIN;
+  if (!env.OAUTH_KV || !origin || !URL.canParse(origin)) return null;
+  const url = new URL(origin);
+  return url.protocol === "https:" && url.origin === origin ? origin : null;
 }

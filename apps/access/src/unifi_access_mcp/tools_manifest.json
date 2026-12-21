@@ -278,6 +278,7 @@
       "name": "access_create_credential",
       "permission_action": "create",
       "permission_category": "credential",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -397,6 +398,7 @@
       "name": "access_create_visitor",
       "permission_action": "create",
       "permission_category": "visitor",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -555,6 +557,7 @@
       "name": "access_delete_visitor",
       "permission_action": "delete",
       "permission_category": "visitor",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -2946,6 +2949,7 @@
       "name": "access_lock_door",
       "permission_action": "update",
       "permission_category": "door",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3060,6 +3064,7 @@
       "name": "access_reboot_device",
       "permission_action": "update",
       "permission_category": "device",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3168,8 +3173,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "auth_method": "either",
-      "description": "Get recent events from the in-memory websocket buffer. Fast (no API call). Supports filtering by event type and door. Use for real-time monitoring; use access_list_events for historical queries.",
+      "auth_method": "api_key_only",
+      "description": "Get recent events from the in-memory websocket buffer. Fast (no API call). Supports filtering by event type and door. Needs the Access API key. Use for real-time monitoring; use access_list_events for historical queries.",
       "name": "access_recent_events",
       "permission_action": "read",
       "permission_category": "event",
@@ -3288,6 +3293,7 @@
       "name": "access_revoke_credential",
       "permission_action": "delete",
       "permission_category": "credential",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3396,8 +3402,8 @@
         "openWorldHint": false,
         "readOnlyHint": true
       },
-      "auth_method": "either",
-      "description": "Returns instructions for subscribing to real-time Access events. Provides the MCP resource URI for the event stream and guidance on polling intervals. Use this to set up continuous event monitoring.",
+      "auth_method": "api_key_only",
+      "description": "Returns instructions for subscribing to real-time Access events. Provides the MCP resource URI for the event stream and guidance on polling intervals. Use this to set up continuous event monitoring. Needs the Access API key.",
       "name": "access_subscribe_events",
       "permission_action": "read",
       "permission_category": "event",
@@ -3563,6 +3569,7 @@
       "name": "access_unlock_door",
       "permission_action": "update",
       "permission_category": "door",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3681,6 +3688,7 @@
       "name": "access_update_device_config",
       "permission_action": "update",
       "permission_category": "device",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {
@@ -3804,6 +3812,7 @@
       "name": "access_update_policy",
       "permission_action": "update",
       "permission_category": "policy",
+      "risk": "none",
       "schema": {
         "input": {
           "properties": {

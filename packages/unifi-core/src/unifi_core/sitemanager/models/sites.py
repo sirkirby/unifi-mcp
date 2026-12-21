@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 
+from unifi_core.core_model import CoreModel
 from unifi_core.sitemanager.models._coerce import as_dict, as_list, flag, number, scalars, text
 
 _MAX_INTERNET_ISSUES = 50
 
 
-class Site(BaseModel):
+class Site(CoreModel):
     """A Network site as the Site Manager API reports it."""
 
     model_config = ConfigDict(extra="ignore")

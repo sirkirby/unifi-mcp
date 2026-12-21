@@ -64,7 +64,13 @@ Current Network and Protect read surfaces include Network Traffic Flows
 (`GET /v1/sites/{site_id}/traffic-flows`, `network.trafficFlows`, with the MCP tool's filters, e.g.
 `?risk=medium&risk=high&destination_region=NL`; each flow carries endpoint regions and matched policies; an unknown parameter is refused) and Protect
 Find Anything detection search (`GET /v1/sites/{site_id}/detection-search`,
-`protect.searchDetections`).
+`protect.searchDetections`). Network firewall snapshots
+(`POST /v1/sites/{site_id}/firewall/snapshots`, then
+`GET .../firewall/snapshots/{snapshot_id}` and
+`GET .../firewall/snapshots/{snapshot_id}/changes?since=<id>`) are kept in the
+API process's memory, one bounded store per controller, never on disk: they
+are gone after a restart, and a snapshot is found only under the controller
+and site it was taken from.
 
 First GraphQL query:
 
@@ -128,7 +134,7 @@ The REST action surface is loaded from the packaged
 `unifi_api/action_catalog.json`. Product MCP manifests and tool source are
 inputs only when that catalog is generated in a repository checkout; at
 runtime the API depends on the shared managers and models in `unifi-core`, not
-on the Network, Protect, or Access MCP app packages.
+on any MCP app package.
 
 ### Custom orchestration and MCP adapters
 
@@ -153,6 +159,26 @@ Keep mutation approval as two requests. First send the JSON request body with
 `"confirm": false` and present the returned preview to the user. After approval,
 resend the same body with `"confirm": true`. Do not preview and execute a mutation
 inside one code-execution request.
+
+Actions with a catalog `risk` of `erases_data` or `reachability` (see
+`GET /v1/catalog/tools`) confirm only with a token from their own preview. The
+preview returns `preview_token`; send it in the confirming body with the same
+`controller`, `site` and `args`, using the same API key. A token is single use,
+including when the confirm is refused, expires after
+`preview_token_expires_in_seconds` (five minutes) and does not survive a
+restart or any change to its controller (`PATCH` or `DELETE /v1/controllers/{id}`, or
+the admin page's update and delete), even one made while the confirm waits for
+its turn.
+A confirm without a valid token answers `428` with `detail.refused`
+`preview_required` and `detail.mutation_applied` `false`: nothing was sent. A `reachability`
+preview reads the controller and carries core's `reachability` block: what the
+change could cut off and the checks it passed. Actions with a
+`destructive_gate` and risk `none` run core's input check in the preview. When
+core refuses a request, the preview and the confirm answer `409` with core's
+reason. An `erases_data` action answers `403`, preview included, until its
+destructive gate is open; `destructive_gate` lists the variables, the same ones
+the MCP server reads (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then
+`UNIFI_POLICY_<SERVER>_DESTRUCTIVE`). There is no batch action endpoint.
 
 For V2 NAT actions, the generic API preview shows the validated partial
 request, without a fresh merged controller document. Confirmation performs
@@ -319,7 +345,7 @@ The API server serves the nine reads and the 15 write actions of the
 declares the `innerspace` product. It reaches the console's InnerSpace
 application through a console login session, through the same `unifi-core`
 managers as the MCP server. The reads need `unifi-api-server` 0.34.2 or later,
-and the write actions 0.34.4 or later.
+and the write actions 0.35.0 or later.
 
 ### Register the controller
 
@@ -478,14 +504,14 @@ MAC addresses, serial numbers and plan geometry are not redacted.
 
 ## UniFi Drive console product
 
-The API server serves the eighteen reads and the four preview-first writes of the
+The API server serves the eighteen reads and the five preview-first writes of the
 [Drive MCP server](../drive/) for a controller that declares the `drive`
 product. A UNAS is its own UniFi OS console, so its controller record points
 at the NAS, not the gateway. It reads and writes the NAS's UniFi Drive
 application through a console login session, through the same `unifi-core`
-managers as the MCP server. Run the API from a source checkout
-([Quickstart A](#a-local-clone-developing-or-testing-changes)) to use it before
-the next API release.
+managers as the MCP server. The reads and the first four writes need
+`unifi-api-server` 0.37.0 or later, and `drive_create_shared_drive` 0.41.0 or
+later.
 
 ### Register the controller
 
@@ -577,12 +603,12 @@ curl -s http://localhost:8080/v1/graphql \
   -d '{"query":"{ drive { nfsConnections(controller: \"<id>\") { client sharedDrives { name permission exportPath } } } }"}'
 ```
 
-### Changing file services and NFS clients
+### Changing file services, NFS clients and shared drives
 
-The four writes are catalog actions and need the `write` scope:
+The five writes are catalog actions and need the `write` scope:
 `drive_set_file_service` (SMB, NFS or Time Machine on or off),
-`drive_add_nfs_connection`, `drive_update_nfs_connection` and
-`drive_remove_nfs_connection`. Their arguments are the MCP tools' arguments.
+`drive_add_nfs_connection`, `drive_update_nfs_connection`,
+`drive_remove_nfs_connection` and `drive_create_shared_drive`. Their arguments are the MCP tools' arguments.
 
 What a toggle does beyond the service you name, which the request-only preview
 does not show:
@@ -602,7 +628,8 @@ does not show:
 - `confirm: true` plans the change from fresh NAS state and applies it in one
   manager call, then reads it back. The result is the MCP tool's data:
   `{"service", "enabled", "changed"}` for a toggle, `{"connection": ...}` for an
-  added or updated client, `{"removed": "<client>"}` for a removal. A toggle that
+  added or updated client, `{"removed": "<client>"}` for a removal and
+  `{"verified", "drive"}` for a new shared drive. A toggle that
   changes nothing sends nothing and answers `changed: false`.
 - A write stopped before its change was sent answers `success: false` with
   `mutation_applied: false`: nothing changed. A change that was sent and never
@@ -675,24 +702,28 @@ namespace for the API and its future ecosystem (planned: `unifi-api-python-sdk`,
 
 ## Configuration
 
-Two layers — environment variables override `config.yaml`. Defaults work for a
-standard local install; override only what you need.
+Two layers — environment variables override `config.yaml`. Any
+`UNIFI_API_<SECTION>_<KEY>` variable sets that key of the YAML (`UNIFI_API_DB_PATH`
+sets `db.path`). Defaults work for a standard local install; override only what
+you need.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `UNIFI_API_DB_KEY` | _auto-generated on first boot_ | Encrypts controller credentials at rest. Auto-generated and persisted to `<state_dir>/.db_encryption_key` if unset. **Not a login credential** — set explicitly in production via secret manager so the key lives outside the volume. |
-| `UNIFI_API_STATE_DIR` | `/var/lib/unifi-api` | Where the SQLite state DB lives |
-| `UNIFI_API_HTTP_HOST` | `127.0.0.1` | Bind address (set to `0.0.0.0` for non-localhost access) |
-| `UNIFI_API_HTTP_PORT` | `8080` | Listen port |
-| `UNIFI_API_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `UNIFI_API_DB_PATH` | `/var/lib/unifi-api/state.db` | The SQLite state DB. The auto-generated encryption key and the bootstrap admin key file are written in its directory |
+| `UNIFI_API_HTTP_HOST` | `0.0.0.0` | Bind address; `unifi-api-server serve --host` overrides it. Use `127.0.0.1` to accept local connections only |
+| `UNIFI_API_HTTP_PORT` | `8080` | Listen port; `serve --port` overrides it |
+| `UNIFI_API_HTTP_CORS_ORIGINS` | _none_ | Browser origins allowed to call the API, comma-separated, for example `https://app.example.com,https://ops.example.com`. In `config.yaml`, `http.cors_origins` is a list |
+| `UNIFI_API_LOGGING_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `UNIFI_API_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-looking response fields (falls back to `UNIFI_REDACT_SENSITIVE_FIELDS`); see [Sensitive response fields](#sensitive-response-fields) |
 | `UNIFI_API_GATE_WRITE_HOLD_SECONDS` | `120` | How long one write to a controller application may hold its turn (10 to 3600) before requests queued behind it are refused as busy |
 | `UNIFI_API_GATE_CALL_WAIT_SECONDS` | `25` | How long a request waits for its turn before it is refused as busy (1 to 3600) |
 | `UNIFI_API_GATE_READ_CONCURRENCY` | `8` | Reads per controller application that may run at once (1 to 64) |
 
 ### Controller operation gate
 
-Writes to one controller application (a stored controller's Network, Protect
-or Access) run one at a time, in the order they arrive: a confirmed action
+Writes to one controller application (a stored controller's Network, Protect,
+Access, InnerSpace or Drive) run one at a time, in the order they arrive: a confirmed action
 holds the write turn for the manager call, so two clients never interleave a
 read-modify-write. Reads (read actions, resource routes, GraphQL) share a
 capped number of slots per controller application and never wait behind
@@ -722,6 +753,42 @@ Per-controller credentials are stored encrypted in the state DB after the first
 optional Site Manager cloud key is stored the same way and is never read from
 the environment; see [Site Manager cloud connection](#site-manager-cloud-connection).
 
+### More than one controller
+
+With one stored controller, nothing changes: REST requests may leave out
+`?controller=` and get the default controller, and actions confirm the way
+they always have.
+
+Once a second controller is stored, every request names its target:
+
+- A REST resource or stream request without `?controller=<id>` gets `400` with
+  `detail.refused` (and `detail.kind`) `target_required`. There is no implicit fan-out. To read every
+  console, list `GET /v1/controllers` and send one request per id. GraphQL
+  queries already take the controller id as an argument.
+- Every confirmed action, not only the risky ones, needs the `preview_token`
+  from its own preview (`confirm: false`). The token is bound to the
+  controller, the site, the arguments and the API key. A token from a preview
+  for one controller is refused on another, and refused tokens are spent.
+
+Each controller record also remembers which console it is. The first
+connection reads the console's identity (a request that sends no
+credentials) and stores it. From then on every login first checks that the
+console at that address is still the same one, so a moved address or a DHCP
+reshuffle never sends credentials to a different console. With more than one
+controller, a console whose identity can't be read isn't connected to, and two
+records for the same console are refused. With one controller, an unreadable
+identity leaves the record unchecked, as before.
+A request refused this way gets `409` with `detail.kind`
+`console_not_confirmed` (actions too, and the action is audited), or a GraphQL
+error whose `extensions.code` is `CONSOLE_NOT_CONFIRMED`. Nothing is sent to
+the console.
+
+`GET /v1/controllers` reports `identity_recorded` and `tls_pinned`, never the
+values themselves. Changing a record's `base_url` clears its identity, and so
+does `PATCH /v1/controllers/{id}` with `{"reset_identity": true}`; the next
+connection records it again. `tls_fingerprint` (SHA-256, colons allowed) pins
+the console's certificate; an empty string removes the pin.
+
 ## MFA / 2FA support
 
 `unifi-api-server` connects to UniFi controllers using local-account credentials
@@ -733,8 +800,9 @@ If your controller has MFA enabled, you'll need either:
 - A long-lived API token (UniFi Network and Protect both support this on recent
   firmware)
 
-This is the same constraint the MCP servers (`unifi-network-mcp`,
-`unifi-protect-mcp`, `unifi-access-mcp`) inherit. See issue #150 for context.
+This is the same constraint the console MCP servers inherit. InnerSpace and Drive
+controllers log in with a username and password only, so they always need a
+local account without MFA.
 
 ## Documentation
 
@@ -754,14 +822,15 @@ This is the same constraint the MCP servers (`unifi-network-mcp`,
 
 ## Development
 
-The project uses an `uv` workspace covering `apps/api/` plus the shared
-`packages/unifi-core/` and the six MCP apps. Common development commands:
+The project uses an `uv` workspace covering every app under `apps/` except the
+Cloudflare Worker, and every package under `packages/` (`unifi-core`,
+`unifi-mcp-shared` and the relay). Common development commands:
 
 ```bash
 # Install everything once
 uv sync --all-packages
 
-# Run the unifi-api-server test suite (~700 tests)
+# Run the unifi-api-server test suite
 uv run --package unifi-api-server pytest apps/api/tests
 
 # Run live smoke against real controllers (requires .env)
