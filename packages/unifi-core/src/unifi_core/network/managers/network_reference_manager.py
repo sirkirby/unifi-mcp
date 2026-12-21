@@ -7,8 +7,10 @@ overrides, V2 firewall policies and clients.
 
 Each family is read on its own. A family whose read fails is reported in
 ``unavailable`` and kept out of ``counts``, so a failed read never looks like a
-network with no references. The read needs the controller session: in
-API-key-only mode the connection reports that before any family is read.
+network with no references. A family whose list may stop short of everything
+the controller holds is reported in ``partial``, so its entries and count are
+a minimum. The read needs the controller session: in API-key-only mode the
+connection reports that before any family is read.
 
 A client's fixed IP and virtual network override come from its saved record,
 and where it is connected comes from its live record. A saved ``network_id``
@@ -29,7 +31,7 @@ from unifi_core.exceptions import (
 )
 from unifi_core.mac import normalize_mac
 from unifi_core.network.managers.client_manager import ClientManager
-from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.connection_manager import REST_USER_ROW_CAP, ConnectionManager
 from unifi_core.network.managers.device_manager import DeviceManager
 from unifi_core.network.managers.firewall_manager import FirewallManager
 from unifi_core.network.managers.network_manager import NetworkManager
@@ -110,6 +112,7 @@ class NetworkReferenceManager:
 
         families: Dict[str, List[Dict[str, Any]]] = {}
         unavailable: List[str] = []
+        incomplete: List[str] = []
 
         readers = {
             "wlans": self._wlans,
@@ -118,7 +121,7 @@ class NetworkReferenceManager:
             "firewall_policies": self._firewall_policies,
         }
         if include_clients:
-            readers["clients"] = partial(self._clients_referencing, networks=networks)
+            readers["clients"] = partial(self._clients_referencing, networks=networks, incomplete=incomplete)
 
         for family, reader in readers.items():
             try:
@@ -133,6 +136,7 @@ class NetworkReferenceManager:
             "references": families,
             "counts": {family: _counted(family, entries) for family, entries in families.items()},
             "unavailable": unavailable,
+            "partial": incomplete,
         }
 
     async def _wlans(self, network_id: str) -> List[Dict[str, Any]]:
@@ -191,10 +195,13 @@ class NetworkReferenceManager:
                 references.append({"id": raw.get("_id", ""), "name": raw.get("name", ""), "direction": direction})
         return references
 
-    async def _clients_referencing(self, network_id: str, *, networks: List[Any]) -> List[Dict[str, Any]]:
+    async def _clients_referencing(
+        self, network_id: str, *, networks: List[Any], incomplete: List[str]
+    ) -> List[Dict[str, Any]]:
         # Two separate reads: the merged offline view drops a failed live read
         # and writes live fields over the saved ones.
-        saved = _by_mac([_raw(client) for client in await self._clients.get_all_clients()])
+        saved_rows = [_raw(client) for client in await self._clients.get_all_clients()]
+        saved = _by_mac(saved_rows)
         live = _by_mac([_raw(client) for client in await self._clients.get_clients()])
         subnets = _subnets(networks)
 
@@ -214,6 +221,8 @@ class NetworkReferenceManager:
                     "reason": reason,
                 }
             )
+        if len(saved_rows) >= REST_USER_ROW_CAP:
+            incomplete.append("clients")
         return references
 
 

@@ -10,6 +10,7 @@ from unifi_core.exceptions import (
     UniFiMalformedResponseError,
     UniFiNotFoundError,
 )
+from unifi_core.network.managers.connection_manager import REST_USER_ROW_CAP
 from unifi_core.network.managers.network_reference_manager import NetworkReferenceManager
 
 NETWORK = "net-1"
@@ -238,6 +239,7 @@ async def test_clients_name_why_each_one_is_listed():
     assert result["references"]["clients"][0]["hostname"] == "laptop"
     assert result["references"]["clients"][3]["hostname"] == "phone"
     assert result["counts"]["clients"] == 4
+    assert result["partial"] == []
 
 
 @pytest.mark.parametrize(
@@ -304,15 +306,31 @@ async def test_connected_comes_from_the_live_network_id():
 @pytest.mark.asyncio
 async def test_clients_are_unavailable_when_either_read_fails(failed_read):
     manager = _manager(
-        saved_clients=[{"mac": "aa:aa:aa:aa:aa:01", "virtual_network_override_id": NETWORK}],
+        saved_clients=[{"mac": "aa:aa:aa:aa:aa:01", "virtual_network_override_id": NETWORK}] * REST_USER_ROW_CAP,
         **{failed_read: RuntimeError("boom")},
     )
 
     result = await manager.get_network_references(NETWORK)
 
     assert result["unavailable"] == ["clients"]
+    assert result["partial"] == []
     assert "clients" not in result["references"]
     assert "clients" not in result["counts"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "partial"),
+    [(REST_USER_ROW_CAP - 1, []), (REST_USER_ROW_CAP, ["clients"]), (REST_USER_ROW_CAP + 1, ["clients"])],
+)
+@pytest.mark.asyncio
+async def test_a_saved_client_list_at_the_row_cap_is_partial(rows, partial):
+    manager = _manager(saved_clients=[{"mac": f"client-{index}"} for index in range(rows)])
+
+    result = await manager.get_network_references(NETWORK)
+
+    assert result["partial"] == partial
+    assert result["unavailable"] == []
+    assert result["counts"]["clients"] == 0
 
 
 @pytest.mark.asyncio
@@ -358,6 +376,7 @@ async def test_empty_result_reports_zero_counts_for_every_family():
     assert result["network_id"] == NETWORK
     assert result["name"] == "LAN"
     assert result["unavailable"] == []
+    assert result["partial"] == []
     assert result["counts"] == {
         "wlans": 0,
         "port_profiles": 0,
