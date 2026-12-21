@@ -107,6 +107,11 @@ def test_hook_keeps_a_hook_someone_else_installed(repo: Path) -> None:
     assert "already exists" in dogfood.install_hook()
     assert hook.read_text() == "#!/bin/sh\necho mine\n"
 
+    merged = "#!/bin/sh\necho mine\npython scripts/dogfood.py --hook\n"
+    hook.write_text(merged)
+    assert "among its own commands" in dogfood.install_hook()
+    assert hook.read_text() == merged
+
     hook.unlink()
     assert dogfood.install_hook().startswith("Git hook: refreshes")
     assert "--hook" in hook.read_text() and os.access(hook, os.X_OK)

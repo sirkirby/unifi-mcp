@@ -40,7 +40,13 @@ def same_folder(path: str | None) -> bool:
 
 def install_hook() -> str:
     hook = Path(git("rev-parse", "--path-format=absolute", "--git-path", "hooks")) / "post-merge"
-    if hook.exists() and HOOK_MARK not in hook.read_text(encoding="utf-8"):
+    if hook.exists():
+        # Rewrite only the hook this script wrote; one someone edited is theirs.
+        current = hook.read_text(encoding="utf-8")
+        if current == HOOK:
+            return "Git hook: refreshes after every pull of main"
+        if f"{HOOK_MARK} --hook" in current:
+            return f"Git hook: {hook} runs the refresh among its own commands; left as it is"
         return f"Git hook: not installed, {hook} already exists. Add this to it: python {HOOK_MARK} --hook"
     hook.parent.mkdir(parents=True, exist_ok=True)
     hook.write_text(HOOK, encoding="utf-8")
