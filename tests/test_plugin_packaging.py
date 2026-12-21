@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
@@ -27,6 +28,9 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
+import plugin_tool_refs  # noqa: E402
+
 CLAUDE_MARKETPLACE = Path(".claude-plugin/marketplace.json")
 CODEX_MARKETPLACE = Path(".agents/plugins/marketplace.json")
 BUMP_WORKFLOW = Path(".github/workflows/bump-plugin-versions.yml")
@@ -833,13 +837,22 @@ def test_unsafe_claude_data_erasing_default_is_reported(tmp_path: Path) -> None:
 def test_claude_offers_the_data_erasing_switch_exactly_where_the_server_gates_a_tool(name: str) -> None:
     """Claude Code passes only declared options, so a gate with no option can never be opened there.
 
-    Read from the workspace manifest, not the pinned release: the change that adds the first gated
-    tool must also add the option, before the release writeback moves the plugin's pin.
+    The workspace manifest counts, so the change that adds the first gated tool also adds the option
+    before the release writeback moves the plugin's pin. The pinned release counts too, since that is
+    the server users run: the option stays until the pin moves past the last gated tool.
     """
     product = name.removeprefix("unifi-")
     server_gate = f"UNIFI_POLICY_{product.upper()}_DESTRUCTIVE"
-    manifest = _load(REPO_ROOT / f"apps/{product}/src/unifi_{product}_mcp/tools_manifest.json")
-    gated = sorted(tool["name"] for tool in manifest["tools"] if server_gate in (tool.get("destructive_gate") or []))
+    workspace = _load(REPO_ROOT / f"apps/{product}/src/unifi_{product}_mcp/tools_manifest.json")
+    _, pinned = plugin_tool_refs.pinned_manifest(REPO_ROOT, product)
+    gated = sorted(
+        {
+            tool["name"]
+            for manifest in (workspace, pinned)
+            for tool in manifest["tools"]
+            if server_gate in (tool.get("destructive_gate") or [])
+        }
+    )
     claude = _load(_claude_manifest(REPO_ROOT, name))
     env = claude["mcpServers"][name].get("env") or {}
 

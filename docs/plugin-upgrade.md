@@ -23,7 +23,9 @@ decision or an action from existing users:
   recognition or object indexing off. Codex and OpenClaw setup accept these
   variables. Claude Code takes the server-wide one since unifi-network 1.28.0 and
   unifi-protect 1.16.0, as the option **Allow data-erasing changes**, off until
-  you turn it on; earlier versions had no option for it. See
+  you turn it on; earlier versions had no option for it. If you started Claude
+  Code with that variable set in your shell, the option now replaces it, so turn
+  the option on after updating, or run setup with the variable. See
   [Risk classes](permissions.md#risk-classes).
 - **More than one console per server (unifi-network 1.21.0; Protect 1.12.0,
   Access 1.8.0, Drive 1.4.0, InnerSpace 1.2.0).** Setup can name this console
