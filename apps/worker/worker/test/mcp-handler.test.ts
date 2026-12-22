@@ -313,3 +313,28 @@ describe("resources", () => {
     expect(b!.error).toEqual({ code: -32000, message: "boom" });
   });
 });
+
+describe("deprecated tools", () => {
+  it.each([["unifi_execute", "unifi_change"], ["unifi_batch", "unifi_read"]])(
+    "answers %s as before, with a separate note naming its replacement",
+    async (name, replacement) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        const response = await handleMcpRequest(req("tools/call", { name, arguments: { secret: "value" } }), mockStub(), "lazy");
+        const { content } = response!.result as { content: Array<{ text: string }> };
+        expect(JSON.parse(content[0].text)).toEqual({ success: true });
+        expect(content).toHaveLength(2);
+        expect(content[1].text).toContain(replacement);
+        // Names the tool and the caller's token id, never what was sent.
+        expect(warn.mock.calls).toEqual([[`Deprecated tool ${name} called by static`]]);
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
+  it("adds no note to the tools that replace them", async () => {
+    const response = await handleMcpRequest(req("tools/call", { name: "unifi_read", arguments: {} }), mockStub(), "lazy");
+    expect((response!.result as { content: unknown[] }).content).toHaveLength(1);
+  });
+});

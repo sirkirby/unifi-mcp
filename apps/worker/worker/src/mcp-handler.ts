@@ -9,6 +9,12 @@ import {
 } from "./types";
 import { toolInputSchema } from "./tool-info";
 
+// Replaced by one tool per effect; answered until the next major version.
+const DEPRECATED_TOOLS: Readonly<Record<string, string>> = {
+  unifi_execute: "Use unifi_read to look things up, unifi_change to create or edit, and unifi_disrupt to delete or interrupt.",
+  unifi_batch: "Use unifi_read with calls to run several lookups together. Changes run one at a time through unifi_change or unifi_disrupt.",
+};
+
 /** A resource as resources/list presents it */
 export interface McpResource {
   uri: string;
@@ -108,9 +114,16 @@ export async function handleMcpRequest(
 
     try {
       const result = await stub.handleToolCall(toolName, args, scope);
-      return jsonRpcResult(id, {
-        content: [{ type: "text", text: JSON.stringify(result) }],
-      });
+      const content = [{ type: "text", text: JSON.stringify(result) }];
+      if (Object.hasOwn(DEPRECATED_TOOLS, toolName)) {
+        // A block of its own, so a client parsing the first one is unaffected.
+        content.push({
+          type: "text",
+          text: `${toolName} is deprecated and will be removed in the next major version of the relay. ${DEPRECATED_TOOLS[toolName]}`,
+        });
+        console.warn(`Deprecated tool ${toolName} called by ${scope.principal ?? "unknown"}`);
+      }
+      return jsonRpcResult(id, { content });
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Unknown error";
       return jsonRpcError(id, -32000, msg);

@@ -241,8 +241,11 @@ wins. A read-only connection sees only the index, `unifi_read` and the timeline.
 
 `unifi_execute` and `unifi_batch`, which ran any tool under one name, are no
 longer listed. They still answer clients that use a bearer token, so existing
-setups keep working, and read-only sign-ins. A signed-in client that may make
-changes gets `refused: "retired_tool"`; refresh its connector to load the new tools.
+setups keep working, and read-only sign-ins. They are deprecated: each answer
+carries a note naming the replacement, and the next major version removes them.
+With [observability](#observability) on, the Worker's logs name the token that
+still uses them. A signed-in client that may make changes gets
+`refused: "retired_tool"`; refresh its connector to load the new tools.
 
 All of these names belong to the relay. A server's own index, execute and batch
 tools, such as `protect_execute`, are not listed and none of the three runs
