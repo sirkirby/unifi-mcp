@@ -49,7 +49,13 @@ class ToolForwarder:
     The routing table maps tool names to server URLs derived from discovery results.
     """
 
-    def __init__(self, server_infos: list[ServerInfo], *, batch_jobs: RelayBatchJobs | None = None) -> None:
+    def __init__(
+        self,
+        server_infos: list[ServerInfo],
+        *,
+        batch_jobs: RelayBatchJobs | None = None,
+        tokens: dict[str, str] | None = None,
+    ) -> None:
         self._tool_to_url: dict[str, str] = {}
         # server key -> (url, tools it serves): a call that names its server runs only there.
         self._servers: dict[str, tuple[str, frozenset[str]]] = {}
@@ -77,6 +83,7 @@ class ToolForwarder:
                     info.url,
                     session_id=info.session_id,
                     protocol_version=info.protocol_version,
+                    auth_token=(tokens or {}).get(info.url),
                 )
 
     def get_server_url(self, tool_name: str, server: object = None) -> str | None:

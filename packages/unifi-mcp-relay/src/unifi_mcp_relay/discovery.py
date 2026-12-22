@@ -101,8 +101,10 @@ class McpHttpClient:
         server_url: str,
         session_id: str | None = None,
         protocol_version: str | None = None,
+        auth_token: str | None = None,
     ) -> None:
         self._base_url = server_url.rstrip("/") + "/mcp"
+        self._auth_token = auth_token
         self._session: aiohttp.ClientSession | None = None
         self._session_id: str | None = session_id
         self._protocol_version: str | None = protocol_version
@@ -149,6 +151,8 @@ class McpHttpClient:
             "Content-Type": "application/json",
             "Accept": "application/json, text/event-stream",
         }
+        if self._auth_token:
+            headers["Authorization"] = f"Bearer {self._auth_token}"
         if self._session_id:
             headers["MCP-Session-Id"] = self._session_id
         if include_protocol_version and self._protocol_version:
@@ -570,7 +574,7 @@ async def discover_resources(client: McpHttpClient, server_name: str) -> tuple[R
     return resources
 
 
-async def discover_tools(server_url: str) -> ServerInfo | None:
+async def discover_tools(server_url: str, auth_token: str | None = None) -> ServerInfo | None:
     """Discover tools from a single MCP server using the MCP protocol.
 
     Performs the full MCP handshake:
@@ -581,11 +585,12 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
 
     Args:
         server_url: Base URL of the MCP server (e.g., ``http://localhost:3000``).
+        auth_token: Bearer token the server asks for, if it asks for one.
 
     Returns:
         ServerInfo with discovered tools, or None on failure.
     """
-    client = McpHttpClient(server_url)
+    client = McpHttpClient(server_url, auth_token=auth_token)
     try:
         # Step 1: Initialize
         init_result = await client.request(
@@ -680,6 +685,16 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
         logger.info("[discovery] Discovered %d tools from %s (%s)", len(tools), server_name, server_url)
         return info
 
+    except aiohttp.ClientResponseError as e:
+        if e.status != 401:
+            logger.error("[discovery] Failed to discover tools from %s: HTTP %s", server_url, e.status)
+            return None
+        logger.error(
+            "[discovery] %s refused the relay's token. Set UNIFI_RELAY_SERVER_TOKENS to the token that server's "
+            "UNIFI_MCP_HTTP_AUTH_TOKEN names.",
+            server_url,
+        )
+        return None
     except (aiohttp.ClientError, ConnectionError, OSError, asyncio.TimeoutError) as e:
         logger.error("[discovery] Failed to discover tools from %s (transient): %s", server_url, e)
         return None
@@ -695,18 +710,19 @@ async def discover_tools(server_url: str) -> ServerInfo | None:
         await client.close()
 
 
-async def discover_all(server_urls: list[str]) -> list[ServerInfo]:
+async def discover_all(server_urls: list[str], tokens: dict[str, str] | None = None) -> list[ServerInfo]:
     """Discover tools from multiple MCP servers concurrently.
 
     Args:
         server_urls: List of MCP server base URLs.
+        tokens: Bearer token by server URL, for servers that ask for one.
 
     Returns:
         List of successfully discovered ServerInfo objects.
         Failed discoveries are logged and excluded.
     """
     results = await asyncio.gather(
-        *(discover_tools(url) for url in server_urls),
+        *(discover_tools(url, (tokens or {}).get(url)) for url in server_urls),
         return_exceptions=True,
     )
 

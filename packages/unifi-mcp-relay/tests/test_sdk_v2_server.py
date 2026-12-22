@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import socket
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -12,14 +13,15 @@ import uvicorn
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from unifi_mcp_relay.discovery import discover_tools
+from unifi_mcp_relay.discovery import discover_all, discover_tools
 from unifi_mcp_relay.forwarder import ToolForwarder
 from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
+from unifi_mcp_shared.transport import BearerTokenMiddleware
 
 
 @asynccontextmanager
 async def running_sdk_v2_server(
-    *, idle_timeout: float | None = None, calls: list[str] | None = None
+    *, idle_timeout: float | None = None, calls: list[str] | None = None, auth_token: str | None = None
 ) -> AsyncIterator[str]:
     mcp_server = MCPServer("relay-sdk-v2-test", version="2.1.1")
 
@@ -40,6 +42,8 @@ async def running_sdk_v2_server(
         session_idle_timeout=idle_timeout,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
+    if auth_token is not None:
+        app = BearerTokenMiddleware(app, auth_token, logger=logging.getLogger(__name__))
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     sock.bind(("127.0.0.1", 0))
@@ -115,3 +119,23 @@ async def test_relay_recovers_after_sdk_idle_session_expiry() -> None:
             assert calls.count("again") == 1
         finally:
             await forwarder.close()
+
+
+@pytest.mark.asyncio
+async def test_relay_sends_each_server_its_own_token(caplog) -> None:
+    async with running_sdk_v2_server(auth_token="SENTINEL-one") as first, running_sdk_v2_server() as second:
+        tokens = {first: "SENTINEL-one"}
+        servers = await discover_all([first, second], tokens)
+        assert [info.url for info in servers] == [first, second]
+        forwarder = ToolForwarder(servers[:1], tokens=tokens)
+        await forwarder.open()
+        try:
+            result = await forwarder.forward("relay_sdk_v2_echo", {"value": "hello"})
+        finally:
+            await forwarder.close()
+        assert "hello" in str(result)
+        assert "SENTINEL" not in repr(servers) + caplog.text
+
+        for wrong in (None, "SENTINEL-two"):
+            assert await discover_tools(first, wrong) is None
+        assert "UNIFI_RELAY_SERVER_TOKENS" in caplog.text and "SENTINEL" not in caplog.text

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass, field
 
@@ -16,6 +17,36 @@ class RelayConfig:
     servers: list[str] = field(default_factory=lambda: ["http://localhost:3000"])
     refresh_interval: int = 300
     reconnect_max_delay: int = 60
+    # Bearer token each local server asks for, by server URL. Never sent to the worker.
+    server_tokens: dict[str, str] = field(default_factory=dict, repr=False)
+
+
+def _load_server_tokens(servers: list[str]) -> dict[str, str]:
+    """Read ``UNIFI_RELAY_SERVER_TOKENS``, a JSON object of server URL to bearer token.
+
+    An unusable value stops the relay rather than sending a request without its
+    token. Errors name the variable and the URL, never a token.
+    """
+    name = "UNIFI_RELAY_SERVER_TOKENS"
+    raw = os.environ.get(name, "")
+    if not raw.strip():
+        return {}
+    try:
+        given = json.loads(raw)
+    except ValueError:
+        given = None
+    if not isinstance(given, dict):
+        raise ValueError(f"{name} must be a JSON object of server URL to token")
+    by_url = {url.rstrip("/"): url for url in servers}
+    tokens: dict[str, str] = {}
+    for url, token in given.items():
+        server = by_url.get(url.rstrip("/"))
+        if server is None:
+            raise ValueError(f"{name} names {url}, which is not in UNIFI_RELAY_SERVERS")
+        if not isinstance(token, str) or not token or not all("!" <= char <= "~" for char in token):
+            raise ValueError(f"{name} has an unusable token for {url}: use printable ASCII without spaces")
+        tokens[server] = token
+    return tokens
 
 
 def load_config() -> RelayConfig:
@@ -59,4 +90,5 @@ def load_config() -> RelayConfig:
         servers=servers,
         refresh_interval=refresh_interval,
         reconnect_max_delay=reconnect_max_delay,
+        server_tokens=_load_server_tokens(servers),
     )
