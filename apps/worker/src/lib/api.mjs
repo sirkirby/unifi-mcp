@@ -35,6 +35,36 @@ export async function deleteLocation(workerUrl, adminToken, locationId) {
   throw new Error(`Admin API returned ${res.status}`);
 }
 
+/** Every location with whether its home is connected. */
+export async function listLocations(workerUrl, adminToken) {
+  const res = await fetch(`${workerUrl}/api/locations`, {
+    headers: { Authorization: `Bearer ${adminToken}` }, redirect: "error", signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Admin API returned ${res.status}${res.status === 401 ? ". Check the admin token." : ""}`);
+  return (await res.json()).locations;
+}
+
+/**
+ * Ask for a one-time home code. `status` is `created` (with `code` and `expires_at`), `exists` when the
+ * name is taken and `replace` was not asked for, `unsupported` on an older Worker, or `refused`.
+ */
+export async function createHomeCode(workerUrl, adminToken, locationName, replace = false) {
+  const res = await fetch(`${workerUrl}/api/home-codes`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ location_name: locationName, replace }),
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 401) throw new Error("The relay did not accept the saved admin token.");
+  if (res.status === 404) return { status: "unsupported" };
+  if (res.status === 409) return { status: "exists" };
+  // Never put the answer in an error: it can hold a code.
+  if (res.status !== 201) return { status: "refused", error: `HTTP ${res.status}` };
+  const { code, expires_at } = await res.json();
+  return { status: "created", code, expires_at };
+}
+
 export async function healthCheck(workerUrl) {
   const url = `${workerUrl.replace(/\/$/, "")}/health`;
   try {

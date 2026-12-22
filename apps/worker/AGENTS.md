@@ -54,6 +54,7 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 - `bin/cli.mjs` — Entry point. Parses args and dispatches to command modules. MUST NOT contain business logic.
 - `src/commands/*.mjs` — One file per CLI command. Each MUST export a `run(options)` function.
 - `src/lib/*.mjs` — Shared utilities (config, API helpers, Wrangler wrappers, display, tokens, prerequisites).
+- `src/commands/connect.mjs` — The guided path for new users: relay, home code, then bot. It reuses `install` and `oauth enable`, asks before every deploy or replacement, can be stopped and rerun at any point, and never prints an agent, admin or relay token. `src/lib/bots.mjs` holds the steps per bot; add only steps that have been followed to a working connection.
 - `src/commands/oauth.mjs` — `oauth enable|disable|status|pair|grants|revoke <key>`. Pass positional arguments through the entry point. Print a pairing code once to the operator and never save it.
 - Config version 2 adds `oauth.enabled`, `oauth.public_origin` and `oauth.kv_namespace_id`. Load version 1 as OAuth off and migrate on save. Keep the namespace ID through interrupts and disable. Only destroy deletes the namespace.
 - Every deployment MUST use `deploymentOptions` in `src/lib/wrangler.mjs`. Deploy the binding before enabling. Revoke through the disable route before removing the binding. Confirm a fresh Worker name is unused. Check deployed OAuth state before upgrades, forced installs, observability changes and OAuth enablement. Only a saved deployment may treat a missing status route (404) as pre-OAuth.
@@ -113,7 +114,7 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 ### 4.2 Add a New Worker Endpoint
 
 1. Add the route handler in `worker/src/index.ts` following the existing `if (url.pathname === ...)` pattern.
-2. All authenticated routes MUST call `validateBearerToken` before proceeding, except `/mcp` and `/ws`, validated by the Durable Object, and `/oauth/mcp`, validated by the provider and the Durable Object.
+2. All authenticated routes MUST call `validateBearerToken` before proceeding, except `/mcp` and `/ws`, validated by the Durable Object, `/oauth/mcp`, validated by the provider and the Durable Object, and `/enroll`, which takes a home code.
 3. Add tests at `worker/test/<module>.test.ts` using Vitest.
 4. Run `make check` to verify.
 

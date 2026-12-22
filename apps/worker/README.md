@@ -29,6 +29,20 @@ The Durable Object persists location registrations in SQLite and maintains live 
 
 ---
 
+## Connect a Bot to Your Home
+
+```bash
+npx unifi-mcp-worker connect
+```
+
+This is the easiest way to start, on any computer with a browser and Node.js 22 or newer. It walks you through three things:
+
+1. **Your relay.** It signs you in to Cloudflare and sets up this Worker in your own account. The free plan is enough. If you already have a relay, it uses that one.
+2. **Your home.** It gives you two commands for a device that stays on, such as a Raspberry Pi or NAS with Docker, and a one-time [home code](#home-codes) to paste there.
+3. **Your bot.** It shows the steps for Grok Bot, Claude or ChatGPT and a one-time code to sign in with. A bot can only look unless you choose otherwise.
+
+You can stop at any point and run it again to carry on, add another bot or replace your home device.
+
 ## Quick Start
 
 ### Install
