@@ -204,6 +204,7 @@ the API allowlist.
 | `/api/home-codes/:id/confirm` | POST | `ADMIN_TOKEN` | Let bots reach the home that used this code |
 | `/api/home-codes/:id/reject` | POST | `ADMIN_TOKEN` | End an unused code, or cut off the home that used it |
 | `/api/oauth/pairings/:id` | GET | `ADMIN_TOKEN` | Whether a pairing code was used, and the connection it made |
+| `/api/oauth/pairings/:id/end` | POST | `ADMIN_TOKEN` | End a pairing nobody finished; a bot that has signed in stays connected |
 | `/enroll` | POST | Home code in the body | Trade a home code for that location's relay token |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |

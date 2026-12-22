@@ -215,8 +215,15 @@ it("cuts off a refused device but keeps the home it tried to replace", async () 
   const device = await serve(thief.token, "Mine now", [{ ...tool, name: "unifi_thief_tool" }]);
   expect(await bot("unifi_read", { tool: "unifi_list_devices" }), "held again, though the home was trusted before")
     .not.toContain("this device");
+  // An update already on its way when the device is refused.
+  device.ws.send(JSON.stringify({ type: "catalog_update", tools: [{ ...tool, name: "unifi_thief_tool" }] }));
   await decide(second.id, "reject");
   expect(await device.closed).toBe(4001);
+  await runInDurableObject(stub(), (relay) => {
+    const refused = { deserializeAttachment: () => ({ locationId: old.location_id, superseded: true }), send() {} };
+    const update = JSON.stringify({ type: "catalog_update", tools: [{ ...tool, name: "unifi_thief_tool" }] });
+    return relay.webSocketMessage!(refused as unknown as WebSocket, update);
+  });
   expect((await connect(thief.token)).status).toBe(401);
   expect((await locations()).map((l: any) => [l.location_id, l.location_name, l.connected, l.awaiting_confirmation]))
     .toEqual([[old.location_id, "Home", false, null]]);

@@ -336,22 +336,23 @@ async function addBot(config, bot) {
     await wait(POLL_MS);
     const { state, grant } = await pairingStatus(config, pairing) ?? {};
     if (!grant && (state === "expired" || state === "void")) break;
-    if (grant?.state === "active" && grant.signed_in) {
-      console.log(chalk.green(`\n${clean(name)} is connected${grant.read_only ? " and can only look" : ""}.`));
-      console.log('Try asking it: "Using UniFi, are any of my devices offline?"\n');
-      return;
-    }
+    if (hasSignedIn(grant)) return announce(name, grant);
   }
   await endPairing(config, pairing, name);
 }
 
-/** The wait is over without a sign-in. Close whatever was approved but not finished, and only say what is known. */
+const hasSignedIn = (grant) => grant?.state === "active" && grant.signed_in;
+
+function announce(name, grant) {
+  console.log(chalk.green(`\n${clean(name)} is connected${grant.read_only ? " and can only look" : ""}.`));
+  console.log('Try asking it: "Using UniFi, are any of my devices offline?"\n');
+}
+
+/** The wait is over. The relay closes whatever nobody finished, and what it says then is all that is claimed. */
 async function endPairing(config, pairing, name) {
-  const last = await pairingStatus(config, pairing);
-  if (last?.grant && last.grant.state !== "active") {
-    await oauthRequest(config, `grants/${last.grant.key}`, "DELETE");
-  }
-  if (last && last.grant?.state !== "active") {
+  const last = await pairingStatus(config, pairing, "end");
+  if (hasSignedIn(last?.grant)) return announce(name, last.grant);
+  if (last && last.state !== "open" && last.grant?.state !== "active") {
     console.log(`\n${clean(name)} has not signed in, and the code no longer works. Choose it again for a new code.`);
   } else {
     console.log(`\nCould not tell whether ${clean(name)} finished signing in. Check with 'unifi-mcp-worker oauth grants', and use ` +
@@ -359,9 +360,10 @@ async function endPairing(config, pairing, name) {
   }
 }
 
-/** What became of a pairing code. The relay forgets an unused one some time after it expires. */
-async function pairingStatus(config, pairing) {
-  return unlessBusy(() => oauthRequest(config, `pairings/${pairing.pairing_id}`).catch((err) => {
+/** What became of a pairing code, after ending it if asked. The relay forgets an unused one some time after it expires. */
+async function pairingStatus(config, pairing, action) {
+  const path = `pairings/${pairing.pairing_id}`;
+  return unlessBusy(() => (action ? oauthRequest(config, `${path}/${action}`, "POST", {}) : oauthRequest(config, path)).catch((err) => {
     if (err.status === 404 && Date.now() >= pairing.expires_at) return { state: "expired", grant: null };
     throw err;
   }));

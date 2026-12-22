@@ -531,6 +531,19 @@ describe("grant lifecycle", () => {
     const open = await json(admin("oauth/pairings", "POST", {}), 201);
     expect(await json(admin("oauth/pairings/" + open.pairing_id))).toEqual({ state: "open", grant: null });
     expect((await admin("oauth/pairings/abc")).status).toBe(404);
+    // Ending closes what nobody finished, and never a bot that has signed in.
+    const end = (id: string) => json(admin(`oauth/pairings/${id}/end`, "POST", {}));
+    expect(await end(open.pairing_id)).toEqual({ state: "void", grant: null });
+    expect((await (await c.begin()).check(open.code)).status).toBe(400);
+    expect((await end(signedIn.pairing_id)).grant).toMatchObject({ state: "active", signed_in: true });
+    const fourth = await json(admin("oauth/pairings", "POST", {}), 201);
+    const late = await c.begin();
+    await late.check(fourth.code);
+    const code = new URL((await late.submit("approve")).headers.get("Location")!).searchParams.get("code")!;
+    const ended = await end(fourth.pairing_id);
+    expect(ended).toMatchObject({ state: "used", grant: { state: "revoked", signed_in: false } });
+    expect((await c.exchange(code)).status, "too late to finish").toBe(400);
+    await admin("oauth/grants/" + ended.grant.key, "DELETE");
     expect(added.map((g: any) => [g.name, g.read_only])).toEqual([["first", true]]);
     expect(JSON.stringify(added)).not.toContain(third.code);
     await admin("oauth/grants/" + added[0].key, "DELETE");

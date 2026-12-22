@@ -260,14 +260,14 @@ it("says so when a bot never signs in", (t) => {
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /has not signed in, and the code no longer works/);
   }
-  const approved = connect(t, {
-    answers: [YES, CLAUDE, false, NO], locations: [home(true)], signsInAt: 1, grantStays: "pending", botExpires: -59_900,
-  });
-  assert.ok(approved.steps.includes("DELETE /api/oauth/grants/a"), "approved late: closed before it is called a failure");
+  const waited = { locations: [home(true)], botExpires: -59_900 };
+  const approved = connect(t, { ...waited, answers: [YES, CLAUDE, false, NO], signsInAt: 1, grantStays: "pending" });
+  assert.ok(approved.steps.includes("POST /api/oauth/pairings/pairing-1/end"), "approved late: closed before it is called a failure");
   assert.match(approved.stdout, /has not signed in/);
-  const unsure = connect(t, {
-    answers: [YES, CLAUDE, false, NO], locations: [home(true)], botExpires: -59_900, away: Array.from({ length: 2000 }, (_, i) => i + 1),
-  });
+  const justInTime = connect(t, { ...waited, answers: [YES, CLAUDE, false, NO], finishesLate: true });
+  assert.match(justInTime.stdout, /Claude is connected/);
+  assert.doesNotMatch(justInTime.stdout, /has not signed in/);
+  const unsure = connect(t, { ...waited, answers: [YES, CLAUDE, false, NO], unreachableAtEnd: true });
   assert.match(unsure.stdout, /Could not tell whether Claude finished signing in/);
   assert.doesNotMatch(unsure.stdout, /has not signed in/);
   const early = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK], locations: [home(true)], pairingEnds: "gone" });

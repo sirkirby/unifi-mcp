@@ -114,11 +114,15 @@ globalThis.fetch = async (url, init = {}) => {
     s.pairing = { pairing_id: "pairing-1", ...body };
     return Response.json({ code: s.botCode, pairing_id: s.pairing.pairing_id, expires_at: Date.now() + (s.botExpires ?? 600_000) }, { status: 201 });
   }
-  if (step.startsWith("DELETE /api/oauth/grants/")) return new Response(null, { status: 204 });
-  if (step.startsWith("GET /api/oauth/pairings/")) {
-    if (!pathname.endsWith("/" + s.pairing?.pairing_id)) return new Response("Not Found", { status: 404 });
+  if (/^(GET|POST) \/api\/oauth\/pairings\//.test(step)) {
+    if (!pathname.includes("/" + s.pairing?.pairing_id)) return new Response("Not Found", { status: 404 });
     if (s.pairingEnds === "gone") return new Response("Not Found", { status: 404 });
     if (s.pairingEnds) return Response.json({ state: s.pairingEnds, grant: null });
+    if (pathname.endsWith("/end")) {
+      if (s.unreachableAtEnd) throw new TypeError("fetch failed");
+      if (s.finishesLate) return Response.json({ state: "used", grant: { key: "a", state: "active", read_only: false, signed_in: true } });
+      return Response.json({ state: s.grantStays ? "used" : "void", grant: s.grantStays ? { key: "a", state: "revoked", signed_in: false } : null });
+    }
     const grant = due(s.signsInAt) ? { key: "a", state: s.grantStays ?? "active", read_only: s.pairing.read_only, signed_in: !s.grantStays } : null;
     return Response.json({ state: grant ? "used" : "open", grant });
   }

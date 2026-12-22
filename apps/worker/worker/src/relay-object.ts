@@ -1417,7 +1417,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   }
 
   private handleCatalogUpdate(ws: WebSocket, msg: CatalogUpdateMessage): void {
-    const attachment = ws.deserializeAttachment() as { locationId?: string } | null;
+    const attachment = ws.deserializeAttachment() as { locationId?: string; superseded?: boolean } | null;
+    // A message can still be on its way from a connection that was replaced or refused.
+    if (attachment?.superseded) return;
     if (!attachment?.locationId) {
       this.sendWs(ws, {
         type: "error",
