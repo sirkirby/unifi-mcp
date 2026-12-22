@@ -476,6 +476,8 @@ function legacyDispatcherRetired(toolName: string): Record<string, unknown> {
 
 /** Tells a relay its token no longer works, so reconnecting with it is pointless. */
 const TOKEN_REPLACED_CLOSE_CODE = 4001;
+/** "Service restart": a relay reconnects at once. */
+const CONFIRMED_CLOSE_CODE = 1012;
 
 function locationTokenResponse(locationId: string, locationName: string, token: string): Response {
   return Response.json({ location_id: locationId, location_name: locationName, token }, { status: 201 });
@@ -598,7 +600,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     // getWebSockets() documents no iteration order, so a socket that was
     // replaced must be skipped rather than winning by enumeration order.
     this.locationWebSockets.clear();
-    // A home nobody has confirmed yet is left out of everything a bot's request is answered from.
+    // No call reaches a device nobody has confirmed yet. Its home still counts as one: were it
+    // left out, a call meant for it could go to another home, or skip the preview several need.
     this.heldLocations = new Set(
       this.ctx.storage.sql.exec(`SELECT location_id FROM locations WHERE pending_link IS NOT NULL`).toArray()
         .map((row) => row.location_id as string),
@@ -615,7 +618,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     this.locationServers = new Map();
-    for (const row of this.ctx.storage.sql.exec(`SELECT location_id, servers FROM locations WHERE pending_link IS NULL`).toArray()) {
+    for (const row of this.ctx.storage.sql.exec(`SELECT location_id, servers FROM locations`).toArray()) {
       this.locationServers.set(row.location_id as string, parseStoredServers(row.servers));
     }
 
@@ -624,8 +627,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       `SELECT lt.location_id, lt.tool_name, lt.title, lt.description, lt.input_schema, lt.annotations, lt.server_origin,
               lt.permission_action, lt.risk
        FROM location_tools lt
-       JOIN locations l ON lt.location_id = l.location_id
-       WHERE l.pending_link IS NULL`,
+       JOIN locations l ON lt.location_id = l.location_id`,
     ).toArray();
 
     for (const row of rows) {
@@ -999,9 +1001,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (!status) return Response.json({ error: "Home code not found" }, { status: 404 });
     if (method === "GET" && action === undefined) return Response.json(status);
     if (method === "POST" && action === "confirm") {
-      if (!this.homeCodes.confirm(id)) {
+      const home = this.homeCodes.confirm(id);
+      if (!home) {
         return Response.json({ error: "No home is waiting to be confirmed for this code" }, { status: 409 });
       }
+      // The device reconnects by itself, and what it says then is kept.
+      this.retireSockets(home, null, CONFIRMED_CLOSE_CODE, "confirmed; register again");
       this.rebuildInMemoryState();
       return Response.json({ confirmed: true });
     }
@@ -1446,6 +1451,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * console a call by that name reaches.
    */
   private storeCatalog(locationId: string, msg: RegisterMessage | CatalogUpdateMessage): void {
+    // Nothing a device says is kept before someone has confirmed it. It registers again after that.
+    const [row] = this.ctx.storage.sql.exec(`SELECT pending_link FROM locations WHERE location_id = ?`, locationId).toArray();
+    if (row?.pending_link) return;
+
     const targeting = Array.isArray(msg.capabilities) && msg.capabilities.includes(CONSOLE_TARGETING_CAPABILITY);
     const resources = Array.isArray(msg.capabilities) && msg.capabilities.includes(RESOURCES_CAPABILITY);
     const servers = targeting ? sanitizeServers(msg.servers, resources) : null;
@@ -1868,7 +1877,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     args = rest;
     const targets: EvidenceTarget[] = [];
     const servers = new Map<string, string | null>();
-    const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations WHERE pending_link IS NULL`).toArray();
+    const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations`).toArray();
     for (const row of locations) {
       const locationId = row.location_id as string;
       if (!canSeeLocation(scope, locationId)) {

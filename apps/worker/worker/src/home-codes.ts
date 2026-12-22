@@ -10,8 +10,9 @@ import { generateToken, hashToken, pairingCode } from "./auth";
  * can stand in for the other.
  *
  * Whoever sees a code first can use it, so a home that used one is held back:
- * it connects, but bots cannot see or reach it until an administrator confirms
- * that link. `locations.pending_link` names the link being held.
+ * the device connects, but no call reaches it and nothing it says is kept until
+ * an administrator confirms that link. To bots the home is as it was before, and
+ * offline. `locations.pending_link` names the link being held.
  */
 
 const PREFIX = "HOME";
@@ -103,16 +104,16 @@ export class HomeCodes {
     );
   }
 
-  /** Let bots reach the home that used this link. False when that home has been changed since. */
-  confirm(id: string): boolean {
-    return this.sql.exec("UPDATE locations SET pending_link=NULL WHERE pending_link=? RETURNING location_id", id)
-      .toArray().length > 0;
+  /** Stop holding the home that used this link, and name it. Null when that home has been changed since. */
+  confirm(id: string): string | null {
+    const row = this.sql.exec("UPDATE locations SET pending_link=NULL WHERE pending_link=? RETURNING location_id", id)
+      .toArray()[0];
+    return row ? String(row.location_id) : null;
   }
 
   /**
    * Refuse a link. An unused code stops working. A home that used it, and is still
-   * held for it, loses its token and what it said it offers; one the code added is
-   * removed. Returns that home, null when there was none to cut off, or "changed" when
+   * held for it, loses its token; one the code added is removed. Returns that home, null when there was none to cut off, or "changed" when
    * the home that used it is no longer held for it.
    */
   async reject(id: string): Promise<{ location_id: string; remove: boolean } | "changed" | null> {
@@ -124,19 +125,14 @@ export class HomeCodes {
       if (!held) return link?.state === "used" ? "changed" : null;
       const location_id = String(held.location_id);
       if (link && !link.replaces) return { location_id, remove: true };
-      this.sql.exec("DELETE FROM location_tools WHERE location_id=?", location_id);
-      this.sql.exec("UPDATE locations SET relay_token_hash=?, pending_link=NULL, servers=NULL WHERE location_id=?", dead, location_id);
+      this.sql.exec("UPDATE locations SET relay_token_hash=?, pending_link=NULL WHERE location_id=?", dead, location_id);
       return { location_id, remove: false };
     });
   }
 
   /** An administrator gave this home a new token: it is no longer the held device's. */
   release(locationId: string): void {
-    const held = this.sql.exec(
-      "UPDATE locations SET pending_link=NULL, servers=NULL WHERE location_id=? AND pending_link IS NOT NULL RETURNING location_id",
-      locationId,
-    ).toArray().length > 0;
-    if (held) this.sql.exec("DELETE FROM location_tools WHERE location_id=?", locationId);
+    this.sql.exec("UPDATE locations SET pending_link=NULL WHERE location_id=?", locationId);
   }
 
   /** Count one attempt; false once this address, or everyone together, has made too many. */

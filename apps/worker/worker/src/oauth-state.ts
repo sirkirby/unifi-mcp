@@ -143,12 +143,17 @@ export class OAuthState {
     if (request.method === "GET" && pairingId) {
       // Local records only: this is asked every few seconds while someone adds a bot.
       const pairing = this.sql.exec("SELECT state,expires_at FROM oauth_pairings WHERE id=?", pairingId).toArray()[0];
-      const grant = this.sql.exec("SELECT key,state,read_only FROM oauth_grants WHERE pairing_id=?", pairingId).toArray()[0];
+      const grant = this.sql.exec(`SELECT key,state,read_only,
+        EXISTS(SELECT 1 FROM oauth_issued i WHERE i.key=oauth_grants.key) signed_in
+        FROM oauth_grants WHERE pairing_id=?`, pairingId).toArray()[0];
       if (!pairing && !grant) return missing();
       const expired = !grant && pairing.state === "open" && Number(pairing.expires_at) <= Date.now();
       return Response.json({
         state: grant ? "used" : expired ? "expired" : pairing.state,
-        grant: grant ? { key: grant.key, state: grant.state, read_only: !!grant.read_only } : null,
+        // signed_in: the bot has been given its credentials, not only been approved.
+        grant: grant
+          ? { key: grant.key, state: grant.state, read_only: !!grant.read_only, signed_in: !!grant.signed_in }
+          : null,
       });
     }
     if (route === "GET /api/oauth/grants") {

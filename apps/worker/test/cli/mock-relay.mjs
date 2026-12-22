@@ -34,12 +34,13 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
       s.old = false;
       return output(s.origin);
     }
-    if (args[0] === "kv") return output(args[2] === "list" ? "[]" : `[[kv_namespaces]]\nbinding = "relay"\nid = "${s.id}"`);
+    if (args[0] === "kv") return output(args[2] === "list" ? JSON.stringify((s.storageIn ?? []).includes(account) ? [{ title: "relay", id: "f".repeat(32) }] : []) : `[[kv_namespaces]]\nbinding = "relay"\nid = "${s.id}"`);
     throw new Error("unexpected wrangler command " + args[0]);
   },
 });
 childProcess.spawn = (cmd, args, options) => {
   event("secret " + args[2], { account: options.env.CLOUDFLARE_ACCOUNT_ID });
+  if (s.stopsAtSecrets) process.exit(3);
   const child = Object.assign(new PassThrough(), { stdin: new PassThrough(), stderr: new PassThrough() });
   child.stdin.on("data", (chunk) => { if (args[2] === "ADMIN_TOKEN") s.admin = chunk.toString(); });
   queueMicrotask(() => child.emit("close", 0));
@@ -113,11 +114,12 @@ globalThis.fetch = async (url, init = {}) => {
     s.pairing = { pairing_id: "pairing-1", ...body };
     return Response.json({ code: s.botCode, pairing_id: s.pairing.pairing_id, expires_at: Date.now() + (s.botExpires ?? 600_000) }, { status: 201 });
   }
+  if (step.startsWith("DELETE /api/oauth/grants/")) return new Response(null, { status: 204 });
   if (step.startsWith("GET /api/oauth/pairings/")) {
     if (!pathname.endsWith("/" + s.pairing?.pairing_id)) return new Response("Not Found", { status: 404 });
     if (s.pairingEnds === "gone") return new Response("Not Found", { status: 404 });
     if (s.pairingEnds) return Response.json({ state: s.pairingEnds, grant: null });
-    const grant = due(s.signsInAt) ? { key: "a", state: "active", read_only: s.pairing.read_only } : null;
+    const grant = due(s.signsInAt) ? { key: "a", state: s.grantStays ?? "active", read_only: s.pairing.read_only, signed_in: !s.grantStays } : null;
     return Response.json({ state: grant ? "used" : "open", grant });
   }
   throw new Error("unexpected request " + step);

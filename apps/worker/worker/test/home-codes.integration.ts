@@ -159,8 +159,8 @@ async function bot(name: string, args: object) {
   });
   return JSON.stringify(await answer.json());
 }
-async function serve(token: string, location_name = "Home") {
-  const { ws, closed } = await register(token, location_name, [tool]);
+async function serve(token: string, location_name = "Home", tools: object[] = [tool]) {
+  const { ws, closed } = await register(token, location_name, tools);
   const calls: string[] = [];
   ws.addEventListener("message", (event) => {
     const message = JSON.parse(event.data as string);
@@ -185,11 +185,13 @@ it("keeps a new home from bots until it is confirmed", async () => {
   expect(device.calls).toEqual([]);
 
   expect((await decide(code.id, "confirm")).status).toBe(200);
+  expect(await device.closed, "told to register again").toBe(1012);
+  const again = await serve(home.token);
   expect(await bot("unifi_tool_index", {})).toContain("unifi_list_devices");
   expect(await bot("unifi_read", { tool: "unifi_list_devices" })).toContain("this device");
-  expect(device.calls).toEqual(["unifi_list_devices"]);
+  expect([device.calls, again.calls]).toEqual([[], ["unifi_list_devices"]]);
   expect((await decide(code.id, "confirm")).status, "once").toBe(409);
-  device.ws.close();
+  again.ws.close();
 });
 
 it("removes a refused home that the code added", async () => {
@@ -210,14 +212,33 @@ it("cuts off a refused device but keeps the home it tried to replace", async () 
   const second = await make({ replace: true });
   const thief = await (await enroll(second.code)).json<any>();
   expect(await running.closed).toBe(4001);
-  const device = await serve(thief.token, "Mine now");
-  expect(await bot("unifi_tool_index", {}), "held again, though the home was trusted before").not.toContain("unifi_list_devices");
+  const device = await serve(thief.token, "Mine now", [{ ...tool, name: "unifi_thief_tool" }]);
+  expect(await bot("unifi_read", { tool: "unifi_list_devices" }), "held again, though the home was trusted before")
+    .not.toContain("this device");
   await decide(second.id, "reject");
   expect(await device.closed).toBe(4001);
   expect((await connect(thief.token)).status).toBe(401);
   expect((await locations()).map((l: any) => [l.location_id, l.location_name, l.connected, l.awaiting_confirmation]))
     .toEqual([[old.location_id, "Home", false, null]]);
-  expect(await bot("unifi_tool_index", {}), "nothing the device said is kept").not.toContain("unifi_list_devices");
+  expect(device.calls).toEqual([]);
+  const index = await bot("unifi_tool_index", {});
+  expect([index.includes("unifi_list_devices"), index.includes("unifi_thief_tool")], "the home is as it was, only offline").toEqual([true, false]);
+});
+
+it("keeps a call for a held home from landing on another", async () => {
+  const write = { ...tool, name: "unifi_rename_device", annotations: { readOnlyHint: false, destructiveHint: false }, permission_action: "update" };
+  const home = await (await admin("locations/token", { location_name: "Home" })).json<any>();
+  const cabin = await (await admin("locations/token", { location_name: "Cabin" })).json<any>();
+  const [first, other] = [await serve(home.token, "Home", [write]), await serve(cabin.token, "Cabin", [write])];
+  const rename = () => bot("unifi_change", { tool: "unifi_rename_device", arguments: { name: "x", confirm: true } });
+  const before = await rename();
+  expect(before).not.toContain("this device");
+
+  const code = await make({ replace: true });
+  const held = await serve((await (await enroll(code.code)).json<any>()).token, "Home", [write]);
+  expect(await rename(), "asked for a console just as before").toBe(before);
+  expect([first.calls, other.calls, held.calls]).toEqual([[], [], []]);
+  for (const device of [other, held]) device.ws.close();
 });
 
 it("decides only about the device that used that code", async () => {

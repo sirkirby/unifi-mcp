@@ -34,7 +34,7 @@ function connect(t, scenario, { installed = true, signIn = true, saved = {}, com
       HOME: dir, UNIFI_MCP_WORKER_CONFIG_DIR: dir, UNIFI_MCP_WORKER_POLL_MS: "1", UNIFI_MCP_WORKER_WAIT_MS: "400",
       TEST_SCENARIO: JSON.stringify({
         origin, homeCode, botCode, id: "e".repeat(32), admin: installed ? "SENTINEL-admin" : null,
-        accounts: ACCOUNTS.slice(0, 1), relayIn: ["acc-1", "acc-2"], locations: [], signIn, ...scenario,
+        accounts: ACCOUNTS.slice(0, 1), relayIn: ["acc-1", "acc-2"], storageIn: ["acc-1", "acc-2"], locations: [], signIn, ...scenario,
       }),
     },
   });
@@ -129,6 +129,26 @@ it("keeps every later command in the relay's own account", (t) => {
     const run = connect(t, { answers: [], accounts: ACCOUNTS }, { command, saved: { account_id: "acc-2" } });
     assert.deepEqual(run.events.filter((e) => e.step === "deploy").map((e) => e.account), ["acc-2"], run.stderr);
   }
+});
+
+it("tells the relay's account from another with the same name by its storage", (t) => {
+  const old = { old: true, locations: [home(true)], signsInAt: 2, accounts: ACCOUNTS };
+  const run = connect(t, { ...old, storageIn: ["acc-2"], answers: [YES, YES, ...BOT] });
+  assert.deepEqual(run.events.filter((e) => e.step === "deploy").map((e) => e.account), ["acc-2"]);
+  const none = connect(t, { ...old, storageIn: [], answers: [] });
+  assert.match(none.stderr, /not in a Cloudflare account/);
+  assert.ok(!none.steps.includes("deploy"));
+});
+
+it("carries on a stopped setup in the account it started in", (t) => {
+  const halfway = {
+    setup_incomplete: true, _resume_step: "secrets", _for_connect: true, _location_name: "Home", account_id: "acc-2",
+  };
+  const run = connect(t, { answers: [YES, "Home", YES, ...BOT], accounts: ACCOUNTS, ...linked }, { signIn: false, saved: halfway });
+  assert.match(run.stdout, /Grok Bot is connected/, run.stderr);
+  const accounts = run.events.filter((e) => e.step === "deploy" || e.step.startsWith("secret")).map((e) => e.account);
+  assert.deepEqual([...new Set(accounts)], ["acc-2"]);
+  assert.equal(run.config.account_id, "acc-2");
 });
 
 it("asks before turning sign-in on for a relay that is already running", (t) => {
@@ -240,6 +260,16 @@ it("says so when a bot never signs in", (t) => {
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /has not signed in, and the code no longer works/);
   }
+  const approved = connect(t, {
+    answers: [YES, CLAUDE, false, NO], locations: [home(true)], signsInAt: 1, grantStays: "pending", botExpires: -59_900,
+  });
+  assert.ok(approved.steps.includes("DELETE /api/oauth/grants/a"), "approved late: closed before it is called a failure");
+  assert.match(approved.stdout, /has not signed in/);
+  const unsure = connect(t, {
+    answers: [YES, CLAUDE, false, NO], locations: [home(true)], botExpires: -59_900, away: Array.from({ length: 2000 }, (_, i) => i + 1),
+  });
+  assert.match(unsure.stdout, /Could not tell whether Claude finished signing in/);
+  assert.doesNotMatch(unsure.stdout, /has not signed in/);
   const early = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK], locations: [home(true)], pairingEnds: "gone" });
   assert.equal(early.status, 1, "a code that vanishes before its time is a fault, not an expiry");
 });

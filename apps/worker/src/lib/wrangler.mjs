@@ -69,9 +69,9 @@ function namespaceId(id) {
   return id;
 }
 
-async function listNamespaces() {
+async function listNamespaces(env = environment()) {
   const { stdout } = await run("wrangler", ["kv", "namespace", "list"], {
-    cwd: getWorkerDir(), timeout: 30_000,
+    cwd: getWorkerDir(), timeout: 30_000, env,
   });
   let rows;
   try {
@@ -227,6 +227,12 @@ export async function hasWorker(accountId, workerName) {
     if (isWorkerMissing(err, workerName)) return false;
     throw new Error("Cloudflare did not say whether that account has your relay, so nothing was deployed. Try again in a minute.");
   }
+}
+
+/** Whether an account holds this KV namespace. */
+export async function hasNamespace(accountId, id) {
+  const rows = await listNamespaces({ ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId });
+  return rows.some((row) => row.id === id);
 }
 
 /** The Cloudflare accounts this sign-in can deploy to, or null when Wrangler does not say. */

@@ -8,7 +8,7 @@ import {
 import { BOTS } from "../lib/bots.mjs";
 import { showError } from "../lib/display.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
-import { deploy, deploymentOptions, hasWorker, listAccounts, login } from "../lib/wrangler.mjs";
+import { deploy, deploymentOptions, hasNamespace, hasWorker, listAccounts, login } from "../lib/wrangler.mjs";
 import { configure as configureSignIn } from "./oauth.mjs";
 import { run as install } from "./install.mjs";
 
@@ -60,7 +60,7 @@ async function relayReady() {
     console.log("The free plan is enough. This sets it up and turns on sign-in, so each bot needs a code from you.\n");
     if (!await confirm("Set up your relay now?")) throw new Stopped();
     await signedIn();
-    const account = await chooseAccount(null, "Which Cloudflare account should it go in?");
+    const account = await chooseAccount(config, "Which Cloudflare account should it go in?", { fresh: true });
     await install({ connect: true, accountId: account.id });
     config = loadConfig();
     if (!config || config.setup_incomplete) throw new Error("The relay is not set up yet. Run connect again.");
@@ -77,7 +77,9 @@ async function relayReady() {
   if (!config.oauth.enabled && !updated) console.log("The update also turns on sign-in, so each bot needs a code from you.");
   await signedIn();
   const account = await chooseAccount(config, "Which Cloudflare account is your relay in?");
-  if (!await confirm(`Update "${config.worker_name}" in the Cloudflare account "${clean(account.name)}"?`)) throw new Stopped();
+  // Without that storage only the name says so, and the person has to be the one who knows.
+  const proven = Boolean(config.account_id || config.oauth.kv_namespace_id);
+  if (!await confirm(`Update "${config.worker_name}" in the Cloudflare account "${clean(account.name)}"?`, proven)) throw new Stopped();
   if (config.oauth.enabled) await redeploy(config);
   else await configureSignIn(config, true, { quiet: true });
   config = loadConfig();
@@ -98,17 +100,18 @@ async function signedIn() {
 }
 
 /** The account to deploy to. Another one can hold a Worker with the same name, so it is never left to chance. */
-async function chooseAccount(config, question) {
+async function chooseAccount(config, question, { fresh = false } = {}) {
   let accounts = await listAccounts();
   if (!accounts) {
     throw new Error("Could not read your Cloudflare accounts, so nothing was deployed. Update Wrangler with 'npm install -g wrangler', then try again.");
   }
+  // A setup that stopped halfway carries on in the account it started in.
   const wanted = config?.account_id ?? process.env.CLOUDFLARE_ACCOUNT_ID;
   if (wanted) accounts = accounts.filter((row) => row.id === wanted);
-  if (config) {
+  if (!fresh) {
     // Only an account that has this relay will do: elsewhere this would make a second one.
     const having = [];
-    for (const row of accounts) if (await hasWorker(row.id, config.worker_name)) having.push(row);
+    for (const row of accounts) if (await holdsRelay(row, config)) having.push(row);
     accounts = having;
   }
   if (!accounts.length) {
@@ -119,6 +122,13 @@ async function chooseAccount(config, question) {
   // Wrangler deploys where this says.
   process.env.CLOUDFLARE_ACCOUNT_ID = account.id;
   return account;
+}
+
+/** A name can be used in several accounts. The storage made for this relay's sign-in is in one. */
+async function holdsRelay(account, config) {
+  if (!await hasWorker(account.id, config.worker_name)) return false;
+  const storage = config.oauth.kv_namespace_id;
+  return !storage || hasNamespace(account.id, storage);
 }
 
 function saveAccount(config, account) {
@@ -300,7 +310,10 @@ async function addBots(config) {
 }
 
 async function addBot(config, bot) {
-  const name = bot.id === "other" ? await ask({ type: "text", message: "Its name", initial: "My bot" }) : bot.title.split(" (")[0];
+  const name = bot.id === "other" ? await ask({
+    type: "text", message: "Its name", initial: "My bot",
+    validate: (value) => (value.trim() && value.length <= 128 ? true : "Give it a name of up to 128 characters"),
+  }) : bot.title.split(" (")[0];
   const looks = await ask({
     type: "select", message: `What may ${clean(name)} do?`,
     choices: [
@@ -323,13 +336,27 @@ async function addBot(config, bot) {
     await wait(POLL_MS);
     const { state, grant } = await pairingStatus(config, pairing) ?? {};
     if (!grant && (state === "expired" || state === "void")) break;
-    if (grant?.state === "active") {
+    if (grant?.state === "active" && grant.signed_in) {
       console.log(chalk.green(`\n${clean(name)} is connected${grant.read_only ? " and can only look" : ""}.`));
       console.log('Try asking it: "Using UniFi, are any of my devices offline?"\n');
       return;
     }
   }
-  console.log(`\n${clean(name)} has not signed in, and the code no longer works. Choose it again for a new code.`);
+  await endPairing(config, pairing, name);
+}
+
+/** The wait is over without a sign-in. Close whatever was approved but not finished, and only say what is known. */
+async function endPairing(config, pairing, name) {
+  const last = await pairingStatus(config, pairing);
+  if (last?.grant && last.grant.state !== "active") {
+    await oauthRequest(config, `grants/${last.grant.key}`, "DELETE");
+  }
+  if (last && last.grant?.state !== "active") {
+    console.log(`\n${clean(name)} has not signed in, and the code no longer works. Choose it again for a new code.`);
+  } else {
+    console.log(`\nCould not tell whether ${clean(name)} finished signing in. Check with 'unifi-mcp-worker oauth grants', and use ` +
+      "'oauth revoke <key>' if you do not want it.");
+  }
 }
 
 /** What became of a pairing code. The relay forgets an unused one some time after it expires. */

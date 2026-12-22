@@ -345,7 +345,7 @@ The answer holds the `code` (`HOME-XXXX-XXXX-XXXX-XXXX`), when it expires and an
 
 If the location exists, the answer is `409`: linking a new device replaces the token and disconnects the old device. Send `"replace": true` to go ahead. Nothing changes until the code is used. A code also stops working when its location is added, renamed, removed or given a new token some other way.
 
-**A home that used a code is held back until you confirm it.** It connects, and the location list shows `awaiting_confirmation`, but no bot can see or reach it. Check that your own device says "Connected", then confirm:
+**A home that used a code is held back until you confirm it.** Its device connects, and the location list shows `awaiting_confirmation`, but no call reaches it and the relay keeps nothing it says. A home you are replacing looks offline until then. Check that your own device says "Connected", then confirm:
 
 ```bash
 curl -X POST https://your-worker.workers.dev/api/home-codes/<id>/confirm -H "Authorization: Bearer YOUR_ADMIN_TOKEN"
