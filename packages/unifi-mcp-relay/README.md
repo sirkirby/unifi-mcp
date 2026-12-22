@@ -40,6 +40,7 @@ UNIFI_RELAY_LOCATION_NAME=Home Lab                   # Friendly name for this lo
 
 # Optional
 UNIFI_RELAY_SERVERS=http://localhost:3000,http://localhost:3001  # MCP server URLs (default: http://localhost:3000)
+UNIFI_RELAY_SERVER_TOKENS='{"http://localhost:3000":"token"}'  # Bearer token for each server that sets UNIFI_MCP_HTTP_AUTH_TOKEN; stays on this machine
 UNIFI_RELAY_REFRESH_INTERVAL=300                     # Catalog refresh interval in seconds (default: 300)
 UNIFI_RELAY_RECONNECT_MAX_DELAY=60                   # Max reconnect backoff in seconds (default: 60)
 ```
@@ -81,7 +82,7 @@ Before running the relay, you need:
    ```
    This deploys the relay gateway and generates your authentication tokens.
 
-2. **Local MCP servers** running with HTTP transport enabled (`UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true` when the server is not a container's main process; see [HTTP deployment](../../apps/network/docs/transports.md#http-deployment-security)). The relay sends no bearer token to the local servers, so leave the servers' HTTP auth token unset, or give the relay a pinned address and list it in each server's [trusted networks](../../apps/network/docs/transports.md#trusted-networks). Keep the backend on loopback or a trusted container network. Docker Compose publishes backend ports on host loopback while the relay uses service names on the container network. Only the authenticated Worker gateway should be reachable by remote clients; see the [transport security model](../../SECURITY.md#mcp-transport-trust-boundary).
+2. **Local MCP servers** running with HTTP transport enabled (`UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true` when the server is not a container's main process; see [HTTP deployment](../../apps/network/docs/transports.md#http-deployment-security)). When a server sets `UNIFI_MCP_HTTP_AUTH_TOKEN`, give the relay the same token in `UNIFI_RELAY_SERVER_TOKENS`, a JSON object of server URL to token. Every URL must also be in `UNIFI_RELAY_SERVERS`, and a server that has a token may not redirect. With Docker Compose, set it in the shell that runs `docker compose`, not in the shared `.env`, which every container reads. Keep the backend on loopback or a trusted container network. Docker Compose publishes backend ports on host loopback while the relay uses service names on the container network. Only the authenticated Worker gateway should be reachable by remote clients; see the [transport security model](../../SECURITY.md#mcp-transport-trust-boundary).
 
 ## Multi-Location Support
 

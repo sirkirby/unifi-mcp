@@ -59,7 +59,7 @@ class RelaySidecar:
         Creates a new ToolForwarder, opens its HTTP sessions, and returns the
         flat list of ToolInfo objects discovered across all servers.
         """
-        servers: list[ServerInfo] = await discover_all(self._config.servers)
+        servers: list[ServerInfo] = await discover_all(self._config.servers, self._config.server_tokens)
         if len(servers) != len(self._config.servers):
             raise DiscoveryNotReadyError(
                 f"discovered {len(servers)}/{len(self._config.servers)} configured local MCP server(s)"
@@ -71,7 +71,7 @@ class RelaySidecar:
         if not catalog:
             raise DiscoveryNotReadyError("configured local MCP servers returned an empty tool catalog")
 
-        forwarder = ToolForwarder(servers, batch_jobs=self._batch_jobs)
+        forwarder = ToolForwarder(servers, batch_jobs=self._batch_jobs, tokens=self._config.server_tokens)
         await forwarder.open()
 
         # Close old forwarder only after the replacement is ready, so a

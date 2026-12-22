@@ -92,3 +92,44 @@ def test_config_servers_with_trailing_comma():
 
         cfg = load_config()
         assert cfg.servers == ["http://localhost:3000", "http://localhost:3001"]
+
+
+def _with_tokens(raw: str) -> dict[str, str]:
+    return {
+        "UNIFI_RELAY_URL": "https://my-worker.workers.dev",
+        "UNIFI_RELAY_TOKEN": "test-token",
+        "UNIFI_RELAY_LOCATION_NAME": "Test",
+        "UNIFI_RELAY_SERVERS": "http://localhost:3000,http://localhost:3001/",
+        "UNIFI_RELAY_SERVER_TOKENS": raw,
+    }
+
+
+def test_server_tokens_match_their_servers_and_stay_out_of_the_repr():
+    from unifi_mcp_relay.config import load_config
+
+    raw = '{"http://localhost:3000/": "SENTINEL-a", "http://localhost:3001": "SENTINEL-b"}'
+    with patch.dict(os.environ, _with_tokens(raw), clear=False):
+        cfg = load_config()
+    assert cfg.server_tokens == {"http://localhost:3000": "SENTINEL-a", "http://localhost:3001/": "SENTINEL-b"}
+    assert "SENTINEL" not in repr(cfg)
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "SENTINEL-not-json",
+        '["SENTINEL"]',
+        '{"http://localhost:9999": "SENTINEL"}',
+        '{"SENTINEL": "http://localhost:3000"}',
+        '{"http://localhost:3000": "SENTINEL with spaces"}',
+        '{"http://localhost:3000": ""}',
+        '{"http://localhost:3000": 5}',
+    ],
+)
+def test_an_unusable_server_token_stops_the_relay_without_showing_it(raw):
+    from unifi_mcp_relay.config import load_config
+
+    with patch.dict(os.environ, _with_tokens(raw), clear=False):
+        with pytest.raises(ValueError, match="UNIFI_RELAY_SERVER_TOKENS") as error:
+            load_config()
+    assert "SENTINEL" not in str(error.value) and error.value.__context__ is None
