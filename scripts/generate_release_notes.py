@@ -46,6 +46,9 @@ class PackageConfig:
     path_groups: tuple[PathGroup, ...]
     legacy_plain_v_tags: bool = False
     badge_markdown: str | None = None
+    # It ships other packages inside, so a change to any of its paths is a change to it,
+    # and a change to it says nothing about whose change it is.
+    bundles: bool = False
 
 
 @dataclass(frozen=True)
@@ -267,6 +270,7 @@ APP_CONFIGS = {
             ),
         ),
         badge_markdown="[Image](https://github.com/sirkirby/unifi-mcp/pkgs/container/unifi-mcp)",
+        bundles=True,
     ),
     "worker": PackageConfig(
         key="worker",
@@ -289,8 +293,8 @@ APP_CONFIGS = {
 }
 
 PRIMARY_PATTERNS_BY_PACKAGE = {config.key: config.path_groups[0].patterns for config in APP_CONFIGS.values()}
-PACKAGE_KEYWORDS = tuple(APP_CONFIGS)
-PRODUCT_KEYS = ("network", "protect", "access", "sitemanager", "innerspace", "drive", "relay", "home", "worker")
+PACKAGE_KEYWORDS = tuple(key for key, config in APP_CONFIGS.items() if not config.bundles)
+PRODUCT_KEYS = ("network", "protect", "access", "sitemanager", "innerspace", "drive", "relay", "worker")
 
 
 def run_git(args: list[str]) -> str:
@@ -392,7 +396,7 @@ def classify_commit(commit: CommitInfo, config: PackageConfig) -> ClassifiedComm
     if commit.subject == PLUGIN_SYNC_SUBJECT:
         return None
 
-    matched_primary = any(
+    matched_primary = config.bundles or any(
         path_matches(path, pattern) for path in commit.files for pattern in PRIMARY_PATTERNS_BY_PACKAGE[config.key]
     )
     touched_other_primary = any(

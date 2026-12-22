@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -392,3 +394,37 @@ def test_the_home_image_has_its_own_notes():
     assert (tag.package_key, tag.version) == ("home", "0.1.0")
     config = APP_CONFIGS["home"]
     assert config.install_command.format(version=tag.version) == "docker pull ghcr.io/sirkirby/unifi-mcp:0.1.0"
+
+
+@pytest.mark.parametrize(
+    ("subject", "path", "group"),
+    [
+        ("feat(home): guided setup", "apps/home/src/unifi_mcp_home/setup.py", "Home container"),
+        ("fix(relay): handle reconnects", "packages/unifi-mcp-relay/src/unifi_mcp_relay/client.py", "Relay"),
+        ("fix(core): open Protect events", "packages/unifi-core/src/unifi_core/x.py", "Shared Library"),
+        ("fix(network): update firewall", "apps/network/src/unifi_network_mcp/tools/firewall.py", "Servers"),
+        ("feat(worker): connect a home", "apps/worker/src/commands/connect.mjs", None),
+    ],
+)
+def test_the_home_notes_cover_everything_inside_the_image(subject, path, group):
+    classified = classify_commit(CommitInfo(sha="a", subject=subject, files=(path,)), APP_CONFIGS["home"])
+    assert (classified.group_title if classified else None) == group
+
+
+def test_a_change_to_the_home_image_does_not_hide_a_shared_change():
+    files = ("apps/home/src/unifi_mcp_home/settings.py", "packages/unifi-mcp-shared/src/unifi_mcp_shared/x.py")
+    commit = CommitInfo(sha="a", subject="fix: read settings from a home folder", files=files)
+    assert classify_commit(commit, APP_CONFIGS["network"]).group_title == "Shared Libraries"
+
+
+NOT_FINAL = ("0.2.0-rc.1", "0.2.0-preview.1", "0.2.0b1", "0.2.0.1")
+
+
+@pytest.mark.parametrize(("version", "stable"), [("0.2.0", True), ("10.20.30", True), *((v, False) for v in NOT_FINAL)])
+def test_only_a_final_home_version_becomes_latest(version, stable):
+    """The two shell checks in the workflow, run as the workflow runs them."""
+    workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/release-home.yml").read_text()
+    checks = re.findall(r"if (\[\[ .* \]\]); then", workflow)
+    assert len(checks) == 2 and len(set(checks)) == 1
+    result = subprocess.run(["bash", "-c", checks[0]], env={"VERSION": version, "PATH": "/usr/bin:/bin"}, check=False)
+    assert (result.returncode == 0) is stable
