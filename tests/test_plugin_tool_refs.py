@@ -103,12 +103,19 @@ def test_meta_tools_and_non_tool_identifiers_are_recognised(repo: Path) -> None:
     write(
         repo,
         SKILL,
-        "`unifi_tool_index`, `unifi_execute`, `unifi_batch`, `unifi_batch_status`, `unifi_load_tools`.\n"
+        "`unifi_tool_index`, `unifi_load_tools`.\n"
         "Import unifi_network_mcp; ignore `access_granted`, `access_denial` and `protect_camera_id`.\n"
         "Also x_unifi_secret and unifi_list_clients-like words.\n",
     )
     write(repo, "apps/network/src/unifi_network_mcp/__init__.py", "")
-    assert refs.check(repo) == 5
+    assert refs.check(repo) == 2
+
+
+@pytest.mark.parametrize("name", ["unifi_execute", "unifi_batch"])
+def test_a_retired_dispatcher_is_rejected(repo: Path, name: str) -> None:
+    write(repo, SKILL, f"Call `{name}`.\n")
+    with pytest.raises(ValueError, match=f"{name} is not a tool"):
+        refs.check(repo)
 
 
 WORKER_TOOLS = "apps/worker/worker/src/relay-object.ts"
@@ -196,7 +203,7 @@ def test_sitemanager_domain_and_meta_tools_resolve_from_own_pin(cloud_repo: Path
     write(
         cloud_repo, skill, "`sitemanager_list_hosts`\n" + "\n".join(f"`sitemanager_{name}`" for name in refs.META_TOOLS)
     )
-    assert refs.check(cloud_repo) == 6
+    assert refs.check(cloud_repo) == 3
     assert refs.pinned_tool_count(cloud_repo, "sitemanager") == 9
 
 

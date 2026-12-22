@@ -65,15 +65,17 @@ You are reviewing activity at one area across the connected UniFi products.
 
 ## Safety
 
-- Use only tools the client lists directly with `readOnlyHint: true`. Never use
-  `*_execute` or `*_batch`, even for a lookup: they are not read-only.
+- Use only tools the client lists directly with `readOnlyHint: true`. Never run a
+  tool through a general tool (`*_read`, `*_change`, `*_disrupt`, or the older
+  `*_execute` and `*_batch`), even for a lookup: call each one by its own name,
+  so the user sees what is read.
 - Make no controller read the user has not agreed to. Identifiers come from the
   user.
 - Offer only reads the directly listed read-only tools can make: the two
   incident evidence tools for exact identifiers, `protect_get_camera` by camera
   ID and `unifi_get_client_details` by MAC.
   Never offer to list devices, cameras, access points or doors, and never
-  reach for `*_load_tools`, `*_execute` or `*_batch`.
+  reach for `*_load_tools` or a general tool.
 - When an identifier is missing, ask the user for it: they can find it in the
   UniFi app, or by running the product's own list tool in eager mode.
 - Offer a further page (`resume_after`) or another read; make it only after the

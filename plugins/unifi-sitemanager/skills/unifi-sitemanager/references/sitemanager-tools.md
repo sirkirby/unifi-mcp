@@ -1,6 +1,6 @@
 # Site Manager Server Tool Reference (9 read-only domain tools, plus 3 meta-tools)
 
-Read-only cloud account tools, pinned to `unifi-sitemanager-mcp==0.1.0`.
+Read-only cloud account tools, from the release the plugin pins.
 These IDs are scoped to the Site Manager tool family — do not pass them to
 Network, Protect, or Access tools.
 
@@ -9,11 +9,8 @@ Network, Protect, or Access tools.
 | Tool | Purpose |
 |---|---|
 | `sitemanager_tool_index` | Discover names and schemas |
-| `sitemanager_execute` | Dispatch one domain read |
+| `sitemanager_read` | Look something up: one `tool`, or up to 25 together in `calls` |
 | `sitemanager_load_tools` | Load selected lazy tools |
-| `sitemanager_batch` | Dispatch a bounded group of reads |
-| `sitemanager_batch_status` | Check dispatched jobs |
-| `sitemanager_batch_cancel` | Cancel dispatched jobs that have not started |
 
 ## Hosts
 

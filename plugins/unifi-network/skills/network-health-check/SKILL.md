@@ -46,10 +46,10 @@ Before running a health check, verify the MCP server is configured:
 
 ## Health Check Procedure
 
-Use `unifi_batch` to gather all required data in a single parallel operation:
+Use `unifi_read` with `calls` to gather all required data in one step:
 
 ```
-unifi_batch(operations=[
+unifi_read(calls=[
   { "tool": "unifi_get_system_info" },
   { "tool": "unifi_get_network_health" },
   { "tool": "unifi_list_devices" },
@@ -57,14 +57,14 @@ unifi_batch(operations=[
 ])
 ```
 
-The batch returns one job ID per operation; collect the results with `unifi_batch_status` (`jobIds` with all four) until every job is `done` or `error`. This replaces sequential tool calls. Do not call these tools one at a time. A job that ends in `error` is an unavailable source, not an empty one.
+The four run together and their results come back in order. This replaces sequential tool calls. Do not call these tools one at a time. A result that reports an error is an unavailable source, not an empty one.
 
-With more than one console configured, add `"arguments": {"console": "<handle>"}` to each operation, or `"*"` to check every console; each result then holds one entry per console.
+With more than one console configured, add `"arguments": {"console": "<handle>"}` to each call, or `"*"` to check every console; each result then holds one entry per console.
 
-If device or alarm issues are found and more detail is needed, a follow-up batch can add:
+If device or alarm issues are found and more detail is needed, a follow-up call can add:
 
 ```
-unifi_batch(operations=[
+unifi_read(calls=[
   { "tool": "unifi_list_clients" },
   { "tool": "unifi_get_top_clients" }
 ])
@@ -72,7 +72,7 @@ unifi_batch(operations=[
 
 ## Analyzing Results
 
-Use these reference documents to interpret the data returned by the batch call:
+Use these reference documents to interpret the data returned by that call:
 
 - `references/device-states.md` — maps the device `status` labels (and the controller `state` codes behind them) to what each means operationally. Do not guess at a status — consult this reference before classifying device status.
 - `references/alarm-types.md` — describes known alarm types, their severity levels, and recommended remediation steps. Consult before classifying alarm severity or suggesting actions.
@@ -112,7 +112,7 @@ When all required reads succeeded with established coverage, summarize “No iss
 
 ## Tips
 
-- Always use `unifi_batch` for initial data gathering — sequential tool calls are significantly slower.
+- Always use `unifi_read` with `calls` for initial data gathering — sequential tool calls are significantly slower.
 - If `unifi_get_network_health` shows WAN health issues, that likely explains many downstream problems — lead with that finding and follow the WAN → LAN → WLAN → VPN diagnostic priority from `references/health-subsystems.md`.
 - Don't overwhelm the user with raw data. Focus on what is broken or needs attention.
 - Consult the reference docs before classifying device status or alarm meanings — misclassification leads to bad recommendations.

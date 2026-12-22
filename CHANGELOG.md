@@ -11,6 +11,21 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-22 — unifi-network 1.30.1, unifi-protect 1.18.1, unifi-access 1.11.1, unifi-sitemanager 1.2.1, unifi-innerspace 1.4.1, unifi-drive 1.6.1, unifi-intelligence 1.0.3
+
+- Each server now lists separate tools for looking things up (`*_read`), changing
+  things (`*_change`) and anything disruptive (`*_disrupt`), so you can always
+  allow lookups and still be asked before a reboot. The skills use them.
+- Your client asks about the new tools the first time, even if you always allowed
+  `*_execute` or `*_batch`. Those no longer appear in the tool list but still
+  work, for at least 90 days. See the
+  [upgrade guide](docs/plugin-upgrade.md#separate-read-change-and-disrupt-tools).
+- Several lookups together now return their results in one answer, with no job
+  to check on.
+- Security Patrol, Visitor Audit and Incident Investigation still call each
+  lookup by its own name, so you see what is read.
+
+
 ## 2026-12-22 — unifi-network 1.30.0, unifi-protect 1.18.0, unifi-access 1.11.0, unifi-sitemanager 1.2.0, unifi-innerspace 1.4.0, unifi-drive 1.6.0
 
 - Pins `unifi-network-mcp` [0.62.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.62.0), `unifi-protect-mcp` [0.22.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.22.0), `unifi-access-mcp` [0.15.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.15.0), `unifi-sitemanager-mcp` [0.3.0](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.3.0), `unifi-innerspace-mcp` [0.5.0](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.5.0) and `unifi-drive-mcp` [0.6.0](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.6.0).

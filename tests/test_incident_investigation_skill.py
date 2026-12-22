@@ -31,7 +31,7 @@ MAPPING_LOOKUPS = ("protect_get_camera", "unifi_get_client_details")
 LOOKUP_RULES = (
     "run them yourself, once the user has confirmed the inputs, for every requested camera ID, without asking again",
     "State each `product_inventory` mapping with the uplink field you compared and both values",
-    "never reach a lookup through `*_execute`",
+    "never reach a lookup through a general tool",
     "Ask the user for the mapping only when there is no proof",
     "Leave `summary` at its default, `false`",
     "write the camera MAC as six lowercase colon-separated pairs",

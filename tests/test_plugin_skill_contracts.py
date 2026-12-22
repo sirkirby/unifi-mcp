@@ -1,6 +1,6 @@
 """Validate shipped workflows against product manifests and the worker's timeline definition.
 
-Call examples use Python-style keyword arguments or batch operation dictionaries.
+Call examples use Python-style keyword arguments or lists of call dictionaries.
 Payload fields are distinct from top-level tool parameters. Prose parameter names
 use an explicit ``tool`` with ``parameter=value`` phrase.
 """
@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from unifi_mcp_shared.tool_effect import EFFECTS, tool_effect
 
 ROOT = Path(__file__).resolve().parents[1]
 if "plugin_tool_refs" not in sys.modules:
@@ -30,8 +31,8 @@ SERVERS = {"network", "protect", "access", "sitemanager", "drive", "innerspace",
 TIMELINE_TOOL = "apps/worker/worker/src/location-timeline-tool.json"
 
 
-def catalog(*, pinned: bool = True) -> dict[str, tuple[str, dict]]:
-    """Tool input schemas: the server releases plugins pin, or with ``pinned=False`` the workspace servers."""
+def catalog(*, pinned: bool = True) -> dict[str, tuple[str, dict, str]]:
+    """Each tool's product, input schema and effect, from the releases plugins pin or, unpinned, the workspace."""
     result = {}
     # Plugin skills call the server release their plugin pins; repository docs describe the workspace server.
     for product in ("network", "protect", "access", "sitemanager", "drive", "innerspace"):
@@ -41,10 +42,11 @@ def catalog(*, pinned: bool = True) -> dict[str, tuple[str, dict]]:
             else json.loads((ROOT / refs.manifest_path(product)).read_text(encoding="utf-8"))
         )
         for tool in manifest["tools"]:
-            result[tool["name"]] = (product, tool["schema"]["input"])
+            effect = tool_effect(tool.get("annotations"), tool.get("permission_action"), tool.get("risk"))
+            result[tool["name"]] = (product, tool["schema"]["input"], effect)
     # The cloud worker serves this definition; skills reach it through a connected relay.
     timeline = json.loads((ROOT / TIMELINE_TOOL).read_text(encoding="utf-8"))
-    result[timeline["name"]] = ("worker", timeline["inputSchema"])
+    result[timeline["name"]] = ("worker", timeline["inputSchema"], "read")
     return result
 
 
@@ -57,6 +59,13 @@ def check_parameters(name: str, keys: set[str], tools: dict) -> list[str]:
         return [f"unknown tool: {name}"]
     unknown = keys - tools[name][1].get("properties", {}).keys()
     return [f"{name}: unknown parameter {key}" for key in sorted(unknown)]
+
+
+def check_effect(dispatcher: str, runs: str, name: str, tools: dict) -> list[str]:
+    """An example must send a tool through the dispatcher that runs it; the others refuse it."""
+    if runs not in EFFECTS or name not in tools or tools[name][2] == runs:
+        return []
+    return [f"{dispatcher}: does not run {name}, which is a {tools[name][2]} tool"]
 
 
 def reference_errors(text: str, tools: dict) -> list[str]:
@@ -95,8 +104,12 @@ def reference_errors(text: str, tools: dict) -> list[str]:
             errors.append(f"unparseable call: {example}")
             continue
         errors.extend(check_parameters(match[1], {kw.arg for kw in call.keywords if kw.arg}, tools))
-        if match[1].endswith("_batch") and call.args:
-            errors.append(f"{match[1]}: use named operations parameter")
+        runs = match[1].partition("_")[2]
+        if runs in EFFECTS and call.args:
+            errors.append(f"{match[1]}: use named parameters")
+        named = next((kw.value for kw in call.keywords if kw.arg == "tool"), None)
+        if isinstance(named, ast.Constant):
+            errors.extend(check_effect(match[1], runs, named.value, tools))
         for node in ast.walk(call):
             if not isinstance(node, ast.Dict):
                 continue
@@ -104,7 +117,8 @@ def reference_errors(text: str, tools: dict) -> list[str]:
             tool = pairs.get("tool")
             if not isinstance(tool, ast.Constant) or not isinstance(tool.value, str):
                 continue
-            errors.extend(f"{tool.value}: unknown batch key {key}" for key in pairs.keys() - {"tool", "arguments"})
+            errors.extend(f"{tool.value}: unknown call key {key}" for key in pairs.keys() - {"tool", "arguments"})
+            errors.extend(check_effect(match[1], runs, tool.value, tools))
             arguments = pairs.get("arguments")
             if isinstance(arguments, ast.Dict):
                 keys = {k.value for k in arguments.keys if isinstance(k, ast.Constant)}
@@ -140,7 +154,8 @@ def structure_errors(text: str) -> list[str]:
 WORKER_SKILL_RULES = (
     "stop with no tool call at all",
     "make none until the user agrees",
-    "Never use `*_execute` or `*_batch`, even for a lookup",
+    "Never run a tool through a general tool (`*_read`, `*_change`, `*_disrupt`, or the older `*_execute` and "
+    "`*_batch`), even for a lookup",
     "Identifiers come from the user.",
     "make it only after the user says yes",
 )
@@ -201,8 +216,8 @@ def test_dropping_a_timeline_skill_rule_is_rejected(path: Path, rule: str) -> No
 INTELLIGENCE_SKILLS = sorted((ROOT / "plugins/unifi-intelligence/skills").glob("*/SKILL.md"))
 OFFER_RULES = (
     "Offer only reads the directly listed read-only tools can make",
-    "Never offer to list devices, cameras, access points or doors, and never reach for `*_load_tools`, "
-    "`*_execute` or `*_batch`.",
+    "Never offer to list devices, cameras, access points or doors, and never reach for `*_load_tools` or "
+    "a general tool.",
     "When an identifier is missing, ask the user for it: they can find it in the UniFi app, or by running the "
     "product's own list tool in eager mode.",
 )
@@ -275,11 +290,13 @@ def test_shipped_skill_contract(path: Path) -> None:
         ("`unifi_nonexistent_tool()`", "unknown tool"),
         ('`unifi_list_devices(nonexistent_parameter="x")`', "unknown parameter"),
         (
-            'unifi_batch(operations=[{"tool": "unifi_list_devices", "arguments": {"nonexistent_parameter": 1}}])',
+            'unifi_read(calls=[{"tool": "unifi_list_devices", "arguments": {"nonexistent_parameter": 1}}])',
             "unknown parameter",
         ),
-        ('unifi_batch(operations=[{"tool": "unifi_list_devices", "args": {}}])', "unknown batch key"),
+        ('unifi_read(calls=[{"tool": "unifi_list_devices", "args": {}}])', "unknown call key"),
         ("`unifi_list_devices` with `nonexistent_parameter=true`", "unknown parameter"),
+        ('access_read(calls=[{"tool": "access_lock_door", "arguments": {"door_id": "x"}}])', "does not run"),
+        ('access_change(tool="access_lock_door", arguments={"door_id": "x"})', "does not run"),
     ],
 )
 def test_reference_mutations_are_rejected(example: str, expected: str) -> None:

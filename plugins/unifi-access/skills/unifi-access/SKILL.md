@@ -45,16 +45,15 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 | Meta-Tool | Purpose |
 |-----------|---------|
 | `access_tool_index` | Discover tools by name/description; use `category`, `search`, or `include_schemas` to filter |
-| `access_execute` | Call any tool by name (essential in lazy mode) |
-| `access_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `access_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `access_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `access_read` | Look something up: one `tool`, or several together in `calls` (up to 25) |
+| `access_change` | Create or edit one thing |
+| `access_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 | `access_load_tools` | Register selected tools directly, for clients that handle tool-list changes |
 | `access_get_support_bundle` | Privacy-bounded troubleshooting evidence; use the `unifi-access-support` skill |
 
-**Workflow:** Call `access_tool_index` to find the right tool, then `access_execute` to call it. Use `access_batch` for multiple independent queries.
+**Workflow:** Call `access_tool_index` to find the right tool; its `run_with` field names the tool that runs it. Look things up with `access_read`, and pass several lookups together in `calls`: they run at the same time and come back in order. Make changes one at a time with `access_change` or `access_disrupt`. If you pick the wrong one, nothing is sent and the answer names the right one.
 
-**More than one console:** when setup added other consoles, `access_tool_index` lists them under `consoles`, and every tool takes a required `console` argument naming one. A read also accepts a list of names or `"*"` for every console, and returns one entry per console under `data.results`. A write names exactly one console, always previews first, and its confirm needs the `preview_token` from that preview, so a batch cannot run it. With one console, leave `console` out.
+**More than one console:** when setup added other consoles, `access_tool_index` lists them under `consoles`, and every tool takes a required `console` argument naming one. A read also accepts a list of names or `"*"` for every console, and returns one entry per console under `data.results`. A write names exactly one console, always previews first, and its confirm needs the `preview_token` from that preview. With one console, leave `console` out.
 
 ## Safety Model
 

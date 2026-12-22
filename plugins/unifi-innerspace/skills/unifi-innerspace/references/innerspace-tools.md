@@ -10,11 +10,10 @@ pass them to Network, Protect, Access or Site Manager tools.
 | Tool | Purpose |
 |---|---|
 | `innerspace_tool_index` | Discover names and schemas |
-| `innerspace_execute` | Dispatch one domain tool |
+| `innerspace_read` | Look something up: one `tool`, or up to 25 together in `calls` |
+| `innerspace_change` | Create or edit one thing |
+| `innerspace_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 | `innerspace_load_tools` | Load selected lazy tools |
-| `innerspace_batch` | Dispatch a bounded group of calls |
-| `innerspace_batch_status` | Check dispatched jobs |
-| `innerspace_batch_cancel` | Cancel dispatched jobs that are still queued |
 
 ## Status
 
