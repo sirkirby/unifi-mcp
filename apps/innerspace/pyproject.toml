@@ -11,7 +11,8 @@ dependencies = [
     # The InnerSpace icon family and tool prefix require Shared 0.6.47.
     # One refusal code and fan-out counts on every surface, console-named log lines, and refusals that never connect require Shared 0.6.58.
     # Resources read from the console their URI names (console_resource) require Shared 0.6.59.
-    "unifi-mcp-shared>=0.6.59,<0.7",
+    # The read, change and disrupt dispatchers require Shared 0.7.0.
+    "unifi-mcp-shared>=0.7.0,<0.8",
     # The InnerSpace managers, and an empty InnerSpace host treated as not configured
     # (setup mode without a placeholder host), require Core 0.4.105.
     # The InnerSpace write managers require Core 0.4.108.
