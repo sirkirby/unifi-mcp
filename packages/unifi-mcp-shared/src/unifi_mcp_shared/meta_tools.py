@@ -557,10 +557,6 @@ def register_meta_tools(
         f"{batch_name}, {status_name} and {cancel_name} are deprecated: pass calls to {run_names['read']} to run "
         f"several reads together, and make changes one at a time."
     )
-    unlist = getattr(server, "unlist_tool", None)
-    if callable(unlist):
-        for name in (exec_name, batch_name, status_name, cancel_name):
-            unlist(name)
 
     # =========================================================================
     # SINGLE EXECUTION: {prefix}_execute
@@ -755,6 +751,11 @@ def register_meta_tools(
         if jobIds:
             return {"jobs": [await _cancel(job_id) for job_id in jobIds]}
         return {"error": "Provide jobId or jobIds parameter"}
+
+    unlist = getattr(server, "unlist_tool", None)
+    if callable(unlist):
+        for name in (exec_name, batch_name, status_name, cancel_name):
+            unlist(name)
 
     names = [idx_name, *(run_names[effect] for effect in effects)]
     if support_bundle_handler is not None:

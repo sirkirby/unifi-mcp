@@ -33,8 +33,17 @@ class UniFiMCPServer(StrictKwargFastMCP):
         self.transport_security = _normalize_transport_security(transport_security)
 
     def unlist_tool(self, name: str) -> None:
-        """Keep answering a tool by name without offering it in tools/list."""
+        """Keep answering a registered tool by name without offering it in tools/list.
+
+        The manifest lists only offered tools, so its arguments are taken from
+        the tool itself. Without them, strict dispatch would refuse the call
+        when more than one console is configured.
+        """
         self._unlisted_tools.add(name)
+        tool = self._tool_manager.get_tool(name)
+        if tool is None:
+            raise ValueError(f"{name} must be registered before it is unlisted")
+        self._allowed_kwargs.setdefault(name, frozenset(tool.parameters.get("properties", {})))
 
     async def list_tools(self) -> list[Any]:
         return [tool for tool in await super().list_tools() if tool.name not in self._unlisted_tools]

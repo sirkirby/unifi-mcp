@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 from mcp.client import Client
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from unifi_mcp_shared import strict_dispatch
 from unifi_mcp_shared.meta_tools import MAX_READ_CALLS, register_meta_tools
 from unifi_mcp_shared.server import UniFiMCPServer
 from unifi_mcp_shared.tool_effect import EFFECTS, tool_effect
@@ -138,6 +140,16 @@ async def test_the_old_names_still_answer_and_say_what_replaces_them(server, ran
     assert executed["ran"] == "unifi_reboot_device" and "unifi_disrupt" in executed["deprecated"]
     batched = await _call(server, "unifi_batch", {"operations": [{"tool": "unifi_list_clients"}]})
     assert batched["jobs"][0]["jobId"] == "job-1" and "unifi_read" in batched["deprecated"]
+
+
+async def test_the_old_names_still_answer_with_more_than_one_console(server, monkeypatch):
+    # Then a tool whose arguments cannot be checked is refused; the manifest does not list these.
+    monkeypatch.setattr(strict_dispatch, "multi_console", lambda: True)
+    for name in ("unifi_execute", "unifi_batch", "unifi_batch_status", "unifi_batch_cancel"):
+        with pytest.raises(ToolError, match="unknown arguments"):
+            await server.call_tool(name, {"no_such_argument": 1})
+    answer = await server.call_tool("unifi_batch_status", {"jobId": "job-1"})
+    assert "done" in str(answer)
 
 
 async def test_a_server_that_only_reads_offers_no_way_to_change_things():
