@@ -217,15 +217,39 @@ The relay always exposes these meta-tools regardless of registration mode:
 
 | Tool | Purpose |
 |------|---------|
-| `unifi_tool_index` | List all available UniFi tools with optional category or search filter |
-| `unifi_execute` | Execute any UniFi tool by name; name the console in `arguments.console` when the token reaches more than one |
-| `unifi_batch` | Execute multiple UniFi tools in a single request |
+| `unifi_tool_index` | Find UniFi tools by category or search. Each result's `run_with` names the tool below that runs it |
+| `unifi_read` | Look something up. Takes one `tool`, or up to 25 in `calls` |
+| `unifi_change` | Create or edit one thing |
+| `unifi_disrupt` | Delete something or interrupt service or access: a reboot, a power cut, a blocked client, an unlocked door |
 | `unifi_location_timeline` | Collect bounded Network and Protect incident evidence with explicit per-source failures |
 
-These names belong to the relay. The Network server's own `unifi_tool_index`,
-`unifi_execute` and `unifi_batch`, and the `unifi_batch_status` and
-`unifi_batch_cancel` that serve its batch jobs, are left out of the relay's
-catalog; the relay's tools above cover them.
+When a token reaches more than one console, name the console in `arguments.console`.
+
+#### Choosing what a bot may do
+
+The three run tools carry MCP's read-only and destructive labels, so your
+client's own controls work on them. In Claude, for example, you can always allow
+`unifi_read`, be asked before `unifi_change`, and block `unifi_disrupt`. Each one
+refuses tools that belong to another, and says which to use
+(`refused: "wrong_tool"`).
+
+The relay sorts a tool by what its server declares. Reads go to `unifi_read`.
+Every delete, every tool marked destructive and every tool with a declared risk
+goes to `unifi_disrupt`, and so does one that declares nothing. The rest go to
+`unifi_change`. If two locations disagree about a tool, the more careful answer
+wins. A read-only connection sees only the index, `unifi_read` and the timeline.
+
+`unifi_execute` and `unifi_batch`, which ran any tool under one name, are no
+longer listed. They still answer clients that use a bearer token, so existing
+setups keep working, and read-only sign-ins. They are deprecated: each answer
+carries a note naming the replacement, and the next major version removes them.
+With [observability](#observability) on, the Worker's logs name the token that
+still uses them. A signed-in client that may make changes gets
+`refused: "retired_tool"`; refresh its connector to load the new tools.
+
+All of these names belong to the relay. A server's own index, execute and batch
+tools, such as `protect_execute`, are not listed and none of the three runs
+them, because they would hide which tool is really being called.
 
 The timeline tool accepts `start`/`end` with UTC offsets, exact `device_macs`
 and `camera_ids`, explicit `mappings`, and `max_window_seconds`, `max_events`,
@@ -328,7 +352,7 @@ Response:
 
 The Worker enforces the scope itself, before a call reaches a relay client:
 
-- **Read-only:** only tools a location registers with `readOnlyHint: true`, and that no location declares a write (`permission_action` create, update or delete), run. Any other tool, including through `unifi_execute` and `unifi_batch`, returns an error, as does a read fan-out where one target annotates the same tool as a write. `unifi_tool_index` and the `eager` tool list show only read-only tools.
+- **Read-only:** only tools a location registers with `readOnlyHint: true`, and that no location declares a write (`permission_action` create, update or delete), run. Any other tool returns an error, whichever relay tool it is called through, as does a read fan-out where one target annotates the same tool as a write. `unifi_tool_index` and the `eager` tool list show only read-only tools.
 - **Locations:** the token sees and calls only its locations and their consoles. Tools registered elsewhere read as not found, a `__location` outside the scope is refused, a console outside the scope is unknown, `"*"` fans out only within the scope, and `unifi_location_timeline` reads only those locations. A token that reaches one console routes like a single-location deployment, so calls need no `console`.
 
 Read-only depends on the tool annotations each relay client registers, so keep the LAN servers' own permission settings as the second layer.

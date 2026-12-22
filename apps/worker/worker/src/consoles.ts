@@ -163,6 +163,33 @@ export function toolOperation(records: readonly ToolInfo[]): Operation | null {
   return unclassified ? null : "read";
 }
 
+/** What running a tool can do, which decides the relay tool that may run it */
+export type ToolEffect = "read" | "change" | "disrupt";
+
+const EFFECT_ORDER: readonly ToolEffect[] = ["read", "change", "disrupt"];
+
+/**
+ * How far a tool can reach, from what every location declares for it; the
+ * widest answer wins. Disruptive is any delete, any declared risk class and
+ * anything annotated destructive (a reboot, a power cut, an unlocked door).
+ * A tool that says nothing about itself counts as disruptive, as MCP's own
+ * default for destructiveHint does.
+ */
+export function toolEffect(records: readonly ToolInfo[]): ToolEffect {
+  const effects = records.map((record): ToolEffect => {
+    const { readOnlyHint, destructiveHint } = record.annotations ?? {};
+    const action = record.permission_action ?? null;
+    if (readOnlyHint === true && (action === null || action === "read")) return "read";
+    if (action === "delete" || destructiveHint === true) return "disrupt";
+    if (record.risk && record.risk !== "none") return "disrupt";
+    return destructiveHint === false || action !== null ? "change" : "disrupt";
+  });
+  return effects.reduce(
+    (widest, effect) => (EFFECT_ORDER.indexOf(effect) > EFFECT_ORDER.indexOf(widest) ? effect : widest),
+    effects.length ? "read" : "disrupt",
+  );
+}
+
 /** The product in a server key such as unifi-network-mcp, upper-cased for its settings prefix */
 function productPrefix(server: string | null): string {
   const match = server?.match(/^unifi-([a-z]+)-mcp/);
