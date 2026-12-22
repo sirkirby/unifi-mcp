@@ -114,7 +114,11 @@ def _read(path: Path, report: SettingsFileReport, os_name: str, source: str = SE
     """Read the file after checking who controls it, or record why not."""
     try:
         # Non-blocking so a FIFO cannot stall startup before fstat refuses it.
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0))
+        # Binary, because in text mode Windows stops at a Ctrl-Z byte.
+        fd = os.open(
+            path,
+            os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_BINARY", 0),
+        )
     except FileNotFoundError:
         report.state = "missing"
         report.note(logging.INFO, "[settings] %s names %s, which does not exist yet.", source, path)
