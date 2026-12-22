@@ -1022,7 +1022,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return Response.json({ error: "too_many_attempts" }, { status: 429, headers: { "Retry-After": "60" } });
     }
     const body = await request.json<Record<string, unknown>>().catch(() => null);
-    const home = await this.homeCodes.redeem(body?.code);
+    const home = await this.homeCodes.redeem(body?.code, body?.token);
     // One answer for an unknown, used or expired code.
     if (!home) return Response.json({ error: "code_not_accepted" }, { status: 403 });
     if (home.replaced) {

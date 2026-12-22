@@ -3,6 +3,7 @@ import { SELF, reset, runInDurableObject } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import { afterEach, expect, it } from "vitest";
 import { HOME_CODE_LIMITS, HOME_CODE_MS } from "../src/home-codes";
+import { generateToken } from "../src/auth";
 import { PROTOCOL_VERSION, type Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
@@ -73,6 +74,25 @@ it("accepts a code typed loosely and stores neither the code nor the token", asy
   const home = await (await enroll(` ${digits.toLowerCase().replace(/(.{5})/g, "$1 ")}`)).json<any>();
   expect(home.location_name).toBe("Home");
   expect(JSON.stringify(await sql("SELECT * FROM locations"))).not.toContain(home.token);
+});
+
+it("answers the same device again, and nobody else", async () => {
+  const code = await make();
+  const [mine, theirs] = [generateToken(), generateToken()];
+  const send = (token: unknown, address = "192.0.2.1") => SELF.fetch(origin + "/enroll", {
+    method: "POST", headers: { "CF-Connecting-IP": address }, body: JSON.stringify({ code: code.code, token }),
+  });
+  for (const weak of ["", "short", "x".repeat(44), 5, null, { a: 1 }]) expect((await send(weak, "192.0.2.7")).status).toBe(403);
+  const first = await (await send(mine)).json<any>();
+  expect(first.token).toBe(mine);
+  const device = await serve(mine);
+  expect(await (await send(mine)).json()).toEqual(first);
+  expect((await locations()).map((l: any) => l.connected), "asking again does not disconnect it").toEqual([true]);
+  expect((await send(theirs)).status).toBe(403);
+  expect((await enroll(code.code)).status).toBe(403);
+  await decide(code.id, "confirm");
+  expect((await send(mine)).status, "over once the home is confirmed").toBe(403);
+  device.ws.close();
 });
 
 it("lets only one of many at once use a code", async () => {

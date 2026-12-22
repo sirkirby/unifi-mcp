@@ -41,6 +41,11 @@ function normalize(code: unknown): string | null {
   return /^HOME[A-Z2-7]{16}$/.test(plain) ? plain : null;
 }
 
+/** As strong as the tokens this relay makes: 32 random bytes, URL-safe. */
+function isToken(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value);
+}
+
 export class HomeCodes {
   private readonly sql: SqlStorage;
 
@@ -153,15 +158,25 @@ export class HomeCodes {
   /**
    * Trade a code for its location's token. Null for every code that does not
    * work, whatever the reason. Using the code and saving the token are one step.
+   *
+   * A device can bring its own token. Asking again with the same code and token
+   * then gets the same answer, so a lost answer costs nothing.
    */
-  async redeem(given: unknown): Promise<HomeLocation | null> {
+  async redeem(given: unknown, own?: unknown): Promise<HomeLocation | null> {
     const plain = normalize(given);
-    if (plain === null) return null;
+    if (plain === null || (own !== undefined && !isToken(own))) return null;
     const hash = await hashToken(plain);
-    const token = generateToken();
+    const token = own === undefined ? generateToken() : own as string;
     const tokenHash = await hashToken(token);
     return this.storage.transactionSync(() => {
       const now = Date.now();
+      const same = own === undefined ? undefined : this.sql.exec(
+        `SELECT l.location_id, l.location_name FROM home_links h JOIN locations l ON l.pending_link = h.id
+         WHERE h.hash=? AND h.state='used' AND h.expires_at>? AND l.relay_token_hash=?`, hash, now, tokenHash,
+      ).toArray()[0];
+      if (same) {
+        return { location_id: String(same.location_id), location_name: String(same.location_name), token, replaced: false };
+      }
       const link = this.sql.exec(
         "UPDATE home_links SET state='void' WHERE hash=? AND state='open' AND expires_at>? RETURNING *", hash, now,
       ).toArray()[0];

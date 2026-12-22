@@ -353,7 +353,7 @@ curl -X POST https://your-worker.workers.dev/api/home-codes/<id>/confirm -H "Aut
 
 If it was someone else's device, send `reject` in place of `confirm`. The device is cut off, and a location the code added is removed. `unifi-mcp-worker connect` does all of this for you.
 
-The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
+The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A device can bring its own `token`, 32 random bytes in URL-safe base64: asking again with the same code and token gets the same answer until you confirm the home, so a lost answer costs nothing. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
 
 ### List Registered Locations
 
