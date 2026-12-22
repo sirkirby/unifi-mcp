@@ -1,7 +1,7 @@
 // src/index.ts
 import type { Env } from "./types";
 import { MCP_PROTOCOL_VERSION_HEADER, OAUTH_RESOURCE, OAUTH_METADATA } from "./types";
-import { oauthOrigin, extractBearerToken, validateBearerToken } from "./auth";
+import { hashToken, oauthOrigin, extractBearerToken, validateBearerToken } from "./auth";
 import { corsHeaders, checkTransport } from "./cors";
 
 // Re-export the Durable Object class (required by wrangler)
@@ -26,6 +26,12 @@ export default {
     // Even without bindings, never opt the browser sign-in path into API CORS.
     if (url.pathname === "/authorize") {
       return request.method === "OPTIONS" ? new Response(null, { status: 204 }) : new Response("Not Found", { status: 404 });
+    }
+
+    // A home container trading its one-time code for a token. Never a browser:
+    // no CORS headers, and any request that names an origin is refused.
+    if (url.pathname === "/enroll") {
+      return enroll(request, env);
     }
 
     // CORS preflight
@@ -90,6 +96,33 @@ export default {
     return new Response("Not Found", { status: 404, headers: corsHeaders(request, env) });
   },
 };
+
+const MAX_ENROLL_BYTES = 1024;
+
+async function enroll(request: Request, env: Env): Promise<Response> {
+  if (request.headers.has("Origin")) return new Response("Forbidden", { status: 403 });
+  if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
+  // A code is short: read no more than that, and count the attempt whatever the body holds.
+  let body = "";
+  let size = 0;
+  const decoder = new TextDecoder();
+  for await (const chunk of request.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_ENROLL_BYTES) {
+      body = "";
+      break;
+    }
+    body += decoder.decode(chunk, { stream: true });
+  }
+  return env.RELAY.get(env.RELAY.idFromName("singleton")).fetch(new Request("https://relay-do/enroll", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Client-Address": await hashToken(request.headers.get("CF-Connecting-IP") ?? "unknown"),
+    },
+    body,
+  }));
+}
 
 /** Construct a fresh internal request. Never pass through client grant headers. */
 export async function forwardMcp(request: Request, env: Env, auth: { token: string } | { key: string }) {

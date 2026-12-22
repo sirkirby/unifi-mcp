@@ -185,6 +185,8 @@ the API allowlist.
 | `/api/locations` | GET | `ADMIN_TOKEN` | List registered locations and connection status |
 | `/api/locations/token` | POST | `ADMIN_TOKEN` | Generate a relay token for a new location, or replace an existing one's by `location_id` or name |
 | `/api/locations/:id` | DELETE | `ADMIN_TOKEN` | Remove a location, its catalog, token and connection |
+| `/api/home-codes` | POST | `ADMIN_TOKEN` | Issue a one-time home code for a location |
+| `/enroll` | POST | Home code in the body | Trade a home code for that location's relay token |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |
 | `/api/agent-tokens/<token_id or name>` | DELETE | `ADMIN_TOKEN` | Revoke a scoped agent token |
@@ -309,6 +311,23 @@ Response:
 ```
 
 Store the `token` value securely — it is only returned once. Provide it to the Relay sidecar as `UNIFI_RELAY_TOKEN` (see the [Relay sidecar setup](https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay)).
+
+### Home Codes
+
+A home code links a device to a location without anyone copying a relay token. Make one, type it on the device, and the device trades it for the token:
+
+```bash
+curl -X POST https://your-worker.workers.dev/api/home-codes \
+  -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"location_name": "Home"}'
+```
+
+The answer holds the `code` (`HOME-XXXX-XXXX-XXXX-XXXX`) and when it expires. A code works once, for one hour, and only for that location. A new code for the same location voids the one before. The Worker stores only its hash.
+
+If the location exists, the answer is `409`: linking a new device replaces the token and disconnects the old device. Send `"replace": true` to go ahead. Nothing changes until the code is used. A code also stops working when its location is added, renamed, removed or given a new token some other way.
+
+The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
 
 ### List Registered Locations
 

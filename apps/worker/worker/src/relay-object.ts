@@ -4,6 +4,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { McpResource, McpResourceTemplate, RelayStub } from "./mcp-handler";
 import { handleMcpRequest, ResourceReadError } from "./mcp-handler";
 import { hashToken, generateToken, extractBearerToken, validateBearerToken } from "./auth";
+import { HomeCodes } from "./home-codes";
 import { collectIncidentEvidence } from "./incident-evidence";
 import { buildToolIndexResponse, TOOL_INDEX_META_TOOL, toolInputSchema, toolServerOrigin, type ToolIndexEntry } from "./tool-info";
 import type {
@@ -511,12 +512,17 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return new OAuthState(this.ctx.storage, this.env);
   }
 
+  private get homeCodes() {
+    return new HomeCodes(this.ctx.storage);
+  }
+
   async alarm() {
     await this.oauth.alarm();
   }
 
   private async ensureTables(): Promise<void> {
     this.oauth.initialize();
+    this.homeCodes.initialize();
     this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS locations (
         location_id TEXT PRIMARY KEY,
@@ -704,6 +710,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
     if (path === "/api/locations/token" && request.method === "POST") {
       return this.handleGenerateToken(request);
+    }
+    if (path === "/api/home-codes" && request.method === "POST") {
+      return this.handleCreateHomeCode(request);
+    }
+    if (path === "/enroll" && request.method === "POST") {
+      return this.handleEnroll(request);
     }
     if (path.startsWith("/api/locations/") && request.method === "DELETE") {
       return this.handleDeleteLocation(decodeURIComponent(path.slice("/api/locations/".length)));
@@ -908,6 +920,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       locationName,
     ).toArray();
     const actualLocationId = (rows[0]?.location_id as string) || locationId;
+    this.homeCodes.void(locationName, actualLocationId);
     this.retireSockets(actualLocationId, null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
     return locationTokenResponse(actualLocationId, locationName, token);
   }
@@ -923,8 +936,59 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       ).toArray()[0]
       : undefined;
     if (!row) return locationNotFound();
+    this.homeCodes.void(String(row.location_name), String(row.location_id));
     this.retireSockets(String(row.location_id), null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
     return locationTokenResponse(String(row.location_id), String(row.location_name), token);
+  }
+
+  // -------------------------------------------------------------------------
+  // Home codes: POST /api/home-codes (admin) and POST /enroll (the container)
+  // -------------------------------------------------------------------------
+
+  /** A code for a name that is taken replaces that home's token, so it must be asked for. */
+  private async handleCreateHomeCode(request: Request): Promise<Response> {
+    const body = await request.json<Record<string, unknown>>().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+    }
+    const { location_name: given, replace = false } = body;
+    // Exactly as given: a location's name can start or end with a space, and is another's without it.
+    const name = typeof given === "string" ? given : "";
+    if (!name.trim() || name.length > MAX_LOCATION_NAME_LENGTH || typeof replace !== "boolean") {
+      return Response.json(
+        { error: `Give a location_name of 1-${MAX_LOCATION_NAME_LENGTH} characters; replace must be true or false` },
+        { status: 400 },
+      );
+    }
+    const taken = this.ctx.storage.sql.exec(
+      `SELECT location_id FROM locations WHERE location_name = ?`, name,
+    ).toArray()[0];
+    if (taken && !replace) {
+      return Response.json(
+        { error: "A location with this name exists. Send replace: true to disconnect it and link a new device.", exists: true },
+        { status: 409 },
+      );
+    }
+    const made = await this.homeCodes.create(name, taken ? String(taken.location_id) : null);
+    return Response.json(
+      { ...made, location_name: name, replaces: taken !== undefined },
+      { status: 201, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
+  private async handleEnroll(request: Request): Promise<Response> {
+    if (!this.homeCodes.admit(request.headers.get("X-Client-Address") ?? "unknown")) {
+      return Response.json({ error: "too_many_attempts" }, { status: 429, headers: { "Retry-After": "60" } });
+    }
+    const body = await request.json<Record<string, unknown>>().catch(() => null);
+    const home = await this.homeCodes.redeem(body?.code);
+    // One answer for an unknown, used or expired code.
+    if (!home) return Response.json({ error: "code_not_accepted" }, { status: 403 });
+    if (home.replaced) {
+      this.retireSockets(home.location_id, null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
+    }
+    const { location_id, location_name, token } = home;
+    return Response.json({ location_id, location_name, token }, { status: 201, headers: { "Cache-Control": "no-store" } });
   }
 
   // -------------------------------------------------------------------------
@@ -936,10 +1000,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * token scoped to it keeps the dead id, so it never widens to the others.
    */
   private handleDeleteLocation(locationId: string): Response {
-    const exists = this.ctx.storage.sql.exec(
-      `SELECT location_id FROM locations WHERE location_id = ?`, locationId,
-    ).toArray().length > 0;
-    if (!exists) return locationNotFound();
+    const known = this.ctx.storage.sql.exec(
+      `SELECT location_name FROM locations WHERE location_id = ?`, locationId,
+    ).toArray()[0];
+    if (!known) return locationNotFound();
+    this.homeCodes.void(String(known.location_name), locationId);
     this.ctx.storage.sql.exec(`DELETE FROM location_tools WHERE location_id = ?`, locationId);
     this.ctx.storage.sql.exec(`DELETE FROM locations WHERE location_id = ?`, locationId);
     this.retireSockets(locationId, null, TOKEN_REPLACED_CLOSE_CODE, "location removed");
@@ -1242,6 +1307,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       locationName,
       locationId,
     );
+
+    if (locationName !== storedName) this.homeCodes.void(locationName, locationId);
 
     this.storeCatalog(locationId, msg);
 

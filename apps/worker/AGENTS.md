@@ -41,6 +41,7 @@ Two workspaces live in one repo:
 - `worker/src/relay-object.ts` — Durable Object (`RelayObject`). Owns SQLite state and WebSocket management.
 - `worker/src/oauth.ts` — OAuth routing, provider configuration, browser consent and exchange checks. The outer Worker owns exact paths, methods, Origin and CORS.
 - `worker/src/oauth-state.ts` — SQLite pairing, grant, redemption, rate limit and reconciliation logic owned by the singleton RelayObject.
+- `worker/src/home-codes.ts` — One-time codes that link a home to a location: issue, void, rate limits and redemption, in SQLite owned by the singleton RelayObject.
 - `worker/src/mcp-handler.ts` — MCP JSON-RPC dispatch. Pure function, no side effects beyond calling the `RelayStub` interface.
 - `worker/src/auth.ts` — Token generation, hashing, and validation. All auth primitives live here.
 - `worker/src/cors.ts` — The API allowlist is `CORS_ALLOWED_ORIGINS`. API responses MUST take CORS headers from `corsHeaders`. An unset or empty allowlist echoes any Origin. A configured list allows only its entries.
@@ -59,7 +60,9 @@ New Worker source files SHOULD be added to `worker/src/` only when they represen
 
 ### 3.4 Authentication
 
-- Public endpoints are `/health` and, only when configured and enabled, OAuth discovery, `/authorize`, `/token` and `/register`. The provider validates OAuth clients and browser consent. OPTIONS preflight needs no credentials. All other public routes require Bearer authentication.
+- Public endpoints are `/health` and, only when configured and enabled, OAuth discovery, `/authorize`, `/token` and `/register`. The provider validates OAuth clients and browser consent. OPTIONS preflight needs no credentials. `/enroll` authenticates with a home code in its body. All other public routes require Bearer authentication.
+- `/enroll` is for devices, not browsers: refuse any request with an Origin, and never send CORS headers. Read at most 1,024 bytes. Count every attempt per address and overall before looking at the code, and answer an unknown, used or expired code identically. Pass the Durable Object only the body and a hash of the caller's address.
+- Store only the SHA-256 hash of a home code. Use the code and save the relay token in one transaction. Void a home's unused code whenever that location is made, renamed, removed or given a new token. A code never replaces a linked home unless the administrator asked for that when making it.
 - `/authorize` is a browser navigation surface. Never send CORS headers on it. GET allows cross-origin navigation. POST requires an Origin exactly matching `OAUTH_PUBLIC_ORIGIN`, independent of the API allowlist.
 - `/api/*` requires `ADMIN_TOKEN`, including OAuth administration. `/ws` requires a relay token.
 - `/oauth/mcp` accepts only a provider-verified access token for the canonical resource with scope `mcp`. Pass only the verified grant key from provider props to the private Durable Object route. Never forward external requests to private routes.
