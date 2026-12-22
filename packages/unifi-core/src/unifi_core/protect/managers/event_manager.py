@@ -862,6 +862,22 @@ class EventManager:
             submitted_window_ms=(start_ms, end_ms),
         )
 
+    async def _fetch_event(self, event_id: str) -> Event | dict[str, Any]:
+        """Read one event: parsed, or in the shape of ``_event_to_dict`` when uiprotect cannot parse it.
+
+        Protect records event types uiprotect does not know (``automationDeleted``
+        for a deleted alarm rule). Parsing one raises ValueError, though the event exists.
+        """
+        client = self._cm.client
+        try:
+            try:
+                return await client.get_event(event_id)
+            except ValueError as exc:
+                logger.debug("[event-mgr] Reading event %s unparsed: %s", event_id, type(exc).__name__)
+                return self._raw_event_to_dict(await client.api_request_obj(f"events/{event_id}"))
+        except Exception as exc:
+            raise UniFiNotFoundError("event", event_id) from exc
+
     async def get_event(
         self,
         event_id: str,
@@ -885,10 +901,10 @@ class EventManager:
             await self._apply_known_face_names([result])
             return result
 
-        try:
-            event: Event = await self._cm.client.get_event(event_id)
-        except Exception as exc:
-            raise UniFiNotFoundError("event", event_id) from exc
+        event = await self._fetch_event(event_id)
+        if isinstance(event, dict):
+            await self._apply_known_face_names([event])
+            return event
         result = self._event_to_dict(event)
         if not result.get("recognized_person_id") and not result.get("recognized_person_name"):
             result.update(await self._lookup_event_recognition_fields(event))
@@ -909,12 +925,10 @@ class EventManager:
         (JPEG bytes encoded as base64).
         """
         # First retrieve the event to get its thumbnail_id
-        try:
-            event: Event = await self._cm.client.get_event(event_id)
-        except Exception as exc:
-            raise UniFiNotFoundError("event", event_id) from exc
+        event = await self._fetch_event(event_id)
 
-        if not event.thumbnail_id:
+        thumbnail_id = _get(event, "thumbnail_id")
+        if not thumbnail_id:
             return {
                 "event_id": event_id,
                 "thumbnail_available": False,
@@ -923,7 +937,7 @@ class EventManager:
 
         try:
             thumb_bytes = await self._cm.client.get_event_thumbnail(
-                event.thumbnail_id,
+                thumbnail_id,
                 width=width,
                 height=height,
             )
@@ -931,7 +945,7 @@ class EventManager:
             logger.debug("[event-mgr] Failed to fetch thumbnail for %s: %s", event_id, exc)
             return {
                 "event_id": event_id,
-                "thumbnail_id": event.thumbnail_id,
+                "thumbnail_id": thumbnail_id,
                 "thumbnail_available": False,
                 "message": "Thumbnail not yet available (event may still be in progress).",
             }
@@ -939,7 +953,7 @@ class EventManager:
         if thumb_bytes is None:
             return {
                 "event_id": event_id,
-                "thumbnail_id": event.thumbnail_id,
+                "thumbnail_id": thumbnail_id,
                 "thumbnail_available": False,
                 "message": "Thumbnail not yet available (event may still be in progress).",
             }
@@ -948,7 +962,7 @@ class EventManager:
 
         return {
             "event_id": event_id,
-            "thumbnail_id": event.thumbnail_id,
+            "thumbnail_id": thumbnail_id,
             "thumbnail_available": True,
             "image_base64": base64.b64encode(thumb_bytes).decode(),
             "content_type": "image/jpeg",
@@ -1184,32 +1198,28 @@ class EventManager:
 
         Returns a preview dict for the confirmation pattern.
         """
-        try:
-            event: Event = await self._cm.client.get_event(event_id)
-        except Exception as exc:
-            raise UniFiNotFoundError("event", event_id) from exc
+        event = await self._fetch_event(event_id)
 
+        event_type = _get(event, "type")
+        camera_id = _get(event, "camera_id")
         return {
             "event_id": event_id,
-            "type": event.type.value if isinstance(event.type, EventType) else str(event.type),
-            "camera_id": event.camera_id,
-            "camera_name": self._resolve_camera_name(event.camera_id),
-            "current_is_favorite": event.is_favorite,
+            "type": event_type.value if isinstance(event_type, EventType) else str(event_type),
+            "camera_id": camera_id,
+            "camera_name": self._resolve_camera_name(camera_id),
+            "current_is_favorite": _get(event, "is_favorite") or False,
             "proposed_is_favorite": True,
         }
 
     async def apply_acknowledge_event(self, event_id: str) -> dict[str, Any]:
         """Apply the acknowledge (favorite) mutation to the NVR."""
-        try:
-            event: Event = await self._cm.client.get_event(event_id)
-        except Exception as exc:
-            raise UniFiNotFoundError("event", event_id) from exc
+        event = await self._fetch_event(event_id)
 
         # Protect uses is_favorite as the closest analog to "acknowledged".
         # Events are not SDK-updatable models, so use Protect's dedicated
         # favorite endpoint. It returns an empty success body, which requires
         # api_request_raw rather than the JSON-decoding api_request helper.
-        if event.is_favorite is not True:
+        if _get(event, "is_favorite") is not True:
             await self._cm.client.api_request_raw(f"favorite-events/{event_id}", method="post")
 
         return {
