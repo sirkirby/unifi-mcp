@@ -515,14 +515,26 @@ describe("grant lifecycle", () => {
     const rest = await json(admin("oauth/grants?limit=1&cursor=" + page.cursor));
     expect([...page.grants, ...rest.grants]).toEqual(before);
     expect(Object.keys(page.grants[0]).sort()).toEqual(
-      ["key", "name", "client_id", "read_only", "locations", "created_at", "last_used_at", "state", "terminal_at"].sort(),
+      ["key", "name", "client_id", "read_only", "locations", "created_at", "last_used_at", "state", "terminal_at", "pairing_id"].sort(),
     );
+    // Which connection came from which pairing, without the code.
+    const third = await json(admin("oauth/pairings", "POST", { name: "first" }), 201);
+    expect(before.map((g: any) => g.pairing_id)).not.toContain(third.pairing_id);
+    const waiting = await c.begin();
+    await waiting.check(third.code);
+    await waiting.submit("approve");
+    const added = (await grants()).filter((g: any) => g.pairing_id === third.pairing_id);
+    expect(added.map((g: any) => [g.name, g.read_only])).toEqual([["first", true]]);
+    expect(JSON.stringify(added)).not.toContain(third.code);
+    await admin("oauth/grants/" + added[0].key, "DELETE");
+    await json(admin("oauth/grants"));
+    const kept = await grants();
     const old = await json(admin("agent-tokens", "POST", { name: "first" }), 201);
     await json(admin("agent-tokens", "POST", { name: "first", read_only: false }), 201);
     expect((await mcp(old.token, "initialize", {}, {}, "/mcp")).status).toBe(401);
     expect((await admin("agent-tokens/first", "DELETE")).status).toBe(204);
     await json(admin("agent-tokens", "POST", { name: "first" }), 201);
-    expect(await grants()).toEqual(before);
+    expect(await grants()).toEqual(kept);
     await json(mcp(active.access_token, "initialize"));
   });
 });

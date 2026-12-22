@@ -105,6 +105,7 @@ export async function run(flags) {
   }
 
   const deployment = { ...existing, worker_name: workerName, custom_domain: customDomain || null, observability };
+  if (flags.accountId) deployment.account_id = flags.accountId;
   try {
     if (resumeFrom === "deploy") {
       if (flags.force || existing) {

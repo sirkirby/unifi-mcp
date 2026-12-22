@@ -714,6 +714,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (path === "/api/home-codes" && request.method === "POST") {
       return this.handleCreateHomeCode(request);
     }
+    if (path.startsWith("/api/home-codes/") && request.method === "GET") {
+      const status = this.homeCodes.status(path.slice("/api/home-codes/".length));
+      return status ? Response.json(status) : Response.json({ error: "Home code not found" }, { status: 404 });
+    }
     if (path === "/enroll" && request.method === "POST") {
       return this.handleEnroll(request);
     }

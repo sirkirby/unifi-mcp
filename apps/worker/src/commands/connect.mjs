@@ -2,17 +2,19 @@
 import prompts from "prompts";
 import chalk from "chalk";
 import { loadConfig, publicOrigin, saveConfig } from "../lib/config.mjs";
-import { checkRemoteOAuth, createHomeCode, deleteLocation, listLocations, oauthRequest } from "../lib/api.mjs";
+import {
+  checkRemoteOAuth, createHomeCode, createLocationToken, deleteLocation, homeCodeStatus, isTransient, listLocations, oauthRequest,
+} from "../lib/api.mjs";
 import { BOTS } from "../lib/bots.mjs";
 import { showError } from "../lib/display.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
-import { deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
+import { deploy, deploymentOptions, listAccounts, login } from "../lib/wrangler.mjs";
 import { configure as configureSignIn } from "./oauth.mjs";
 import { run as install } from "./install.mjs";
 
 export const IMAGE = "ghcr.io/sirkirby/unifi-mcp";
-const HOUR_MS = 60 * 60 * 1000;
 const POLL_MS = Number(process.env.UNIFI_MCP_WORKER_POLL_MS) || 3000;
+const WAIT_MS = Number(process.env.UNIFI_MCP_WORKER_WAIT_MS) || 60 * 60 * 1000;
 
 /** The person pressed Ctrl-C or Escape. Every step can be picked up by running connect again. */
 class Stopped extends Error {}
@@ -48,38 +50,80 @@ export async function run(flags) {
 
 async function relayReady() {
   let config = loadConfig();
-  if (!config || config.setup_incomplete || config.pending_install) {
+  const unfinished = config && (config.setup_incomplete || config.pending_install);
+  if (unfinished && !config._for_connect) {
+    // It would print this deployment's tokens, and a forced one replaces them.
+    throw new Error("An earlier 'install' did not finish. Finish it with 'unifi-mcp-worker install', then run connect again.");
+  }
+  if (!config || unfinished) {
     console.log("\nYour bots reach your home through a small relay in your own Cloudflare account.");
-    console.log("The free plan is enough. This sets it up.\n");
+    console.log("The free plan is enough. This sets it up and turns on sign-in, so each bot needs a code from you.\n");
     if (!await confirm("Set up your relay now?")) throw new Stopped();
-    await install({ connect: !config || config._for_connect === true });
+    await signedIn();
+    const account = await chooseAccount(config, "Which Cloudflare account should it go in?");
+    await install({ connect: true, accountId: account?.id });
     config = loadConfig();
     if (!config || config.setup_incomplete) throw new Error("The relay is not set up yet. Run connect again.");
-  }
-  if (!await knowsHomeCodes(config)) {
-    if (!await confirm("Your relay needs an update for this. Update it now? Your connections keep working.")) throw new Stopped();
-    await redeploy(config);
-    for (let tries = 0; !await knowsHomeCodes(config); tries++) {
-      if (tries === 10) throw new Error("The updated relay is not answering yet. Wait a minute, then run connect again.");
-      await wait(POLL_MS);
-    }
-  }
-  if (!config.oauth.enabled) {
-    console.log("\nTurning on sign-in, so each bot needs a code from you before it can connect.");
+    saveAccount(config, account);
     await configureSignIn(config, true, { quiet: true });
-    config = loadConfig();
+    return loadConfig();
+  }
+
+  const updated = await knowsHomeCodes(config);
+  if (updated && config.oauth.enabled) return config;
+  console.log(updated
+    ? "\nBots sign in to your relay with a code from you. That is turned off."
+    : "\nYour relay needs an update for this. Your connections keep working.");
+  if (!config.oauth.enabled && !updated) console.log("The update also turns on sign-in, so each bot needs a code from you.");
+  await signedIn();
+  const account = await chooseAccount(config, "Which Cloudflare account is your relay in?");
+  const where = account ? `the Cloudflare account "${clean(account.name)}"` : "the Cloudflare account you are signed in to";
+  if (!await confirm(`Update "${config.worker_name}" in ${where}?`)) throw new Stopped();
+  if (config.oauth.enabled) await redeploy(config);
+  else await configureSignIn(config, true, { quiet: true });
+  config = loadConfig();
+  saveAccount(config, account);
+  for (let tries = 0; !await knowsHomeCodes(config); tries++) {
+    if (tries === 10) throw new Error("The updated relay is not answering yet. Wait a minute, then run connect again.");
+    await wait(POLL_MS);
   }
   return config;
 }
 
-/** A name that is refused tells whether the route is there, and changes nothing. */
+async function signedIn() {
+  if (!await ensureWrangler()) throw new Error("Wrangler is required to set up the relay.");
+  if (!await checkWranglerAuth()) {
+    console.log("You need to sign in to Cloudflare. Your browser opens for that.");
+    await login();
+  }
+}
+
+/** The account to deploy to. Another one can hold a Worker with the same name, so it is never left to chance. */
+async function chooseAccount(config, question) {
+  const accounts = await listAccounts();
+  if (!accounts) return null;
+  const wanted = config?.account_id ?? process.env.CLOUDFLARE_ACCOUNT_ID;
+  let account = accounts.find((row) => row.id === wanted);
+  if (wanted && !account) {
+    throw new Error("Your relay is in a Cloudflare account this sign-in cannot reach. Run 'wrangler login' with the right one, then try again.");
+  }
+  account ??= accounts.length === 1 ? accounts[0]
+    : accounts[await ask({ type: "select", message: question, choices: accounts.map(({ name }, value) => ({ title: clean(name), value })) })];
+  // Wrangler deploys where this says.
+  process.env.CLOUDFLARE_ACCOUNT_ID = account.id;
+  return account;
+}
+
+function saveAccount(config, account) {
+  if (account) saveConfig(Object.assign(config, { account_id: account.id }));
+}
+
+/** An empty name is refused by a relay that has home codes, and changes nothing. */
 async function knowsHomeCodes(config) {
-  return (await createHomeCode(publicOrigin(config), config.admin_token, "")).status !== "unsupported";
+  return (await createHomeCode(config, "")).status !== "unsupported";
 }
 
 async function redeploy(config) {
-  if (!await ensureWrangler()) throw new Error("Wrangler is required to update the relay.");
-  if (!await checkWranglerAuth()) await login();
   await checkRemoteOAuth(config);
   await deploy(config.worker_name, deploymentOptions(config));
   config.last_upgraded = new Date().toISOString();
@@ -89,86 +133,130 @@ async function redeploy(config) {
 // -- 2. The home ----------------------------------------------------------------
 
 async function homeReady(config) {
-  const homes = await listLocations(publicOrigin(config), config.admin_token);
+  if (config.pending_home) {
+    // A code was shown before. Nothing it led to is trusted until the person has checked their device.
+    const { state } = await homeCodeStatus(config, config.pending_home.id);
+    if (state === "used" || (state === "open" && await ask({
+      type: "select", message: `The home code for "${clean(config.pending_home.location_name)}" has not been used yet.`,
+      choices: [
+        { title: "Wait for it (setup on the device is still going)", value: true },
+        { title: "Get a new code", value: false },
+      ],
+    }))) return waitForHome(config);
+    forgetCode(config);
+  }
+  const homes = await listLocations(config);
   const connected = homes.filter((home) => home.connected);
   if (connected.length) {
+    connected.forEach((home) => remember(config, home));
     console.log(`\nConnected: ${connected.map((home) => clean(home.location_name)).join(", ")}`);
     if (await confirm("Go straight to adding a bot? (No links another device)")) return true;
-  }
-  if (homes.length === 1 && !connected.length) {
-    const [home] = homes;
-    const waits = await ask({
-      type: "select", message: `"${clean(home.location_name)}" is not connected right now.`,
-      choices: [
-        { title: "Wait for it (its setup is still going, or it is starting)", value: true },
-        { title: "Get a new code to set up a device", value: false },
-      ],
-    });
-    if (waits) {
-      console.log("Waiting for your home to connect. Stop with Ctrl-C.");
-      const url = publicOrigin(config);
-      return confirmHome(config, home, await waitForHome(url, config.admin_token, home.location_name, home, Date.now() + HOUR_MS));
-    }
   }
   return linkHome(config, homes);
 }
 
 async function linkHome(config, homes) {
-  const url = publicOrigin(config);
-  const offline = homes.filter((home) => !home.connected);
+  // A name comes from the home device, so it is only offered when it is safe to show as it is.
+  const offline = homes.filter((home) => !home.connected && clean(home.location_name) === home.location_name);
   const name = await ask({
     type: "text", message: "What should we call this home?",
-    initial: homes.length === 1 && offline.length === 1 ? homes[0].location_name : "Home",
+    initial: homes.length === 1 && offline.length === 1 ? offline[0].location_name : "Home",
     validate: (value) => (value.trim() && value.length <= 128 ? true : "Give it a name of up to 128 characters"),
   });
   const before = homes.find((home) => home.location_name === name);
-  if (before?.connected) {
-    if (!await confirm(`"${clean(name)}" is connected now. Replace the device that runs it?`, false)) throw new Stopped();
+  // Whether it is connected can change before the code is used, so this is asked either way.
+  if (before && !await confirm(before.connected
+    ? `"${clean(name)}" is connected now. Link a new device in its place? The one there now is disconnected.`
+    : `"${clean(name)}" was set up before. Link a new device in its place? The old one stops working.`, !before.connected)) {
+    throw new Stopped();
   }
-  const made = await createHomeCode(url, config.admin_token, name, Boolean(before));
+  const made = await createHomeCode(config, name, Boolean(before));
   if (made.status === "exists") throw new Error("That home was added a moment ago. Run connect again.");
-  if (made.status !== "created") throw new Error(`The relay did not make a home code: ${made.error}`);
+  if (made.status !== "created") throw new Error("The relay did not accept that name. Run connect again with another one.");
+  config.pending_home = { id: made.id, location_name: name, replaces: before?.location_id ?? null };
+  saveConfig(config);
 
   const until = new Date(made.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   console.log(chalk.bold("\nOn the device that stays on at home (a Raspberry Pi, NAS or mini PC with Docker), run:\n"));
   console.log(chalk.cyan(`  docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ${IMAGE}`));
   console.log(chalk.cyan("  docker exec -it unifi-mcp setup"));
   console.log("\nWhen it asks for your home code, paste this whole line:\n");
-  console.log(chalk.yellow.bold(`  ${new URL(url).host}/#${made.code}`));
+  console.log(chalk.yellow.bold(`  ${new URL(publicOrigin(config)).host}/#${made.code}`));
   console.log(`\nIt works once, until ${until}. Give it only to that device.`);
-  console.log("Waiting for your home to connect. You can leave this open, or stop with Ctrl-C and run connect again later.");
-
-  return confirmHome(config, before, await waitForHome(url, config.admin_token, name, before, made.expires_at));
+  return waitForHome(config);
 }
 
-async function confirmHome(config, before, home) {
-  if (!home) {
-    console.log("\nYour home has not connected yet. If setup is still going, let it finish, then run connect again.");
-    return false;
+/** The relay says which home used the code, so an older device or another home is never mistaken for it. */
+async function waitForHome(config) {
+  const pending = config.pending_home;
+  console.log("Waiting for your home to connect. You can stop with Ctrl-C and run connect again later.");
+  let used = false;
+  for (const end = Date.now() + WAIT_MS; Date.now() < end; await wait(POLL_MS)) {
+    const link = await unlessBusy(() => homeCodeStatus(config, pending.id));
+    if (!link || link.state === "open") continue;
+    if (link.state !== "used") {
+      forgetCode(config);
+      console.log(link.state === "expired" ? "\nThe code was not used in time. Run connect again for a new one."
+        : "\nThe code stopped working because this home was changed another way. Run connect again for a new one.");
+      return false;
+    }
+    if (!used) console.log("Your code was used. Waiting for the device to start...");
+    used = true;
+    const homes = await unlessBusy(() => listLocations(config));
+    if (!homes) continue;
+    const home = homes.find((row) => row.location_id === link.location_id);
+    if (!home) {
+      forgetCode(config);
+      console.log("\nThat home was removed. Run connect again.");
+      return false;
+    }
+    if (home.connected) return confirmHome(config, home);
   }
-  // Anyone who saw the code could have used it first, so the person checks the device itself.
-  if (await confirm(`"${clean(home.location_name)}" connected. Does your device say "Connected"?`)) return true;
-  if (before) {
-    console.log("Then another device is using this home. Run connect again now and replace it: that disconnects it.");
-  } else {
-    await deleteLocation(publicOrigin(config), config.admin_token, home.location_id);
-    console.log("Then another device used your code. It has been disconnected and removed. Run connect again for a new code.");
-  }
+  console.log("\nYour home has not connected yet. If setup is still going, let it finish, then run connect again.");
   return false;
 }
 
-async function waitForHome(url, adminToken, name, before, expiresAt) {
-  // A home that is being replaced is connected already: wait for the old device to go first.
-  let away = !before?.connected;
-  while (Date.now() < expiresAt) {
-    await wait(POLL_MS);
-    const homes = await listLocations(url, adminToken).catch(() => null);
-    if (!homes) continue; // This computer lost its connection for a moment.
-    const home = homes.find((row) => (before ? row.location_id === before.location_id : row.location_name === name));
-    if (!home?.connected) away = true;
-    else if (away) return home;
+async function confirmHome(config, home) {
+  const { replaces } = config.pending_home;
+  // Anyone who saw the code could have used it first, so the person checks the device itself.
+  if (await confirm(`"${clean(home.location_name)}" connected. Does your device say "Connected"?`)) {
+    delete config.pending_home;
+    remember(config, home);
+    saveConfig(config);
+    return true;
   }
-  return null;
+  if (replaces) {
+    // A new token nobody is given: the device is cut off, and bots limited to this home stay as they are.
+    await createLocationToken(publicOrigin(config), config.admin_token, home.location_name, home.location_id);
+  } else {
+    await deleteLocation(publicOrigin(config), config.admin_token, home.location_id);
+  }
+  forgetCode(config);
+  console.log("Then another device used your code. It has been disconnected. Run connect again for a new code.");
+  return false;
+}
+
+function forgetCode(config) {
+  delete config.pending_home;
+  saveConfig(config);
+}
+
+/** Keep the homes this computer knows, so 'status' and 'remove-location' cover them. Holds no token. */
+function remember(config, { location_id, location_name }) {
+  const known = config.locations.find((row) => row.location_id === location_id);
+  if (known) known.location_name = clean(location_name);
+  else config.locations.push({ location_name: clean(location_name), location_id, created_at: new Date().toISOString() });
+  saveConfig(config);
+}
+
+/** Nothing while the relay or this computer's connection is away for a moment. Anything lasting is an error. */
+async function unlessBusy(request) {
+  try {
+    return await request();
+  } catch (err) {
+    if (isTransient(err)) return null;
+    throw err;
+  }
 }
 
 // -- 3. The bots ----------------------------------------------------------------
@@ -193,23 +281,23 @@ async function addBot(config, bot) {
       { title: "Look, and make the changes your home device allows", value: false },
     ],
   });
-  const known = new Set((await grants(config)).map((grant) => grant.key));
   const connector = `${config.oauth.public_origin}/oauth/mcp`;
   const pairing = await oauthRequest(config, "pairings", "POST", { name, read_only: looks });
 
   console.log(chalk.bold(`\nAdd it to ${clean(name)}:\n`));
   bot.steps(chalk.cyan(connector)).forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
   const next = bot.steps("").length + 1;
-  console.log(`  ${next}. Your browser opens your relay's sign-in page. Check that the address starts with ${config.oauth.public_origin}`);
+  console.log(`  ${next}. Your browser opens your relay's sign-in page. Check that its address starts with exactly ${config.oauth.public_origin}/`);
   console.log(`  ${next + 1}. Paste this code there, choose Review access, check it, then Approve:\n`);
   console.log(chalk.yellow.bold(`       ${pairing.code}`));
   console.log("\nThe code works once, for 10 minutes. Paste it only on that page, never into a chat. Waiting...");
 
   while (Date.now() < pairing.expires_at + 60_000) {
     await wait(POLL_MS);
-    const now = await grants(config).catch(() => []);
-    if (now.some((grant) => !known.has(grant.key) && grant.state === "active" && grant.name === name)) {
-      console.log(chalk.green(`\n${clean(name)} is connected${looks ? " and can only look" : ""}.`));
+    const all = await unlessBusy(() => grants(config));
+    const grant = all?.find((row) => row.pairing_id === pairing.pairing_id && row.state === "active");
+    if (grant) {
+      console.log(chalk.green(`\n${clean(name)} is connected${grant.read_only ? " and can only look" : ""}.`));
       console.log('Try asking it: "Using UniFi, are any of my devices offline?"\n');
       return;
     }

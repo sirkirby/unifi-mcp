@@ -203,6 +203,17 @@ export async function deleteWorker(workerName) {
   });
 }
 
+/** The Cloudflare accounts this sign-in can deploy to, or null when Wrangler does not say. */
+export async function listAccounts() {
+  try {
+    const { stdout } = await run("wrangler", ["whoami", "--json"], { timeout: 30_000 });
+    const { accounts } = JSON.parse(stdout);
+    return Array.isArray(accounts) && accounts.length ? accounts.map(({ id, name }) => ({ id, name })) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function login() {
   return new Promise((resolve, reject) => {
     const child = start("wrangler", ["login"], { stdio: "inherit" });

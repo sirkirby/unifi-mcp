@@ -200,6 +200,7 @@ the API allowlist.
 | `/api/locations/token` | POST | `ADMIN_TOKEN` | Generate a relay token for a new location, or replace an existing one's by `location_id` or name |
 | `/api/locations/:id` | DELETE | `ADMIN_TOKEN` | Remove a location, its catalog, token and connection |
 | `/api/home-codes` | POST | `ADMIN_TOKEN` | Issue a one-time home code for a location |
+| `/api/home-codes/:id` | GET | `ADMIN_TOKEN` | What became of a home code: `open`, `used`, `void` or `expired`, and which location used it |
 | `/enroll` | POST | Home code in the body | Trade a home code for that location's relay token |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |
@@ -337,7 +338,7 @@ curl -X POST https://your-worker.workers.dev/api/home-codes \
   -d '{"location_name": "Home"}'
 ```
 
-The answer holds the `code` (`HOME-XXXX-XXXX-XXXX-XXXX`) and when it expires. A code works once, for one hour, and only for that location. A new code for the same location voids the one before. The Worker stores only its hash.
+The answer holds the `code` (`HOME-XXXX-XXXX-XXXX-XXXX`), when it expires and an `id`. The `id` is not secret: `GET /api/home-codes/<id>` says whether the code was used and by which location, for a day after it ends. A code works once, for one hour, and only for that location. A new code for the same location voids the one before. The Worker stores only its hash.
 
 If the location exists, the answer is `409`: linking a new device replaces the token and disconnects the old device. Send `"replace": true` to go ahead. Nothing changes until the code is used. A code also stops working when its location is added, renamed, removed or given a new token some other way.
 

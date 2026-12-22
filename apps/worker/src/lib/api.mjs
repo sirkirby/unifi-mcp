@@ -35,34 +35,56 @@ export async function deleteLocation(workerUrl, adminToken, locationId) {
   throw new Error(`Admin API returned ${res.status}`);
 }
 
-/** Every location with whether its home is connected. */
-export async function listLocations(workerUrl, adminToken) {
-  const res = await fetch(`${workerUrl}/api/locations`, {
-    headers: { Authorization: `Bearer ${adminToken}` }, redirect: "error", signal: AbortSignal.timeout(15_000),
+async function adminRequest(config, path, body) {
+  const res = await fetch(`${publicOrigin(config)}/api/${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { Authorization: `Bearer ${config.admin_token}`, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) throw new Error(`Admin API returned ${res.status}${res.status === 401 ? ". Check the admin token." : ""}`);
+  if (res.status === 401) {
+    throw Object.assign(new Error("The relay did not accept the saved admin token."), { status: 401 });
+  }
+  return res;
+}
+
+// Never put an answer in an error: it can hold a code.
+const failed = (res) => Object.assign(new Error(`The relay answered HTTP ${res.status}.`), { status: res.status });
+
+/** Every location with whether its home is connected. */
+export async function listLocations(config) {
+  const res = await adminRequest(config, "locations");
+  if (!res.ok) throw failed(res);
   return (await res.json()).locations;
 }
 
 /**
- * Ask for a one-time home code. `status` is `created` (with `code` and `expires_at`), `exists` when the
- * name is taken and `replace` was not asked for, `unsupported` on an older Worker, or `refused`.
+ * Ask for a one-time home code. `status` is `created` (with `id`, `code` and `expires_at`), `exists` when
+ * the name is taken and `replace` was not asked for, `unsupported` on an older Worker, or `invalid`.
  */
-export async function createHomeCode(workerUrl, adminToken, locationName, replace = false) {
-  const res = await fetch(`${workerUrl}/api/home-codes`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ location_name: locationName, replace }),
-    redirect: "error",
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (res.status === 401) throw new Error("The relay did not accept the saved admin token.");
+export async function createHomeCode(config, locationName, replace = false) {
+  const res = await adminRequest(config, "home-codes", { location_name: locationName, replace });
   if (res.status === 404) return { status: "unsupported" };
   if (res.status === 409) return { status: "exists" };
-  // Never put the answer in an error: it can hold a code.
-  if (res.status !== 201) return { status: "refused", error: `HTTP ${res.status}` };
-  const { code, expires_at } = await res.json();
-  return { status: "created", code, expires_at };
+  if (res.status === 400) return { status: "invalid" };
+  if (res.status !== 201) throw failed(res);
+  const { id, code, expires_at } = await res.json();
+  return { status: "created", id, code, expires_at };
+}
+
+/** What became of a home code: `open`, `used` (with the home's `location_id`), `void`, `expired` or `unknown`. */
+export async function homeCodeStatus(config, id) {
+  const res = await adminRequest(config, `home-codes/${encodeURIComponent(id)}`);
+  if (res.status === 404) return { state: "unknown", location_id: null };
+  if (!res.ok) throw failed(res);
+  return res.json();
+}
+
+/** Whether trying again can help: no answer at all, or a relay that is busy or restarting. */
+export function isTransient(err) {
+  if (err.status !== undefined) return err.status === 429 || err.status >= 500;
+  return err.name === "TimeoutError" || (err instanceof TypeError && err.message === "fetch failed");
 }
 
 export async function healthCheck(workerUrl) {

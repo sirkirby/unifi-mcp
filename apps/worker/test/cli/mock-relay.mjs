@@ -17,6 +17,7 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
   [promisify.custom]: async (cmd, args) => {
     if (cmd === "npm" && ["ci", "install"].includes(args[0])) return output();
     if (cmd !== "wrangler") throw new Error("unexpected executable " + cmd);
+    if (args[0] === "whoami" && args[1] === "--json") return output(JSON.stringify({ accounts: s.accounts }));
     if (["--version", "whoami"].includes(args[0])) return output("available");
     if (args[0] === "versions") {
       if (s.taken) return output("[]");
@@ -25,7 +26,7 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
       });
     }
     if (args[0] === "deploy") {
-      event("deploy");
+      event("deploy", { account: process.env.CLOUDFLARE_ACCOUNT_ID });
       s.old = false;
       return output(s.origin);
     }
@@ -44,35 +45,46 @@ syncBuiltinESMExports();
 const timer = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => timer(fn, Math.min(ms, 1), ...args);
 
-let polls = 0;
+// The clock of this pretend world: one tick for every look the command takes.
+let ticks = 0;
+const due = (at) => at !== undefined && ticks >= at;
 globalThis.fetch = async (url, init = {}) => {
   const { origin, pathname } = new URL(url);
   const step = (init.method || "GET") + " " + pathname;
   const body = init.body ? JSON.parse(init.body) : undefined;
   if (origin !== s.origin) throw new Error("request to another host: " + origin);
   if (init.headers.Authorization !== "Bearer " + s.admin) return Response.json({}, { status: 401 });
-  if (step !== "GET /api/locations" && step !== "GET /api/oauth/grants") event(step, { body });
+  const looking = step.startsWith("GET /api/home-codes/") || step === "GET /api/oauth/grants";
+  if (looking) ticks += 1;
+  if (looking && s.away?.includes(ticks)) throw new TypeError("fetch failed");
+  if (looking && s.breaksAt === ticks) return Response.json({ secret: s.homeCode }, { status: 403 });
+  if (!looking && step !== "GET /api/locations") event(step, { body });
+
   if (step === "POST /api/home-codes") {
     if (s.old) return new Response("Not found", { status: 404 });
     if (!body.location_name) return Response.json({}, { status: 400 });
-    if (s.locations.some((l) => l.location_name === body.location_name) && !body.replace) return Response.json({}, { status: 409 });
-    polls = 0;
-    s.waiting = body.location_name;
-    return Response.json({ code: s.homeCode, expires_at: Date.now() + (s.expires ?? 3_600_000) }, { status: 201 });
+    const known = s.locations.find((l) => l.location_name === body.location_name);
+    if (known && !body.replace) return Response.json({}, { status: 409 });
+    ticks = 0;
+    s.link = { id: "link-2", home: known?.location_id };
+    return Response.json({ id: s.link.id, code: s.homeCode, expires_at: Date.now() + 3_600_000 }, { status: 201 });
   }
-  if (step === "GET /api/locations") {
-    if (s.waiting && s.arrives !== undefined) {
-      polls += 1;
-      if (polls === 2 && s.dropsOnce) throw new TypeError("fetch failed");
-      const known = s.locations.find((l) => l.location_name === s.waiting);
-      if (known && polls === s.leaves) known.connected = false;
-      if (polls === s.arrives) {
-        if (known) known.connected = true;
-        else s.locations.push({ location_id: "new", location_name: s.waiting, connected: true });
-      }
+  if (step.startsWith("GET /api/home-codes/")) {
+    if (!s.link || !pathname.endsWith("/" + s.link.id)) return Response.json({}, { status: 404 });
+    if (s.codeEnds) return Response.json({ state: s.codeEnds, location_id: null });
+    if (!due(s.usedAt)) return Response.json({ state: "open", location_id: null });
+    if (!s.link.used) {
+      // The relay cuts the old device off, or adds the home; the device may call itself something else.
+      s.link.used = s.link.home ?? "new";
+      const known = s.locations.find((l) => l.location_id === s.link.used);
+      if (known) known.connected = false;
+      else s.locations.push({ location_id: "new", location_name: s.callsItself ?? "Home", connected: false });
     }
-    return Response.json({ locations: s.locations });
+    if (due(s.connectsAt)) s.locations.find((l) => l.location_id === s.link.used).connected = true;
+    return Response.json({ state: "used", location_id: s.link.used });
   }
+  if (step === "GET /api/locations") return Response.json({ locations: s.locations });
+  if (step === "POST /api/locations/token") return Response.json({ location_id: body.location_id, token: "SENTINEL-relay" }, { status: 201 });
   if (step.startsWith("DELETE /api/locations/")) return new Response(null, { status: 204 });
   if (step === "GET /api/oauth/status") return Response.json({ enabled: s.signIn });
   if (step === "POST /api/oauth/enable") {
@@ -80,12 +92,16 @@ globalThis.fetch = async (url, init = {}) => {
     return Response.json({ enabled: true });
   }
   if (step === "POST /api/oauth/pairings") {
-    polls = 0;
-    s.pairing = body;
-    return Response.json({ code: s.botCode, expires_at: Date.now() + (s.botExpires ?? 600_000) }, { status: 201 });
+    ticks = 0;
+    s.pairing = { pairing_id: "pairing-" + s.grants.length, ...body };
+    return Response.json({ code: s.botCode, pairing_id: s.pairing.pairing_id, expires_at: Date.now() + (s.botExpires ?? 600_000) }, { status: 201 });
   }
   if (step === "GET /api/oauth/grants") {
-    if (s.pairing && ++polls === s.signsIn) s.grants.push({ key: "b" + s.grants.length, state: "active", ...s.pairing });
+    if (s.pairing && due(s.signsInAt) && !s.pairing.done) {
+      s.pairing.done = true;
+      s.grants.push({ key: "b" + s.grants.length, state: "active", ...s.pairing });
+    }
+    if (s.otherSignsIn && ticks === 1) s.grants.push({ key: "a", state: "active", name: s.pairing?.name, read_only: false, pairing_id: "earlier" });
     return Response.json({ grants: s.grants });
   }
   throw new Error("unexpected request " + step);

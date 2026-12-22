@@ -67,7 +67,7 @@ it("trades a code for one location's token, once", async () => {
 it("accepts a code typed loosely and stores neither the code nor the token", async () => {
   const code = await newCode();
   const digits = code.replaceAll("-", "");
-  const stored = JSON.stringify(await sql("SELECT * FROM home_codes"));
+  const stored = JSON.stringify(await sql("SELECT * FROM home_links"));
   expect(stored).not.toContain(digits);
   expect(stored).not.toContain(digits.slice(4));
   const home = await (await enroll(` ${digits.toLowerCase().replace(/(.{5})/g, "$1 ")}`)).json<any>();
@@ -86,7 +86,7 @@ it("gives every code that does not work the same answer", async () => {
   const replaced = await newCode();
   await newCode();
   const expired = await newCode("Cabin");
-  await sql("UPDATE home_codes SET expires_at=? WHERE location_name='Cabin'", Date.now() - 1);
+  await sql("UPDATE home_links SET expires_at=? WHERE location_name='Cabin'", Date.now() - 1);
   let address = 0;
   for (const code of [replaced, expired, "HOME-AAAA-AAAA-AAAA-AAAA", "", null, 5, { a: 1 }, "x".repeat(500)]) {
     const answer = await enroll(code, `192.0.2.${address++}`);
@@ -95,9 +95,32 @@ it("gives every code that does not work the same answer", async () => {
   expect(await locations()).toEqual([]);
 });
 
+it("says what became of a code, by an id that is not the code", async () => {
+  const made = async (name: string, options = {}) => (await admin("home-codes", { location_name: name, ...options })).json<any>();
+  const status = async (id: string) => (await admin("home-codes/" + id, undefined, "GET")).json<any>();
+  const first = await made("Home");
+  expect(first.code).not.toContain(first.id);
+  expect(await status(first.id)).toEqual({ state: "open", location_id: null });
+  expect((await enroll(first.id)).status).toBe(403);
+  const second = await made("Home");
+  expect(await status(first.id)).toEqual({ state: "void", location_id: null });
+  const home = await (await enroll(second.code)).json<any>();
+  expect(await status(second.id)).toEqual({ state: "used", location_id: home.location_id });
+
+  // The home may call itself something else as soon as it connects: the code still leads to it.
+  (await register(home.token, "Renamed")).ws.close();
+  expect(await status(second.id)).toEqual({ state: "used", location_id: home.location_id });
+
+  const late = await made("Cabin");
+  await sql("UPDATE home_links SET expires_at=? WHERE id=?", Date.now() - 1, late.id);
+  expect(await status(late.id)).toEqual({ state: "expired", location_id: null });
+  expect((await admin("home-codes/none", undefined, "GET")).status).toBe(404);
+  expect((await SELF.fetch(origin + "/api/home-codes/" + second.id)).status).toBe(401);
+});
+
 it("lasts an hour", async () => {
   await newCode();
-  const [row] = await sql("SELECT expires_at FROM home_codes");
+  const [row] = await sql("SELECT expires_at FROM home_links");
   expect(Math.abs(Number(row.expires_at) - Date.now() - HOME_CODE_MS)).toBeLessThan(5000);
 });
 
@@ -177,7 +200,7 @@ it("keeps home codes and pairing codes apart", async () => {
   const hash = async (text: string) => Array.from(
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
-  expect((await sql("SELECT hash FROM home_codes"))[0].hash).not.toBe(await hash(digits.slice(4)));
+  expect((await sql("SELECT hash FROM home_links"))[0].hash).not.toBe(await hash(digits.slice(4)));
 });
 
 it("limits attempts from one address without stopping another", async () => {

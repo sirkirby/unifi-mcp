@@ -14,12 +14,20 @@ const PREFIX = "HOME";
 export const HOME_CODE_MS = 60 * 60 * 1000;
 export const HOME_CODE_LIMITS = { ip: 10, global: 100 };
 const LIMIT_WINDOW_MS = 60 * 1000;
+// How long the outcome of a code can be asked for after it ends.
+const KEEP_MS = 24 * 60 * 60 * 1000;
 
 export interface HomeLocation {
   location_id: string;
   location_name: string;
   token: string;
   replaced: boolean;
+}
+
+/** What became of a code. `location_id` is the home that used it. */
+export interface HomeCodeStatus {
+  state: "open" | "used" | "void" | "expired";
+  location_id: string | null;
 }
 
 /** The code as people may type it, reduced to what was issued; null when it cannot be one. */
@@ -37,8 +45,10 @@ export class HomeCodes {
   }
 
   initialize(): void {
-    this.sql.exec(`CREATE TABLE IF NOT EXISTS home_codes (
-      hash TEXT PRIMARY KEY, location_name TEXT NOT NULL UNIQUE, location_id TEXT, expires_at INTEGER NOT NULL)`);
+    // location_id is the home the code replaces, then the home that used it.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS home_links (
+      id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, location_name TEXT NOT NULL, location_id TEXT,
+      state TEXT NOT NULL, expires_at INTEGER NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS home_code_limits (
       bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
   }
@@ -47,16 +57,28 @@ export class HomeCodes {
    * Make a code for a location, voiding an earlier unused one for the same home.
    * ``locationId`` binds it to a location that exists and whose token it replaces.
    */
-  async create(locationName: string, locationId: string | null): Promise<{ code: string; expires_at: number }> {
+  async create(locationName: string, locationId: string | null): Promise<{ id: string; code: string; expires_at: number }> {
+    const id = crypto.randomUUID();
     const code = `${PREFIX}-${pairingCode()}`;
     const hash = await hashToken(normalize(code)!);
     const expires_at = Date.now() + HOME_CODE_MS;
     this.storage.transactionSync(() => {
-      this.sql.exec("DELETE FROM home_codes WHERE expires_at<=?", Date.now());
+      this.sql.exec("DELETE FROM home_links WHERE expires_at<=?", Date.now() - KEEP_MS);
       this.void(locationName, locationId);
-      this.sql.exec("INSERT INTO home_codes VALUES (?,?,?,?)", hash, locationName, locationId, expires_at);
+      this.sql.exec("INSERT INTO home_links VALUES (?,?,?,?,'open',?)", id, hash, locationName, locationId, expires_at);
     });
-    return { code, expires_at };
+    return { id, code, expires_at };
+  }
+
+  /** What became of a code, by its id. The id is not secret and cannot be used in its place. */
+  status(id: string): HomeCodeStatus | null {
+    const row = this.sql.exec("SELECT state, location_id, expires_at FROM home_links WHERE id=?", id).toArray()[0];
+    if (!row) return null;
+    const state = row.state === "open" && Number(row.expires_at) <= Date.now() ? "expired" : row.state;
+    return {
+      state: state as HomeCodeStatus["state"],
+      location_id: state === "used" ? String(row.location_id) : null,
+    };
   }
 
   /**
@@ -65,7 +87,9 @@ export class HomeCodes {
    * for the home as it was when the code was made.
    */
   void(locationName: string, locationId: string | null): void {
-    this.sql.exec("DELETE FROM home_codes WHERE location_name=? OR location_id=?", locationName, locationId);
+    this.sql.exec(
+      "UPDATE home_links SET state='void' WHERE state='open' AND (location_name=? OR location_id=?)", locationName, locationId,
+    );
   }
 
   /** Count one attempt; false once this address, or everyone together, has made too many. */
@@ -97,25 +121,26 @@ export class HomeCodes {
     const tokenHash = await hashToken(token);
     return this.storage.transactionSync(() => {
       const now = Date.now();
-      const code = this.sql.exec("DELETE FROM home_codes WHERE hash=? AND expires_at>? RETURNING *", hash, now).toArray()[0];
-      if (!code) return null;
-      if (code.location_id !== null) {
-        const known = this.sql.exec(
-          "UPDATE locations SET relay_token_hash=? WHERE location_id=? RETURNING location_id, location_name",
-          tokenHash, code.location_id,
-        ).toArray()[0];
-        return known
-          ? { location_id: String(known.location_id), location_name: String(known.location_name), token, replaced: true }
-          : null;
-      }
-      const name = String(code.location_name);
-      // Someone may have added this location since: never take over a home the code was not made for.
-      const added = this.sql.exec(
-        `INSERT INTO locations (location_id, location_name, relay_token_hash, created_at, last_seen)
-         VALUES (?,?,?,?,?) ON CONFLICT(location_name) DO NOTHING RETURNING location_id`,
-        crypto.randomUUID(), name, tokenHash, now, now,
+      const link = this.sql.exec(
+        "UPDATE home_links SET state='void' WHERE hash=? AND state='open' AND expires_at>? RETURNING *", hash, now,
       ).toArray()[0];
-      return added ? { location_id: String(added.location_id), location_name: name, token, replaced: false } : null;
+      if (!link) return null;
+      const name = String(link.location_name);
+      // Someone may have added a location with this name since: never take over a home the code was not made for.
+      const row = link.location_id !== null
+        ? this.sql.exec(
+          "UPDATE locations SET relay_token_hash=? WHERE location_id=? RETURNING location_id, location_name",
+          tokenHash, link.location_id,
+        ).toArray()[0]
+        : this.sql.exec(
+          `INSERT INTO locations (location_id, location_name, relay_token_hash, created_at, last_seen)
+           VALUES (?,?,?,?,?) ON CONFLICT(location_name) DO NOTHING RETURNING location_id, location_name`,
+          crypto.randomUUID(), name, tokenHash, now, now,
+        ).toArray()[0];
+      if (!row) return null;
+      const location_id = String(row.location_id);
+      this.sql.exec("UPDATE home_links SET state='used', location_id=? WHERE id=?", location_id, link.id);
+      return { location_id, location_name: String(row.location_name), token, replaced: link.location_id !== null };
     });
   }
 }
