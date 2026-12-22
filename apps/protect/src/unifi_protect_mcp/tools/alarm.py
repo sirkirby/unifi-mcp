@@ -223,7 +223,7 @@ async def protect_alarm_arm(
         "the controller state; legacy consoles use POST arm/disable system-wide. "
         "Requires confirm=True to apply — otherwise returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
     risk="none",

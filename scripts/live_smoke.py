@@ -233,6 +233,41 @@ RISKY_OPERATION_NAMES = {
 }
 
 
+# Destructive if confirmed, but their preview only reads and validates, so the preview phase
+# still covers them. Nothing here is ever confirmed outside a named lifecycle.
+PREVIEWED_DESTRUCTIVE_NAMES = {
+    "access_create_credential",
+    "access_create_visitor",
+    "access_update_policy",
+    "drive_add_nfs_connection",
+    "drive_set_file_service",
+    "drive_update_nfs_connection",
+    "protect_alarm_disarm",
+    "unifi_create_acl_rule",
+    "unifi_create_firewall_policy",
+    "unifi_create_ips_suppression",
+    "unifi_create_nat_rule",
+    "unifi_create_port_forward",
+    "unifi_create_simple_port_forward",
+    "unifi_reorder_firewall_policies",
+    "unifi_set_acl_rule_order",
+    "unifi_set_firewall_policy_order",
+    "unifi_toggle_firewall_policy",
+    "unifi_toggle_nat_rule",
+    "unifi_toggle_port_forward",
+    "unifi_toggle_wlan",
+    "unifi_update_acl_rule",
+    "unifi_update_firewall_policy",
+    "unifi_update_gateway_settings",
+    "unifi_update_nat_rule",
+    "unifi_update_port_forward",
+    "unifi_update_switch_stp",
+    "unifi_update_vpn_client_state",
+    "unifi_update_vpn_server_state",
+    "unifi_update_wlan",
+}
+
+
 def _compact_json_bytes(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
@@ -926,7 +961,7 @@ class LiveSmokeRunner:
             return "defer_heavy_read"
         if is_read_only(tool):
             return "read_only"
-        if name in RISKY_OPERATION_NAMES or is_destructive(tool):
+        if name in RISKY_OPERATION_NAMES or (is_destructive(tool) and name not in PREVIEWED_DESTRUCTIVE_NAMES):
             return "requires_approval"
         if "confirm" in tool.get("schema", {}).get("input", {}).get("properties", {}):
             return "preview_or_safe_lifecycle"

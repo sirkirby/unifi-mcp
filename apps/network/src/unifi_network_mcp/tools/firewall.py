@@ -190,7 +190,7 @@ async def get_firewall_policy_details(
     permission_category="firewall_policies",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_firewall_policy(
     policy_id: Annotated[
@@ -385,7 +385,7 @@ async def _read_policy(policy_id: str) -> Dict[str, Any] | None:
     permission_category="firewall_policies",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_firewall_policy(
     policy_data: Annotated[
@@ -560,7 +560,7 @@ async def create_firewall_policy(
     permission_category="firewall_policies",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_firewall_policy(
     policy_id: Annotated[
@@ -758,7 +758,7 @@ async def get_firewall_policy_ordering(
     permission_category="firewall_policies",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def reorder_firewall_policies(
     source_firewall_zone_id: Annotated[
@@ -912,7 +912,7 @@ async def get_firewall_policy_order(
     permission_category="firewall_policies",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_firewall_policy_order(
     source_zone_id: Annotated[str, Field(description="Source " + _V2_ZONE_ID)],

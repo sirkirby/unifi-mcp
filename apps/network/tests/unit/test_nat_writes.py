@@ -17,10 +17,10 @@ from unifi_network_mcp.tools import nat
 
 def test_mutation_metadata_and_nested_schema():
     expected = {
-        "unifi_create_nat_rule": (False, False),
-        "unifi_update_nat_rule": (False, True),
+        "unifi_create_nat_rule": (True, False),
+        "unifi_update_nat_rule": (True, True),
         "unifi_delete_nat_rule": (True, False),
-        "unifi_toggle_nat_rule": (False, True),
+        "unifi_toggle_nat_rule": (True, True),
     }
     for name, (destructive, idempotent) in expected.items():
         tool = nat.server._tool_manager.get_tool(name)

@@ -93,14 +93,15 @@ def test_read_tools_are_read_only_and_categorized():
         assert tools[name]["permission_category"] in DRIVE_CATEGORY_MAP
 
 
-def test_write_tools_preview_first_and_only_removal_is_destructive():
+def test_write_tools_preview_first_and_only_a_new_empty_share_is_ordinary():
     tools = {tool["name"]: tool for tool in MANIFEST["tools"]}
     for name in WRITE_TOOLS:
         tool = tools[name]
         assert tool["annotations"]["readOnlyHint"] is False, name
         assert "confirm" in tool["schema"]["input"]["properties"], name
         assert tool["permission_category"] in DRIVE_CATEGORY_MAP, name
-        expected = name == "drive_remove_nfs_connection"
+        # Every other write changes who can reach stored data, or cuts someone off from it.
+        expected = name != "drive_create_shared_drive"
         assert tool["annotations"]["destructiveHint"] is expected, name
 
 
