@@ -19,6 +19,7 @@ const COMMANDS = {
   install: () => import("../src/commands/install.mjs"),
   upgrade: () => import("../src/commands/upgrade.mjs"),
   "add-location": () => import("../src/commands/add-location.mjs"),
+  "remove-location": () => import("../src/commands/remove-location.mjs"),
   "rotate-tokens": () => import("../src/commands/rotate-tokens.mjs"),
   status: () => import("../src/commands/status.mjs"),
   destroy: () => import("../src/commands/destroy.mjs"),
@@ -67,6 +68,7 @@ Commands:
   install         Deploy the Cloudflare Worker and generate tokens
   upgrade         Redeploy the latest worker code
   add-location    Add a new location (generates a relay token)
+  remove-location Remove a location and disconnect its relay
   rotate-tokens   Rotate agent, admin, or relay tokens
   status          Show deployment info and token summary
   destroy         Remove the worker and clean up

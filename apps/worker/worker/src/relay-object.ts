@@ -416,6 +416,17 @@ function readOnlyDenied(toolName: string): Record<string, unknown> {
 // Relay Durable Object
 // ---------------------------------------------------------------------------
 
+/** Tells a relay its token no longer works, so reconnecting with it is pointless. */
+const TOKEN_REPLACED_CLOSE_CODE = 4001;
+
+function locationTokenResponse(locationId: string, locationName: string, token: string): Response {
+  return Response.json({ location_id: locationId, location_name: locationName, token }, { status: 201 });
+}
+
+function locationNotFound(): Response {
+  return Response.json({ error: "Location not found" }, { status: 404 });
+}
+
 export class RelayObject extends DurableObject<Env> implements RelayStub {
   /** location_id -> list of tools registered by that location */
   private locationTools = new Map<string, ToolInfo[]>();
@@ -637,6 +648,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (path === "/api/locations/token" && request.method === "POST") {
       return this.handleGenerateToken(request);
     }
+    if (path.startsWith("/api/locations/") && request.method === "DELETE") {
+      return this.handleDeleteLocation(decodeURIComponent(path.slice("/api/locations/".length)));
+    }
     if (path === "/api/agent-tokens" && request.method === "GET") {
       return this.handleListAgentTokens();
     }
@@ -751,8 +765,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const connectedLocationIds = new Set<string>();
     for (const ws of this.ctx.getWebSockets()) {
       try {
-        const attachment = ws.deserializeAttachment() as { locationId?: string } | null;
-        if (attachment?.locationId) {
+        const attachment = ws.deserializeAttachment() as { locationId?: string; superseded?: boolean } | null;
+        if (attachment?.locationId && !attachment.superseded) {
           connectedLocationIds.add(attachment.locationId);
         }
       } catch {
@@ -790,6 +804,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         status: 400,
         headers: { "Content-Type": "application/json" },
       });
+    }
+
+    // An id names the location whatever it is called now: a relay can rename it.
+    if (body.location_id !== undefined) {
+      return this.replaceLocationToken(body.location_id);
     }
 
     const locationName = body.location_name as string | undefined;
@@ -832,18 +851,43 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       locationName,
     ).toArray();
     const actualLocationId = (rows[0]?.location_id as string) || locationId;
+    this.retireSockets(actualLocationId, null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
+    return locationTokenResponse(actualLocationId, locationName, token);
+  }
 
-    return new Response(
-      JSON.stringify({
-        location_id: actualLocationId,
-        location_name: locationName,
-        token,
-      }),
-      {
-        status: 201,
-        headers: { "Content-Type": "application/json" },
-      },
-    );
+  private async replaceLocationToken(locationId: unknown): Promise<Response> {
+    const token = generateToken();
+    const tokenHash = await hashToken(token);
+    const row = typeof locationId === "string"
+      ? this.ctx.storage.sql.exec(
+        `UPDATE locations SET relay_token_hash = ? WHERE location_id = ? RETURNING location_id, location_name`,
+        tokenHash,
+        locationId,
+      ).toArray()[0]
+      : undefined;
+    if (!row) return locationNotFound();
+    this.retireSockets(String(row.location_id), null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
+    return locationTokenResponse(String(row.location_id), String(row.location_name), token);
+  }
+
+  // -------------------------------------------------------------------------
+  // Admin: DELETE /api/locations/:id
+  // -------------------------------------------------------------------------
+
+  /**
+   * Forget a location: its token, connection and catalog. A grant or agent
+   * token scoped to it keeps the dead id, so it never widens to the others.
+   */
+  private handleDeleteLocation(locationId: string): Response {
+    const exists = this.ctx.storage.sql.exec(
+      `SELECT location_id FROM locations WHERE location_id = ?`, locationId,
+    ).toArray().length > 0;
+    if (!exists) return locationNotFound();
+    this.ctx.storage.sql.exec(`DELETE FROM location_tools WHERE location_id = ?`, locationId);
+    this.ctx.storage.sql.exec(`DELETE FROM locations WHERE location_id = ?`, locationId);
+    this.retireSockets(locationId, null, TOKEN_REPLACED_CLOSE_CODE, "location removed");
+    this.rebuildInMemoryState();
+    return new Response(null, { status: 204 });
   }
 
   // -------------------------------------------------------------------------
@@ -1126,14 +1170,19 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     const locationId = rows[0].location_id as string;
-    const locationName = rows[0].location_name as string;
+    const storedName = rows[0].location_name as string;
     const now = Date.now();
+    // A relay may rename its own location, but never to a name another one has.
+    const nameTaken = Boolean(msg.location_name) && this.ctx.storage.sql.exec(
+      `SELECT 1 FROM locations WHERE location_name = ? AND location_id <> ?`, msg.location_name, locationId,
+    ).toArray().length > 0;
+    const locationName = nameTaken ? storedName : msg.location_name || storedName;
 
     // Update last_seen and location_name (relay client may update its name)
     this.ctx.storage.sql.exec(
       `UPDATE locations SET last_seen = ?, location_name = ? WHERE location_id = ?`,
       now,
-      msg.location_name || locationName,
+      locationName,
       locationId,
     );
 
@@ -1141,11 +1190,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
 
     // Attach location_id to the WebSocket before rebuilding so this socket is
     // identifiable and can be preferred over any superseded connection.
-    ws.serializeAttachment({ locationId, locationName: msg.location_name || locationName });
+    ws.serializeAttachment({ locationId, locationName });
 
     // Retire any other socket still bound to this location so a later
     // in-memory rebuild cannot route calls back to a stale connection.
-    this.retireSupersededSockets(locationId, ws);
+    this.retireSockets(locationId, ws, 1000, "superseded by a newer registration");
 
     // Rebuild in-memory state
     this.rebuildInMemoryState();
@@ -1157,7 +1206,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const response: RegisteredMessage = {
       type: "registered",
       location_id: locationId,
-      location_name: msg.location_name || locationName,
+      location_name: locationName,
     };
     this.sendWs(ws, response);
   }
@@ -1289,12 +1338,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   }
 
   /**
-   * Mark any previously registered socket for a location as superseded and
-   * close it. The attachment is durable across hibernation, so a later
+   * Mark every registered socket for a location, except the current one if
+   * there is one, as superseded and close it. The attachment is durable
+   * across hibernation, so a later
    * rebuildInMemoryState() will not resurrect the stale connection as the
    * active route.
    */
-  private retireSupersededSockets(locationId: string, current: WebSocket): void {
+  private retireSockets(locationId: string, current: WebSocket | null, code: number, reason: string): void {
+    // Unroutable at once: the close event of a retired socket arrives later.
+    if (!current) this.locationWebSockets.delete(locationId);
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === current) {
         continue;
@@ -1306,7 +1358,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         }
         ws.serializeAttachment({ ...attachment, locationId, superseded: true });
         try {
-          ws.close(1000, "superseded by a newer registration");
+          ws.close(code, reason);
         } catch {
           // Socket may already be closing.
         }

@@ -1,6 +1,8 @@
 import { publicOrigin } from "./config.mjs";
 
-export function buildLocationTokenRequest(workerUrl, adminToken, locationName) {
+// With an id the Worker replaces that location's token whatever the location is
+// called now. A Worker from before ids were accepted goes by the name.
+export function buildLocationTokenRequest(workerUrl, adminToken, locationName, locationId) {
   return {
     url: `${workerUrl.replace(/\/$/, "")}/api/locations/token`,
     method: "POST",
@@ -8,7 +10,7 @@ export function buildLocationTokenRequest(workerUrl, adminToken, locationName) {
       Authorization: `Bearer ${adminToken}`,
       "Content-Type": "application/json",
     },
-    body: { location_name: locationName },
+    body: { location_name: locationName, ...(locationId ? { location_id: locationId } : {}) },
   };
 }
 
@@ -16,7 +18,21 @@ export function parseLocationTokenResponse(data) {
   return {
     relayToken: data.token || data.relay_token,
     locationId: data.location_id,
+    locationName: data.location_name,
   };
+}
+
+export async function deleteLocation(workerUrl, adminToken, locationId) {
+  const res = await fetch(`${workerUrl.replace(/\/$/, "")}/api/locations/${encodeURIComponent(locationId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${adminToken}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (res.status === 204) return true;
+  // A Worker that has the route says which 404 this is.
+  if (res.status === 404 && (await res.text().catch(() => "")).includes("Location not found")) return false;
+  if (res.status === 404) throw new Error("This Worker cannot remove locations yet. Run 'unifi-mcp-worker upgrade' first.");
+  throw new Error(`Admin API returned ${res.status}`);
 }
 
 export async function healthCheck(workerUrl) {
@@ -29,8 +45,8 @@ export async function healthCheck(workerUrl) {
   }
 }
 
-export async function createLocationToken(workerUrl, adminToken, locationName) {
-  const req = buildLocationTokenRequest(workerUrl, adminToken, locationName);
+export async function createLocationToken(workerUrl, adminToken, locationName, locationId) {
+  const req = buildLocationTokenRequest(workerUrl, adminToken, locationName, locationId);
   const res = await fetch(req.url, {
     method: req.method,
     headers: req.headers,

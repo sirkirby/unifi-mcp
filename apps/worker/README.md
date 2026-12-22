@@ -89,6 +89,15 @@ again to resume. Use a separate `UNIFI_MCP_WORKER_CONFIG_DIR` for another Worker
 unifi-mcp-worker add-location
 ```
 
+### Remove a Location
+
+```bash
+unifi-mcp-worker remove-location
+```
+
+This disconnects the location's relay and its token stops working. Bots and agent
+tokens limited to that location see nothing until you grant them another one.
+
 ### Manage Tokens
 
 ```bash
@@ -100,6 +109,9 @@ unifi-mcp-worker status
 token, or all (agent and admin). Pass `--token agent|admin|relay|all` to skip
 the question. In `--non-interactive` mode the default is `agent`, and a relay
 rotation with more than one location needs `--location-name`.
+
+Replacing a relay token cuts off whoever holds the old one at once, even while
+connected. Do it if a relay token may have leaked, then give your relay the new one.
 
 `rotate-tokens` does not print the new secret. It saves it to `~/.unifi-mcp-worker/config.json` (mode `0600`) and shows a masked value and the config key to read it from.
 
@@ -171,7 +183,8 @@ the API allowlist.
 | `/register` | POST | Public | Register an OAuth client dynamically |
 | `/ws` | GET | `relay_token` | WebSocket upgrade for relay client connections |
 | `/api/locations` | GET | `ADMIN_TOKEN` | List registered locations and connection status |
-| `/api/locations/token` | POST | `ADMIN_TOKEN` | Generate a relay token for a new location |
+| `/api/locations/token` | POST | `ADMIN_TOKEN` | Generate a relay token for a new location, or replace an existing one's by `location_id` or name |
+| `/api/locations/:id` | DELETE | `ADMIN_TOKEN` | Remove a location, its catalog, token and connection |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |
 | `/api/agent-tokens/<token_id or name>` | DELETE | `ADMIN_TOKEN` | Revoke a scoped agent token |
