@@ -86,7 +86,7 @@ Set these variables in the server's process environment. The server does not loa
 
 With certificate checks off, the server logs one warning at its first connection. Pin the certificate or turn verification on; see [TLS verification](../../docs/tls-verification.md). The full list, including HTTP, diagnostics and tracing, is in [docs/configuration.md](docs/configuration.md).
 
-HTTP is opt-in, listens on port 3005 by default, and takes a bearer token from `UNIFI_INNERSPACE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form). The floor plans describe a building, so set a token before serving HTTP to anything but loopback. The opt-in `innerspace` Docker Compose profile builds the image from a checkout; see [Docker Compose](docs/configuration.md#docker-compose).
+HTTP is opt-in, listens on port 3005 by default, and takes a bearer token from `UNIFI_INNERSPACE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form). The floor plans describe a building, so set a token before serving HTTP to anything but loopback. The opt-in `innerspace` Docker Compose profile runs the published image; see [Docker Compose](docs/configuration.md#docker-compose).
 
 ## Features
 

@@ -166,10 +166,10 @@ One request waits up to 30 seconds, and a login attempt 15. Check that the conso
 
 ## Docker
 
-The published image is `ghcr.io/sirkirby/unifi-innerspace-mcp`. The Compose service builds the image from a checkout; see [configuration.md](configuration.md#docker-compose). The service is in the opt-in `innerspace` profile, so the default stack does not start it, and it is not in the relay's default server list.
+The published image is `ghcr.io/sirkirby/unifi-innerspace-mcp`. The Compose service runs it, or builds from your checkout with `--build`; see [configuration.md](configuration.md#docker-compose). The service is in the opt-in `innerspace` profile, so the default stack does not start it, and it is not in the relay's default server list.
 
 ```bash
-docker compose -f docker/docker-compose.yml --profile innerspace up --build unifi-innerspace-mcp
+docker compose -f docker/docker-compose.yml --profile innerspace up unifi-innerspace-mcp
 ```
 
 The service mounts no files. A `_FILE` credential needs a read-only mount added in an override file; see [configuration.md](configuration.md#docker-compose). Without one, pass `UNIFI_INNERSPACE_PASSWORD`.

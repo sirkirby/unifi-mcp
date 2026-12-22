@@ -136,11 +136,11 @@ Never set these variables in a client's MCP entry. Anyone who can reach the HTTP
 
 ### Docker Compose
 
-The Compose file builds the image from this checkout. The Site Manager service is in the opt-in `sitemanager` profile, so it does not start with the other servers:
+The Compose file runs the published image; add `--build` to run this checkout's code instead. The Site Manager service is in the opt-in `sitemanager` profile, so it does not start with the other servers:
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY="$(cat "$HOME/.config/unifi-mcp/sitemanager-api-key")"
-docker compose -f docker/docker-compose.yml --profile sitemanager up --build unifi-sitemanager-mcp
+docker compose -f docker/docker-compose.yml --profile sitemanager up unifi-sitemanager-mcp
 ```
 
 The key is taken from your shell when the container starts and is never built into the image. The service receives only its own key variables, never the shared env file or console logins, and serves HTTP on `127.0.0.1:3003`. To use `UNIFI_SITEMANAGER_API_KEY_FILE` instead, mount the secret read-only and give its path inside the container; `UNIFI_SITEMANAGER_API_KEY_COMMAND` must name a helper installed in the image.

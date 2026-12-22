@@ -114,7 +114,7 @@ Something between the server and `api.ui.com` answered with a redirect, such as 
 
 ## Docker
 
-The published image is `ghcr.io/sirkirby/unifi-sitemanager-mcp`. The Compose service builds the image from a checkout; see the [README](../README.md#docker-compose).
+The published image is `ghcr.io/sirkirby/unifi-sitemanager-mcp`. The Compose service runs it, or builds from your checkout with `--build`; see the [README](../README.md#docker-compose).
 
 ### The container exits immediately
 
@@ -130,7 +130,7 @@ The only credentials the Compose service takes from your shell are `UNIFI_SITEMA
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY="$(cat "$HOME/.config/unifi-mcp/sitemanager-api-key")"
-docker compose -f docker/docker-compose.yml --profile sitemanager up --build unifi-sitemanager-mcp
+docker compose -f docker/docker-compose.yml --profile sitemanager up unifi-sitemanager-mcp
 ```
 
 ### Cannot connect to port 3003
