@@ -205,7 +205,7 @@ const WORKER_OWNED_TOOL_NAMES: ReadonlySet<string> = new Set([
  * It is never listed and no effect tool runs it; the tools behind it are listed.
  */
 function isServerDispatcher(toolName: string): boolean {
-  return /^[a-z]+_(execute|batch|batch_status|batch_cancel|tool_index)$/.test(toolName);
+  return /^(unifi|protect|access|sitemanager|innerspace|drive)_(read|change|disrupt|execute|batch|batch_status|batch_cancel|tool_index)$/.test(toolName);
 }
 
 // ---------------------------------------------------------------------------
@@ -439,8 +439,8 @@ function readOnlyDenied(toolName: string): Record<string, unknown> {
 
 const EFFECT_MEANING: Record<ToolEffect, string> = {
   read: "only reads",
-  change: "changes settings",
-  disrupt: "deletes something or interrupts service or access",
+  change: "is an ordinary change",
+  disrupt: "can delete something, interrupt service, or change who gets in or what is protected",
 };
 
 function wrongEffectTool(toolName: string, through: ToolEffect, effect: ToolEffect): Record<string, unknown> {

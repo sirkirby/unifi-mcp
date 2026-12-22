@@ -119,7 +119,7 @@ clients, set `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true`.
 `unifi_delete_port_profile`.
 
 They need no extra variable, but bypass mode never confirms them: every confirmed call
-needs the `preview_token` from that tool's own preview, and `unifi_batch` refuses them.
+needs the `preview_token` from that tool's own preview. They run through `unifi_disrupt`, one at a time.
 Call the tool with `confirm=false`, read the preview, then repeat the same arguments
 with `confirm=true` and the token.
 
@@ -234,17 +234,23 @@ With `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true` (or the global `UNIFI_REQUIRE_PR
 
 ## Meta-tools and read-only clients
 
-`unifi_execute` and `unifi_batch` run any Network tool by name, so they are
-annotated `readOnlyHint: false` even when the tool they run is a read; so is
-`unifi_load_tools`. They skip no check on the server: a call through them reaches the
-named tool's policy gate and confirmation flow exactly as a direct call does, and bypass
-mode injects `confirm=true` the same way.
+`unifi_read`, `unifi_change` and `unifi_disrupt` run a Network tool by name, each one only
+for its own kind. `unifi_read` runs lookups and is annotated `readOnlyHint: true`.
+`unifi_change` runs one ordinary create or edit. `unifi_disrupt` runs one delete, or
+anything that interrupts service or changes who gets in or what is protected, and is
+annotated `destructiveHint: true`. `unifi_tool_index` shows which one runs each tool in
+its `run_with` field. `unifi_load_tools` is annotated `readOnlyHint: false`.
 
-What they change is what a client-side allowlist sees. A client that permits only
-`readOnlyHint: true` tools never calls them, so it cannot change anything through them.
-A client, or a person approving prompts, that permits `unifi_execute` because reads
-go through it has permitted every mutation the policy gates allow, under one tool name.
-Approving one of these calls means approving its `tool` and `arguments`.
+A tool sent to the wrong one is refused with `refused: "wrong_tool"` and a `run_with`
+field naming the right one. Nothing is sent. Calls through them skip no check on the
+server: they reach the named tool's policy gate and confirmation flow exactly as a
+direct call does, and bypass mode injects `confirm=true` the same way.
+
+What they give you is a client-side allowlist that can tell the kinds apart. A client
+that permits only `readOnlyHint: true` tools can call `unifi_read` and nothing else, so it
+cannot change anything. You can allow `unifi_read` always, ask before `unifi_change`, and ask
+or block `unifi_disrupt`. Approving a `unifi_change` or `unifi_disrupt` call means approving
+its `tool` and `arguments`. See [MCP discovery and meta-tools](../../../docs/tool-index.md#read-change-and-disrupt).
 
 For a client that should only read:
 
@@ -252,7 +258,7 @@ For a client that should only read:
   `UNIFI_POLICY_NETWORK_DELETE` to `false`. That boundary is on the server and holds
   whatever the client permits.
 - Set `UNIFI_TOOL_REGISTRATION_MODE=eager`, so every read tool is listed with its own
-  `readOnlyHint: true` and the client never needs `unifi_execute`. In the default lazy
+  `readOnlyHint: true` and the client need not use `unifi_read`. In the default lazy
   mode only the tools in `LAZY_DIRECT_TOOLS` are listed directly
   ([details](../../../docs/incident-evidence.md#read-only-clients-in-lazy-mode)).
 - To drop the meta-tools altogether, also set `UNIFI_META_TOOLS_ENABLED=false` with

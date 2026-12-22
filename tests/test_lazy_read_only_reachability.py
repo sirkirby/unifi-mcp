@@ -26,7 +26,7 @@ sys.modules[_spec.name] = _smoke
 _spec.loader.exec_module(_smoke)
 
 # InnerSpace is not listed: it has no incident evidence tool. Its own tests check that lazy mode lists
-# exactly its read-only tools directly and reaches its writes only through innerspace_execute.
+# exactly its read-only tools directly and reaches its writes only through innerspace_change and innerspace_disrupt.
 SERVERS = {
     "network": ("unifi-network-mcp", "unifi", "unifi_get_incident_evidence"),
     "protect": ("unifi-protect-mcp", "protect", "protect_get_incident_evidence"),
@@ -73,9 +73,10 @@ async def _read_only_client_collects(product: str) -> None:
     async with Client(params) as client:
         listed = (await client.list_tools()).tools
         permitted = {tool.name for tool in listed if _read_only(tool)}
-        # Without direct registration the only route to a domain tool is *_execute, which is not read-only.
-        assert f"{prefix}_execute" in {tool.name for tool in listed}
-        assert f"{prefix}_execute" not in permitted
+        # A read-only client may use the dispatcher that only reads, and neither of the others.
+        assert f"{prefix}_read" in permitted
+        assert not {f"{prefix}_change", f"{prefix}_disrupt"} & permitted
+        assert {f"{prefix}_change", f"{prefix}_disrupt"} <= {tool.name for tool in listed}
         assert tool_name in permitted
 
         result = await client.call_tool(tool_name, {**WINDOW, "max_calls": 1, "max_elapsed_ms": 5_000})

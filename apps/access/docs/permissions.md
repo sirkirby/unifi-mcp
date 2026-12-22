@@ -135,17 +135,23 @@ With `UNIFI_ACCESS_REQUIRE_PREVIEW_TOKEN=true` (or the global `UNIFI_REQUIRE_PRE
 
 ## Meta-tools and read-only clients
 
-`access_execute` and `access_batch` run any Access tool by name, so they are
-annotated `readOnlyHint: false` even when the tool they run is a read; so is
-`access_load_tools`. They skip no check on the server: a call through them reaches the
-named tool's policy gate and confirmation flow exactly as a direct call does, and bypass
-mode injects `confirm=true` the same way.
+`access_read`, `access_change` and `access_disrupt` run a Access tool by name, each one only
+for its own kind. `access_read` runs lookups and is annotated `readOnlyHint: true`.
+`access_change` runs one ordinary create or edit. `access_disrupt` runs one delete, or
+anything that interrupts service or changes who gets in or what is protected, and is
+annotated `destructiveHint: true`. `access_tool_index` shows which one runs each tool in
+its `run_with` field. `access_load_tools` is annotated `readOnlyHint: false`.
 
-What they change is what a client-side allowlist sees. A client that permits only
-`readOnlyHint: true` tools never calls them, so it cannot change anything through them.
-A client, or a person approving prompts, that permits `access_execute` because reads
-go through it has permitted every mutation the policy gates allow, under one tool name.
-Approving one of these calls means approving its `tool` and `arguments`.
+A tool sent to the wrong one is refused with `refused: "wrong_tool"` and a `run_with`
+field naming the right one. Nothing is sent. Calls through them skip no check on the
+server: they reach the named tool's policy gate and confirmation flow exactly as a
+direct call does, and bypass mode injects `confirm=true` the same way.
+
+What they give you is a client-side allowlist that can tell the kinds apart. A client
+that permits only `readOnlyHint: true` tools can call `access_read` and nothing else, so it
+cannot change anything. You can allow `access_read` always, ask before `access_change`, and ask
+or block `access_disrupt`. Approving a `access_change` or `access_disrupt` call means approving
+its `tool` and `arguments`. See [MCP discovery and meta-tools](../../../docs/tool-index.md#read-change-and-disrupt).
 
 For a client that should only read:
 
@@ -153,7 +159,7 @@ For a client that should only read:
   `UNIFI_POLICY_ACCESS_DELETE` to `false`. That boundary is on the server and holds
   whatever the client permits.
 - Set `UNIFI_TOOL_REGISTRATION_MODE=eager`, so every read tool is listed with its own
-  `readOnlyHint: true` and the client never needs `access_execute`. In the default lazy
+  `readOnlyHint: true` and the client need not use `access_read`. In the default lazy
   mode no domain tool is listed directly.
 
 ## Backwards Compatibility

@@ -58,7 +58,7 @@ This invocation documents the contract, not an available diagnostic: in the curr
 
 When one server serves more than one console, the support tool takes `console` like any other read: name the console the problem concerns, or pass a list or `"*"` only when every console should be checked.
 
-Support tools are intentionally unavailable through every cloud relay path. Generate the bundle against the direct Network, Protect, or Access MCP server. Do not route it through `*_execute`, `*_batch`, or a multi-location fan-out.
+Support tools are intentionally unavailable through every cloud relay path. Generate the bundle against the direct Network, Protect, or Access MCP server. Do not route it through `*_read`, `*_change`, `*_disrupt`, or a multi-location fan-out.
 
 ## What the bundle includes
 

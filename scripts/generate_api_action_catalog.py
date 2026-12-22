@@ -34,6 +34,9 @@ RISK_CLASSES = frozenset({"erases_data", "reachability", "none"})
 # test keeps this tuple synchronized with unifi_mcp_shared.meta_tools.
 META_TOOL_SUFFIXES: tuple[str, ...] = (
     "_tool_index",
+    "_read",
+    "_change",
+    "_disrupt",
     "_execute",
     "_batch",
     "_batch_status",

@@ -7,7 +7,6 @@ import inspect
 import json
 import logging
 from functools import wraps
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -15,7 +14,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 from unifi_core.jobs import JobStore
 from unifi_core.operation_gate import GateSettings, OperationGate, observing_operations, write_request_bound
 from unifi_core.policy_gate import PolicyGateChecker
-from unifi_mcp_shared.meta_tools import BATCH_JOB_STATUSES, register_meta_tools
+from unifi_mcp_shared.meta_tools import register_meta_tools
 from unifi_mcp_shared.permissioned_tool import create_permissioned_tool
 from unifi_mcp_shared.tasks import task_from_job_status
 from unifi_mcp_shared.tool_gate import (
@@ -608,36 +607,6 @@ async def test_a_provider_without_a_gate_runs_the_call_and_admits_it():
 # ---------------------------------------------------------------------------
 # Status schema and task mapping
 # ---------------------------------------------------------------------------
-
-
-def test_batch_status_and_cancel_schemas_carry_the_new_states():
-    registered = {}
-
-    def register_tool(**kwargs):
-        registered[kwargs["name"]] = kwargs
-
-    def plain(*d_args, **d_kwargs):
-        return lambda func: func
-
-    register_meta_tools(
-        server=SimpleNamespace(),
-        tool_decorator=plain,
-        tool_index_handler=AsyncMock(),
-        start_async_tool=AsyncMock(),
-        get_job_status=AsyncMock(),
-        register_tool=register_tool,
-        prefix="protect",
-    )
-    status = registered["protect_batch_status"]["output_schema"]["properties"]
-    assert set(status["status"]["enum"]) == {"queued", "running", "done", "error", "cancelled", "unknown"}
-    assert status["position"]["type"] == ["integer", "null"]
-    cancel = registered["protect_batch_cancel"]
-    assert set(cancel["input_schema"]["properties"]) == {"jobId", "jobIds"}
-    assert cancel["annotations"]["readOnlyHint"] is False
-    batch = registered["protect_batch"]["description"]
-    assert "Writes execute one at a time in submission order; reads run concurrently, up to a cap." in batch
-    assert "Queued jobs can be cancelled." in batch
-    assert tuple(status["status"]["enum"]) == BATCH_JOB_STATUSES
 
 
 @pytest.mark.parametrize(

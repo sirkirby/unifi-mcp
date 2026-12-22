@@ -44,6 +44,14 @@ class ServerSpec:
     representative_tool: str
     # Whether lazy mode lists the representative tool directly at startup.
     representative_direct: bool = False
+    # A server whose tools all read offers no dispatcher for changes.
+    reads_only: bool = False
+
+    @property
+    def dispatchers(self) -> set[str]:
+        return {
+            f"{self.prefix}_{effect}" for effect in (("read",) if self.reads_only else ("read", "change", "disrupt"))
+        }
 
 
 SERVER_SPECS = {
@@ -83,6 +91,7 @@ SERVER_SPECS = {
         expected_index_title="UniFi Site Manager Tool Index",
         representative_tool="sitemanager_list_hosts",
         representative_direct=True,
+        reads_only=True,
     ),
     "innerspace": ServerSpec(
         package="unifi-innerspace-mcp",
@@ -216,13 +225,7 @@ def validate_meta_tool_surface(spec: ServerSpec, tools: list[Any]) -> None:
     if _field(annotations, "readOnlyHint") is not True or _field(annotations, "openWorldHint") is not False:
         raise MetadataSmokeError(f"{spec.expected_name}: {spec.index_tool} missing read-only closed-world annotations")
 
-    required_meta_tools = {
-        spec.index_tool,
-        f"{spec.prefix}_execute",
-        f"{spec.prefix}_batch",
-        f"{spec.prefix}_batch_status",
-        f"{spec.prefix}_batch_cancel",
-    }
+    required_meta_tools = {spec.index_tool, *spec.dispatchers}
     missing = sorted(required_meta_tools - set(by_name))
     if missing:
         raise MetadataSmokeError(f"{spec.expected_name}: missing meta-tools in tools/list: {missing}")
@@ -321,13 +324,7 @@ def validate_index_catalog(spec: ServerSpec, payload: dict[str, Any], *, registr
             raise MetadataSmokeError(
                 f"{spec.expected_name}: meta_only index unexpectedly contains {spec.representative_tool}"
             )
-        required_meta_tools = {
-            spec.index_tool,
-            f"{spec.prefix}_execute",
-            f"{spec.prefix}_batch",
-            f"{spec.prefix}_batch_status",
-            f"{spec.prefix}_batch_cancel",
-        }
+        required_meta_tools = {spec.index_tool, *spec.dispatchers}
         missing = sorted(required_meta_tools - set(by_name))
         if missing:
             raise MetadataSmokeError(f"{spec.expected_name}: meta_only index missing meta-tools: {missing}")
@@ -420,6 +417,17 @@ async def smoke_server(
         tools_result = await client.list_tools()
         validate_meta_tool_surface(spec, tools_result.tools)
         validate_mode_tools(spec, tools_result.tools, registration_mode=registration_mode)
+
+        if not spec.reads_only:
+            # Before the index is read: a server has to know what kind of tool it is asked for from its first call.
+            refused = parse_meta_tool_result(
+                await client.call_tool(f"{spec.prefix}_change", {"tool": spec.representative_tool}),
+                label=f"{spec.expected_name}:{spec.prefix}_change",
+            )
+            if refused.get("run_with") != f"{spec.prefix}_read":
+                raise MetadataSmokeError(
+                    f"{spec.expected_name}: {spec.prefix}_change did not refuse {spec.representative_tool}: {refused}"
+                )
 
         index_result = await client.call_tool(spec.index_tool, {"include_schemas": True})
         index_payload = parse_meta_tool_result(

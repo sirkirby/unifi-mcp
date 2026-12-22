@@ -146,44 +146,35 @@ async def register_tools_for_mode(
         meta_kwargs["prefix"] = prefix
         meta_kwargs["server_label"] = server_label
 
+    tool_prefix = prefix or "unifi"
+    run_tools = ", ".join(f"{tool_prefix}_{effect}" for effect in ("read", "change", "disrupt"))
     if include_meta_tools:
+        from unifi_mcp_shared.tool_index import load_package_manifest
+
+        if load_package_manifest(base_package) == {"read"}:
+            meta_kwargs["effects"] = ("read",)
+            run_tools = f"{tool_prefix}_read"
         register_meta_tools(**meta_kwargs)
     else:
         logger.info("Meta-tools disabled for confined eager registration")
 
-    tool_prefix = prefix or "unifi"
     support_hint = f", {tool_prefix}_get_support_bundle" if support_bundle_handler is not None else ""
 
     if mode == "meta_only":
         logger.info("Tool registration mode: meta_only")
-        logger.info(
-            "   Meta-tools: %s_tool_index, %s_execute, %s_batch, %s_batch_status, %s_batch_cancel%s",
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            support_hint,
-        )
-        logger.info("   Use %s_execute to run domain tools by name", tool_prefix)
+        logger.info("   Meta-tools: %s_tool_index, %s%s", tool_prefix, run_tools, support_hint)
+        logger.info("   Use %s to run domain tools by name", run_tools)
         logger.info("   To load all tools directly: set UNIFI_TOOL_REGISTRATION_MODE=eager")
 
         setup_lazy_loading(server, original_tool_decorator)
-        logger.info("   On-demand loader ready - %d tools available via %s_execute", len(tool_module_map), tool_prefix)
+        logger.info("   On-demand loader ready - %d tools available by name", len(tool_module_map))
 
     elif mode == "lazy":
         logger.info("Tool registration mode: lazy")
         logger.info(
-            "   Meta-tools: %s_tool_index, %s_execute, %s_batch, %s_batch_status, %s_batch_cancel, %s_load_tools%s",
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            support_hint,
+            "   Meta-tools: %s_tool_index, %s, %s_load_tools%s", tool_prefix, run_tools, tool_prefix, support_hint
         )
-        logger.info("   Use %s_execute to run any tool - works with all clients", tool_prefix)
+        logger.info("   Use %s to run any tool - they work with all clients", run_tools)
 
         lazy_loader = setup_lazy_loading(server, original_tool_decorator)
 

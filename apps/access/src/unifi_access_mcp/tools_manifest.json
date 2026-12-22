@@ -1,5 +1,5 @@
 {
-  "count": 38,
+  "count": 37,
   "generated_by": "scripts/generate_tool_manifest.py",
   "module_map": {
     "access_create_credential": "unifi_access_mcp.tools.credentials",
@@ -44,227 +44,34 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Run several UniFi Access tools as background jobs through the indirect execution wrapper. Writes execute one at a time in submission order; reads run concurrently, up to a cap. Queued jobs can be cancelled. Arguments are fixed at submission, and a batch does not stop on failure. Returns job IDs; use access_batch_status to check progress and access_batch_cancel to cancel queued jobs.",
-      "name": "access_batch",
+      "description": "Run one UniFi Access tool that creates or edits something. Find the tool with access_tool_index first; its run_with says which tool runs it. Most return a preview first: show it to the person, then repeat with confirm=true if they agree.",
+      "name": "access_change",
       "schema": {
         "input": {
           "properties": {
-            "operations": {
-              "description": "Array of {tool, arguments} objects using names from access_tool_index in lazy mode, or known domain tool names in meta-only mode",
-              "items": {
-                "properties": {
-                  "arguments": {
-                    "description": "Tool parameters matching the domain tool's input schema",
-                    "type": "object"
-                  },
-                  "tool": {
-                    "description": "Tool name from access_tool_index in lazy mode, or a known domain tool name in meta-only mode",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "tool"
-                ],
-                "type": "object"
-              },
-              "type": "array"
+            "arguments": {
+              "description": "Tool parameters matching that tool's input schema",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tool": {
+              "description": "Name of the tool to run, from access_tool_index",
+              "type": "string"
             }
           },
           "required": [
-            "operations"
+            "tool"
           ],
           "type": "object"
         },
         "output": {
-          "properties": {
-            "errors": {
-              "description": "Errors for operations that failed to start",
-              "type": "array"
-            },
-            "jobs": {
-              "description": "Started jobs with index, tool name, and jobId",
-              "items": {
-                "properties": {
-                  "index": {
-                    "type": "integer"
-                  },
-                  "jobId": {
-                    "type": "string"
-                  },
-                  "tool": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
+          "description": "Result from the UniFi Access tool that ran",
           "type": "object"
         }
       },
-      "title": "UniFi Access Batch Execute"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "auth_method": "local_only",
-      "description": "Cancel queued UniFi Access batch jobs. Jobs already running or finished are reported, not cancelled.",
-      "name": "access_batch_cancel",
-      "schema": {
-        "input": {
-          "properties": {
-            "jobId": {
-              "description": "Single job ID to cancel",
-              "type": "string"
-            },
-            "jobIds": {
-              "description": "Multiple job IDs to cancel at once",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        },
-        "output": {
-          "properties": {
-            "cancelled": {
-              "description": "True when the job was withdrawn before it ran",
-              "type": "boolean"
-            },
-            "error": {
-              "type": "string"
-            },
-            "jobId": {
-              "type": "string"
-            },
-            "jobs": {
-              "description": "Outcome per job (when using jobIds parameter)",
-              "items": {
-                "properties": {
-                  "cancelled": {
-                    "description": "True when the job was withdrawn before it ran",
-                    "type": "boolean"
-                  },
-                  "jobId": {
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Why the job was not cancelled",
-                    "type": "string"
-                  },
-                  "status": {
-                    "description": "Status after the call",
-                    "enum": [
-                      "queued",
-                      "running",
-                      "done",
-                      "error",
-                      "cancelled",
-                      "unknown"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "reason": {
-              "description": "Why the job was not cancelled",
-              "type": "string"
-            },
-            "status": {
-              "description": "Status after the call",
-              "enum": [
-                "queued",
-                "running",
-                "done",
-                "error",
-                "cancelled",
-                "unknown"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      },
-      "title": "UniFi Access Batch Cancel"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      },
-      "auth_method": "local_only",
-      "description": "Check status of UniFi Access batch operations. Returns status (with the queue position while queued), result (if done), or error (if failed).",
-      "name": "access_batch_status",
-      "schema": {
-        "input": {
-          "properties": {
-            "jobId": {
-              "description": "Single job ID to check",
-              "type": "string"
-            },
-            "jobIds": {
-              "description": "Multiple job IDs to check at once",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        },
-        "output": {
-          "properties": {
-            "error": {
-              "description": "Error message (present when status is 'error')",
-              "type": "string"
-            },
-            "jobs": {
-              "description": "Status of multiple jobs (when using jobIds parameter)",
-              "type": "array"
-            },
-            "position": {
-              "description": "While queued: write operations ahead of this job (1 = next; 0 = starting). Null while it waits for an earlier job in its batch.",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "result": {
-              "description": "Job result (present when status is 'done')"
-            },
-            "status": {
-              "description": "Current job status. 'queued' waits for an earlier job or its write turn; 'cancelled' never ran.",
-              "enum": [
-                "queued",
-                "running",
-                "done",
-                "error",
-                "cancelled",
-                "unknown"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      },
-      "title": "UniFi Access Batch Status"
+      "title": "Change UniFi Access Settings"
     },
     {
       "annotations": {
@@ -662,26 +469,26 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Execute a UniFi Access tool (door locks, access readers, credentials, visitors, access policies, and entry events) by name for lazy/meta-only workflows.",
-      "name": "access_execute",
+      "description": "Run one UniFi Access tool that deletes something, interrupts service, or changes who gets in or what is protected. Find the tool with access_tool_index first; its run_with says which tool runs it. Most return a preview first: show it to the person, then repeat with confirm=true if they agree.",
+      "name": "access_disrupt",
       "schema": {
         "input": {
           "properties": {
             "arguments": {
-              "description": "Tool parameters matching the domain tool's input schema",
+              "description": "Tool parameters matching that tool's input schema",
               "type": [
                 "object",
                 "null"
               ]
             },
             "tool": {
-              "description": "Domain tool name (e.g. 'access_list_*'); discover it through access_tool_index in lazy mode",
+              "description": "Name of the tool to run, from access_tool_index",
               "type": "string"
             }
           },
@@ -691,11 +498,11 @@
           "type": "object"
         },
         "output": {
-          "description": "Result from the executed UniFi Access tool",
+          "description": "Result from the UniFi Access tool that ran",
           "type": "object"
         }
       },
-      "title": "UniFi Access Execute Tool"
+      "title": "Disruptive or Permanent UniFi Access Actions"
     },
     {
       "annotations": {
@@ -3051,6 +2858,67 @@
         }
       },
       "title": "Lock Door"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
+      "description": "Run a UniFi Access tool that only reads (door locks, access readers, credentials, visitors, access policies, and entry events). Find the tool with access_tool_index first; its run_with says which tool runs it. To run several together, pass calls (up to 25) instead of tool; results come back in order.",
+      "name": "access_read",
+      "schema": {
+        "input": {
+          "properties": {
+            "arguments": {
+              "description": "Tool parameters matching that tool's input schema",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "calls": {
+              "description": "Several reads to run together, instead of tool",
+              "items": {
+                "properties": {
+                  "arguments": {
+                    "description": "Tool parameters matching that tool's input schema",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "tool": {
+                    "description": "Name of the tool to run, from access_tool_index",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool"
+                ],
+                "type": "object"
+              },
+              "maxItems": 25,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "tool": {
+              "description": "Name of the tool to run, from access_tool_index",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "output": {
+          "description": "Result from the UniFi Access tool that ran",
+          "type": "object"
+        }
+      },
+      "title": "Look Things Up in UniFi Access"
     },
     {
       "annotations": {

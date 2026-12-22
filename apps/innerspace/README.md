@@ -131,7 +131,7 @@ The same nine reads and 15 writes are also available through [`unifi-api-server`
 - [Permissions](docs/permissions.md): confirmation, policy gates, read-only mode, what limits access, redaction
 - [Tool catalog](docs/tools.md): the 24 tools, arguments, the write results, coordinates and the image conversion
 - [Troubleshooting](docs/troubleshooting.md): setup mode, access errors, not installed or not running, TLS
-- [MCP discovery and meta-tools](../../docs/tool-index.md): `tools/list`, `innerspace_tool_index` and `innerspace_execute`
+- [MCP discovery and meta-tools](../../docs/tool-index.md): `tools/list`, `innerspace_tool_index`, `innerspace_read`, `innerspace_change` and `innerspace_disrupt`
 
 ## Development
 

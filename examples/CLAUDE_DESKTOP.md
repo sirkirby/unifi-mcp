@@ -1,8 +1,8 @@
 # Using UniFi Network MCP with Claude Desktop
 
 Claude Desktop calls the UniFi Network MCP server's tools directly: it finds
-tools with the tool index, runs them, and starts batch jobs for several
-operations at once. [`claude_desktop_meta_only.json`](claude_desktop_meta_only.json)
+tools with the tool index, runs them, and runs several reads at once
+with `calls`. [`claude_desktop_meta_only.json`](claude_desktop_meta_only.json)
 is an example configuration.
 
 ## How It Works
@@ -10,8 +10,8 @@ is an example configuration.
 ### 1. Tool Discovery
 
 In the default `lazy` mode, Claude starts with the meta-tools
-(`unifi_tool_index`, `unifi_execute`, `unifi_batch`, `unifi_batch_status`,
-`unifi_batch_cancel`, `unifi_load_tools`, `unifi_get_support_bundle`) and two
+(`unifi_tool_index`, `unifi_read`, `unifi_change`, `unifi_disrupt`,
+`unifi_load_tools`, `unifi_get_support_bundle`) and two
 read-only tools listed directly (`unifi_get_incident_evidence`,
 `unifi_get_client_details`).
 
@@ -33,7 +33,7 @@ You: "Show me the top 10 clients by traffic over the last day"
 
 Claude's workflow:
 1. Finds `unifi_get_top_clients` with `unifi_tool_index`
-2. Runs it through `unifi_execute` with `limit: 10` and `duration: "daily"`
+2. Runs it through `unifi_read` with `limit: 10` and `duration: "daily"`
 3. Presents formatted results
 
 Most list tools take filters that shrink the result before it reaches Claude:
@@ -41,23 +41,23 @@ Most list tools take filters that shrink the result before it reaches Claude:
 `limit` and `fields`; `unifi_list_devices` takes `device_type`, `status`,
 `search`, `limit` and `fields`.
 
-### 3. Batch Operations
+### 3. Several Reads Together
 
-Claude can run several operations as background jobs:
+Claude can run several reads in one call:
 
 ```
 You: "Get the details of every access point"
 ```
 
 Claude's workflow:
-1. Lists access points with `unifi_execute` → `unifi_list_devices` (`device_type: "ap"`)
-2. Starts one `unifi_get_device_details` job per device with `unifi_batch`
-3. Polls with `unifi_batch_status`
-4. Reports the results
+1. Lists access points with `unifi_read` → `unifi_list_devices` (`device_type: "ap"`)
+2. Sends one `unifi_get_device_details` call per device in `calls` on `unifi_read`
+3. Reports the results, which come back in the order sent
 
-Reads in a batch run concurrently; writes run one at a time in submission
-order. Changes that can cut a device off from the controller or erase data
-are refused in a batch and must be previewed one by one.
+The reads in `calls` run together, up to 25 at a time. Changes run one at a time
+through `unifi_change` or `unifi_disrupt`. Changes that can cut a device off from
+the controller or erase data need their own preview and run through
+`unifi_disrupt`.
 
 ---
 
@@ -71,8 +71,8 @@ You: "Which wireless clients are on the guest network?"
 
 What Claude does:
 ```text
-unifi_execute(tool="unifi_list_clients",
-              arguments={"filter_type": "wireless", "fields": "mac,name,essid,ip"})
+unifi_read(tool="unifi_list_clients",
+            arguments={"filter_type": "wireless", "fields": "mac,name,essid,ip"})
 ```
 
 Then it picks out the guest SSID's clients and shows them as a table.
@@ -87,7 +87,7 @@ You: "Find all offline devices and tell me when they were last seen"
 
 What Claude does:
 ```text
-unifi_execute(tool="unifi_list_devices", arguments={"status": "offline"})
+unifi_read(tool="unifi_list_devices", arguments={"status": "offline"})
 ```
 
 Result: a list of offline devices with their last-seen times.
@@ -128,13 +128,13 @@ Specific:
 Specific requests let Claude pass `filter_type`, `fields` and `limit` instead
 of reading every client.
 
-### 2. Use Batch Jobs for Many Reads
+### 2. Use Several Reads in One Call
 
 ```
 "Get the uplink details of every switch"
 ```
 
-Claude uses `unifi_batch` and polls with `unifi_batch_status`.
+Claude uses `calls` on `unifi_read`.
 
 ### 3. Ask for Summaries
 
@@ -177,31 +177,31 @@ Claude uses the tool index to generate a capabilities summary.
 
 ## Tool Execution
 
-### Single Operations
+### One Read
 
 ```text
-unifi_execute(tool="unifi_list_clients", arguments={})
+unifi_read(tool="unifi_list_clients", arguments={})
 # Returns the tool's result directly
 ```
 
-### Batch Operations
+### Several Reads
 
 ```text
-unifi_batch(operations=[
+unifi_read(calls=[
     {"tool": "unifi_get_device_details", "arguments": {"mac_address": "<device MAC>"}},
     {"tool": "unifi_get_device_details", "arguments": {"mac_address": "<device MAC>"}},
 ])
-# Returns a job ID for each operation
+# Returns one result per call, in the order sent (up to 25 calls)
 ```
 
-### Monitoring Batch Progress
+### Changes
 
 ```text
-unifi_batch_status(jobIds=["<job id>", "<job id>"])
-# Status of each job: queued (with its position), running, done, error or cancelled
+unifi_change(tool="<tool that creates or edits>", arguments={...})
+unifi_disrupt(tool="<tool that deletes or interrupts service>", arguments={...})
+# One tool at a time. A tool sent to the wrong one is refused with refused="wrong_tool"
+# and run_with naming the right one. unifi_tool_index shows run_with for each tool.
 ```
-
-`unifi_batch_cancel` withdraws jobs that are still queued.
 
 ---
 
@@ -271,7 +271,7 @@ another scheduler.
 ## Limitations
 
 - Tool results enter Claude's context; very large results can still hit its limits.
-- Batch jobs run in the server process, not in Claude Desktop.
+- Reads in `calls` run in the server process, not in Claude Desktop.
 - Claude Desktop's own code execution runs in a sandbox that cannot call MCP tools.
 
 ---

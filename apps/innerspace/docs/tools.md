@@ -236,7 +236,7 @@ The resources are registered only beside `innerspace_get_plan_asset`: in eager m
 
 ## Meta-tools
 
-Besides the 24 domain tools the server registers six meta-tools, `innerspace_tool_index`, `innerspace_execute`, `innerspace_batch`, `innerspace_batch_status`, `innerspace_batch_cancel` and `innerspace_load_tools`, as the other servers do. They are not counted among the 24 and are not all read-only; see [permissions.md](permissions.md#meta-tools-and-read-only-clients) and [MCP discovery and meta-tools](../../../docs/tool-index.md). In the default lazy mode the nine reads are listed directly and the writes are reached through `innerspace_execute`, or listed after `innerspace_load_tools`.
+Besides the 24 domain tools the server registers five meta-tools, `innerspace_tool_index`, `innerspace_read`, `innerspace_change`, `innerspace_disrupt` and `innerspace_load_tools`, as the other servers do. They are not counted among the 24 and are not all read-only; see [permissions.md](permissions.md#meta-tools-and-read-only-clients) and [MCP discovery and meta-tools](../../../docs/tool-index.md). In the default lazy mode the nine reads are listed directly and the writes are reached through `innerspace_change` or `innerspace_disrupt`, or listed after `innerspace_load_tools`.
 
 ## Errors
 

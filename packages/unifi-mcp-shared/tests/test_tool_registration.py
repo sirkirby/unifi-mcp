@@ -226,10 +226,9 @@ _FIXTURE_TOOLS = {
 }
 _LAZY_META_TOOLS = {
     "unifi_tool_index",
-    "unifi_execute",
-    "unifi_batch",
-    "unifi_batch_status",
-    "unifi_batch_cancel",
+    "unifi_read",
+    "unifi_change",
+    "unifi_disrupt",
     "unifi_load_tools",
 }
 
@@ -253,10 +252,10 @@ def tool_package(tmp_path, monkeypatch):
 async def _start(package: str, directory, mode: str, direct: tuple[str, ...]):
     """Run the real registration dispatch against the fixture package; return the server."""
     from unifi_mcp_shared.lazy_tools import setup_lazy_loading
-    from unifi_mcp_shared.strict_dispatch import StrictKwargFastMCP
+    from unifi_mcp_shared.server import UniFiMCPServer
     from unifi_mcp_shared.tool_index import get_tool_index
 
-    server = StrictKwargFastMCP("lazy-direct-test")
+    server = UniFiMCPServer("lazy-direct-test")
     importlib.import_module(f"{package}._runtime").server = server
     module_map = {name: f"{package}.{module}" for name, module in _FIXTURE_TOOLS.items()}
     manifest = directory / "tools_manifest.json"
@@ -265,7 +264,15 @@ async def _start(package: str, directory, mode: str, direct: tuple[str, ...]):
             {
                 "count": len(module_map),
                 "module_map": module_map,
-                "tools": [{"name": name, "description": f"Fixture {name}"} for name in module_map],
+                "tools": [
+                    {
+                        "name": name,
+                        "description": f"Fixture {name}",
+                        "annotations": {"readOnlyHint": "reboot" not in name, "destructiveHint": "reboot" in name},
+                        "permission_action": "update" if "reboot" in name else "read",
+                    }
+                    for name in module_map
+                ],
             }
         )
     )
@@ -307,7 +314,7 @@ class TestLazyDirectTools:
     DIRECT = ("unifi_get_incident_evidence", "unifi_get_camera")
 
     @pytest.mark.asyncio
-    async def test_module_siblings_still_run_through_execute(self, tool_package, tmp_path):
+    async def test_module_siblings_still_run_through_the_dispatchers(self, tool_package, tmp_path):
         server = await _start(tool_package, tmp_path, "lazy", self.DIRECT)
         index = await _call(server, "unifi_tool_index", {})
         assert {"unifi_get_camera", "unifi_reboot_camera", "unifi_list_cameras"} <= {
@@ -320,15 +327,13 @@ class TestLazyDirectTools:
             "success": True,
             "data": {"read": "cam-1"},
         }
-        executed = await _call(
-            server, "unifi_execute", {"tool": "unifi_get_camera", "arguments": {"camera_id": "cam-1"}}
-        )
+        executed = await _call(server, "unifi_read", {"tool": "unifi_get_camera", "arguments": {"camera_id": "cam-1"}})
         assert executed == {"success": True, "data": {"read": "cam-1"}}
         rebooted = await _call(
-            server, "unifi_execute", {"tool": "unifi_reboot_camera", "arguments": {"camera_id": "cam-1"}}
+            server, "unifi_disrupt", {"tool": "unifi_reboot_camera", "arguments": {"camera_id": "cam-1"}}
         )
         assert rebooted == {"success": True, "data": {"rebooted": "cam-1"}}
-        listed = await _call(server, "unifi_execute", {"tool": "unifi_list_cameras", "arguments": {}})
+        listed = await _call(server, "unifi_read", {"tool": "unifi_list_cameras", "arguments": {}})
         assert listed == {"success": True, "data": ["cam-1"]}
         # As before, a tool runs once it is registered; nothing else was registered with it.
         names = {tool.name for tool in await server.list_tools()}

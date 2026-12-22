@@ -65,7 +65,7 @@ write tool is routine (`none`): none erases data or needs a destructive gate.
 
 ## Meta-tools and read-only clients
 
-In `lazy` mode the server lists only its meta-tools; no Drive read is listed directly. `drive_tool_index` and `drive_batch_status` are marked read-only; `drive_execute`, `drive_batch`, `drive_batch_cancel` and `drive_load_tools` are not, because they can run a write. A client that approves only read-only tools without asking therefore asks before every Drive call made through `drive_execute`. To have the reads listed directly, use `eager` mode, optionally with `UNIFI_ENABLED_CATEGORIES=system,storage,shared_drives`.
+In `lazy` mode the server lists only its meta-tools; no Drive read is listed directly. `drive_tool_index` and `drive_read` are marked read-only. `drive_change` and `drive_disrupt` are not, because they run writes. `drive_load_tools` is not either. A client that approves only read-only tools can therefore run every Drive read through `drive_read` without asking, and will ask before a change. A tool sent to the wrong dispatcher is refused with `refused: "wrong_tool"` and a `run_with` field naming the right one. To have the reads listed directly, use `eager` mode, optionally with `UNIFI_ENABLED_CATEGORIES=system,storage,shared_drives`. See [MCP discovery and meta-tools](../../../docs/tool-index.md#read-change-and-disrupt).
 
 ## Common scenarios
 

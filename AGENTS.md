@@ -237,7 +237,7 @@ All tools MUST remain visible and discoverable regardless of policy gates. Autho
 - `reachability`: a wrong call can cut a device off from the controller. Core MUST refuse every unsafe target it can detect, and the preview MUST carry a `reachability` block (current and new management address, checks passed, warning, recovery path).
 - `none`: everything else. Declare it explicitly.
 - A `none` tool whose core refuses some inputs until the category's destructive gate is open (an input that may discard stored data) also declares `destructive_inputs=True`, so the gate's variables are valid at startup and listed on its index entry. The tool itself stays ungated.
-- Any declared class, `none` included, needs a `create`, `update` or `delete` action; registration refuses anything else. Both risk classes also require `destructiveHint=True` and a `confirm` parameter. Bypass mode never confirms them, a `preview_token` is always required, and `*_batch` refuses them.
+- Any declared class, `none` included, needs a `create`, `update` or `delete` action; registration refuses anything else. Both risk classes also require `destructiveHint=True` and a `confirm` parameter. Bypass mode never confirms them, a `preview_token` is always required, and they run only through `*_disrupt`, one at a time.
 - Each server's `RISK_CLASSES` map in `categories.py` MUST list every create, update or delete tool with its class, and the manifest MUST agree with it. Add or change a class only as a reviewed edit to that map.
 - Never ship a write tool before it is classified. Never defer classification to a follow-up.
 - A description that says the tool erases or wipes data, or can leave a device unreachable, MUST declare the matching class.

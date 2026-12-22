@@ -13,6 +13,7 @@ servers are loaded simultaneously:
 - Access:  ``access_tool_index``, ``access_execute``, ...
 """
 
+import asyncio
 import inspect
 import logging
 import time
@@ -32,7 +33,8 @@ from unifi_mcp_shared.console_targeting import (
     targeting_tool_decorator,
 )
 from unifi_mcp_shared.response_serialization import normalize_call_tool_result
-from unifi_mcp_shared.tool_index import TOOL_REGISTRY, normalize_tool_annotations
+from unifi_mcp_shared.tool_effect import EFFECT_MEANING, EFFECTS, ToolEffect
+from unifi_mcp_shared.tool_index import TOOL_REGISTRY, normalize_tool_annotations, registered_tool_effect
 
 if TYPE_CHECKING:
     from unifi_mcp_shared.lazy_tools import LazyToolLoader
@@ -41,6 +43,9 @@ logger = logging.getLogger(__name__)
 
 META_TOOL_SUFFIXES: tuple[str, ...] = (
     "_tool_index",
+    "_read",
+    "_change",
+    "_disrupt",
     "_execute",
     "_batch",
     "_batch_status",
@@ -51,6 +56,9 @@ META_TOOL_SUFFIXES: tuple[str, ...] = (
 
 # Job states a batch job reports; ``position`` accompanies ``queued``.
 BATCH_JOB_STATUSES: tuple[str, ...] = ("queued", "running", "done", "error", "cancelled", "unknown")
+
+# Most tools one *_read call runs together.
+MAX_READ_CALLS = 25
 
 BATCH_ORDERING_NOTE = (
     "Writes execute one at a time in submission order; reads run concurrently, up to a cap. "
@@ -120,16 +128,19 @@ def register_meta_tools(
     support_bundle_handler: Callable | None = None,
     support_bundle_per_console: bool = False,
     cancel_job: Callable | None = None,
+    effects: tuple[ToolEffect, ...] = EFFECTS,
 ) -> None:
     """Register meta-tools with the MCP server.
 
     Tools registered (using the configured prefix):
     - {prefix}_tool_index: Discover available tools
-    - {prefix}_execute: Execute a single tool (returns result directly)
-    - {prefix}_batch: Start several tools as jobs (returns job IDs)
-    - {prefix}_batch_status: Check batch job progress
-    - {prefix}_batch_cancel: Cancel batch jobs that have not started their change
+    - {prefix}_read: Run one tool that only reads, or several together
+    - {prefix}_change: Run one ordinary change
+    - {prefix}_disrupt: Run one disruptive or permanent action
     - {prefix}_get_support_bundle: Generate privacy-bounded support evidence
+
+    ``{prefix}_execute``, ``_batch``, ``_batch_status`` and ``_batch_cancel``
+    still answer by name, unlisted and deprecated.
 
     Meta tools register with the plain ``tool_decorator``, never through
     ``permissioned_tool``, so they never enter a controller operation gate.
@@ -151,6 +162,8 @@ def register_meta_tools(
             ``"*"`` for one bundle per console. Off, it takes no console.
         cancel_job: Cancels one job by id (``unifi_core.jobs.cancel_job`` when
             omitted, which serves jobs in the process-wide job store).
+        effects: The effects the server's tools have. A server whose tools all
+            read offers only ``*_read``, not dispatchers with nothing to run.
         prefix: Tool name prefix (e.g. "unifi", "protect", "access").
         server_label: Human-readable server name for descriptions
                       (e.g. "UniFi Network", "UniFi Protect").
@@ -162,6 +175,7 @@ def register_meta_tools(
     batch_name = f"{prefix}_batch"
     status_name = f"{prefix}_batch_status"
     cancel_name = f"{prefix}_batch_cancel"
+    run_names = {effect: f"{prefix}_{effect}" for effect in EFFECTS}
     support_name = f"{prefix}_get_support_bundle"
     cancel_job = cancel_job or _default_cancel_job()
     chain_jobs = _accepts_after(start_async_tool)
@@ -390,6 +404,165 @@ def register_meta_tools(
     )
 
     # =========================================================================
+    # EXECUTION: {prefix}_read, {prefix}_change, {prefix}_disrupt
+    # =========================================================================
+    async def run_tool(tool: str, arguments: dict | None, ctx: Context | None, effect: ToolEffect) -> dict:
+        """Run a tool of one effect; refuse any other before it reaches the tool."""
+        if is_meta_tool(tool):
+            return {
+                "success": False,
+                "refused": "wrong_tool",
+                "error": f"{tool} is not a {server_label} domain tool. Call it directly, or name the tool you want.",
+            }
+        actual = registered_tool_effect(tool)
+        if actual is None:
+            return {"success": False, "error": f"Unknown tool: {tool}. Find its name with {idx_name}."}
+        if actual != effect:
+            return {
+                "success": False,
+                "refused": "wrong_tool",
+                "run_with": run_names[actual],
+                "error": (
+                    f"{tool} {EFFECT_MEANING[actual]}, so {run_names[effect]} does not run it. "
+                    f"Call it with {run_names[actual]}. Nothing was sent."
+                ),
+            }
+        try:
+            result = await server.call_tool(tool, arguments or {}, context=ctx)
+            return normalize_call_tool_result(result)
+        except Exception as e:
+            logger.error("Error executing tool '%s': %s", tool, e, exc_info=True)
+            return {"error": f"Failed to execute tool: {str(e)}"}
+
+    find_first = f"Find the tool with {idx_name} first; its run_with says which tool runs it. "
+    preview_first = "Most return a preview first: show it to the person, then repeat with confirm=true if they agree."
+    run_annotations = {
+        "read": read_annotations,
+        "change": action_annotations,
+        "disrupt": ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
+    }
+    run_titles = {
+        "read": f"Look Things Up in {server_label}",
+        "change": f"Change {server_label} Settings",
+        "disrupt": f"Disruptive or Permanent {server_label} Actions",
+    }
+    run_descriptions = {
+        "read": (
+            f"Run a {server_label} tool that only reads ({hint}). {find_first}"
+            f"To run several together, pass calls (up to {MAX_READ_CALLS}) instead of tool; results come back in order."
+        ),
+        "change": f"Run one {server_label} tool that creates or edits something. {find_first}{preview_first}",
+        "disrupt": (
+            f"Run one {server_label} tool that deletes something, interrupts service, or changes who gets in or "
+            f"what is protected. {find_first}{preview_first}"
+        ),
+    }
+    call_properties = {
+        "tool": {"type": "string", "description": f"Name of the tool to run, from {idx_name}"},
+        "arguments": {
+            "type": ["object", "null"],
+            "description": "Tool parameters matching that tool's input schema",
+        },
+    }
+
+    @tool_decorator(
+        name=run_names["read"],
+        title=run_titles["read"],
+        description=run_descriptions["read"],
+        annotations=run_annotations["read"],
+    )
+    async def read_handler(
+        tool: str | None = None,
+        arguments: dict | None = None,
+        calls: List[dict] | None = None,
+        ctx: Context | None = None,
+    ) -> dict:
+        """Run one read, or several together."""
+        if calls is None:
+            if not tool:
+                return {"success": False, "error": "Pass tool, or calls to run several reads together"}
+            return await run_tool(tool, arguments, ctx, "read")
+        if tool is not None or arguments is not None:
+            return {"success": False, "error": "Pass either tool or calls, not both"}
+        if len(calls) > MAX_READ_CALLS:
+            return {"success": False, "error": f"calls takes at most {MAX_READ_CALLS} reads; got {len(calls)}"}
+
+        async def one(call: dict) -> dict:
+            name, call_arguments = call.get("tool"), call.get("arguments")
+            if not isinstance(name, str) or not name:
+                return {"tool": None, "result": {"success": False, "error": "Each call names its tool"}}
+            if call_arguments is not None and not isinstance(call_arguments, dict):
+                return {"tool": name, "result": {"success": False, "error": "arguments must be an object"}}
+            return {"tool": name, "result": await run_tool(name, call_arguments, ctx, "read")}
+
+        results = await asyncio.gather(*(one(call) for call in calls))
+        return {"success": True, "data": {"results": list(results), "total": len(results)}}
+
+    if "change" in effects:
+
+        @tool_decorator(
+            name=run_names["change"],
+            title=run_titles["change"],
+            description=run_descriptions["change"],
+            annotations=run_annotations["change"],
+        )
+        async def change_handler(tool: str, arguments: dict | None = None, ctx: Context | None = None) -> dict:
+            """Run one ordinary change."""
+            return await run_tool(tool, arguments, ctx, "change")
+
+    if "disrupt" in effects:
+
+        @tool_decorator(
+            name=run_names["disrupt"],
+            title=run_titles["disrupt"],
+            description=run_descriptions["disrupt"],
+            annotations=run_annotations["disrupt"],
+        )
+        async def disrupt_handler(tool: str, arguments: dict | None = None, ctx: Context | None = None) -> dict:
+            """Run one disruptive or permanent action."""
+            return await run_tool(tool, arguments, ctx, "disrupt")
+
+    for effect in effects:
+        properties = dict(call_properties)
+        if effect == "read":
+            properties["calls"] = {
+                "type": ["array", "null"],
+                "maxItems": MAX_READ_CALLS,
+                "items": {"type": "object", "required": ["tool"], "properties": call_properties},
+                "description": "Several reads to run together, instead of tool",
+            }
+        register_tool(
+            name=run_names[effect],
+            title=run_titles[effect],
+            description=run_descriptions[effect],
+            input_schema={
+                "type": "object",
+                "properties": properties,
+                **({} if effect == "read" else {"required": ["tool"]}),
+            },
+            output_schema={"type": "object", "description": f"Result from the {server_label} tool that ran"},
+            annotations=normalize_tool_annotations(run_annotations[effect]),
+        )
+
+    # The dispatchers before these ran any tool under one name. They still answer
+    # clients that call them by name, unlisted, until the next major version.
+    def deprecated(result: dict, replacement: str) -> dict:
+        return {**result, "deprecated": replacement} if isinstance(result, dict) else result
+
+    execute_replacement = (
+        f"{exec_name} is deprecated: use {' or '.join(run_names[effect] for effect in effects)}. "
+        f"{idx_name} says which runs each tool."
+    )
+    batch_replacement = (
+        f"{batch_name}, {status_name} and {cancel_name} are deprecated: pass calls to {run_names['read']} to run "
+        f"several reads together, and make changes one at a time."
+    )
+    unlist = getattr(server, "unlist_tool", None)
+    if callable(unlist):
+        for name in (exec_name, batch_name, status_name, cancel_name):
+            unlist(name)
+
+    # =========================================================================
     # SINGLE EXECUTION: {prefix}_execute
     # =========================================================================
     @tool_decorator(
@@ -413,37 +586,10 @@ def register_meta_tools(
 
         try:
             result = await server.call_tool(tool, arguments, context=ctx)
-            return normalize_call_tool_result(result)
+            return deprecated(normalize_call_tool_result(result), execute_replacement)
         except Exception as e:
             logger.error("Error executing tool '%s': %s", tool, e, exc_info=True)
             return {"error": f"Failed to execute tool: {str(e)}"}
-
-    register_tool(
-        name=exec_name,
-        title=exec_title,
-        description=(f"Execute a {server_label} tool ({hint}) by name for lazy/meta-only workflows."),
-        input_schema={
-            "type": "object",
-            "required": ["tool"],
-            "properties": {
-                "tool": {
-                    "type": "string",
-                    "description": (
-                        f"Domain tool name (e.g. '{prefix}_list_*'); discover it through {idx_name} in lazy mode"
-                    ),
-                },
-                "arguments": {
-                    "type": ["object", "null"],
-                    "description": "Tool parameters matching the domain tool's input schema",
-                },
-            },
-        },
-        output_schema={
-            "type": "object",
-            "description": f"Result from the executed {server_label} tool",
-        },
-        annotations=normalize_tool_annotations(action_annotations),
-    )
 
     # =========================================================================
     # BATCH EXECUTION: {prefix}_batch
@@ -536,70 +682,8 @@ def register_meta_tools(
             "jobs": jobs,
             "errors": errors if errors else None,
             "message": f"Started {len(jobs)} operation(s). Use {status_name} to check progress.",
+            "deprecated": batch_replacement,
         }
-
-    register_tool(
-        name=batch_name,
-        title=batch_title,
-        description=(
-            f"Run several {server_label} tools as background jobs through the indirect execution wrapper. "
-            f"{BATCH_ORDERING_NOTE} Returns job IDs; use {status_name} to check progress and "
-            f"{cancel_name} to cancel queued jobs."
-        ),
-        input_schema={
-            "type": "object",
-            "required": ["operations"],
-            "properties": {
-                "operations": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": ["tool"],
-                        "properties": {
-                            "tool": {
-                                "type": "string",
-                                "description": (
-                                    f"Tool name from {idx_name} in lazy mode, or a known domain tool name "
-                                    "in meta-only mode"
-                                ),
-                            },
-                            "arguments": {
-                                "type": "object",
-                                "description": "Tool parameters matching the domain tool's input schema",
-                            },
-                        },
-                    },
-                    "description": (
-                        f"Array of {{tool, arguments}} objects using names from {idx_name} in lazy mode, "
-                        "or known domain tool names in meta-only mode"
-                    ),
-                },
-            },
-        },
-        output_schema={
-            "type": "object",
-            "properties": {
-                "jobs": {
-                    "type": "array",
-                    "description": "Started jobs with index, tool name, and jobId",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "index": {"type": "integer"},
-                            "tool": {"type": "string"},
-                            "jobId": {"type": "string"},
-                        },
-                    },
-                },
-                "errors": {
-                    "type": "array",
-                    "description": "Errors for operations that failed to start",
-                },
-                "message": {"type": "string"},
-            },
-        },
-        annotations=normalize_tool_annotations(action_annotations),
-    )
 
     # =========================================================================
     # BATCH STATUS: {prefix}_batch_status
@@ -640,53 +724,6 @@ def register_meta_tools(
 
         return {"error": "Provide jobId or jobIds parameter"}
 
-    register_tool(
-        name=status_name,
-        title=status_title,
-        description=(
-            f"Check status of {server_label} batch operations. Returns status (with the queue position "
-            "while queued), result (if done), or error (if failed)."
-        ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "jobId": {"type": "string", "description": "Single job ID to check"},
-                "jobIds": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Multiple job IDs to check at once",
-                },
-            },
-        },
-        output_schema={
-            "type": "object",
-            "properties": {
-                "status": {
-                    "type": "string",
-                    "enum": list(BATCH_JOB_STATUSES),
-                    "description": (
-                        "Current job status. 'queued' waits for an earlier job or its write turn; "
-                        "'cancelled' never ran."
-                    ),
-                },
-                "position": {
-                    "type": ["integer", "null"],
-                    "description": (
-                        "While queued: write operations ahead of this job (1 = next; 0 = starting). "
-                        "Null while it waits for an earlier job in its batch."
-                    ),
-                },
-                "result": {"description": "Job result (present when status is 'done')"},
-                "error": {"type": "string", "description": "Error message (present when status is 'error')"},
-                "jobs": {
-                    "type": "array",
-                    "description": "Status of multiple jobs (when using jobIds parameter)",
-                },
-            },
-        },
-        annotations=normalize_tool_annotations(read_annotations),
-    )
-
     # =========================================================================
     # BATCH CANCEL: {prefix}_batch_cancel
     # =========================================================================
@@ -719,48 +756,7 @@ def register_meta_tools(
             return {"jobs": [await _cancel(job_id) for job_id in jobIds]}
         return {"error": "Provide jobId or jobIds parameter"}
 
-    cancel_outcome_schema = {
-        "type": "object",
-        "properties": {
-            "jobId": {"type": "string"},
-            "cancelled": {"type": "boolean", "description": "True when the job was withdrawn before it ran"},
-            "status": {"type": "string", "enum": list(BATCH_JOB_STATUSES), "description": "Status after the call"},
-            "reason": {"type": "string", "description": "Why the job was not cancelled"},
-        },
-    }
-    register_tool(
-        name=cancel_name,
-        title=cancel_title,
-        description=(
-            f"Cancel queued {server_label} batch jobs. Jobs already running or finished are reported, not cancelled."
-        ),
-        input_schema={
-            "type": "object",
-            "properties": {
-                "jobId": {"type": "string", "description": "Single job ID to cancel"},
-                "jobIds": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Multiple job IDs to cancel at once",
-                },
-            },
-        },
-        output_schema={
-            "type": "object",
-            "properties": {
-                **cancel_outcome_schema["properties"],
-                "jobs": {
-                    "type": "array",
-                    "items": cancel_outcome_schema,
-                    "description": "Outcome per job (when using jobIds parameter)",
-                },
-                "error": {"type": "string"},
-            },
-        },
-        annotations=normalize_tool_annotations(cancel_annotations),
-    )
-
-    names = [idx_name, exec_name, batch_name, status_name, cancel_name]
+    names = [idx_name, *(run_names[effect] for effect in effects)]
     if support_bundle_handler is not None:
         names.append(support_name)
     logger.info("Registered meta-tools: %s", ", ".join(names))
@@ -779,8 +775,8 @@ def register_load_tools(
     """Register load_tools for dynamic tool loading (capable clients only).
 
     This enables direct tool access for MCP clients that support
-    notifications/tools/list_changed. Most users should use {prefix}_execute
-    instead - it works with all clients.
+    notifications/tools/list_changed. Most users should use {prefix}_read,
+    {prefix}_change and {prefix}_disrupt instead - they work with all clients.
 
     Args:
         server: FastMCP server instance
@@ -793,7 +789,7 @@ def register_load_tools(
         domain_hint: Short description of the tool domain for LLM context.
     """
     load_name = f"{prefix}_load_tools"
-    exec_name = f"{prefix}_execute"
+    run_names = ", ".join(f"{prefix}_{effect}" for effect in EFFECTS)
     hint = domain_hint or _DEFAULT_DOMAIN_HINTS.get(prefix, "controller management")
     load_title = f"{server_label} Load Tools"
     load_annotations = ToolAnnotations(
@@ -810,7 +806,7 @@ def register_load_tools(
             f"Load {server_label} tools ({hint}) into the standard MCP tools/list surface. "
             "This is an advanced UniFi extension for lazy mode clients that support "
             "notifications/tools/list_changed. "
-            f"Clients that do not refresh tool lists should use {exec_name} instead."
+            f"Clients that do not refresh tool lists should use {run_names} instead."
         ),
         annotations=load_annotations,
     )

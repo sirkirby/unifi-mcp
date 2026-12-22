@@ -17,11 +17,11 @@ There are two independent concepts:
 
 The Site Manager server is read-only. Its nine domain tools only read, are annotated `readOnlyHint: true`, and need no permission mode, confirmation, preview token or policy gate; `UNIFI_POLICY_*` variables have no Site Manager actions to act on. What limits it instead is the account behind its API key, which can read every console on the account.
 
-Its dispatch meta-tools carry conservative annotations, because a dispatcher's hint must hold for any tool it could run: `sitemanager_tool_index` and `sitemanager_batch_status` are read-only, while `sitemanager_execute`, `sitemanager_batch`, `sitemanager_batch_cancel` and `sitemanager_load_tools` are not. A client that approves only read-only tools can still call the nine tools directly, which is why the default `lazy` mode lists all nine. See [Site Manager permissions](../apps/sitemanager/docs/permissions.md).
+Its `sitemanager_tool_index` and `sitemanager_read` are read-only, and `sitemanager_read` runs all nine tools, so a client that approves only read-only tools can use it. It has nothing to change, so it lists no change or disrupt tool. `sitemanager_load_tools` is not read-only. The default `lazy` mode also lists all nine tools directly. See [Site Manager permissions](../apps/sitemanager/docs/permissions.md).
 
 ### InnerSpace: reads and gated writes
 
-The InnerSpace server has 24 domain tools. Its nine read tools only read and are annotated `readOnlyHint: true`. Its 15 write tools change the layout (walls, wall types, attenuation objects and their types, floor plan settings, the project unit). Their policy gates are `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` with categories `WALLS`, `WALL_TYPES`, `ATTENUATION`, `FLOOR_PLANS` and `PROJECT`; removals and the plan scale replacement are `DELETE` actions. Its meta-tools are dispatchers and are not counted as read-only tools: `innerspace_tool_index` and `innerspace_batch_status` are read-only, while `innerspace_execute`, `innerspace_batch`, `innerspace_batch_cancel` and `innerspace_load_tools` are not. The console account whose login the server uses limits both reads and writes. See [InnerSpace permissions](../apps/innerspace/docs/permissions.md).
+The InnerSpace server has 24 domain tools. Its nine read tools only read and are annotated `readOnlyHint: true`. Its 15 write tools change the layout (walls, wall types, attenuation objects and their types, floor plan settings, the project unit). Their policy gates are `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` with categories `WALLS`, `WALL_TYPES`, `ATTENUATION`, `FLOOR_PLANS` and `PROJECT`; removals and the plan scale replacement are `DELETE` actions. Of its meta-tools, `innerspace_tool_index` and `innerspace_read` are read-only, while `innerspace_change`, `innerspace_disrupt` and `innerspace_load_tools` are not. The console account whose login the server uses limits both reads and writes. See [InnerSpace permissions](../apps/innerspace/docs/permissions.md).
 
 ### Drive: five writes, gated like the console servers
 
@@ -93,7 +93,7 @@ A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS`. Any p
 | `UNIFI_<SERVER>_REQUIRE_PREVIEW_TOKEN` | Per-server, wins over global | `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true` |
 | `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | All servers | `300` (default), clamped to 10 to 3600 |
 
-The mode applies to tool calls on the Network, Protect, Access, InnerSpace and Drive MCP servers, including calls made through `unifi_execute` and `unifi_batch`. The API server's action endpoint does not read these variables: it requires its own preview token for `erases_data` and `reachability` actions only (see [Risk classes on the API server](#risk-classes-on-the-api-server)). The setting is read at startup. An unrecognized value counts as `true`. `bypass` mode executes mutations without a preview, so it requires no token; the server logs a warning at startup when both are set.
+The mode applies to tool calls on the Network, Protect, Access, InnerSpace and Drive MCP servers, including calls made through `unifi_read`, `unifi_change` and `unifi_disrupt`. The API server's action endpoint does not read these variables: it requires its own preview token for `erases_data` and `reachability` actions only (see [Risk classes on the API server](#risk-classes-on-the-api-server)). The setting is read at startup. An unrecognized value counts as `true`. `bypass` mode executes mutations without a preview, so it requires no token; the server logs a warning at startup when both are set.
 
 What a token proves is narrow: the server produced a preview for exactly this request. It does not prove a human read it, because an agent can call the preview and then execute with its token. It guarantees that a preview always exists for a client to show, and that the executed request is the one that was previewed. Human approval still belongs to the MCP client.
 
@@ -170,7 +170,7 @@ page lists them.
 - `erases_data` and `reachability` tools never skip the preview: bypass mode
   does not confirm them, every confirmed call needs the `preview_token` from
   the tool's own preview whatever `UNIFI_REQUIRE_PREVIEW_TOKEN` says, and
-  `*_batch` refuses them.
+  they run only through `*_disrupt`, one at a time.
 - A routine tool can also refuse one dangerous input unless its category's
   destructive gate is open; its index entry lists that gate in
   `destructive_gate`.

@@ -428,13 +428,10 @@ An unknown id returns `{"success": false, "error": "Failed to get SD-WAN configu
 | Tool | Registered in | Purpose |
 |---|---|---|
 | `sitemanager_tool_index` | every mode | List tools; filter by `category`, `search` or `name`; `include_schemas` adds input schemas |
-| `sitemanager_execute` | every mode | Run one tool by name |
-| `sitemanager_batch` | every mode | Run several tools in the background |
-| `sitemanager_batch_status` | every mode | Check background jobs by `jobId` or `jobIds` |
-| `sitemanager_batch_cancel` | every mode | Cancel background jobs that are still queued |
+| `sitemanager_read` | every mode | Run one tool by name, or up to 25 in `calls` at once (marked read-only) |
 | `sitemanager_load_tools` | lazy mode | Register tools for direct calling |
 
-In the default lazy mode all nine tools are also listed directly, so most clients never need the meta-tools. Call a tool by name when you can: `sitemanager_execute` and `sitemanager_batch` are not marked read-only, so a client may ask for approval before them or refuse them. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
+In the default lazy mode all nine tools are also listed directly, so most clients never need the meta-tools. Call a tool by name when you can, or run it through `sitemanager_read`, which is marked read-only. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
 
 Find the tools for one area, with their input schemas:
 
@@ -444,16 +441,16 @@ Find the tools for one area, with their input schemas:
 
 Categories are `hosts`, `sites`, `devices`, `isp_metrics` and `sdwan`; every index response lists them in `categories`.
 
-Run a tool through the dispatcher:
+Run a tool through `sitemanager_read`:
 
 ```json
 {"tool": "sitemanager_list_sites", "arguments": {"page_size": 50}}
 ```
 
-Run several at once with `sitemanager_batch`, then read the results with `sitemanager_batch_status`:
+Run several at once with `calls`. The results come back in the same order:
 
 ```json
-{"operations": [
+{"calls": [
   {"tool": "sitemanager_list_hosts", "arguments": {}},
   {"tool": "sitemanager_list_sdwan_configs", "arguments": {}}
 ]}

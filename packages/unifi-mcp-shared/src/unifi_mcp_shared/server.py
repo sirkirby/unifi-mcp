@@ -27,9 +27,17 @@ class UniFiMCPServer(StrictKwargFastMCP):
         **kwargs: Any,
     ) -> None:
         transport_security = kwargs.pop("transport_security", None)
+        self._unlisted_tools: set[str] = set()
         super().__init__(*args, **kwargs)
         self._mcp_content_mode = mcp_content_mode
         self.transport_security = _normalize_transport_security(transport_security)
+
+    def unlist_tool(self, name: str) -> None:
+        """Keep answering a tool by name without offering it in tools/list."""
+        self._unlisted_tools.add(name)
+
+    async def list_tools(self) -> list[Any]:
+        return [tool for tool in await super().list_tools() if tool.name not in self._unlisted_tools]
 
     async def read_resource(self, uri: Any, context: Context | None = None) -> Any:
         """Read a resource; a miss with several consoles is refused with Core's code when it can be."""

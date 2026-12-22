@@ -3,7 +3,8 @@
 UniFi MCP follows the standard MCP tool discovery path first: clients discover
 currently registered tools with `tools/list` and invoke them with `tools/call`.
 The meta-tools support lazy loading through filtered discovery, indirect
-execution, batch orchestration, and optional direct registration. They keep the
+execution split into reads, changes and disruptive actions, and optional direct
+registration. They keep the
 initial `tools/list` response small without changing the standard MCP path and
 are unrelated to protocol-version response compatibility.
 
@@ -30,12 +31,12 @@ Each app exposes the following lazy-loading meta-tools:
 
 | App | Prefix | Meta-tools |
 |-----|--------|------------|
-| Network | `unifi_` | `unifi_tool_index`, `unifi_execute`, `unifi_batch`, `unifi_batch_status`, `unifi_batch_cancel`, `unifi_load_tools` in lazy mode |
-| Protect | `protect_` | `protect_tool_index`, `protect_execute`, `protect_batch`, `protect_batch_status`, `protect_batch_cancel`, `protect_load_tools` in lazy mode |
-| Access | `access_` | `access_tool_index`, `access_execute`, `access_batch`, `access_batch_status`, `access_batch_cancel`, `access_load_tools` in lazy mode |
-| Site Manager | `sitemanager_` | `sitemanager_tool_index`, `sitemanager_execute`, `sitemanager_batch`, `sitemanager_batch_status`, `sitemanager_batch_cancel`, `sitemanager_load_tools` in lazy mode |
-| InnerSpace | `innerspace_` | `innerspace_tool_index`, `innerspace_execute`, `innerspace_batch`, `innerspace_batch_status`, `innerspace_batch_cancel`, `innerspace_load_tools` in lazy mode |
-| Drive | `drive_` | `drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools` in lazy mode |
+| Network | `unifi_` | `unifi_tool_index`, `unifi_read`, `unifi_change`, `unifi_disrupt`, `unifi_load_tools` in lazy mode |
+| Protect | `protect_` | `protect_tool_index`, `protect_read`, `protect_change`, `protect_disrupt`, `protect_load_tools` in lazy mode |
+| Access | `access_` | `access_tool_index`, `access_read`, `access_change`, `access_disrupt`, `access_load_tools` in lazy mode |
+| Site Manager | `sitemanager_` | `sitemanager_tool_index`, `sitemanager_read`, `sitemanager_load_tools` in lazy mode |
+| InnerSpace | `innerspace_` | `innerspace_tool_index`, `innerspace_read`, `innerspace_change`, `innerspace_disrupt`, `innerspace_load_tools` in lazy mode |
+| Drive | `drive_` | `drive_tool_index`, `drive_read`, `drive_change`, `drive_disrupt`, `drive_load_tools` in lazy mode |
 
 Network, Protect and Access also register `unifi_get_support_bundle`,
 `protect_get_support_bundle` and `access_get_support_bundle` beside the
@@ -51,11 +52,12 @@ response.
 In `lazy` mode, `*_tool_index` returns the full known catalog from the generated
 manifest. In `eager` mode, it returns the registered runtime catalog. In
 `meta_only` mode, it initially returns only the registered meta-tools. Domain
-tools can still be called through `*_execute` when their names are already
-known; that execution lazily registers the tool's module, so later index results
+tools can still be called through `*_read`, `*_change` or `*_disrupt` when their names are already
+known; running one lazily registers the tool's module, so later index results
 can include those loaded domain tools. By default the index returns compact name
 and description entries. It can be filtered by `category` or `search`, and can
-include input/output schemas with `include_schemas=true`.
+include input/output schemas with `include_schemas=true`. Each domain tool in
+the index has a `run_with` field that names the tool to run it with.
 
 Once you know a tool's name, use `name` to retrieve exactly that entry:
 
@@ -85,17 +87,26 @@ Use `*_tool_index` when:
 - the model needs searchable tool descriptions before choosing a tool
 - a relay or sidecar needs a manifest-backed full catalog
 
-### Execute and Batch
+### Read, Change and Disrupt
 
-`*_execute` calls a named domain tool through the server's lazy loader. It is
-the indirect execution path for clients that only see meta-tools in
-`tools/list`.
+Three tools run domain tools by name. Each runs only its own kind, so a client's
+allow, ask and block controls can treat a lookup differently from a reboot.
+
+| Tool | Runs | Annotation |
+|------|------|------------|
+| `*_read` | Lookups | Read-only |
+| `*_change` | One ordinary create or edit | Not read-only, not destructive |
+| `*_disrupt` | One delete, or anything that interrupts service or changes who gets in or what is protected, such as a reboot, opening a port, disarming the alarm or unlocking a door | Destructive |
+
+Reads go to `*_read`. Deletes, tools marked destructive and tools with a
+declared risk class go to `*_disrupt`. Everything else goes to `*_change`. The
+`run_with` field in `*_tool_index` tells you which one to use for a given tool.
 
 Example:
 
 ```json
 {
-  "name": "unifi_execute",
+  "name": "unifi_read",
   "arguments": {
     "tool": "unifi_list_clients",
     "arguments": {"limit": 50}
@@ -103,17 +114,51 @@ Example:
 }
 ```
 
-`*_batch`, `*_batch_status` and `*_batch_cancel` provide the same indirect execution path
-for several operations. Writes run one at a time in submission order; reads run
-concurrently, up to a cap. `*_batch_status` reports a job waiting for an earlier
-job or for its write turn as `queued`, with its `position` (the writes ahead of
-it) once it is in the write queue, and a withdrawn job as `cancelled`.
-`*_batch_cancel` withdraws jobs that are still queued; a running or finished job
-is reported, not cancelled.
-Direct tool calls take their turn at the same per-controller gate, so a batch and
-a direct write never run at once. The guarantee is per server process; see each
-server's configuration page for its `*_WRITE_HOLD_SECONDS`, `*_CALL_WAIT_SECONDS`
-and `*_READ_CONCURRENCY` settings.
+To run several reads together, pass `calls` instead of `tool`. It takes up to 25
+entries, each with a `tool` and its `arguments`. They run at the same time and
+the results come back in the order you sent them.
+
+```json
+{
+  "name": "unifi_read",
+  "arguments": {
+    "calls": [
+      {"tool": "unifi_list_clients", "arguments": {"limit": 50}},
+      {"tool": "unifi_list_devices", "arguments": {"status": "offline"}}
+    ]
+  }
+}
+```
+
+`calls` is only on `*_read`. Make changes and disruptive actions one at a time.
+
+If you send a tool to the wrong dispatcher, nothing is sent to the console. The
+result has `refused: "wrong_tool"` and a `run_with` field that names the right
+one. Repeat the call with that tool.
+
+Calls through all three go through the same previews, `confirm` step, policy
+gates and operation gate as a direct call. Most changes return a preview first.
+Show it to the person, then repeat the call with `confirm=true` if they agree.
+Writes run one at a time in the order they arrive. Reads run side by side, up to
+a cap. The guarantee is per server process; see each server's configuration page
+for its `*_WRITE_HOLD_SECONDS`, `*_CALL_WAIT_SECONDS` and `*_READ_CONCURRENCY`
+settings.
+
+### Older names
+
+Older releases ran everything through `*_execute`, `*_batch`,
+`*_batch_status` and `*_batch_cancel`. These are no longer listed in
+`tools/list` or in `*_tool_index`. A client that still calls one by name gets an
+answer with a `deprecated` note that names the replacement. They will be removed
+in a later release, at least 90 days after the release that added the three
+tools above.
+
+To move over:
+
+- Replace `*_execute` with `*_read`, `*_change` or `*_disrupt`, as `run_with` says.
+- Replace `*_batch` of reads with `calls` on `*_read`. There are no job ids to
+  poll, so `*_batch_status` and `*_batch_cancel` have no replacement.
+- Send changes one at a time through `*_change` or `*_disrupt`.
 
 ### Load Tools
 
@@ -131,7 +176,7 @@ Flow:
 5. Call `tools/list` again and then call the newly registered tools directly.
 
 Clients that do not refresh their tool list after
-`notifications/tools/list_changed` should use `*_execute` instead.
+`notifications/tools/list_changed` should use `*_read`, `*_change` or `*_disrupt` instead.
 
 ## Registration Modes
 
@@ -141,24 +186,20 @@ registered with MCP.
 | Mode | Initial `tools/list` behavior | Full catalog access | Best fit |
 |------|-------------------------------|---------------------|----------|
 | `eager` | Meta-tools plus all selected domain tools are registered directly | Standard `tools/list`; optional `*_tool_index` for compact filtering | Clients that handle large tool lists well, dev consoles, and parity checks |
-| `lazy` (default) | Meta-tools plus `*_load_tools` are registered initially, with a few read-only domain tools listed directly (each app's `LAZY_DIRECT_TOOLS`) | `*_tool_index` plus `*_execute`, or `*_load_tools` followed by `tools/list` refresh | Production LLM clients with limited context |
-| `meta_only` | Only the core meta-tools are registered and indexed initially; executed domain modules are then registered | `*_execute`/`*_batch` with already-known domain tool names | Maximum initial context control; clients that already know the domain tools they need |
+| `lazy` (default) | Meta-tools plus `*_load_tools` are registered initially, with a few read-only domain tools listed directly (each app's `LAZY_DIRECT_TOOLS`) | `*_tool_index` plus `*_read`, `*_change` and `*_disrupt`, or `*_load_tools` followed by `tools/list` refresh | Production LLM clients with limited context |
+| `meta_only` | Only the core meta-tools are registered and indexed initially; executed domain modules are then registered | `*_read`, `*_change` and `*_disrupt` with already-known domain tool names | Maximum initial context control; clients that already know the domain tools they need |
 
 ### Site Manager differences
 
 The Site Manager server has nine domain tools, all read-only, and it adjusts
 the shared model in three ways:
 
-- In `lazy` mode it lists all nine domain tools directly, not a few. Its
-  dispatchers carry conservative annotations: `sitemanager_tool_index` and
-  `sitemanager_batch_status` are marked read-only, while `sitemanager_execute`,
-  `sitemanager_batch`, `sitemanager_batch_cancel` and `sitemanager_load_tools`
-  are not, because a
-  dispatcher's hint has to hold for any tool it could run. A client that allows
-  only read-only tools can still call the nine tools by name.
+- In `lazy` mode it lists all nine domain tools directly, not a few. Because all
+  nine only read, a client that allows only read-only tools can call them by
+  name, or run them through `sitemanager_read`, which is marked read-only.
+  It has nothing to change, so it lists no change or disrupt tool.
 - In `meta_only` mode the nine tools are reachable only through
-  `sitemanager_execute`, so a client that allows only read-only tools reaches
-  none of them.
+  `sitemanager_read`. A client that allows only read-only tools can use it.
 - Without a key it starts in setup mode and registers only
   `sitemanager_setup_status`, which explains what to set and makes no request.
 
@@ -169,15 +210,13 @@ See [Site Manager permissions](../apps/sitemanager/docs/permissions.md#meta-tool
 The InnerSpace server has 24 domain tools: nine reads and 15 writes. It adjusts the shared model this way:
 
 - In `lazy` mode it lists the nine read tools directly. The 15 write tools are
-  not listed directly; reach them through `innerspace_execute`, or list them
-  with `innerspace_load_tools`. `innerspace_tool_index` and
-  `innerspace_batch_status` are marked read-only, while `innerspace_execute`,
-  `innerspace_batch`, `innerspace_batch_cancel` and `innerspace_load_tools`
-  are not, so the read-only
-  annotation covers the nine read tools and not the meta-tools.
+  not listed directly; reach them through `innerspace_change` or
+  `innerspace_disrupt`, or list them with `innerspace_load_tools`. The
+  `innerspace_read` dispatcher is marked read-only, so a client that allows only
+  read-only tools can run the nine reads through it.
 - In `meta_only` mode the domain tools are reachable only through
-  `innerspace_execute`, so a client that allows only read-only tools reaches
-  none of them.
+  `innerspace_read`, `innerspace_change` and `innerspace_disrupt`. A client that
+  allows only read-only tools can use `innerspace_read` for the nine reads.
 - Without a host it starts in setup mode and registers only
   `innerspace_setup_status`, which explains what to set and makes no request.
 - Its categories are `status`, `project`, `floor_plans`, `devices`, `walls`,
@@ -196,8 +235,8 @@ before they change anything. It follows the shared model, with these points:
 
 - In `lazy` mode it lists only the meta-tools, like Access. Network and
   Protect also list their incident evidence tool and one detail read
-  directly. The domain tools are reached through `drive_execute`, `drive_batch`
-  or `drive_load_tools`.
+  directly. The domain tools are reached through `drive_read`, `drive_change`,
+  `drive_disrupt` or `drive_load_tools`.
 - Without a host it starts in setup mode and registers only
   `drive_setup_status`, which explains what to set and makes no request. With
   a host it still makes no request at startup: the first tool call logs in.

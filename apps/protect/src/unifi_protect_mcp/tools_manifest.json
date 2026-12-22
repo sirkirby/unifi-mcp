@@ -1,5 +1,5 @@
 {
-  "count": 72,
+  "count": 71,
   "generated_by": "scripts/generate_tool_manifest.py",
   "module_map": {
     "protect_acknowledge_event": "unifi_protect_mcp.tools.events",
@@ -1399,227 +1399,34 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Run several UniFi Protect tools as background jobs through the indirect execution wrapper. Writes execute one at a time in submission order; reads run concurrently, up to a cap. Queued jobs can be cancelled. Arguments are fixed at submission, and a batch does not stop on failure. Returns job IDs; use protect_batch_status to check progress and protect_batch_cancel to cancel queued jobs.",
-      "name": "protect_batch",
+      "description": "Run one UniFi Protect tool that creates or edits something. Find the tool with protect_tool_index first; its run_with says which tool runs it. Most return a preview first: show it to the person, then repeat with confirm=true if they agree.",
+      "name": "protect_change",
       "schema": {
         "input": {
           "properties": {
-            "operations": {
-              "description": "Array of {tool, arguments} objects using names from protect_tool_index in lazy mode, or known domain tool names in meta-only mode",
-              "items": {
-                "properties": {
-                  "arguments": {
-                    "description": "Tool parameters matching the domain tool's input schema",
-                    "type": "object"
-                  },
-                  "tool": {
-                    "description": "Tool name from protect_tool_index in lazy mode, or a known domain tool name in meta-only mode",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "tool"
-                ],
-                "type": "object"
-              },
-              "type": "array"
+            "arguments": {
+              "description": "Tool parameters matching that tool's input schema",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "tool": {
+              "description": "Name of the tool to run, from protect_tool_index",
+              "type": "string"
             }
           },
           "required": [
-            "operations"
+            "tool"
           ],
           "type": "object"
         },
         "output": {
-          "properties": {
-            "errors": {
-              "description": "Errors for operations that failed to start",
-              "type": "array"
-            },
-            "jobs": {
-              "description": "Started jobs with index, tool name, and jobId",
-              "items": {
-                "properties": {
-                  "index": {
-                    "type": "integer"
-                  },
-                  "jobId": {
-                    "type": "string"
-                  },
-                  "tool": {
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "message": {
-              "type": "string"
-            }
-          },
+          "description": "Result from the UniFi Protect tool that ran",
           "type": "object"
         }
       },
-      "title": "UniFi Protect Batch Execute"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": false
-      },
-      "auth_method": "local_only",
-      "description": "Cancel queued UniFi Protect batch jobs. Jobs already running or finished are reported, not cancelled.",
-      "name": "protect_batch_cancel",
-      "schema": {
-        "input": {
-          "properties": {
-            "jobId": {
-              "description": "Single job ID to cancel",
-              "type": "string"
-            },
-            "jobIds": {
-              "description": "Multiple job IDs to cancel at once",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        },
-        "output": {
-          "properties": {
-            "cancelled": {
-              "description": "True when the job was withdrawn before it ran",
-              "type": "boolean"
-            },
-            "error": {
-              "type": "string"
-            },
-            "jobId": {
-              "type": "string"
-            },
-            "jobs": {
-              "description": "Outcome per job (when using jobIds parameter)",
-              "items": {
-                "properties": {
-                  "cancelled": {
-                    "description": "True when the job was withdrawn before it ran",
-                    "type": "boolean"
-                  },
-                  "jobId": {
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Why the job was not cancelled",
-                    "type": "string"
-                  },
-                  "status": {
-                    "description": "Status after the call",
-                    "enum": [
-                      "queued",
-                      "running",
-                      "done",
-                      "error",
-                      "cancelled",
-                      "unknown"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "reason": {
-              "description": "Why the job was not cancelled",
-              "type": "string"
-            },
-            "status": {
-              "description": "Status after the call",
-              "enum": [
-                "queued",
-                "running",
-                "done",
-                "error",
-                "cancelled",
-                "unknown"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      },
-      "title": "UniFi Protect Batch Cancel"
-    },
-    {
-      "annotations": {
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false,
-        "readOnlyHint": true
-      },
-      "auth_method": "local_only",
-      "description": "Check status of UniFi Protect batch operations. Returns status (with the queue position while queued), result (if done), or error (if failed).",
-      "name": "protect_batch_status",
-      "schema": {
-        "input": {
-          "properties": {
-            "jobId": {
-              "description": "Single job ID to check",
-              "type": "string"
-            },
-            "jobIds": {
-              "description": "Multiple job IDs to check at once",
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          "type": "object"
-        },
-        "output": {
-          "properties": {
-            "error": {
-              "description": "Error message (present when status is 'error')",
-              "type": "string"
-            },
-            "jobs": {
-              "description": "Status of multiple jobs (when using jobIds parameter)",
-              "type": "array"
-            },
-            "position": {
-              "description": "While queued: write operations ahead of this job (1 = next; 0 = starting). Null while it waits for an earlier job in its batch.",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "result": {
-              "description": "Job result (present when status is 'done')"
-            },
-            "status": {
-              "description": "Current job status. 'queued' waits for an earlier job or its write turn; 'cancelled' never ran.",
-              "enum": [
-                "queued",
-                "running",
-                "done",
-                "error",
-                "cancelled",
-                "unknown"
-              ],
-              "type": "string"
-            }
-          },
-          "type": "object"
-        }
-      },
-      "title": "UniFi Protect Batch Status"
+      "title": "Change UniFi Protect Settings"
     },
     {
       "annotations": {
@@ -2313,26 +2120,26 @@
     },
     {
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
         "openWorldHint": false,
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Execute a UniFi Protect tool (security cameras, recordings, snapshots, motion events, live views, and NVR management) by name for lazy/meta-only workflows.",
-      "name": "protect_execute",
+      "description": "Run one UniFi Protect tool that deletes something, interrupts service, or changes who gets in or what is protected. Find the tool with protect_tool_index first; its run_with says which tool runs it. Most return a preview first: show it to the person, then repeat with confirm=true if they agree.",
+      "name": "protect_disrupt",
       "schema": {
         "input": {
           "properties": {
             "arguments": {
-              "description": "Tool parameters matching the domain tool's input schema",
+              "description": "Tool parameters matching that tool's input schema",
               "type": [
                 "object",
                 "null"
               ]
             },
             "tool": {
-              "description": "Domain tool name (e.g. 'protect_list_*'); discover it through protect_tool_index in lazy mode",
+              "description": "Name of the tool to run, from protect_tool_index",
               "type": "string"
             }
           },
@@ -2342,11 +2149,11 @@
           "type": "object"
         },
         "output": {
-          "description": "Result from the executed UniFi Protect tool",
+          "description": "Result from the UniFi Protect tool that ran",
           "type": "object"
         }
       },
-      "title": "UniFi Protect Execute Tool"
+      "title": "Disruptive or Permanent UniFi Protect Actions"
     },
     {
       "annotations": {
@@ -5966,6 +5773,67 @@
         }
       },
       "title": "PTZ Zoom"
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "auth_method": "local_only",
+      "description": "Run a UniFi Protect tool that only reads (security cameras, recordings, snapshots, motion events, live views, and NVR management). Find the tool with protect_tool_index first; its run_with says which tool runs it. To run several together, pass calls (up to 25) instead of tool; results come back in order.",
+      "name": "protect_read",
+      "schema": {
+        "input": {
+          "properties": {
+            "arguments": {
+              "description": "Tool parameters matching that tool's input schema",
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "calls": {
+              "description": "Several reads to run together, instead of tool",
+              "items": {
+                "properties": {
+                  "arguments": {
+                    "description": "Tool parameters matching that tool's input schema",
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "tool": {
+                    "description": "Name of the tool to run, from protect_tool_index",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "tool"
+                ],
+                "type": "object"
+              },
+              "maxItems": 25,
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "tool": {
+              "description": "Name of the tool to run, from protect_tool_index",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "output": {
+          "description": "Result from the UniFi Protect tool that ran",
+          "type": "object"
+        }
+      },
+      "title": "Look Things Up in UniFi Protect"
     },
     {
       "annotations": {
