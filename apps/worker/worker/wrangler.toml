@@ -9,6 +9,12 @@ TOOL_REGISTRATION_MODE = "lazy"
 [durable_objects]
 bindings = [{ name = "RELAY", class_name = "RelayObject" }]
 
+# By default the relay object may keep its old code and settings for five
+# minutes after a deployment. Sign-in is turned on right after one, so switch
+# at once; relays reconnect by themselves.
+[durable_objects.code_update_strategy]
+mode = "immediate"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayObject"]

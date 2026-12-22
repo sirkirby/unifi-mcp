@@ -1,7 +1,7 @@
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
 import { ensureNamespace, deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
-import { checkRemoteOAuth, oauthRequest, oauthStatus } from "../lib/api.mjs";
+import { checkRemoteOAuth, oauthRequest, oauthStatus, patiently, untilDeployed } from "../lib/api.mjs";
 import { showError, showOAuthStatus } from "../lib/display.mjs";
 
 export async function configure(config, enable, { quiet = false } = {}) {
@@ -26,7 +26,9 @@ export async function configure(config, enable, { quiet = false } = {}) {
   }
   await deploy(name, deploymentOptions(config));
   if (enable) {
-    const status = await oauthRequest(config, "enable", "POST");
+    // Turning it on needs the storage that this deployment attached.
+    await untilDeployed(async () => (await oauthStatus(config)).configured !== false);
+    const status = await patiently(() => oauthRequest(config, "enable", "POST"));
     if (status?.enabled !== true) throw new Error("The Worker did not confirm OAuth enable.");
     oauth.enabled = true;
     delete oauth.enabling;

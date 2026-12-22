@@ -31,7 +31,10 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
     }
     if (args[0] === "deploy") {
       event("deploy", { account });
-      s.old = false;
+      // Cloudflare can go on answering with the version before for a while.
+      s.lagging = s.lag ?? 0;
+      s.attached = (options.cwd && readFileSync(join(options.cwd, args[args.indexOf("--config") + 1]), "utf8").includes("OAUTH_KV"));
+      if (!s.lagging) s.old = false;
       return output(s.origin);
     }
     if (args[0] === "kv") return output(args[2] === "list" ? JSON.stringify((s.storageIn ?? []).includes(account) ? [{ title: "relay", id: "f".repeat(32) }] : []) : `[[kv_namespaces]]\nbinding = "relay"\nid = "${s.id}"`);
@@ -62,6 +65,10 @@ globalThis.fetch = async (url, init = {}) => {
   const looking = (step.startsWith("GET /api/home-codes/") && !step.endsWith("/none")) || step.startsWith("GET /api/oauth/pairings/");
   if (looking) ticks += 1;
   if (looking && s.away?.includes(ticks)) throw new TypeError("fetch failed");
+  if (!looking && s.restarts > 0) {
+    s.restarts -= 1;
+    return new Response("", { status: 500 });
+  }
   if (looking && s.breaksAt === ticks) return Response.json({ secret: s.homeCode }, { status: 403 });
   if (!looking && step !== "GET /api/locations" && !step.endsWith("/none")) event(step, { body });
 
@@ -104,8 +111,19 @@ globalThis.fetch = async (url, init = {}) => {
     return Response.json({ state: "used", location_id: s.link.used });
   }
   if (step === "GET /api/locations") return Response.json({ locations: s.locations });
-  if (step === "GET /api/oauth/status") return Response.json({ enabled: s.signIn });
+  if (step.startsWith("DELETE /api/locations/")) {
+    if (s.unknown > 0) {
+      s.unknown -= 1;
+      return new Response("error code: 1042\n", { status: 404 });
+    }
+    return s.cannotRemove ? new Response("Not found", { status: 404 }) : new Response(null, { status: 204 });
+  }
+  if (step === "GET /api/oauth/status") {
+    if (s.lagging && !--s.lagging) s.old = false;
+    return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging) });
+  }
   if (step === "POST /api/oauth/enable") {
+    if (!s.attached || s.lagging) return Response.json({ error: "Configure OAUTH_KV first." }, { status: 400 });
     s.signIn = true;
     return Response.json({ enabled: true });
   }

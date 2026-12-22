@@ -63,7 +63,7 @@ for (const fail of ["deploy", enable]) {
     assert.equal(first.calls.find(c => c.step === "deploy").oauth.kv_namespace_id, id);
     const retry = run("oauth enable");
     assert.equal(retry.exit, 0);
-    assert.deepEqual(retry.steps, [status, "deploy", enable]);
+    assert.deepEqual(retry.steps, [status, "deploy", status, enable]);
     bound(retry, id);
     assert.equal(retry.config.oauth.enabled, true);
     assert.ok(retry.stdout.includes(origin + "/oauth/mcp") && retry.stdout.includes("oauth pair"));
@@ -82,7 +82,7 @@ it("closes the deployment before removing the binding and reuses the namespace",
   assert.doesNotMatch(interrupted.calls[1].toml, /OAUTH_/);
   assert.equal(run("oauth disable").exit, 0);
   const reenabled = run("oauth enable", { enabled: false });
-  assert.deepEqual(reenabled.steps, [status, "deploy", enable]);
+  assert.deepEqual(reenabled.steps, [status, "deploy", status, enable]);
   bound(reenabled, id);
 });
 
@@ -205,7 +205,7 @@ it("keeps the namespace after a successful deploy interrupted before the enable 
   assert.equal(first.config.oauth.enabled, false);
   bound(run("upgrade"), id);
   const retry = run("oauth enable");
-  assert.deepEqual(retry.steps, [status, "deploy", enable]);
+  assert.deepEqual(retry.steps, [status, "deploy", status, enable]);
   assert.equal(retry.config.oauth.enabled, true);
 });
 
@@ -293,7 +293,8 @@ for (const cmd of ["upgrade", "observability --enable", "oauth enable"]) {
     const { run } = fixture(t);
     for (const scenario of [{ statusError: 401 }, { statusError: 503 }, { fail: status }]) {
       const result = run(cmd, scenario);
-      assert.deepEqual(result.steps, [status]);
+      // A busy relay is asked again, a refusal is not, and neither changes anything.
+      assert.deepEqual(result.steps, Array(scenario.statusError === 503 ? 6 : 1).fill(status));
       assert.equal(result.exit, 1);
       assert.match(result.stderr, /Cannot verify deployed OAuth state/);
     }
@@ -350,7 +351,7 @@ it("creates a namespace only when a valid listing has no exact title match", t =
   assert.equal(malformed.exit, 1);
   const list = JSON.stringify([{ title: "other-oauth", id: randomUUID().replaceAll("-", "") }]);
   const created = run("oauth enable", { list });
-  assert.deepEqual(created.steps, [status, "namespace list", "namespace create", "deploy", enable]);
+  assert.deepEqual(created.steps, [status, "namespace list", "namespace create", "deploy", status, enable]);
   assert.ok(created.calls[2].args.includes("relay-oauth"));
   assert.equal(created.config.oauth.kv_namespace_id, id);
 });

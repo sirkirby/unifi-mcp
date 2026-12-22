@@ -56,7 +56,7 @@ const linked = { usedAt: 3, connectsAt: 5, signsInAt: 2 };
 it("goes from nothing to a connected bot", (t) => {
   const run = connect(t, { answers: [YES, "Home", YES, ...BOT], relayIn: [], ...linked }, { installed: false, signIn: false });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(run.steps, ["deploy", "secret AGENT_TOKEN", "secret ADMIN_TOKEN", "GET /api/oauth/status", "deploy",
+  assert.deepEqual(run.steps.filter((step) => step !== "GET /api/oauth/status"), ["deploy", "secret AGENT_TOKEN", "secret ADMIN_TOKEN", "deploy",
     "POST /api/oauth/enable", "POST /api/home-codes", "POST /api/home-codes/link-2/confirm", "POST /api/oauth/pairings"]);
   assert.ok(run.stdout.includes("docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp\n"));
   assert.ok(run.stdout.includes("docker exec -it unifi-mcp setup"));
@@ -69,6 +69,29 @@ it("goes from nothing to a connected bot", (t) => {
   assert.equal(run.config.account_id, "acc-1");
   assert.deepEqual(run.config.locations.map((l) => [l.location_id, l.location_name, l.relay_token]), [["new", "Home", undefined]]);
   assert.ok(!JSON.stringify(run.config).includes("_resume_step") && !run.config.setup_incomplete && !run.config.pending_home);
+});
+
+it("waits while Cloudflare still answers with the version before", (t) => {
+  const run = connect(t, { answers: [YES, "Home", YES, ...BOT], relayIn: [], ...linked, lag: 9 }, { installed: false, signIn: false });
+  assert.match(run.stdout, /still switching to the new version/);
+  assert.match(run.stdout, /Grok Bot is connected/, run.stderr);
+  const never = connect(t, { answers: [YES], relayIn: [], lag: 999 }, { installed: false, signIn: false });
+  assert.match(never.stderr, /run the same command again/);
+  assert.equal(never.config.oauth.enabling, true, "the next run carries on");
+});
+
+it("rides out a relay that restarts between steps", (t) => {
+  const run = connect(t, { answers: [YES, "Home", YES, ...BOT], relayIn: [], ...linked, restarts: 3 }, { installed: false, signIn: false });
+  assert.match(run.stdout, /Grok Bot is connected/, run.stderr);
+  const remove = (state) => connect(t, { answers: [], ...state }, {
+    command: "remove-location --non-interactive --yes --location-name Cabin", saved: { locations: [{ location_name: "Cabin", location_id: "old" }] },
+  });
+  for (const state of [{ restarts: 2 }, { unknown: 2 }]) {
+    const removed = remove(state);
+    assert.match(removed.stdout, /Removed "Cabin"/, removed.stderr);
+  }
+  assert.match(remove({ unknown: 99 }).stderr, /not reachable yet/);
+  assert.match(remove({ cannotRemove: true }).stderr, /cannot remove locations yet/);
 });
 
 it("changes nothing when the account has a relay this computer does not know", (t) => {

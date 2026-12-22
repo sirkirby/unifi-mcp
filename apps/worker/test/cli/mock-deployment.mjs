@@ -38,7 +38,9 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
     }
     if (args[0] === "deploy") {
       const path = args.includes("--config") ? args[args.indexOf("--config") + 1] : "wrangler.toml";
-      record("deploy", { toml: readFileSync(join(options.cwd, path), "utf8") });
+      const toml = readFileSync(join(options.cwd, path), "utf8");
+      record("deploy", { toml });
+      live.configured = toml.includes("OAUTH_KV");
       if (scenario.stopAfterDeploy) process.exit(2);
       return output(scenario.origin);
     }
@@ -68,13 +70,13 @@ childProcess.spawn = (cmd, args) => {
 };
 syncBuiltinESMExports();
 const timer = globalThis.setTimeout;
-globalThis.setTimeout = (fn, ms, ...args) => timer(fn, ms === 3000 ? 0 : ms, ...args);
+globalThis.setTimeout = (fn, ms, ...args) => timer(fn, [2000, 3000].includes(ms) ? 0 : ms, ...args);
 globalThis.fetch = async (url, init) => {
   const { origin, pathname, search } = new URL(url);
   const step = (init.method || "GET") + " " + pathname + search;
   const body = pathname.endsWith("/pairings") ? JSON.parse(init.body) : undefined;
   record(step, { origin, body, authorized: init.headers.Authorization === "Bearer " + scenario.original });
-  if (pathname.endsWith("/status") && scenario.statusError) return new Response(null, { status: scenario.statusError });
+  if (pathname.endsWith("/status") && scenario.statusError && !live.configured) return new Response(null, { status: scenario.statusError });
   if (scenario.httpError) return Response.json({ error: scenario.code }, { status: scenario.httpError });
   if (pathname.endsWith("/token") && scenario.invalidLocation) return Response.json({});
   if (pathname.endsWith("/token")) return Response.json({ location_id: "home", token: crypto.randomUUID() });
@@ -86,5 +88,5 @@ globalThis.fetch = async (url, init) => {
   });
   if (init.method === "DELETE") return new Response(null, { status: 204 });
   const enabled = pathname.endsWith("/enable") || (scenario.enabled && pathname.endsWith("/status"));
-  return Response.json({ enabled, configured: enabled, generation: 1, counts: { active: 3, revoked: 2 } });
+  return Response.json({ enabled, configured: enabled || !!live.configured, generation: 1, counts: { active: 3, revoked: 2 } });
 };
