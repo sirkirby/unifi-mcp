@@ -4,6 +4,7 @@ permissions:
   contents: read
 
 on:
+  workflow_call:
   push:
     branches: [ "main" ]
   pull_request:
@@ -11,7 +12,7 @@ on:
     branches: [ "main" ]
 
 jobs:
-  # Builds and starts the image on both architectures. Nothing is published yet.
+  # Builds and starts the image on both architectures. release-home.yml publishes it.
   build:
     name: Home image on ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}

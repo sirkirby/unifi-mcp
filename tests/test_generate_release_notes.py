@@ -385,3 +385,10 @@ def test_innerspace_release_notes_name_the_package_and_its_bundle() -> None:
     assert config.install_command.format(version="0.1.0") == "uvx unifi-innerspace-mcp==0.1.0"
     plugins = [pattern for group in config.path_groups for pattern in group.patterns if "plugins/" in pattern]
     assert plugins == ["plugins/unifi-innerspace/"]
+
+
+def test_the_home_image_has_its_own_notes():
+    tag = parse_release_tag("home/v0.1.0")
+    assert (tag.package_key, tag.version) == ("home", "0.1.0")
+    config = APP_CONFIGS["home"]
+    assert config.install_command.format(version=tag.version) == "docker pull ghcr.io/sirkirby/unifi-mcp:0.1.0"
