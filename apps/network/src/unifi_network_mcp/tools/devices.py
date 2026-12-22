@@ -693,7 +693,7 @@ async def locate_device(
     permission_category="devices",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def force_provision_device(
     mac_address: Annotated[str, Field(description="MAC address of the device (from unifi_list_devices)")],

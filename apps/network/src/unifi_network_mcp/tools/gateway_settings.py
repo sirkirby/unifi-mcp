@@ -131,7 +131,7 @@ async def get_gateway_settings() -> Dict[str, Any]:
     permission_category="gateway_settings",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_gateway_settings(
     update_data: Annotated[

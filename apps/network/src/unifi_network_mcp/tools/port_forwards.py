@@ -154,7 +154,7 @@ async def get_port_forward(
     permission_category="port_forwards",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_port_forward(
     port_forward_id: Annotated[
@@ -268,7 +268,7 @@ async def toggle_port_forward(
     permission_category="port_forwards",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_port_forward(
     port_forward_data: Annotated[
@@ -397,7 +397,7 @@ async def create_port_forward(
     permission_category="port_forwards",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_port_forward(
     port_forward_id: Annotated[
@@ -548,7 +548,7 @@ async def update_port_forward(
     permission_category="port_forwards",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_simple_port_forward(
     rule: Annotated[

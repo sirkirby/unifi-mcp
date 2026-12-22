@@ -85,7 +85,7 @@ async def drive_list_nfs_connections() -> Dict[str, Any]:
         "clients are kept as they are. Drive checks the client name before saving. "
         "Requires confirm=true to execute; without it, returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="nfs_connection",
     permission_action="create",
     risk="none",
@@ -130,7 +130,7 @@ async def drive_add_nfs_connection(
         "client's whole list. Other clients are kept as they are. "
         "Requires confirm=true to execute; without it, returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="nfs_connection",
     permission_action="update",
     risk="none",

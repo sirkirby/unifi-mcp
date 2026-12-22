@@ -802,7 +802,7 @@ async def configure_port_aggregation(
     permission_category="switch",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_switch_stp(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],

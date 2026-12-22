@@ -100,7 +100,7 @@ async def access_list_schedules() -> Dict[str, Any]:
         "name, door_ids, schedule_id, user_group_ids, and enabled. "
         "Requires confirm=true to apply. Only available via local proxy session."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="policy",
     permission_action="update",
     risk="none",

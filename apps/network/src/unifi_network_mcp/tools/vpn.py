@@ -143,7 +143,7 @@ async def get_vpn_client_details(
     permission_category="vpn_clients",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_vpn_client_state(
     client_id: Annotated[
@@ -300,7 +300,7 @@ async def get_vpn_server_details(
     permission_category="vpn_servers",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_vpn_server_state(
     server_id: Annotated[
