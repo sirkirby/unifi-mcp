@@ -7,11 +7,13 @@ import json
 import os
 import socket
 import sys
+import time
 from dataclasses import replace
 
 import pytest
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.supervisor import Supervisor, offers_tools, server_environment
+from unifi_mcp_shared.console_settings import load_console_registry
 from unifi_mcp_shared.settings_file import apply_settings_file
 
 CHILD = """
@@ -220,7 +222,11 @@ async def test_a_real_server_is_ready_only_with_a_login_and_its_token(tmp_path, 
     item.write_to(folder)
     monkeypatch.setenv("HOME", str(tmp_path))
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-m", product.module, env=server_environment(item, token, folder)
+        sys.executable,
+        "-m",
+        product.module,
+        # The test is about the server's own answers: it never contacts a console.
+        env={**server_environment(item, token, folder), "UNIFI_DEFER_CONTROLLER_INIT": "true"},
     )
     try:
         async with asyncio.timeout(40):
@@ -314,8 +320,70 @@ def test_a_login_file_that_would_not_work_is_refused(config, text, mode, words):
         home.load(config)
 
 
-def test_a_second_console_is_checked_too(config):
-    (config / "network.d").mkdir()
-    (config / "network.d" / "cabin.env").write_text("UNIFI_HOST=192.0.2.2\nUNIFI_READ_ONLY=false\n")
-    with pytest.raises(home.SettingsError, match="cabin.env sets UNIFI_READ_ONLY"):
+@pytest.mark.parametrize(("name", "works"), [("network", True), ("access", True), ("protect", False)])
+def test_an_api_key_is_enough_where_the_server_takes_one_alone(config, name, works):
+    (config / "products.json").write_text(json.dumps({name: {"changes": False}}))
+    (config / f"{name}.env").write_text(f"UNIFI_{name.upper()}_HOST=192.0.2.1\nUNIFI_{name.upper()}_API_KEY=k\n")
+    if works:
+        assert home.load(config).products[0].login[f"UNIFI_{name.upper()}_API_KEY"] == "k"
+    else:
+        with pytest.raises(home.SettingsError, match="has no username or password"):
+            home.load(config)
+
+
+CABIN = "UNIFI_HOST=192.0.2.2\nUNIFI_USERNAME=bot\nUNIFI_PASSWORD=x\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\n"
+
+
+def _second_console(config, text: str, named: bool = True) -> None:
+    (config / "network.d").mkdir(mode=0o700)
+    (config / "network.d" / "cabin.env").write_text(text)
+    if named:
+        with (config / "network.env").open("a") as file:
+            file.write("UNIFI_NETWORK_CONSOLE_NAME=home\nUNIFI_NETWORK_CONSOLE_IDENTITY=mac:02:00:00:00:00:0a\n")
+
+
+def test_a_second_console_is_passed_on_as_the_server_reads_it(config, tmp_path):
+    _second_console(config, CABIN)
+    network = home.load(config).products[0]
+    network.write_to(tmp_path / "copy")
+    _, consoles = load_console_registry(
+        "network",
+        host="192.0.2.1",
+        port=None,
+        site=None,
+        environ={**network.login, "UNIFI_NETWORK_CONSOLES_DIR": str(tmp_path / "copy" / "consoles")},
+        default_site="default",
+    )
+    assert [console.profile.console for console in consoles] == ["cabin"]
+    assert consoles[0].values["UNIFI_PASSWORD"] == "x"
+
+
+@pytest.mark.parametrize(
+    ("text", "named", "words"),
+    [
+        (CABIN + "UNIFI_READ_ONLY=false\n", True, "UNIFI_READ_ONLY"),
+        (CABIN.replace("UNIFI_", "UNIFI_NETWORK_"), True, "UNIFI_NETWORK_HOST"),
+        (CABIN.replace("UNIFI_PASSWORD=x\n", ""), True, "cabin.env has no password"),
+        (CABIN.replace("UNIFI_PASSWORD=x", "UNIFI_PASSWORD_COMMAND=true"), True, "UNIFI_PASSWORD_COMMAND"),
+        (CABIN, False, "needs a name"),
+    ],
+)
+def test_a_second_console_the_server_would_refuse_is_refused(config, text, named, words):
+    _second_console(config, text, named)
+    with pytest.raises(home.SettingsError, match=words):
         home.load(config)
+
+
+@pytest.mark.parametrize(
+    ("state", "code"),
+    [("waiting", 0), ("connecting", 0), ("connected", 0), ("starting", 1), ("offline", 1), ("error", 1)],
+)
+def test_health_fails_when_bots_cannot_reach_the_servers(tmp_path, monkeypatch, state, code):
+    from unifi_mcp_home import __main__ as cli
+
+    monkeypatch.setattr(cli, "STATUS_FILE", tmp_path / "status.json")
+    assert cli.main(["health"]) == 1
+    (tmp_path / "status.json").write_text(json.dumps({"state": state, "updated": time.time()}))
+    assert cli.main(["health"]) == code
+    (tmp_path / "status.json").write_text(json.dumps({"state": "connected", "updated": time.time() - 60}))
+    assert cli.main(["health"]) == 1

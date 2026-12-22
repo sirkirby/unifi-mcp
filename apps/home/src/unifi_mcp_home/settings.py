@@ -16,6 +16,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from unifi_mcp_shared.console_settings import ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.settings_file import SETTINGS_FILE_VAR, apply_settings_file
 
 CONFIG_DIR = Path("/config")
@@ -26,6 +27,10 @@ class Product:
     name: str
     module: str
     port: int
+    # Whether an API key can stand in for a username and password.
+    key_alone: bool = False
+    # Settings its server also takes from another console's file.
+    console_keys: frozenset[str] = frozenset()
 
     @property
     def lookup_tool(self) -> str:
@@ -39,9 +44,9 @@ class Product:
 PRODUCTS = {
     product.name: product
     for product in (
-        Product("network", "unifi_network_mcp.main", 3000),
+        Product("network", "unifi_network_mcp.main", 3000, True, frozenset({"UNIFI_CONTROLLER_TYPE"})),
         Product("protect", "unifi_protect_mcp.main", 3001),
-        Product("access", "unifi_access_mcp.main", 3002),
+        Product("access", "unifi_access_mcp.main", 3002, True, frozenset({"UNIFI_API_SSL_FINGERPRINT"})),
         Product("drive", "unifi_drive_mcp.main", 3004),
         Product("innerspace", "unifi_innerspace_mcp.main", 3005),
     )
@@ -118,16 +123,43 @@ def _read_login(path: Path, product: Product) -> dict[str, str]:
     if report.state != "loaded" or any(level >= logging.ERROR for level, *_ in report.messages):
         raise SettingsError(f"{path.name} cannot be used; it must be a regular file only this container can change")
     del values[SETTINGS_FILE_VAR]
+    _check_login(path.name, values, product)
+    return values
+
+
+def _check_login(file: str, values: dict[str, str], product: Product) -> dict[str, str]:
+    """Allow only connection settings, and require enough of them to log in. Returns them by short name."""
     names = {}
     for key, value in values.items():
         name = key.removeprefix(product.prefix) if key.startswith(product.prefix) else key.removeprefix("UNIFI_")
         if not _CONNECTION.fullmatch(name):
-            raise SettingsError(f"{path.name} sets {key}, which is not a connection setting")
+            raise SettingsError(f"{file} sets {key}, which is not a connection setting")
         names[name] = value
-    missing = [name for name in ("HOST", "USERNAME", "PASSWORD") if not names.get(name)]
+    needed = ["HOST"] if product.key_alone and names.get("API_KEY") else ["HOST", "USERNAME", "PASSWORD"]
+    missing = [name.lower() for name in needed if not names.get(name)]
     if missing:
-        raise SettingsError(f"{path.name} has no {' or '.join(name.lower() for name in missing)}")
-    return values
+        raise SettingsError(f"{file} has no {' or '.join(missing)}")
+    return names
+
+
+def _read_consoles(folder: Path, login: dict[str, str], product: Product) -> dict[str, dict[str, str]]:
+    """The other consoles, by the servers' own rules: a set they would refuse is refused here."""
+    own = _check_login(f"{product.name}.env", login, product)
+    try:
+        _, consoles = load_console_registry(
+            product.name,
+            host=own["HOST"],
+            port=own.get("PORT"),
+            site=own.get("SITE"),
+            environ={**login, f"{product.prefix}CONSOLES_DIR": str(folder)},
+            default_site="default",
+            extra_keys=product.console_keys,
+        )
+    except ConsoleSettingsError as error:
+        raise SettingsError(str(error)) from None
+    for console in consoles:
+        _check_login(console.path.name, dict(console.values), product)
+    return {console.path.stem: dict(console.values) for console in consoles}
 
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
@@ -147,15 +179,9 @@ def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
             raise SettingsError("products.json names a product this container does not have")
         if not isinstance(options, dict) or not isinstance(options.get("changes"), bool):
             raise SettingsError(f"products.json: {name} needs changes set to true or false")
-        folder = config_dir / f"{name}.d"
-        products.append(
-            ProductSettings(
-                product,
-                options["changes"],
-                _read_login(config_dir / f"{name}.env", product),
-                {extra.stem: _read_login(extra, product) for extra in sorted(folder.glob("*.env"))},
-            )
-        )
+        login = _read_login(config_dir / f"{name}.env", product)
+        consoles = _read_consoles(config_dir / f"{name}.d", login, product)
+        products.append(ProductSettings(product, options["changes"], login, consoles))
     return HomeSettings(RelaySettings(relay["url"], relay["location_name"], relay["token"]), tuple(products))
 
 

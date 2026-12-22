@@ -69,9 +69,10 @@ def main(argv: list[str] | None = None) -> int:
     if command == "status":
         return _print_status()
     if command == "health":
-        # Waiting for setup is healthy: restarting the container would not help.
+        # Waiting for setup is healthy: nothing is wrong yet. Servers that never
+        # become ready are not; the image's start period covers a normal start.
         status = _status()
-        return 0 if status and status["state"] in ("connected", "connecting", "waiting", "starting") else 1
+        return 0 if status and status["state"] in ("connected", "connecting", "waiting") else 1
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
     os.umask(0o077)
     if problem := _unwritable(home.CONFIG_DIR):
