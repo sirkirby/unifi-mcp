@@ -2,8 +2,9 @@
 
 import asyncio
 import inspect
+import json
 import logging
-from typing import Annotated, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,6 +22,12 @@ from unifi_mcp_shared.permissioned_tool import (
 )
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+
+def _without_titles(schema: Any) -> Any:
+    if isinstance(schema, dict):
+        return {key: _without_titles(value) for key, value in schema.items() if key != "title"}
+    return [_without_titles(item) for item in schema] if isinstance(schema, list) else schema
 
 
 @pytest.fixture
@@ -263,11 +270,12 @@ class TestCreatePermissionedTool:
         tools = await server.list_tools()
         tool = next(t for t in tools if t.name == "fastmcp_schema_tool")
         assert tool.title == "FastMCP Schema Tool"
-        assert tool.output_schema == get_unifi_tool_response_output_schema()
+        # SDK releases differ in whether they add generated titles to a schema.
+        assert _without_titles(tool.output_schema) == _without_titles(get_unifi_tool_response_output_schema())
 
         result = await server.call_tool("fastmcp_schema_tool", {})
         assert result.content[0].type == "text"
-        assert '"success": true' in result.content[0].text
+        assert json.loads(result.content[0].text) == {"success": True, "data": {"id": "abc"}}
         assert result.structured_content == {"success": True, "data": {"id": "abc"}}
 
     @pytest.mark.asyncio
@@ -289,7 +297,7 @@ class TestCreatePermissionedTool:
             "mutation_applied": None,
             "error": "write sent but not verified",
         }
-        assert '"mutation_applied": null' in result.content[0].text
+        assert json.loads(result.content[0].text)["mutation_applied"] is None
 
     def test_uses_function_name_when_no_name_given(self, mock_deps):
         pt = _create_pt(mock_deps)
@@ -546,8 +554,9 @@ class TestImportTimeToolDecorator:
         result = await server.call_tool("delete_tool", {"confirm": True})
 
         assert calls == []
-        assert '"success": false' in result.content[0].text
-        assert "registered before permissions were initialized" in result.content[0].text
+        denied = json.loads(result.content[0].text)
+        assert denied["success"] is False
+        assert "registered before permissions were initialized" in denied["error"]
 
     @pytest.mark.asyncio
     async def test_gated_tool_keeps_its_input_schema(self):
@@ -588,7 +597,7 @@ class TestImportTimeToolDecorator:
             return {"success": True, "data": []}
 
         result = await server.call_tool("list_tool", {})
-        assert '"success": true' in result.content[0].text
+        assert json.loads(result.content[0].text) == {"success": True, "data": []}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
