@@ -15,6 +15,7 @@ if (!isNodeVersionSupported()) {
 }
 
 const COMMANDS = {
+  connect: () => import("../src/commands/connect.mjs"),
   oauth: () => import("../src/commands/oauth.mjs"),
   install: () => import("../src/commands/install.mjs"),
   upgrade: () => import("../src/commands/upgrade.mjs"),
@@ -65,6 +66,7 @@ if (values.help || !command) {
 Usage: unifi-mcp-worker <command> [options]
 
 Commands:
+  connect         Connect your UniFi home to a bot, step by step (start here)
   install         Deploy the Cloudflare Worker and generate tokens
   upgrade         Redeploy the latest worker code
   add-location    Add a new location (generates a relay token)

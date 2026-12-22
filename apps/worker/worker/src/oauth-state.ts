@@ -34,6 +34,12 @@ export class OAuthState {
     // listUserGrants requires a user id. Keep the keys to reconcile even
     // if their records disappear, without ever enumerating provider KV.
     this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_cleanup (key TEXT PRIMARY KEY)");
+    // Which pairing a grant came from: an id that is not the code, so the CLI can tell its own connection apart.
+    for (const [table, column] of [["oauth_pairings", "id"], ["oauth_grants", "pairing_id"]]) {
+      if (!this.sql.exec(`PRAGMA table_info(${table})`).toArray().some(row => row.name === column)) {
+        this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+      }
+    }
     for (const [table, columns] of [
       ["oauth_grants", ["activated_at", "missing_since"]],
       ["oauth_cleanup", ["empty_since"]],
@@ -126,17 +132,24 @@ export class OAuthState {
       const current = this.config();
       if (!oauthOrigin(this.env) || !current.enabled || current.generation !== generation) return error("Enable OAuth first", 409);
       const expires_at = Date.now() + OAUTH_TRANSACTION_MS;
-      this.sql.exec("INSERT INTO oauth_pairings VALUES (?,?,?,?,?,'open')",
-        hash, name, Number(read_only), targets.ids && JSON.stringify(targets.ids), expires_at);
-      return Response.json({ code, expires_at, name, read_only, locations: targets.ids },
+      const pairing_id = crypto.randomUUID();
+      this.sql.exec(`INSERT INTO oauth_pairings (hash,name,read_only,locations,expires_at,state,id)
+        VALUES (?,?,?,?,?,'open',?)`,
+        hash, name, Number(read_only), targets.ids && JSON.stringify(targets.ids), expires_at, pairing_id);
+      return Response.json({ code, pairing_id, expires_at, name, read_only, locations: targets.ids },
         { status: 201, headers: { "Cache-Control": "no-store" } });
+    }
+    const [, pairingId, ending] = url.pathname.match(/^\/api\/oauth\/pairings\/([a-f0-9-]+)(\/end)?$/) ?? [];
+    if (pairingId && request.method === (ending ? "POST" : "GET")) {
+      if (ending) this.endPairing(pairingId);
+      return this.pairing(pairingId);
     }
     if (route === "GET /api/oauth/grants") {
       const limit = Number(url.searchParams.get("limit") ?? 50);
       const cursor = url.searchParams.get("cursor") ?? "";
       if (!Number.isInteger(limit) || limit < 1 || limit > 100) return error("limit must be 1 to 100");
       await this.reconcile();
-      const rows = this.sql.exec(`SELECT key,client_id,name,read_only,locations,created_at,last_used_at,state,terminal_at
+      const rows = this.sql.exec(`SELECT key,client_id,name,read_only,locations,created_at,last_used_at,state,terminal_at,pairing_id
         FROM oauth_grants WHERE key>? ORDER BY key LIMIT ?`, cursor, limit + 1).toArray();
       const grants = rows.slice(0, limit).map(row => ({
         ...row, read_only: !!row.read_only, locations: locationsOf(row.locations),
@@ -151,6 +164,32 @@ export class OAuthState {
       return new Response(null, { status: 204 });
     }
     return missing();
+  }
+
+  /** What became of a pairing code. Local records only: this is asked every few seconds while someone adds a bot. */
+  private pairing(id: string): Response {
+    const pairing = this.sql.exec("SELECT state,expires_at FROM oauth_pairings WHERE id=?", id).toArray()[0];
+    const grant = this.sql.exec(`SELECT key,state,read_only,
+      EXISTS(SELECT 1 FROM oauth_issued i WHERE i.key=oauth_grants.key) signed_in
+      FROM oauth_grants WHERE pairing_id=?`, id).toArray()[0];
+    if (!pairing && !grant) return missing();
+    const expired = !grant && pairing.state === "open" && Number(pairing.expires_at) <= Date.now();
+    return Response.json({
+      state: grant ? "used" : expired ? "expired" : pairing.state,
+      // signed_in: the bot has been given its credentials, not only been approved.
+      grant: grant
+        ? { key: grant.key, state: grant.state, read_only: !!grant.read_only, signed_in: !!grant.signed_in }
+        : null,
+    });
+  }
+
+  /** Close a pairing nobody finished, in one step: a bot that signed in just before keeps its connection. */
+  private endPairing(id: string): void {
+    this.storage.transactionSync(() => {
+      this.sql.exec("UPDATE oauth_pairings SET state='void' WHERE id=? AND state='open'", id);
+      const pending = this.sql.exec("SELECT key FROM oauth_grants WHERE pairing_id=? AND state='pending'", id).toArray()[0];
+      if (pending) this.finish(String(pending.key), "revoked");
+    });
   }
 
   private record(key: string) {
@@ -219,8 +258,8 @@ export class OAuthState {
             WHERE hash=? AND state='open' AND expires_at>? RETURNING *`, tx.pairing, now).toArray()[0];
           if (!row) return refused();
           const key = crypto.randomUUID();
-          this.sql.exec(`INSERT INTO oauth_grants (key,client_id,name,read_only,locations,created_at,state)
-            VALUES (?,?,?,?,?,?,'pending')`, key, input.clientId, row.name, row.read_only, row.locations, now);
+          this.sql.exec(`INSERT INTO oauth_grants (key,client_id,name,read_only,locations,created_at,state,pairing_id)
+            VALUES (?,?,?,?,?,?,'pending',?)`, key, input.clientId, row.name, row.read_only, row.locations, now, row.id);
           this.sql.exec("INSERT INTO oauth_cleanup (key) VALUES (?)", key);
           return Response.json({ key });
         });

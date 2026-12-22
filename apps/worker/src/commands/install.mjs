@@ -33,6 +33,8 @@ export async function run(flags) {
 
   const resumeFrom = resuming?._resume_step ?? "deploy";
   let workerName, locationName, customDomain, observability;
+  // connect links a home with a one-time code, so it needs no location or token yet.
+  const forConnect = flags.connect === true;
 
   if (existing) {
     workerName = existing.worker_name;
@@ -40,6 +42,8 @@ export async function run(flags) {
     locationName = resuming?._location_name || flags["location-name"] || "Home Lab";
     observability = resuming?.observability ?? (existing.observability || !!flags.observability);
     if (resuming) console.log(`Resuming install for "${workerName}" from ${resumeFrom} step...`);
+  } else if (forConnect) {
+    [workerName, locationName, observability] = ["unifi-mcp-relay", "Home", false];
   } else if (flags["non-interactive"] || (flags.force && flags["worker-name"])) {
     workerName = flags["worker-name"] || "unifi-mcp-relay";
     locationName = flags["location-name"] || "Home Lab";
@@ -90,6 +94,7 @@ export async function run(flags) {
   const tokens = { agent_token: agentToken, admin_token: adminToken };
   function checkpoint(step) {
     const pending = { _resume_step: step, _location_name: locationName, _reinstall: reinstall, observability };
+    if (forConnect) pending._for_connect = true;
     if (!replacing) {
       saveConfig({ ...deployment, ...tokens, ...pending, setup_incomplete: true });
     } else if (step === "secrets") {
@@ -100,13 +105,20 @@ export async function run(flags) {
   }
 
   const deployment = { ...existing, worker_name: workerName, custom_domain: customDomain || null, observability };
+  if (flags.accountId) deployment.account_id = flags.accountId;
   try {
     if (resumeFrom === "deploy") {
       if (flags.force || existing) {
         const target = await checkRemoteOAuth(existing, flags, workerName);
         deployment.custom_domain = target.custom_domain;
       } else {
-        await assertWorkerAbsent(workerName);
+        await assertWorkerAbsent(workerName).catch((err) => {
+          if (!forConnect) throw err;
+          throw new Error(`Your Cloudflare account may already have a relay named "${workerName}", and this computer does not have ` +
+            "its settings. Run connect on the computer that set it up, or copy the .unifi-mcp-worker folder from that computer's " +
+            "home folder to this one. If you just tried to set it up here and it was cut off, delete that Worker in the " +
+            "Cloudflare dashboard, then run connect again. Nothing was changed.");
+        });
       }
       console.log(`\nDeploying worker "${workerName}"...`);
       const result = await deploy(workerName, deploymentOptions(deployment));
@@ -125,6 +137,16 @@ export async function run(flags) {
       console.log("Setting ADMIN_TOKEN...");
       await putSecret(workerName, "ADMIN_TOKEN", adminToken);
       checkpoint("location");
+    }
+
+    if (forConnect) {
+      const { setup_incomplete, _resume_step, _location_name, _reinstall, _for_connect, ...complete } = deployment;
+      const now = new Date().toISOString();
+      saveConfig({
+        ...complete, ...tokens, locations: deployment.locations ?? [], auto_update_repo: null, created_at: now, last_upgraded: now,
+      });
+      console.log("Your relay is ready.");
+      return;
     }
 
     console.log(`Creating location "${locationName}"...`);
@@ -156,7 +178,7 @@ export async function run(flags) {
     showError(`Install failed: ${err.message}`);
     const saved = loadConfig();
     if (saved?.setup_incomplete || saved?.pending_install) {
-      console.error("Partial state saved. Re-run 'unifi-mcp-worker install' to resume.");
+      console.error(`Partial state saved. Re-run 'unifi-mcp-worker ${forConnect ? "connect" : "install"}' to resume.`);
     }
     process.exit(1);
   }

@@ -5,17 +5,25 @@ import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertWorkerName, resolveCommand } from "./command.mjs";
+import { loadConfig } from "./config.mjs";
 
 const execFileAsync = promisify(execFile);
 
+// Another Cloudflare account can hold a Worker with the same name. Once a
+// deployment's account is known, every Wrangler command runs in that one.
+function environment() {
+  const account = loadConfig()?.account_id;
+  return account ? { ...process.env, CLOUDFLARE_ACCOUNT_ID: account } : process.env;
+}
+
 function run(cmd, args, options) {
   const resolved = resolveCommand(cmd, args);
-  return execFileAsync(resolved.file, resolved.args, { ...options, ...resolved.options });
+  return execFileAsync(resolved.file, resolved.args, { env: environment(), ...options, ...resolved.options });
 }
 
 function start(cmd, args, options) {
   const resolved = resolveCommand(cmd, args);
-  return spawn(resolved.file, resolved.args, { ...options, ...resolved.options });
+  return spawn(resolved.file, resolved.args, { env: environment(), ...options, ...resolved.options });
 }
 
 function getWorkerDir() {
@@ -31,6 +39,13 @@ export function deploymentOptions(config) {
   };
 }
 
+// Wrangler's isWorkerNotFoundError recognizes these two API codes.
+// Only accept them for this script's versions lookup.
+function isWorkerMissing(err, workerName) {
+  const diagnostic = stripVTControlCharacters(err.stderr ?? "");
+  return diagnostic.includes(`/workers/scripts/${workerName}/versions`) && /\[code: (10007|10090)\]/.test(diagnostic);
+}
+
 export async function assertWorkerAbsent(workerName) {
   assertWorkerName(workerName);
   try {
@@ -38,10 +53,7 @@ export async function assertWorkerAbsent(workerName) {
       cwd: getWorkerDir(), timeout: 30_000,
     });
   } catch (err) {
-    // Wrangler's isWorkerNotFoundError recognizes these two API codes.
-    // Only accept them for this script's versions lookup.
-    const diagnostic = stripVTControlCharacters(err.stderr ?? "");
-    if (diagnostic.includes(`/workers/scripts/${workerName}/versions`) && /\[code: (10007|10090)\]/.test(diagnostic)) return;
+    if (isWorkerMissing(err, workerName)) return;
   }
   throw new Error("Cannot confirm the Worker is absent. Please restore the config or use 'install --force' with --worker-url and --admin-token.");
 }
@@ -57,9 +69,9 @@ function namespaceId(id) {
   return id;
 }
 
-async function listNamespaces() {
+async function listNamespaces(env = environment()) {
   const { stdout } = await run("wrangler", ["kv", "namespace", "list"], {
-    cwd: getWorkerDir(), timeout: 30_000,
+    cwd: getWorkerDir(), timeout: 30_000, env,
   });
   let rows;
   try {
@@ -201,6 +213,37 @@ export async function deleteWorker(workerName) {
     cwd: workerDir,
     timeout: 30_000,
   });
+}
+
+/** Whether an account holds a Worker by this name. Throws when Cloudflare does not say either way. */
+export async function hasWorker(accountId, workerName) {
+  assertWorkerName(workerName);
+  try {
+    await run("wrangler", ["versions", "list", "--name", workerName, "--json"], {
+      cwd: getWorkerDir(), timeout: 30_000, env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId },
+    });
+    return true;
+  } catch (err) {
+    if (isWorkerMissing(err, workerName)) return false;
+    throw new Error("Cloudflare did not say whether that account has your relay, so nothing was deployed. Try again in a minute.");
+  }
+}
+
+/** Whether an account holds this KV namespace. */
+export async function hasNamespace(accountId, id) {
+  const rows = await listNamespaces({ ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId });
+  return rows.some((row) => row.id === id);
+}
+
+/** The Cloudflare accounts this sign-in can deploy to, or null when Wrangler does not say. */
+export async function listAccounts() {
+  try {
+    const { stdout } = await run("wrangler", ["whoami", "--json"], { timeout: 30_000 });
+    const { accounts } = JSON.parse(stdout);
+    return Array.isArray(accounts) && accounts.length ? accounts.map(({ id, name }) => ({ id, name })) : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function login() {

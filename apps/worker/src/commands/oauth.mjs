@@ -4,7 +4,7 @@ import { ensureNamespace, deploy, deploymentOptions, login } from "../lib/wrangl
 import { checkRemoteOAuth, oauthRequest, oauthStatus } from "../lib/api.mjs";
 import { showError, showOAuthStatus } from "../lib/display.mjs";
 
-async function configure(config, enable) {
+export async function configure(config, enable, { quiet = false } = {}) {
   const { oauth, worker_name: name } = config;
   if (!enable) {
     // Revoke before even starting Wrangler. A failed redeploy must leave access closed.
@@ -31,6 +31,7 @@ async function configure(config, enable) {
     oauth.enabled = true;
     delete oauth.enabling;
     saveConfig(config);
+    if (quiet) return;
     console.log(`Connector URL: ${oauth.public_origin}/oauth/mcp`);
     console.log("Next, run 'unifi-mcp-worker oauth pair'.");
   }

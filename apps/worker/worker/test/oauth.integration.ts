@@ -515,14 +515,46 @@ describe("grant lifecycle", () => {
     const rest = await json(admin("oauth/grants?limit=1&cursor=" + page.cursor));
     expect([...page.grants, ...rest.grants]).toEqual(before);
     expect(Object.keys(page.grants[0]).sort()).toEqual(
-      ["key", "name", "client_id", "read_only", "locations", "created_at", "last_used_at", "state", "terminal_at"].sort(),
+      ["key", "name", "client_id", "read_only", "locations", "created_at", "last_used_at", "state", "terminal_at", "pairing_id"].sort(),
     );
+    // Which connection came from which pairing, without the code.
+    const third = await json(admin("oauth/pairings", "POST", { name: "first" }), 201);
+    expect(before.map((g: any) => g.pairing_id)).not.toContain(third.pairing_id);
+    const waiting = await c.begin();
+    await waiting.check(third.code);
+    await waiting.submit("approve");
+    const status = () => json(admin("oauth/pairings/" + third.pairing_id));
+    const added = (await grants()).filter((g: any) => g.pairing_id === third.pairing_id);
+    expect(await status()).toEqual({ state: "used", grant: { key: added[0].key, state: "pending", read_only: true, signed_in: false } });
+    const signedIn = (await grants()).find((g: any) => g.state === "active");
+    expect((await json(admin("oauth/pairings/" + signedIn.pairing_id))).grant).toMatchObject({ state: "active", signed_in: true });
+    const open = await json(admin("oauth/pairings", "POST", {}), 201);
+    expect(await json(admin("oauth/pairings/" + open.pairing_id))).toEqual({ state: "open", grant: null });
+    expect((await admin("oauth/pairings/abc")).status).toBe(404);
+    // Ending closes what nobody finished, and never a bot that has signed in.
+    const end = (id: string) => json(admin(`oauth/pairings/${id}/end`, "POST", {}));
+    expect(await end(open.pairing_id)).toEqual({ state: "void", grant: null });
+    expect((await (await c.begin()).check(open.code)).status).toBe(400);
+    expect((await end(signedIn.pairing_id)).grant).toMatchObject({ state: "active", signed_in: true });
+    const fourth = await json(admin("oauth/pairings", "POST", {}), 201);
+    const late = await c.begin();
+    await late.check(fourth.code);
+    const code = new URL((await late.submit("approve")).headers.get("Location")!).searchParams.get("code")!;
+    const ended = await end(fourth.pairing_id);
+    expect(ended).toMatchObject({ state: "used", grant: { state: "revoked", signed_in: false } });
+    expect((await c.exchange(code)).status, "too late to finish").toBe(400);
+    await admin("oauth/grants/" + ended.grant.key, "DELETE");
+    expect(added.map((g: any) => [g.name, g.read_only])).toEqual([["first", true]]);
+    expect(JSON.stringify(added)).not.toContain(third.code);
+    await admin("oauth/grants/" + added[0].key, "DELETE");
+    await json(admin("oauth/grants"));
+    const kept = await grants();
     const old = await json(admin("agent-tokens", "POST", { name: "first" }), 201);
     await json(admin("agent-tokens", "POST", { name: "first", read_only: false }), 201);
     expect((await mcp(old.token, "initialize", {}, {}, "/mcp")).status).toBe(401);
     expect((await admin("agent-tokens/first", "DELETE")).status).toBe(204);
     await json(admin("agent-tokens", "POST", { name: "first" }), 201);
-    expect(await grants()).toEqual(before);
+    expect(await grants()).toEqual(kept);
     await json(mcp(active.access_token, "initialize"));
   });
 });

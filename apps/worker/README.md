@@ -29,6 +29,20 @@ The Durable Object persists location registrations in SQLite and maintains live 
 
 ---
 
+## Connect a Bot to Your Home
+
+```bash
+npx unifi-mcp-worker connect
+```
+
+This is the easiest way to start, on any computer with a browser and Node.js 22 or newer. It walks you through three things:
+
+1. **Your relay.** It signs you in to Cloudflare and sets up this Worker in your own account. The free plan is enough. If you already have a relay, it uses that one.
+2. **Your home.** It gives you two commands for a device that stays on, such as a Raspberry Pi or NAS with Docker, and a one-time [home code](#home-codes) to paste there.
+3. **Your bot.** It shows the steps for Grok Bot, Claude or ChatGPT and a one-time code to sign in with. A bot can only look unless you choose otherwise.
+
+You can stop at any point and run it again to carry on, add another bot or replace your home device.
+
 ## Quick Start
 
 ### Install
@@ -186,6 +200,11 @@ the API allowlist.
 | `/api/locations/token` | POST | `ADMIN_TOKEN` | Generate a relay token for a new location, or replace an existing one's by `location_id` or name |
 | `/api/locations/:id` | DELETE | `ADMIN_TOKEN` | Remove a location, its catalog, token and connection |
 | `/api/home-codes` | POST | `ADMIN_TOKEN` | Issue a one-time home code for a location |
+| `/api/home-codes/:id` | GET | `ADMIN_TOKEN` | What became of a home code: `open`, `used`, `void` or `expired`, and which location used it |
+| `/api/home-codes/:id/confirm` | POST | `ADMIN_TOKEN` | Let bots reach the home that used this code |
+| `/api/home-codes/:id/reject` | POST | `ADMIN_TOKEN` | End an unused code, or cut off the home that used it |
+| `/api/oauth/pairings/:id` | GET | `ADMIN_TOKEN` | Whether a pairing code was used, and the connection it made |
+| `/api/oauth/pairings/:id/end` | POST | `ADMIN_TOKEN` | End a pairing nobody finished; a bot that has signed in stays connected |
 | `/enroll` | POST | Home code in the body | Trade a home code for that location's relay token |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |
@@ -323,11 +342,19 @@ curl -X POST https://your-worker.workers.dev/api/home-codes \
   -d '{"location_name": "Home"}'
 ```
 
-The answer holds the `code` (`HOME-XXXX-XXXX-XXXX-XXXX`) and when it expires. A code works once, for one hour, and only for that location. A new code for the same location voids the one before. The Worker stores only its hash.
+The answer holds the `code` (`HOME-XXXX-XXXX-XXXX-XXXX`), when it expires and an `id`. The `id` is not secret: `GET /api/home-codes/<id>` says whether the code was used and by which location, for a day after it ends. A code works once, for one hour, and only for that location. A new code for the same location voids the one before. The Worker stores only its hash.
 
 If the location exists, the answer is `409`: linking a new device replaces the token and disconnects the old device. Send `"replace": true` to go ahead. Nothing changes until the code is used. A code also stops working when its location is added, renamed, removed or given a new token some other way.
 
-The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
+**A home that used a code is held back until you confirm it.** Its device connects, and the location list shows `awaiting_confirmation`, but no call reaches it and the relay keeps nothing it says. A home you are replacing looks offline until then. Check that your own device says "Connected", then confirm:
+
+```bash
+curl -X POST https://your-worker.workers.dev/api/home-codes/<id>/confirm -H "Authorization: Bearer YOUR_ADMIN_TOKEN"
+```
+
+If it was someone else's device, send `reject` in place of `confirm`. The device is cut off, and a location the code added is removed. `unifi-mcp-worker connect` does all of this for you.
+
+The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A device can bring its own `token`, 32 random bytes in URL-safe base64: asking again with the same code and token gets the same answer until you confirm the home, so a lost answer costs nothing. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
 
 ### List Registered Locations
 
