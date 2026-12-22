@@ -104,13 +104,15 @@ async function enroll(request: Request, env: Env): Promise<Response> {
   if (request.method !== "POST") return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
   // A code is short: read no more than that, and count the attempt whatever the body holds.
   let body = "";
+  let size = 0;
   const decoder = new TextDecoder();
   for await (const chunk of request.body ?? []) {
-    body += decoder.decode(chunk, { stream: true });
-    if (body.length > MAX_ENROLL_BYTES) {
+    size += chunk.byteLength;
+    if (size > MAX_ENROLL_BYTES) {
       body = "";
       break;
     }
+    body += decoder.decode(chunk, { stream: true });
   }
   return env.RELAY.get(env.RELAY.idFromName("singleton")).fetch(new Request("https://relay-do/enroll", {
     method: "POST",

@@ -44,7 +44,7 @@ export class HomeCodes {
   }
 
   /**
-   * Make a code for a location, voiding an earlier unused one for the same name.
+   * Make a code for a location, voiding an earlier unused one for the same home.
    * ``locationId`` binds it to a location that exists and whose token it replaces.
    */
   async create(locationName: string, locationId: string | null): Promise<{ code: string; expires_at: number }> {
@@ -52,22 +52,36 @@ export class HomeCodes {
     const hash = await hashToken(normalize(code)!);
     const expires_at = Date.now() + HOME_CODE_MS;
     this.storage.transactionSync(() => {
-      this.sql.exec("DELETE FROM home_codes WHERE expires_at<=? OR location_name=?", Date.now(), locationName);
+      this.sql.exec("DELETE FROM home_codes WHERE expires_at<=?", Date.now());
+      this.void(locationName, locationId);
       this.sql.exec("INSERT INTO home_codes VALUES (?,?,?,?)", hash, locationName, locationId, expires_at);
     });
     return { code, expires_at };
+  }
+
+  /**
+   * Void the unused code for a home, by its name and its id. Call this whenever a
+   * location is made, renamed, removed or given a new token: a code is good only
+   * for the home as it was when the code was made.
+   */
+  void(locationName: string, locationId: string | null): void {
+    this.sql.exec("DELETE FROM home_codes WHERE location_name=? OR location_id=?", locationName, locationId);
   }
 
   /** Count one attempt; false once this address, or everyone together, has made too many. */
   admit(address: string): boolean {
     const now = Date.now();
     this.sql.exec("DELETE FROM home_code_limits WHERE expires_at<=?", now);
-    // The address first: one that is over its own limit does not use up everyone's.
-    for (const [bucket, limit] of [["ip:" + address, HOME_CODE_LIMITS.ip], ["global", HOME_CODE_LIMITS.global]] as const) {
-      const row = this.sql.exec(`INSERT INTO home_code_limits VALUES (?,1,?)
-        ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits`, bucket, now + LIMIT_WINDOW_MS).one();
-      if (Number(row.hits) > limit) return false;
-    }
+    const spent = this.sql.exec(
+      "SELECT 1 FROM home_code_limits WHERE bucket='global' AND hits>=?", HOME_CODE_LIMITS.global,
+    ).toArray().length > 0;
+    // Refuse before keeping anything about a new address, so the table stays small.
+    if (spent) return false;
+    const count = (bucket: string) => Number(this.sql.exec(`INSERT INTO home_code_limits VALUES (?,1,?)
+      ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits`, bucket, now + LIMIT_WINDOW_MS).one().hits);
+    // An address over its own limit does not use up everyone's.
+    if (count("ip:" + address) > HOME_CODE_LIMITS.ip) return false;
+    count("global");
     return true;
   }
 

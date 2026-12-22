@@ -325,7 +325,7 @@ curl -X POST https://your-worker.workers.dev/api/home-codes \
 
 The answer holds the `code` (`HOME-XXXX-XXXX-XXXX-XXXX`) and when it expires. A code works once, for one hour, and only for that location. A new code for the same location voids the one before. The Worker stores only its hash.
 
-If the location exists, the answer is `409`: linking a new device replaces the token and disconnects the old device. Send `"replace": true` to go ahead. Nothing changes until the code is used.
+If the location exists, the answer is `409`: linking a new device replaces the token and disconnects the old device. Send `"replace": true` to go ahead. Nothing changes until the code is used. A code also stops working when its location is added, renamed, removed or given a new token some other way.
 
 The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
 

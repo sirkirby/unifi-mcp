@@ -3,7 +3,7 @@ import { SELF, reset, runInDurableObject } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import { afterEach, expect, it } from "vitest";
 import { HOME_CODE_LIMITS, HOME_CODE_MS } from "../src/home-codes";
-import type { Env } from "../src/types";
+import { PROTOCOL_VERSION, type Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
@@ -35,6 +35,16 @@ async function connect(token: string) {
   upgraded.webSocket?.accept();
   return upgraded;
 }
+/** A relay that has registered, as a real one does: only then can the worker close it. */
+async function register(token: string, location_name: string) {
+  const ws = (await connect(token)).webSocket!;
+  const closed = new Promise<number>((resolve) => ws.addEventListener("close", (event) => resolve(event.code)));
+  const registered = new Promise<void>((resolve) => ws.addEventListener("message", () => resolve(), { once: true }));
+  ws.send(JSON.stringify({ type: "register", protocol_version: PROTOCOL_VERSION, token, location_name, tools: [] }));
+  await registered;
+  return { ws, closed };
+}
+const connected = async () => (await locations()).filter((l: any) => l.connected).map((l: any) => l.location_name);
 const locations = async () => (await (await admin("locations", undefined, "GET")).json<any>()).locations;
 
 it("trades a code for one location's token, once", async () => {
@@ -95,26 +105,66 @@ it("replaces a connected home only when asked, and cuts the old device off", asy
   const old = await (await enroll(await newCode())).json<any>();
   const refused = await admin("home-codes", { location_name: "Home" });
   expect([refused.status, (await refused.json<any>()).exists]).toEqual([409, true]);
-  expect((await connect(old.token)).status).toBe(101);
+  const device = await register(old.token, "Home");
 
   const code = await newCode("Home", { replace: true });
-  expect((await connect(old.token)).status, "a code alone changes nothing").toBe(101);
+  expect(await connected(), "a code alone changes nothing").toEqual(["Home"]);
   const home = await (await enroll(code)).json<any>();
   expect(home.location_id).toBe(old.location_id);
+  expect(await device.closed).toBe(4001);
+  expect(await connected()).toEqual([]);
   expect((await connect(old.token)).status).toBe(401);
+  (await register(home.token, "Home")).ws.close();
+});
+
+it("keeps a replacement code while the old device reconnects", async () => {
+  const old = await (await enroll(await newCode())).json<any>();
+  const code = await newCode("Home", { replace: true });
+  (await register(old.token, "Home")).ws.close();
+  expect((await enroll(code)).status).toBe(201);
+});
+
+it("voids a code when its location is made, renamed, removed or given a new token", async () => {
+  const made = async () => (await admin("locations/token", { location_name: "Home" })).json<any>();
+  const remove = (id: string) => admin("locations/" + id, undefined, "DELETE");
+
+  // Made by someone else, and removed again: the code must not come back to life.
+  const early = await newCode();
+  await remove((await made()).location_id);
+  expect((await enroll(early)).status).toBe(403);
+
+  // Removed.
+  let home = await made();
+  let code = await newCode("Home", { replace: true });
+  await remove(home.location_id);
+  expect((await enroll(code)).status).toBe(403);
+  expect(await locations()).toEqual([]);
+
+  // Given a new token, by name and by id.
+  home = await made();
+  for (const body of [{ location_name: "Home" }, { location_id: home.location_id }]) {
+    code = await newCode("Home", { replace: true });
+    home = await (await admin("locations/token", body)).json<any>();
+    expect((await enroll(code)).status).toBe(403);
+  }
+
+  // Renamed: neither the old name's code nor one waiting for the new name works.
+  code = await newCode("Home", { replace: true });
+  const cabin = await newCode("Cabin");
+  (await register(home.token, "Cabin")).ws.close();
+  expect((await enroll(code)).status).toBe(403);
+  expect((await enroll(cabin, "192.0.2.9")).status).toBe(403);
   expect((await connect(home.token)).status).toBe(101);
 });
 
-it("never takes over a location made after the code, or one removed since", async () => {
-  const early = await newCode();
-  const made = await (await admin("locations/token", { location_name: "Home" })).json<any>();
-  expect((await enroll(early)).status).toBe(403);
-  expect((await connect(made.token)).status).toBe(101);
-
-  const code = await newCode("Home", { replace: true });
-  await admin("locations/" + made.location_id, undefined, "DELETE");
-  expect((await enroll(code)).status).toBe(403);
-  expect(await locations()).toEqual([]);
+it("takes a location's name exactly", async () => {
+  const [plain, spaced] = [
+    await (await admin("locations/token", { location_name: "Home" })).json<any>(),
+    await (await admin("locations/token", { location_name: " Home " })).json<any>(),
+  ];
+  const home = await (await enroll(await newCode(" Home ", { replace: true }))).json<any>();
+  expect(home.location_id).toBe(spaced.location_id);
+  expect((await connect(plain.token)).status).toBe(101);
 });
 
 it("keeps home codes and pairing codes apart", async () => {
@@ -142,6 +192,7 @@ it("limits attempts from one address without stopping another", async () => {
 it("limits attempts from everyone together", async () => {
   await sql("INSERT INTO home_code_limits VALUES ('global',?,?)", HOME_CODE_LIMITS.global, Date.now() + 60000);
   expect((await enroll(await newCode())).status).toBe(429);
+  expect(await sql("SELECT bucket FROM home_code_limits"), "nothing is kept about a refused address").toEqual([{ bucket: "global" }]);
   await sql("UPDATE home_code_limits SET expires_at=?", Date.now() - 1);
   expect((await enroll(await newCode())).status).toBe(201);
 });
@@ -154,6 +205,9 @@ it("is not for browsers, and reads little", async () => {
   expect((await SELF.fetch(origin + "/enroll")).status).toBe(405);
   const large = await SELF.fetch(origin + "/enroll", { method: "POST", body: JSON.stringify({ pad: "x".repeat(5000), code }) });
   expect(large.status).toBe(403);
+  const wide = JSON.stringify({ pad: "\u7f51".repeat(500), code });
+  expect(wide.length).toBeLessThan(1024);
+  expect((await SELF.fetch(origin + "/enroll", { method: "POST", body: wide })).status).toBe(403);
   expect((await enroll(code)).status).toBe(201);
 });
 

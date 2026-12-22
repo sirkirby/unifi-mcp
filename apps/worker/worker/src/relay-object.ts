@@ -920,6 +920,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       locationName,
     ).toArray();
     const actualLocationId = (rows[0]?.location_id as string) || locationId;
+    this.homeCodes.void(locationName, actualLocationId);
     this.retireSockets(actualLocationId, null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
     return locationTokenResponse(actualLocationId, locationName, token);
   }
@@ -935,6 +936,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       ).toArray()[0]
       : undefined;
     if (!row) return locationNotFound();
+    this.homeCodes.void(String(row.location_name), String(row.location_id));
     this.retireSockets(String(row.location_id), null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
     return locationTokenResponse(String(row.location_id), String(row.location_name), token);
   }
@@ -950,8 +952,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return Response.json({ error: "Invalid JSON body" }, { status: 400 });
     }
     const { location_name: given, replace = false } = body;
-    const name = typeof given === "string" ? given.trim() : "";
-    if (!name || name.length > MAX_LOCATION_NAME_LENGTH || typeof replace !== "boolean") {
+    // Exactly as given: a location's name can start or end with a space, and is another's without it.
+    const name = typeof given === "string" ? given : "";
+    if (!name.trim() || name.length > MAX_LOCATION_NAME_LENGTH || typeof replace !== "boolean") {
       return Response.json(
         { error: `Give a location_name of 1-${MAX_LOCATION_NAME_LENGTH} characters; replace must be true or false` },
         { status: 400 },
@@ -997,10 +1000,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * token scoped to it keeps the dead id, so it never widens to the others.
    */
   private handleDeleteLocation(locationId: string): Response {
-    const exists = this.ctx.storage.sql.exec(
-      `SELECT location_id FROM locations WHERE location_id = ?`, locationId,
-    ).toArray().length > 0;
-    if (!exists) return locationNotFound();
+    const known = this.ctx.storage.sql.exec(
+      `SELECT location_name FROM locations WHERE location_id = ?`, locationId,
+    ).toArray()[0];
+    if (!known) return locationNotFound();
+    this.homeCodes.void(String(known.location_name), locationId);
     this.ctx.storage.sql.exec(`DELETE FROM location_tools WHERE location_id = ?`, locationId);
     this.ctx.storage.sql.exec(`DELETE FROM locations WHERE location_id = ?`, locationId);
     this.retireSockets(locationId, null, TOKEN_REPLACED_CLOSE_CODE, "location removed");
@@ -1303,6 +1307,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       locationName,
       locationId,
     );
+
+    if (locationName !== storedName) this.homeCodes.void(locationName, locationId);
 
     this.storeCatalog(locationId, msg);
 
