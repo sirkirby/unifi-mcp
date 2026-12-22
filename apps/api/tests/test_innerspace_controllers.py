@@ -191,7 +191,7 @@ def _probe_session(monkeypatch) -> list[str]:
 class _Row:
     def __init__(self, products: str):
         self.id, self.name, self.base_url = "c1", "c", "https://192.0.2.10"
-        self.product_kinds, self.verify_tls = products, False
+        self.product_kinds, self.verify_tls, self.tls_fingerprint = products, False, None
 
 
 @pytest.mark.asyncio
