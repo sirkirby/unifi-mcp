@@ -268,6 +268,16 @@ PREVIEWED_DESTRUCTIVE_NAMES = {
 }
 
 
+# A read for each server's general read tool to run, one that needs no arguments.
+DISPATCHED_READS = {
+    "unifi_read": "unifi_get_system_info",
+    "protect_read": "protect_get_system_info",
+    "access_read": "access_get_system_info",
+    "innerspace_read": "innerspace_get_status",
+    "drive_read": "drive_get_system_info",
+}
+
+
 def _compact_json_bytes(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
@@ -1013,6 +1023,10 @@ class LiveSmokeRunner:
                 continue
             if name in STREAM_OR_HEAVY_READS and not self.args.include_heavy_reads:
                 self.skip(name, "readonly", "heavy or streaming read deferred")
+                continue
+            if name in DISPATCHED_READS:
+                # The general read tool runs whichever read it is given.
+                await self.call(name, {"tool": DISPATCHED_READS[name]}, "readonly")
                 continue
             args, reason = self.args_for_tool(name, required_params(tool))
             if args is None:

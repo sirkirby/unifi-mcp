@@ -443,6 +443,54 @@ class TestEventManagerGetEvent:
             await mgr.get_event("nonexistent")
 
 
+class TestEventTypeTheLibraryDoesNotKnow:
+    """Protect records types uiprotect cannot parse; the event exists and must stay readable."""
+
+    @pytest.fixture
+    def cm(self):
+        cm = _make_connection_manager()
+        cm.client.get_event = AsyncMock(side_effect=ValueError("'automationDeleted' is not a valid EventType"))
+        cm.client.api_request_obj = AsyncMock(
+            return_value={"id": "evt-1", "type": "automationDeleted", "start": 1766378819000, "isFavorite": False}
+        )
+        return cm
+
+    @pytest.mark.asyncio
+    async def test_get_event_returns_it(self, cm):
+        result = await EventManager(cm).get_event("evt-1")
+        assert (result["id"], result["type"]) == ("evt-1", "automationDeleted")
+        assert result["start"].startswith("2025-12-22T")
+        cm.client.api_request_obj.assert_awaited_once_with("events/evt-1")
+
+    @pytest.mark.asyncio
+    async def test_thumbnail_says_there_is_none(self, cm):
+        result = await EventManager(cm).get_event_thumbnail("evt-1")
+        assert result["thumbnail_available"] is False
+        cm.client.get_event_thumbnail.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_thumbnail_is_fetched_by_its_id(self, cm):
+        cm.client.api_request_obj.return_value["thumbnail"] = "thumb-1"
+        cm.client.get_event_thumbnail.return_value = b"jpeg"
+        result = await EventManager(cm).get_event_thumbnail("evt-1")
+        assert (result["thumbnail_id"], result["thumbnail_available"]) == ("thumb-1", True)
+
+    @pytest.mark.asyncio
+    async def test_acknowledge_previews_and_applies(self, cm):
+        mgr = EventManager(cm)
+        preview = await mgr.acknowledge_event("evt-1")
+        assert (preview["type"], preview["current_is_favorite"]) == ("automationDeleted", False)
+        cm.client.api_request_raw.assert_not_awaited()
+        assert (await mgr.apply_acknowledge_event("evt-1"))["acknowledged"] is True
+        cm.client.api_request_raw.assert_awaited_once_with("favorite-events/evt-1", method="post")
+
+    @pytest.mark.asyncio
+    async def test_still_not_found_when_protect_does_not_have_it(self, cm):
+        cm.client.api_request_obj.side_effect = Exception("404 Not Found")
+        with pytest.raises(UniFiNotFoundError):
+            await EventManager(cm).get_event("evt-1")
+
+
 # ---------------------------------------------------------------------------
 # REST API: get_event_thumbnail
 # ---------------------------------------------------------------------------
