@@ -1,0 +1,33 @@
+name: "Home: Docker Build (main + PR)"
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    types: [ opened, synchronize, reopened ]
+    branches: [ "main" ]
+
+jobs:
+  # Builds and starts the image on both architectures. Nothing is published yet.
+  build:
+    name: Home image on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ ubuntu-latest, ubuntu-24.04-arm ]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build
+        run: >-
+          docker build -f apps/home/Dockerfile -t unifi-mcp:test
+          --build-arg PACKAGE_VERSIONS="$(python3 scripts/package_versions.py --home)" .
+      - name: Start it as people will, and check that it waits for setup
+        run: scripts/smoke-home-image.sh unifi-mcp:test

@@ -17,6 +17,7 @@ members = [
     "unifi-drive-mcp",
     "unifi-innerspace-mcp",
     "unifi-mcp",
+    "unifi-mcp-home",
     "unifi-mcp-relay",
     "unifi-mcp-shared",
     "unifi-network-mcp",
@@ -2758,6 +2759,45 @@ dev = [
 name = "unifi-mcp"
 version = "0.0.0"
 source = { virtual = "." }
+
+[[package]]
+name = "unifi-mcp-home"
+version = "0.0.0"
+source = { editable = "apps/home" }
+dependencies = [
+    { name = "unifi-access-mcp" },
+    { name = "unifi-drive-mcp" },
+    { name = "unifi-innerspace-mcp" },
+    { name = "unifi-mcp-relay" },
+    { name = "unifi-mcp-shared" },
+    { name = "unifi-network-mcp" },
+    { name = "unifi-protect-mcp" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "unifi-access-mcp", editable = "apps/access" },
+    { name = "unifi-drive-mcp", editable = "apps/drive" },
+    { name = "unifi-innerspace-mcp", editable = "apps/innerspace" },
+    { name = "unifi-mcp-relay", editable = "packages/unifi-mcp-relay" },
+    { name = "unifi-mcp-shared", editable = "packages/unifi-mcp-shared" },
+    { name = "unifi-network-mcp", editable = "apps/network" },
+    { name = "unifi-protect-mcp", editable = "apps/protect" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "pytest", specifier = ">=9.0.3" },
+    { name = "pytest-asyncio", specifier = ">=0.21.0" },
+    { name = "ruff", specifier = ">=0.16.6" },
+]
 
 [[package]]
 name = "unifi-mcp-relay"

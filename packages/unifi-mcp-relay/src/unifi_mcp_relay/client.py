@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 
 import websockets
 from websockets.connection import State as WsState
@@ -51,6 +54,18 @@ class RelayClient:
         self._resource_read_handler: ResourceReadHandler | None = None
         self._running: bool = False
         self._pending_tasks: set[asyncio.Task] = set()
+
+    def _report(self, state: str) -> None:
+        """Record ``connecting``, ``connected``, ``offline`` or ``refused`` in the status file, if one is set."""
+        if self._config.status_file is None:
+            return
+        path = Path(self._config.status_file)
+        staged = path.with_suffix(".new")
+        try:
+            staged.write_text(json.dumps({"state": state, "pid": os.getpid()}))
+            staged.replace(path)
+        except OSError as exc:
+            logger.warning("[client] Cannot write the status file: %s", exc)
 
     @staticmethod
     def _build_ws_url(relay_url: str) -> str:
@@ -211,14 +226,17 @@ class RelayClient:
         self._resource_read_handler = resource_read_handler
         self._running = True
         backoff = 1.0
+        self._report("connecting")
 
         while self._running:
+            state = "offline"
             try:
                 registration_tools = catalog_provider() if catalog_provider is not None else tools
                 registration_servers = servers_provider() if servers_provider is not None else []
                 await self._connect_and_register(registration_tools, registration_servers)
                 backoff = 1.0  # Reset on successful connection
                 logger.info("[client] Connected and registered, entering message loop")
+                self._report("connected")
                 await self._message_loop(self._ws)
             except websockets.ConnectionClosed as exc:
                 close_code = exc.rcvd.code if exc.rcvd else None
@@ -230,6 +248,7 @@ class RelayClient:
                         close_reason,
                     )
                     self._running = False
+                    self._report("refused")
                     break
                 logger.warning(
                     "[client] Connection closed (code=%s, reason=%s). Reconnecting in %.1fs...",
@@ -242,12 +261,19 @@ class RelayClient:
                 if "rejected" in error_str or "auth" in error_str:
                     logger.error("[client] Auth-related connection error: %s. Stopping.", exc)
                     self._running = False
+                    self._report("refused")
                     break
                 logger.warning("[client] Connection error: %s. Reconnecting in %.1fs...", exc, backoff)
+            except websockets.InvalidStatus as exc:
+                status = exc.response.status_code
+                if status in (401, 403):
+                    state = "refused"
+                logger.error("[client] The relay answered HTTP %s. Reconnecting in %.1fs...", status, backoff)
             except Exception as exc:
                 logger.error("[client] Unexpected error: %s. Reconnecting in %.1fs...", exc, backoff, exc_info=True)
 
             if self._running:
+                self._report(state)
                 await asyncio.sleep(backoff)
                 backoff = min(backoff * 2, self._config.reconnect_max_delay)
 

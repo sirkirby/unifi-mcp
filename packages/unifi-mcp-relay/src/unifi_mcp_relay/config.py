@@ -19,6 +19,8 @@ class RelayConfig:
     reconnect_max_delay: int = 60
     # Bearer token each local server asks for, by server URL. Never sent to the worker.
     server_tokens: dict[str, str] = field(default_factory=dict, repr=False)
+    # Where to record the connection's state for whatever supervises this process.
+    status_file: str | None = None
 
 
 def _load_server_tokens(servers: list[str]) -> dict[str, str]:
@@ -92,4 +94,5 @@ def load_config() -> RelayConfig:
         refresh_interval=refresh_interval,
         reconnect_max_delay=reconnect_max_delay,
         server_tokens=_load_server_tokens(servers),
+        status_file=os.environ.get("UNIFI_RELAY_STATUS_FILE") or None,
     )

@@ -29,6 +29,9 @@ jobs:
     uses: ./.github/workflows/test-drive.yml
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+  home:
+    name: Home container
+    uses: ./.github/workflows/test-home.yml
   innerspace:
     name: InnerSpace
     uses: ./.github/workflows/test-innerspace.yml
@@ -59,7 +62,7 @@ jobs:
   gate:
     # Stable status check name used by branch protection. Keep it unique.
     name: Python test gate
-    needs: [ access, api, core, drive, innerspace, network, protect, relay, shared, sitemanager ]
+    needs: [ access, api, core, drive, home, innerspace, network, protect, relay, shared, sitemanager ]
     # If a suite fails or is skipped, GitHub would otherwise skip this job too.
     if: ${{ always() }}
     permissions: {}

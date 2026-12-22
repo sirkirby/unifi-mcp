@@ -43,7 +43,10 @@ UNIFI_RELAY_SERVERS=http://localhost:3000,http://localhost:3001  # MCP server UR
 UNIFI_RELAY_SERVER_TOKENS='{"http://localhost:3000":"token"}'  # Bearer token for each server that sets UNIFI_MCP_HTTP_AUTH_TOKEN; stays on this machine
 UNIFI_RELAY_REFRESH_INTERVAL=300                     # Catalog refresh interval in seconds (default: 300)
 UNIFI_RELAY_RECONNECT_MAX_DELAY=60                   # Max reconnect backoff in seconds (default: 60)
+UNIFI_RELAY_STATUS_FILE=/run/relay.json              # Record the connection's state here for a supervisor (default: unset)
 ```
+
+The status file holds `{"state": "connected", "pid": 42}`. The state is `connecting`, `connected`, `offline` (the worker cannot be reached; the relay keeps trying) or `refused` (the worker does not accept this location's token). Check that the pid is the relay running now: a relay that was killed leaves its last state behind.
 
 ### Run with pip
 

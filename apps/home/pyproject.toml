@@ -1,0 +1,43 @@
+[project]
+name = "unifi-mcp-home"
+version = "0.0.0"
+description = "One container that runs the UniFi MCP servers and the relay at home"
+readme = "README.md"
+requires-python = ">=3.13"
+# Shipped as the image ghcr.io/sirkirby/unifi-mcp only, built from this workspace; never published to PyPI.
+classifiers = ["Private :: Do Not Upload"]
+dependencies = [
+    "unifi-network-mcp",
+    "unifi-protect-mcp",
+    "unifi-access-mcp",
+    "unifi-drive-mcp",
+    "unifi-innerspace-mcp",
+    "unifi-mcp-relay",
+    "unifi-mcp-shared",
+]
+
+[tool.uv.sources]
+unifi-network-mcp = { workspace = true }
+unifi-protect-mcp = { workspace = true }
+unifi-access-mcp = { workspace = true }
+unifi-drive-mcp = { workspace = true }
+unifi-innerspace-mcp = { workspace = true }
+unifi-mcp-relay = { workspace = true }
+unifi-mcp-shared = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/unifi_mcp_home"]
+
+[dependency-groups]
+dev = ["pytest>=9.0.3", "pytest-asyncio>=0.21.0", "ruff>=0.16.6"]
+
+[project.scripts]
+unifi-mcp-home = "unifi_mcp_home.__main__:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
