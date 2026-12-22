@@ -10,10 +10,12 @@ from typing import AsyncIterator
 
 import pytest
 import uvicorn
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from unifi_mcp_relay.discovery import discover_all, discover_tools
+from unifi_mcp_relay.discovery import McpHttpClient, discover_all, discover_tools
 from unifi_mcp_relay.forwarder import ToolForwarder
 from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
 from unifi_mcp_shared.transport import BearerTokenMiddleware
@@ -21,7 +23,11 @@ from unifi_mcp_shared.transport import BearerTokenMiddleware
 
 @asynccontextmanager
 async def running_sdk_v2_server(
-    *, idle_timeout: float | None = None, calls: list[str] | None = None, auth_token: str | None = None
+    *,
+    idle_timeout: float | None = None,
+    calls: list[str] | None = None,
+    auth_token: str | None = None,
+    authorizations: list[str | None] | None = None,
 ) -> AsyncIterator[str]:
     mcp_server = MCPServer("relay-sdk-v2-test", version="2.1.1")
 
@@ -42,6 +48,15 @@ async def running_sdk_v2_server(
         session_idle_timeout=idle_timeout,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
+    if authorizations is not None:
+        inner = app
+
+        async def app(scope, receive, send):
+            if scope["type"] == "http":
+                header = dict(scope["headers"]).get(b"authorization")
+                authorizations.append(None if header is None else header.decode())
+            await inner(scope, receive, send)
+
     if auth_token is not None:
         app = BearerTokenMiddleware(app, auth_token, logger=logging.getLogger(__name__))
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -123,19 +138,53 @@ async def test_relay_recovers_after_sdk_idle_session_expiry() -> None:
 
 @pytest.mark.asyncio
 async def test_relay_sends_each_server_its_own_token(caplog) -> None:
-    async with running_sdk_v2_server(auth_token="SENTINEL-one") as first, running_sdk_v2_server() as second:
-        tokens = {first: "SENTINEL-one"}
-        servers = await discover_all([first, second], tokens)
-        assert [info.url for info in servers] == [first, second]
-        forwarder = ToolForwarder(servers[:1], tokens=tokens)
+    caplog.set_level(logging.DEBUG, logger="unifi-mcp-relay")
+    seen: list[str | None] = []
+    async with (
+        running_sdk_v2_server(auth_token="SENTINEL-one") as first,
+        running_sdk_v2_server(auth_token="SENTINEL-two") as second,
+        running_sdk_v2_server(authorizations=seen) as open_server,
+    ):
+        tokens = {first: "SENTINEL-one", second: "SENTINEL-two"}
+        servers = await discover_all([first, second, open_server], tokens)
+        assert [info.url for info in servers] == [first, second, open_server]
+        forwarder = ToolForwarder(servers, tokens=tokens)
         await forwarder.open()
         try:
-            result = await forwarder.forward("relay_sdk_v2_echo", {"value": "hello"})
+            for info in servers:
+                result = await forwarder.forward("relay_sdk_v2_echo", {"value": info.key}, server=info.key)
+                assert info.key in str(result)
         finally:
             await forwarder.close()
-        assert "hello" in str(result)
-        assert "SENTINEL" not in repr(servers) + caplog.text
+        assert seen and set(seen) == {None}
 
         for wrong in (None, "SENTINEL-two"):
             assert await discover_tools(first, wrong) is None
-        assert "UNIFI_RELAY_SERVER_TOKENS" in caplog.text and "SENTINEL" not in caplog.text
+        assert "UNIFI_RELAY_SERVER_TOKENS" in caplog.text
+        assert "SENTINEL" not in repr(servers) + caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_token_does_not_follow_a_redirect() -> None:
+    reached: list[str] = []
+
+    async def redirect(request: web.Request) -> web.Response:
+        raise web.HTTPTemporaryRedirect("/other/mcp")
+
+    async def other(request: web.Request) -> web.Response:
+        reached.append(request.headers.get("Authorization", ""))
+        return web.json_response({})
+
+    app = web.Application()
+    app.router.add_post("/first/mcp", redirect)
+    app.router.add_post("/other/mcp", other)
+    async with TestServer(app) as server:
+        client = McpHttpClient(str(server.make_url("/first")), auth_token="SENTINEL")
+        try:
+            with pytest.raises(RuntimeError, match="redirect"):
+                await client.request("tools/list")
+            with pytest.raises(RuntimeError, match="redirect"):
+                await client.notify("notifications/initialized")
+        finally:
+            await client.close()
+    assert reached == []

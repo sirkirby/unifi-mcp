@@ -120,6 +120,7 @@ def test_server_tokens_match_their_servers_and_stay_out_of_the_repr():
         "SENTINEL-not-json",
         '["SENTINEL"]',
         '{"http://localhost:9999": "SENTINEL"}',
+        '{"SENTINEL": "http://localhost:3000"}',
         '{"http://localhost:3000": "SENTINEL with spaces"}',
         '{"http://localhost:3000": ""}',
         '{"http://localhost:3000": 5}',

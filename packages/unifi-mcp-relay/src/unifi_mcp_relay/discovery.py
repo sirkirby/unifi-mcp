@@ -141,6 +141,11 @@ class McpHttpClient:
                 value,
             )
 
+    def _check_response(self, resp: aiohttp.ClientResponse) -> None:
+        resp.raise_for_status()
+        if 300 <= resp.status < 400:
+            raise RuntimeError(f"{self._base_url} answered with a redirect; name the server's own address instead")
+
     async def _ensure_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
             self._session = aiohttp.ClientSession()
@@ -222,8 +227,14 @@ class McpHttpClient:
         if params is not None:
             payload["params"] = params
 
-        async with session.post(self._base_url, json=payload, headers=headers) as resp:
-            resp.raise_for_status()
+        async with session.post(
+            self._base_url,
+            json=payload,
+            headers=headers,
+            # A redirect could carry the token to another server behind the same address.
+            allow_redirects=self._auth_token is None,
+        ) as resp:
+            self._check_response(resp)
 
             # Handle both JSON and SSE response formats
             content_type = resp.headers.get("Content-Type", "")
@@ -265,8 +276,14 @@ class McpHttpClient:
 
         headers = self._headers(include_protocol_version=True)
 
-        async with session.post(self._base_url, json=payload, headers=headers) as resp:
-            resp.raise_for_status()
+        async with session.post(
+            self._base_url,
+            json=payload,
+            headers=headers,
+            # A redirect could carry the token to another server behind the same address.
+            allow_redirects=self._auth_token is None,
+        ) as resp:
+            self._check_response(resp)
 
     async def close(self) -> None:
         """Close the underlying aiohttp session."""

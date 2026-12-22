@@ -25,7 +25,8 @@ def _load_server_tokens(servers: list[str]) -> dict[str, str]:
     """Read ``UNIFI_RELAY_SERVER_TOKENS``, a JSON object of server URL to bearer token.
 
     An unusable value stops the relay rather than sending a request without its
-    token. Errors name the variable and the URL, never a token.
+    token. Errors name only the variable and configured servers: a mistyped map
+    can hold a token anywhere, keys included.
     """
     name = "UNIFI_RELAY_SERVER_TOKENS"
     raw = os.environ.get(name, "")
@@ -42,9 +43,9 @@ def _load_server_tokens(servers: list[str]) -> dict[str, str]:
     for url, token in given.items():
         server = by_url.get(url.rstrip("/"))
         if server is None:
-            raise ValueError(f"{name} names {url}, which is not in UNIFI_RELAY_SERVERS")
+            raise ValueError(f"{name} names a server that is not in UNIFI_RELAY_SERVERS ({', '.join(servers)})")
         if not isinstance(token, str) or not token or not all("!" <= char <= "~" for char in token):
-            raise ValueError(f"{name} has an unusable token for {url}: use printable ASCII without spaces")
+            raise ValueError(f"{name} has an unusable token for {server}: use printable ASCII without spaces")
         tokens[server] = token
     return tokens
 

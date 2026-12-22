@@ -64,7 +64,7 @@ class FakeSession:
         self._responses = list(responses)
         self.posts: list[dict] = []
 
-    def post(self, url: str, *, json: dict, headers: dict):
+    def post(self, url: str, *, json: dict, headers: dict, allow_redirects: bool = True):
         self.posts.append({"url": url, "json": json, "headers": headers})
         return self._responses.pop(0)
 
