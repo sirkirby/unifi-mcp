@@ -22,6 +22,10 @@ FROM python:3.15-slim
 COPY --from=build /app/.venv /app/.venv
 RUN useradd --uid 1000 --create-home unifi \
  && install -d -o unifi -g unifi -m 0700 /config \
+ && for command in setup status; do \
+      printf '#!/bin/sh\nexec /app/.venv/bin/unifi-mcp-home %s\n' "$command" >"/usr/local/bin/$command"; \
+      chmod 755 "/usr/local/bin/$command"; \
+    done \
  && ln -s /app/.venv/bin/unifi-mcp-home /usr/local/bin/unifi-mcp-home
 ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
 USER unifi

@@ -29,10 +29,22 @@ time.sleep(60)
 """
 
 
-LOGIN = """UNIFI_{upper}_HOST=192.0.2.1
-UNIFI_{upper}_USERNAME=bot
-UNIFI_{upper}_PASSWORD='SENTINEL-{name} "quoted" # = kept'
-"""
+CABIN = {
+    "UNIFI_HOST": "192.0.2.2",
+    "UNIFI_USERNAME": "bot",
+    "UNIFI_PASSWORD": "x",
+    "UNIFI_CONSOLE_IDENTITY": "mac:02:00:00:00:00:0b",
+}
+NAMED = {"UNIFI_NETWORK_CONSOLE_NAME": "home", "UNIFI_NETWORK_CONSOLE_IDENTITY": "mac:02:00:00:00:00:0a"}
+
+
+def login(name: str) -> dict[str, str]:
+    prefix = f"UNIFI_{name.upper()}_"
+    return {
+        f"{prefix}HOST": "192.0.2.1",
+        f"{prefix}USERNAME": "bot",
+        f"{prefix}PASSWORD": f'SENTINEL-{name} "quoted" \' # = kept',
+    }
 
 
 def _free_port() -> int:
@@ -40,19 +52,31 @@ def _free_port() -> int:
         return server.getsockname()[1]
 
 
+class Config:
+    """The saved settings, changed the way setup changes them."""
+
+    def __init__(self, folder) -> None:
+        self.folder, self.file = folder, folder / "home.json"
+        self.data = {
+            "id": "first",
+            "relay": {"url": "https://relay.example", "token": "SENTINEL-relay", "location_name": "Home"},
+            "products": {
+                "network": {"changes": False, "doors": False, "login": login("network"), "consoles": {}},
+                "protect": {"changes": True, "doors": False, "login": login("protect"), "consoles": {}},
+            },
+        }
+        self.save()
+
+    def save(self) -> None:
+        home.write_private(self.file, self.data)
+
+
 @pytest.fixture
 def config(tmp_path, monkeypatch):
     monkeypatch.setattr(home, "PRODUCTS", {k: replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()})
     folder = tmp_path / "config"
     folder.mkdir()
-    before = os.umask(0o077)
-    relay = {"url": "https://relay.example", "token": "SENTINEL-relay", "location_name": "Home"}
-    (folder / "relay.json").write_text(json.dumps(relay))
-    (folder / "products.json").write_text(json.dumps({"network": {"changes": False}, "protect": {"changes": True}}))
-    for name in ("network", "protect"):
-        (folder / f"{name}.env").write_text(LOGIN.format(name=name, upper=name.upper()))
-    yield folder
-    os.umask(before)
+    return Config(folder)
 
 
 class Running:
@@ -63,7 +87,7 @@ class Running:
         self.status_file = self.run_dir / "status.json"
         names = {product.module: product.name for product in home.PRODUCTS.values()}
         self.supervisor = Supervisor(
-            config,
+            config.folder,
             self.run_dir,
             lambda module: [sys.executable, "-c", CHILD, names.get(module, "relay"), str(self.seen)],
             ready=_listens,
@@ -124,7 +148,7 @@ async def test_each_process_gets_only_what_it_needs(config, tmp_path, monkeypatc
         network, protect, relay = [await running.environment(name) for name in ("network", "protect", "relay")]
         given = {"UNIFI_SETTINGS_FILE": network["UNIFI_SETTINGS_FILE"]}
         assert apply_settings_file(given).state == "loaded"
-        assert given["UNIFI_NETWORK_PASSWORD"] == 'SENTINEL-network "quoted" # = kept'
+        assert given["UNIFI_NETWORK_PASSWORD"] == login("network")["UNIFI_NETWORK_PASSWORD"]
         assert os.stat(network["UNIFI_SETTINGS_FILE"]).st_mode & 0o077 == 0
     assert "SENTINEL" not in "".join(path.read_text() for path in running.run_dir.rglob("*") if path.is_file())
 
@@ -142,14 +166,16 @@ async def test_each_process_gets_only_what_it_needs(config, tmp_path, monkeypatc
 
 
 async def test_it_waits_for_setup_then_starts_by_itself(config, tmp_path):
-    products = (config / "products.json").read_text()
-    (config / "products.json").unlink()
+    config.file.unlink()
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "waiting")
         assert not list(running.seen.iterdir())
-        (config / "products.json").write_text(products)
+        config.save()
         await running.until(lambda: running.status()["state"] == "connected")
-        assert running.status()["products"] == {"network": {"changes": False}, "protect": {"changes": True}}
+        assert running.status()["products"] == {
+            "network": {"changes": False, "doors": False},
+            "protect": {"changes": True, "doors": False},
+        }
 
 
 async def test_the_relay_waits_for_every_server(config, tmp_path):
@@ -201,28 +227,44 @@ async def test_a_relay_that_stopped_does_not_count_as_connected(config, tmp_path
         assert len(running.environments("relay")) == 2
 
 
-async def test_servers_read_the_checked_settings_and_not_the_live_files(config, tmp_path):
+async def test_a_save_that_cannot_be_used_stops_the_servers_and_says_why(config, tmp_path):
     async with Running(config, tmp_path) as running:
         environment = await running.environment("network")
-        (config / "network.env").write_text("UNIFI_NETWORK_READ_ONLY=false\n")
+        assert str(config.folder) not in environment["UNIFI_SETTINGS_FILE"] + environment["UNIFI_NETWORK_CONSOLES_DIR"]
+        config.data["products"]["network"]["login"]["UNIFI_NETWORK_READ_ONLY"] = "false"
+        config.save()
+        # What the server was given does not follow the file, whenever it reads it again.
         given = {"UNIFI_SETTINGS_FILE": environment["UNIFI_SETTINGS_FILE"]}
-        apply_settings_file(given)
+        assert apply_settings_file(given).state == "loaded"
         assert "UNIFI_NETWORK_READ_ONLY" not in given and given["UNIFI_NETWORK_HOST"] == "192.0.2.1"
-        assert str(config) not in environment["UNIFI_SETTINGS_FILE"] + environment["UNIFI_NETWORK_CONSOLES_DIR"]
         await running.until(lambda: running.status()["state"] == "error")
         assert "UNIFI_NETWORK_READ_ONLY" in running.status()["detail"]
+        assert not any(_alive(pid) for pid in running.environments("network"))
+
+
+async def test_the_status_names_the_save_it_is_about(config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert running.status()["settings"] == "first"
+        config.data["id"] = "second"
+        config.save()
+        seen = []
+        await running.until(lambda: seen.append(running.status()) or seen[-1]["settings"] == "second")
+        assert seen[-1]["state"] != "connected", "the servers from before the save do not count"
+        await running.until(lambda: running.status()["state"] == "connected")
 
 
 @pytest.mark.parametrize("complete", [True, False])
 async def test_a_real_server_is_ready_only_with_a_login_and_its_token(tmp_path, monkeypatch, complete):
     """Without an address the real server still listens, and offers only a tool that says so."""
     product = replace(home.PRODUCTS["network"], port=_free_port())
-    values = {"UNIFI_NETWORK_USERNAME": "bot", "UNIFI_NETWORK_PASSWORD": "x"}
-    if complete:
-        values["UNIFI_NETWORK_HOST"] = "192.0.2.1"
+    values = {"UNIFI_NETWORK_HOST": "192.0.2.1", "UNIFI_NETWORK_USERNAME": "bot", "UNIFI_NETWORK_PASSWORD": "x"}
     folder, token = tmp_path / "network", "t" * 40
-    item = home.ProductSettings(product, False, values)
+    item = home.ProductSettings(product, False, False, values)
     item.write_to(folder)
+    if not complete:
+        lines = (folder / "login.env").read_text().splitlines()
+        (folder / "login.env").write_text("\n".join(line for line in lines if "HOST" not in line))
     monkeypatch.setenv("HOME", str(tmp_path))
     process = await asyncio.create_subprocess_exec(
         sys.executable,
@@ -247,8 +289,9 @@ async def test_changed_settings_replace_every_process(config, tmp_path):
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "connected")
         old = [next(iter(running.environments(name))) for name in ("network", "protect")]
-        (config / "products.json").write_text(json.dumps({"network": {"changes": True}}))
-        await running.until(lambda: running.status().get("products") == {"network": {"changes": True}})
+        config.data["products"] = {"network": {**config.data["products"]["network"], "changes": True}}
+        config.save()
+        await running.until(lambda: running.status().get("products", {}).keys() == {"network"})
         await running.until(lambda: running.status()["state"] == "connected")
         assert not any(_alive(pid) for pid in old)
         assert len(running.environments("protect")) == 1
@@ -269,80 +312,134 @@ async def test_stopping_leaves_nothing_running(config, tmp_path):
 
 
 @pytest.mark.parametrize(
-    "line",
+    "key",
     [
-        "UNIFI_NETWORK_READ_ONLY=false",
-        "UNIFI_READ_ONLY=false",
-        "UNIFI_POLICY_NETWORK_DELETE=true",
-        "UNIFI_TOOL_PERMISSION_MODE=bypass",
-        "UNIFI_MCP_HOST=0.0.0.0",
-        "UNIFI_NETWORK_PASSWORD_COMMAND=true",
-        "UNIFI_PROTECT_PASSWORD=SENTINEL",
+        "UNIFI_NETWORK_READ_ONLY",
+        "UNIFI_READ_ONLY",
+        "UNIFI_POLICY_NETWORK_DELETE",
+        "UNIFI_TOOL_PERMISSION_MODE",
+        "UNIFI_MCP_HOST",
+        "UNIFI_NETWORK_PASSWORD_COMMAND",
+        "UNIFI_PROTECT_PASSWORD",
+        "PATH",
+        "HOST",
     ],
 )
-@pytest.mark.parametrize("start", ["", "\ufeff"], ids=["plain", "byte-order-mark"])
-def test_a_login_file_can_only_say_how_to_connect(config, line, start):
-    login = config / "network.env"
-    login.write_text(f"{start}{line}\n{login.read_text()}", encoding="utf-8")
-    with pytest.raises(home.SettingsError, match=line.partition("=")[0]) as error:
-        home.load(config)
+@pytest.mark.parametrize("where", ["login", "console"])
+def test_a_login_can_only_say_how_to_connect(config, key, where):
+    network = config.data["products"]["network"]
+    network["consoles"]["cabin"] = dict(CABIN)
+    (network["login"] if where == "login" else network["consoles"]["cabin"])[key] = "SENTINEL"
+    config.save()
+    with pytest.raises(home.SettingsError, match=key) as error:
+        home.load(config.folder)
     assert "SENTINEL" not in str(error.value)
 
 
-@pytest.mark.parametrize(
-    ("name", "text"),
-    [
-        ("relay.json", '{"url": "http://relay.example", "token": "SENTINEL", "location_name": "Home"}'),
-        ("relay.json", '{"url": "https://relay.example", "token": "", "location_name": "Home"}'),
-        ("relay.json", "SENTINEL"),
-        ("products.json", '{"network": {"changes": "yes"}}'),
-        ("products.json", '{"SENTINEL": {"changes": false}}'),
-        ("products.json", '["network"]'),
-    ],
-)
-def test_unusable_settings_are_refused_without_showing_them(config, name, text):
-    (config / name).write_text(text)
-    with pytest.raises(home.SettingsError, match=name) as error:
-        home.load(config)
-    assert not isinstance(error.value, home.NotSetUp)
-    assert "SENTINEL" not in str(error.value) and "SENTINEL" not in repr(error.value.__context__ or "")
+def _change(*path, to):
+    def change(data):
+        *parents, last = path
+        for part in parents:
+            data = data[part]
+        data[last] = to
+
+    return change
 
 
 @pytest.mark.parametrize(
-    ("text", "mode", "words"),
+    "change",
     [
-        ("", 0o600, "has no host or username or password"),
-        ("UNIFI_NETWORK_HOST=192.0.2.1\nUNIFI_NETWORK_USERNAME=bot\n", 0o600, "has no password"),
-        (LOGIN.format(name="network", upper="NETWORK"), 0o644, "can be opened by others"),
+        _change("relay", "url", to="http://relay.example"),
+        _change("relay", "token", to=""),
+        _change("relay", to=None),
+        _change("id", to=5),
+        _change("products", to={}),
+        _change("products", to=["network"]),
+        _change("products", "SENTINEL", to={}),
+        _change("products", "network", to="SENTINEL"),
+        _change("products", "network", "changes", to="yes"),
+        _change("products", "network", "doors", to=None),
+        _change("products", "network", "login", to=["SENTINEL"]),
+        _change("products", "network", "login", "UNIFI_NETWORK_PASSWORD", to="SENTINEL\nUNIFI_READ_ONLY=false"),
+        _change("products", "network", "login", "UNIFI_NETWORK_HOST", to=""),
+        _change("products", "network", "consoles", to={"../x": {}}),
     ],
 )
-def test_a_login_file_that_would_not_work_is_refused(config, text, mode, words):
-    (config / "network.env").write_text(text)
-    (config / "network.env").chmod(mode)
-    with pytest.raises(home.SettingsError, match=f"network.env {words}"):
-        home.load(config)
+def test_unusable_settings_are_refused_without_showing_them(config, change):
+    change(config.data)
+    config.save()
+    with pytest.raises(home.SettingsError) as error:
+        home.load(config.folder)
+    assert not isinstance(error.value, home.NotSetUp) and "SENTINEL" not in str(error.value)
+
+
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o620])
+def test_a_file_others_can_open_is_not_used(config, mode):
+    config.file.chmod(mode)
+    with pytest.raises(home.SettingsError, match="home.json can be opened by others"):
+        home.load(config.folder)
+
+
+def test_a_link_to_a_file_elsewhere_is_not_used(config, tmp_path):
+    config.file.rename(tmp_path / "home.json")
+    config.file.symlink_to(tmp_path / "home.json")
+    with pytest.raises(home.SettingsError, match="home.json cannot be read"):
+        home.load(config.folder)
+
+
+def test_two_saves_at_once_leave_one_whole_file(config):
+    from concurrent.futures import ThreadPoolExecutor
+
+    saves = [{**config.data, "id": str(number) * 50_000} for number in range(8)]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda data: home.write_private(config.file, data), saves * 4))
+    assert home.read_json(config.file) in saves
+    assert [path.name for path in config.folder.iterdir()] == ["home.json"]
+
+
+@pytest.mark.parametrize("processes", [{}, {"network": {"state": "running", "restarts": 0}}])
+def test_the_status_command_works_before_anything_has_started(tmp_path, monkeypatch, capsys, processes):
+    from unifi_mcp_home import __main__ as cli
+
+    monkeypatch.setattr(cli, "STATUS_FILE", tmp_path / "status.json")
+    status = {
+        "state": "error",
+        "detail": "x",
+        "location": "Home\x1b[2J",
+        "products": {"network": {"changes": False, "doors": False}},
+        "processes": processes,
+        "updated": time.time(),
+    }
+    (tmp_path / "status.json").write_text(json.dumps(status))
+    assert cli.main(["status"]) == 0
+    shown = capsys.readouterr().out
+    assert ("running" if processes else "not started") in shown and "\x1b" not in shown
+
+
+def test_a_save_that_fails_leaves_the_one_before_it(config, monkeypatch):
+    before = config.file.read_bytes()
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(home.os, "fsync", full)
+    config.data["id"] = "second"
+    with pytest.raises(OSError):
+        config.save()
+    assert config.file.read_bytes() == before
+    assert [path.name for path in config.folder.iterdir()] == ["home.json"]
 
 
 @pytest.mark.parametrize(("name", "works"), [("network", True), ("access", True), ("protect", False)])
 def test_an_api_key_is_enough_where_the_server_takes_one_alone(config, name, works):
-    (config / "products.json").write_text(json.dumps({name: {"changes": False}}))
-    (config / f"{name}.env").write_text(f"UNIFI_{name.upper()}_HOST=192.0.2.1\nUNIFI_{name.upper()}_API_KEY=k\n")
+    keyed = {f"UNIFI_{name.upper()}_HOST": "192.0.2.1", f"UNIFI_{name.upper()}_API_KEY": "k"}
+    config.data["products"] = {name: {"changes": False, "doors": False, "login": keyed}}
+    config.save()
     if works:
-        assert home.load(config).products[0].login[f"UNIFI_{name.upper()}_API_KEY"] == "k"
+        assert home.load(config.folder).products[0].login == keyed
     else:
         with pytest.raises(home.SettingsError, match="has no username or password"):
-            home.load(config)
-
-
-CABIN = "UNIFI_HOST=192.0.2.2\nUNIFI_USERNAME=bot\nUNIFI_PASSWORD=x\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\n"
-
-
-def _second_console(config, text: str, named: bool = True) -> None:
-    (config / "network.d").mkdir(mode=0o700)
-    (config / "network.d" / "cabin.env").write_text(text)
-    if named:
-        with (config / "network.env").open("a") as file:
-            file.write("UNIFI_NETWORK_CONSOLE_NAME=home\nUNIFI_NETWORK_CONSOLE_IDENTITY=mac:02:00:00:00:00:0a\n")
+            home.load(config.folder)
 
 
 @pytest.mark.parametrize("name", ["network", "access"])
@@ -351,58 +448,41 @@ def test_the_extra_console_settings_match_the_servers(name):
     assert home.PRODUCTS[name].console_keys == runtime._CONSOLE_FILE_KEYS
 
 
-@pytest.mark.parametrize("name", ["relay.json", "products.json", "network.env"])
-@pytest.mark.parametrize("mode", [0o640, 0o604, 0o620])
-def test_a_file_others_can_open_is_not_used(config, name, mode):
-    (config / name).chmod(mode)
-    with pytest.raises(home.SettingsError, match=f"{name} can be opened by others"):
-        home.load(config)
-
-
-def test_another_consoles_file_must_be_private_too(config):
-    _second_console(config, CABIN)
-    (config / "network.d" / "cabin.env").chmod(0o644)
-    with pytest.raises(home.SettingsError, match="cabin.env can be opened by others"):
-        home.load(config)
-
-
-def test_a_link_to_a_file_elsewhere_is_not_used(config, tmp_path):
-    (config / "relay.json").rename(tmp_path / "relay.json")
-    (config / "relay.json").symlink_to(tmp_path / "relay.json")
-    with pytest.raises(home.SettingsError, match="relay.json cannot be read"):
-        home.load(config)
-
-
 def test_a_second_console_is_passed_on_as_the_server_reads_it(config, tmp_path):
-    _second_console(config, CABIN)
-    network = home.load(config).products[0]
-    network.write_to(tmp_path / "copy")
+    network = config.data["products"]["network"]
+    network["consoles"]["cabin"] = CABIN
+    network["login"] |= NAMED
+    config.save()
+    item = home.load(config.folder).products[0]
+    item.write_to(tmp_path / "copy")
     _, consoles = load_console_registry(
         "network",
         host="192.0.2.1",
         port=None,
         site=None,
-        environ={**network.login, "UNIFI_NETWORK_CONSOLES_DIR": str(tmp_path / "copy" / "consoles")},
+        environ={**item.login, "UNIFI_NETWORK_CONSOLES_DIR": str(tmp_path / "copy" / "consoles")},
         default_site="default",
     )
-    assert [console.profile.console for console in consoles] == ["cabin"]
-    assert consoles[0].values["UNIFI_PASSWORD"] == "x"
+    assert {console.profile.console: dict(console.values) for console in consoles} == {"cabin": CABIN}
 
 
 @pytest.mark.parametrize(
-    ("text", "named", "words"),
+    ("cabin", "named", "words"),
     [
-        (CABIN + "UNIFI_READ_ONLY=false\n", True, "UNIFI_READ_ONLY"),
-        (CABIN.replace("UNIFI_", "UNIFI_NETWORK_"), True, "UNIFI_NETWORK_HOST"),
-        (CABIN.replace("UNIFI_PASSWORD=x\n", ""), True, "cabin.env has no password"),
-        (CABIN.replace("UNIFI_PASSWORD=x", "UNIFI_PASSWORD_COMMAND=true"), True, "UNIFI_PASSWORD_COMMAND"),
-        (CABIN, False, "needs a name"),
+        ({"UNIFI_CONSOLE_IDENTITY": "nonsense"}, True, "invalid"),
+        ({"UNIFI_CONSOLE_NAME": "x"}, True, "UNIFI_CONSOLE_NAME"),
+        ({}, False, "needs a name"),
     ],
 )
-def test_a_second_console_the_server_would_refuse_is_refused(config, text, named, words):
-    _second_console(config, text, named)
-    with pytest.raises(home.SettingsError, match=words):
-        home.load(config)
+async def test_consoles_the_server_would_refuse_are_refused_before_it_starts(config, tmp_path, cabin, named, words):
+    network = config.data["products"]["network"]
+    network["consoles"]["cabin"] = {**CABIN, **cabin}
+    network["login"] |= NAMED if named else {}
+    config.save()
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "error")
+        assert words in running.status()["detail"]
+        assert not list(running.seen.iterdir())
 
 
 @pytest.mark.parametrize(

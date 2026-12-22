@@ -63,6 +63,8 @@ def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[
         # Both spellings, so neither can be set differently.
         "UNIFI_READ_ONLY": read_only,
         f"{item.product.prefix}READ_ONLY": read_only,
+        # Its own choice: letting someone in is not an ordinary change.
+        **({"UNIFI_POLICY_ACCESS_DOORS_UPDATE": str(item.doors).lower()} if item.product.name == "access" else {}),
         "UNIFI_MCP_HTTP_AUTH_TOKEN": token,
         "UNIFI_MCP_HTTP_ENABLED": "true",
         "UNIFI_MCP_HTTP_FORCE": "true",
@@ -179,8 +181,12 @@ class Supervisor:
             "state": state,
             "detail": detail,
             "location": saved.relay.location_name if saved else None,
-            "products": {item.product.name: {"changes": item.changes} for item in saved.products} if saved else {},
+            "products": {item.product.name: {"changes": item.changes, "doors": item.doors} for item in saved.products}
+            if saved
+            else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
+            # Which save this is about, so setup does not mistake an earlier one for its own.
+            "settings": saved.id if saved else None,
             "updated": int(time.time()),
         }
         staged = self._status_file.with_suffix(".new")
@@ -219,8 +225,15 @@ class Supervisor:
 
     async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
         private = Path(tempfile.mkdtemp(dir=self._run_dir))
-        for item in saved.products:
-            item.write_to(private / item.product.name)
+        try:
+            for item in saved.products:
+                item.write_to(private / item.product.name)
+        except SettingsError as error:
+            shutil.rmtree(private, ignore_errors=True)
+            self._say("error", str(error), saved=saved)
+            await asyncio.sleep(self._poll)
+            return
+        self._say("starting", "starting your servers", saved=saved)
         tokens = {item.product.name: secrets.token_urlsafe(32) for item in saved.products}
         children = [
             Child(

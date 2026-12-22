@@ -211,9 +211,12 @@ The Relay does not import or depend on the individual MCP server app packages (`
 One container for people who connect a bot to their home: the Network, Protect, Access, Drive and InnerSpace servers and the Relay from this workspace. It ships as an image only, is never published to PyPI, and is still being built.
 
 - `src/unifi_mcp_home/` -- supervisor code
-  - `settings.py` -- reads what setup saved in `/config`; a login file may hold connection settings only
+  - `settings.py` -- the one file in `/config` that holds everything, replaced in one step; a login may hold connection settings only
   - `supervisor.py` -- gives each chosen server an in-memory copy of its checked login, its own random token and its read-only mode, starts it on loopback, then starts the Relay once every server lists its tools; restarts what stops, and everything when a setting changes
-  - `__main__.py` -- `run`, `status` and `health`
+  - `setup.py` -- the guided setup, run with `docker exec -it`; saves everything at the end, in one step
+  - `console.py` -- looks at a console, then signs in over the certificate the person confirmed, and lists its apps
+  - `relay_link.py` -- trades a home code for this home's relay token
+  - `__main__.py` -- `run`, `setup`, `status` and `health`
 - `tests/` -- run the supervisor against real child processes
 - `Dockerfile` -- image build; `scripts/smoke-home-image.sh` starts it and checks it
 

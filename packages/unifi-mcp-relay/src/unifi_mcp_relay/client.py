@@ -264,6 +264,9 @@ class RelayClient:
                     self._report("refused")
                     break
                 logger.warning("[client] Connection error: %s. Reconnecting in %.1fs...", exc, backoff)
+            except OSError as exc:
+                # No internet, no such name, no route: ordinary for a home, and retried.
+                logger.warning("[client] Cannot reach the relay: %s. Reconnecting in %.1fs...", exc, backoff)
             except websockets.InvalidStatus as exc:
                 status = exc.response.status_code
                 if status in (401, 403):
