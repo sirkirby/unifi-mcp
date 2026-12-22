@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+from http import HTTPStatus
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -456,3 +458,49 @@ async def test_client_reports_a_resource_read_error_or_a_missing_handler(config)
         "call_id": "r-2",
         "error": "Unknown resource",
     }
+
+
+@pytest.mark.asyncio
+async def test_the_status_file_follows_the_connection(tmp_path, monkeypatch):
+    """Connected, then dropped, then refused, by a real WebSocket server."""
+    status = tmp_path / "relay.json"
+    seen: list[str] = []
+    refuse = False
+
+    def answer(connection, request):
+        return connection.respond(HTTPStatus.UNAUTHORIZED, "") if refuse else None
+
+    async def accept(ws):
+        nonlocal refuse
+        await ws.recv()
+        await ws.send(json.dumps({"type": "registered", "location_id": "loc-1", "location_name": "Home"}))
+        while json.loads(status.read_text())["state"] != "connected":
+            await asyncio.sleep(0.01)
+        refuse = True
+        await ws.close(1001)
+
+    server = await websockets.serve(accept, "127.0.0.1", 0, process_request=answer, subprotocols=["unifi-relay-v1"])
+    port = server.sockets[0].getsockname()[1]
+    client = RelayClient(
+        RelayConfig(
+            relay_url=f"http://127.0.0.1:{port}",
+            relay_token="SENTINEL",
+            location_name="Home",
+            reconnect_max_delay=1,
+            status_file=str(status),
+        )
+    )
+    report = client._report
+    monkeypatch.setattr(client, "_report", lambda state: (seen.append(state), report(state)))
+    task = asyncio.create_task(client.run([], AsyncMock()))
+    try:
+        async with asyncio.timeout(10):
+            while "refused" not in seen:
+                await asyncio.sleep(0.02)
+    finally:
+        await client.stop()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        server.close()
+    assert seen[:4] == ["connecting", "connected", "offline", "refused"]
+    assert json.loads(status.read_text()) == {"state": "refused", "pid": os.getpid()}

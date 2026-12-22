@@ -1,0 +1,85 @@
+"""``run`` is the container's main process; ``status`` and ``health`` read what it published."""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import logging
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+from unifi_mcp_home import settings as home
+from unifi_mcp_home.supervisor import STATUS_FILE, Supervisor
+
+STALE_AFTER = 30
+
+
+def _unwritable(config_dir: Path) -> str | None:
+    if config_dir.is_dir() and os.access(config_dir, os.R_OK | os.W_OK | os.X_OK):
+        return None
+    return (
+        f"This container cannot write to {config_dir}. Mount a named volume there "
+        f"(-v unifi-mcp:{config_dir}), or give your folder to user {os.getuid()}."
+    )
+
+
+async def _run() -> None:
+    task = asyncio.current_task()
+    loop = asyncio.get_running_loop()
+    for number in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(number, task.cancel)
+    try:
+        await Supervisor().run()
+    except asyncio.CancelledError:
+        logging.getLogger("unifi-mcp-home").info("Stopped")
+
+
+def _status() -> dict | None:
+    try:
+        status = json.loads(STATUS_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    return status if time.time() - status["updated"] < STALE_AFTER else None
+
+
+def _print_status() -> int:
+    status = _status()
+    if status is None:
+        print("Not running.")
+        return 1
+    print(f"{status['state'].capitalize()}{': ' + status['detail'] if status['detail'] else ''}")
+    if status["location"]:
+        print(f"Location: {status['location']}")
+    for name, options in status["products"].items():
+        state = status["processes"][name]["state"]
+        print(f"  {name}: {state}, {'can look and change' if options['changes'] else 'can only look'}")
+    if "relay" in status["processes"]:
+        print(f"  relay: {status['processes']['relay']['state']}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="unifi-mcp-home", description=__doc__)
+    parser.add_argument("command", nargs="?", default="run", choices=("run", "status", "health"))
+    command = parser.parse_args(argv).command
+    if command == "status":
+        return _print_status()
+    if command == "health":
+        # Waiting for setup is healthy: restarting the container would not help.
+        status = _status()
+        return 0 if status and status["state"] in ("connected", "connecting", "waiting", "starting") else 1
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
+    os.umask(0o077)
+    if problem := _unwritable(home.CONFIG_DIR):
+        print(problem, file=sys.stderr)
+        return 1
+    asyncio.run(_run())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

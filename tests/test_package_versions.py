@@ -6,6 +6,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -136,3 +137,14 @@ def test_a_workflow_passes_every_package_version_its_image_declares(workflow: Pa
 def test_the_shared_build_step_is_used_wherever_versions_are_passed() -> None:
     for workflow, _ in _image_builds():
         assert "uses: ./.github/actions/package-versions" in workflow.read_text(), workflow.name
+
+
+def test_the_home_container_names_a_version_for_every_package_it_holds() -> None:
+    """hatch-vcs reads each setting by distribution name, so the package must state the same name."""
+    home = tomllib.loads((ROOT / "apps/home/pyproject.toml").read_text())
+    listed = {package: folder for _, package, folder in package_versions.HOME_PACKAGES}
+    assert set(home["project"]["dependencies"]) | {"unifi-core"} == set(listed)
+    for package, folder in listed.items():
+        project = tomllib.loads((ROOT / folder / "pyproject.toml").read_text())
+        assert project["project"]["name"] == package
+        assert project["tool"]["hatch"]["version"]["raw-options"]["dist_name"] == package

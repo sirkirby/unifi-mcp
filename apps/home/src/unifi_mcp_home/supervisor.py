@@ -1,0 +1,228 @@
+"""Run one private server per product, then the relay, and keep them running."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import secrets
+import sys
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from unifi_mcp_home import settings as home
+from unifi_mcp_home.settings import HomeSettings, NotSetUp, ProductSettings, SettingsError
+
+logger = logging.getLogger("unifi-mcp-home")
+
+STATUS_FILE = Path("/tmp/unifi-mcp-home/status.json")
+MAX_BACKOFF = 60
+STEADY_AFTER = 60  # seconds a process must stay up before its next restart is quick again
+# What a child gets from the container. Nothing else is passed on, so a
+# setting given to ``docker run`` cannot quietly change what a server allows.
+PASSED_ON = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "PYTHONPATH", "VIRTUAL_ENV")
+
+CONNECTION = {
+    "connecting": "connecting to your relay",
+    "connected": "",
+    "offline": "your relay cannot be reached; trying again",
+    "refused": "your relay no longer accepts this home; run setup again",
+}
+
+Command = Callable[[str], list[str]]
+
+
+def _module(name: str) -> list[str]:
+    return [sys.executable, "-m", name]
+
+
+def _base_environment() -> dict[str, str]:
+    return {name: os.environ[name] for name in PASSED_ON if name in os.environ}
+
+
+def server_environment(item: ProductSettings, token: str) -> dict[str, str]:
+    """A server sees its own login and token: never another product's, and never the relay's."""
+    read_only = "false" if item.changes else "true"
+    return {
+        **_base_environment(),
+        "UNIFI_SETTINGS_FILE": str(item.file),
+        f"{item.product.prefix}CONSOLES_DIR": str(item.consoles_dir),
+        # Both spellings, so neither can be set differently.
+        "UNIFI_READ_ONLY": read_only,
+        f"{item.product.prefix}READ_ONLY": read_only,
+        "UNIFI_MCP_HTTP_AUTH_TOKEN": token,
+        "UNIFI_MCP_HTTP_ENABLED": "true",
+        "UNIFI_MCP_HTTP_FORCE": "true",
+        "UNIFI_MCP_HTTP_TRANSPORT": "streamable-http",
+        "UNIFI_MCP_STDIO_ENABLED": "false",
+        "UNIFI_MCP_HOST": "127.0.0.1",
+        "UNIFI_MCP_PORT": str(item.product.port),
+    }
+
+
+def relay_environment(saved: HomeSettings, tokens: dict[str, str], status_file: Path) -> dict[str, str]:
+    """The relay sees where to connect and each server's token, never a console login."""
+    urls = {item.product.name: f"http://127.0.0.1:{item.product.port}" for item in saved.products}
+    return {
+        **_base_environment(),
+        "UNIFI_RELAY_URL": saved.relay.url,
+        "UNIFI_RELAY_TOKEN": saved.relay.token,
+        "UNIFI_RELAY_LOCATION_NAME": saved.relay.location_name,
+        "UNIFI_RELAY_STATUS_FILE": str(status_file),
+        "UNIFI_RELAY_SERVERS": ",".join(urls.values()),
+        "UNIFI_RELAY_SERVER_TOKENS": json.dumps({urls[name]: token for name, token in tokens.items()}),
+    }
+
+
+@dataclass
+class Child:
+    """One process that is started again, more slowly each time, when it stops."""
+
+    name: str
+    command: list[str]
+    environment: dict[str, str] = field(repr=False)
+    state: str = "starting"
+    restarts: int = 0
+    process: asyncio.subprocess.Process | None = None
+
+    async def keep_running(self) -> None:
+        delay = 1
+        while True:
+            started = time.monotonic()
+            try:
+                self.process = await asyncio.create_subprocess_exec(
+                    *self.command, env=self.environment, stdin=asyncio.subprocess.DEVNULL
+                )
+                self.state = "running"
+                code = await self.process.wait()
+            except OSError as error:
+                code = type(error).__name__
+            self.process = None
+            if time.monotonic() - started >= STEADY_AFTER:
+                delay = 1
+            self.state, self.restarts = "restarting", self.restarts + 1
+            logger.warning("%s stopped (%s); starting it again in %ds", self.name, code, delay)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, MAX_BACKOFF)
+
+    async def stop(self, grace: float = 10) -> None:
+        process, self.process = self.process, None
+        if process is None or process.returncode is not None:
+            return
+        process.terminate()
+        try:
+            await asyncio.wait_for(process.wait(), grace)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+
+
+async def _answers(port: int) -> bool:
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 2)
+    except (OSError, TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+class Supervisor:
+    def __init__(
+        self,
+        config_dir: Path = home.CONFIG_DIR,
+        status_file: Path = STATUS_FILE,
+        command: Command = _module,
+        poll: float = 2,
+    ) -> None:
+        self._config_dir = config_dir
+        self._status_file = status_file
+        self._relay_file = status_file.with_name("relay.json")
+        self._command = command
+        self._poll = poll
+        self._said = ""
+
+    def _say(self, state: str, detail: str = "", children: list[Child] = (), saved: HomeSettings | None = None) -> None:
+        """Publish the state for ``status`` and the health check, and log it when it changes."""
+        status = {
+            "state": state,
+            "detail": detail,
+            "location": saved.relay.location_name if saved else None,
+            "products": {item.product.name: {"changes": item.changes} for item in saved.products} if saved else {},
+            "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
+            "updated": int(time.time()),
+        }
+        self._status_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        staged = self._status_file.with_suffix(".new")
+        staged.write_text(json.dumps(status))
+        staged.replace(self._status_file)
+        if (said := f"{state}: {detail}") != self._said:
+            self._said = said
+            logger.info("%s", said)
+
+    def _connection(self, relay: Child) -> str:
+        """The connection's state from the relay running now, never from one before it."""
+        try:
+            report = json.loads(self._relay_file.read_text())
+        except (OSError, ValueError):
+            return "connecting"
+        current = relay.process is not None and report.get("pid") == relay.process.pid
+        return report["state"] if current or report["state"] == "refused" else "connecting"
+
+    async def run(self) -> None:
+        """Wait for setup, run what it chose, and start over when it changes."""
+        while True:
+            seen = home.fingerprint(self._config_dir)
+            try:
+                saved = home.load(self._config_dir)
+            except NotSetUp:
+                self._say("waiting", "run: docker exec -it unifi-mcp setup")
+                await asyncio.sleep(self._poll)
+                continue
+            except SettingsError as error:
+                self._say("error", str(error))
+                await asyncio.sleep(self._poll)
+                continue
+            await self._run_until_changed(saved, seen)
+
+    async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
+        tokens = {item.product.name: secrets.token_urlsafe(32) for item in saved.products}
+        children = [
+            Child(
+                item.product.name,
+                self._command(item.product.module),
+                server_environment(item, tokens[item.product.name]),
+            )
+            for item in saved.products
+        ]
+        relay = Child(
+            "relay",
+            self._command("unifi_mcp_relay"),
+            relay_environment(saved, tokens, self._relay_file),
+            state="waiting",
+        )
+        self._relay_file.unlink(missing_ok=True)
+        tasks = [asyncio.create_task(child.keep_running()) for child in children]
+        everyone = [*children, relay]
+        try:
+            while home.fingerprint(self._config_dir) == seen:
+                ready = [await _answers(item.product.port) for item in saved.products]
+                if all(ready) and relay.state == "waiting":
+                    # The relay offers a home only once every chosen server answers.
+                    relay.state = "starting"
+                    tasks.append(asyncio.create_task(relay.keep_running()))
+                waiting = [item.product.name for item, up in zip(saved.products, ready, strict=True) if not up]
+                state, detail = "starting", f"waiting for {', '.join(waiting)}"
+                if not waiting:
+                    state = self._connection(relay)
+                    detail = CONNECTION[state]
+                self._say(state, detail, everyone, saved)
+                await asyncio.sleep(self._poll)
+            logger.info("Settings changed; starting again")
+        finally:
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(*(child.stop() for child in everyone))

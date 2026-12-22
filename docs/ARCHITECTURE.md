@@ -206,6 +206,19 @@ A standalone Relay sidecar that acts as a pure MCP HTTP client and forwarder. It
 
 The Relay does not import or depend on the individual MCP server app packages (`apps/network`, `apps/protect`, `apps/access`, `apps/sitemanager`, `apps/innerspace`, or `apps/drive`). It uses shared MCP protocol and metadata utilities from `unifi-mcp-shared`, and depends on `unifi-core` for its console targeting rules (`unifi_core.targeting`), which check the consoles and resources its servers publish. It forwards domain tool calls, including the incident evidence tools, and MCP resource reads; support bundle tools are not forwarded and stay direct-to-server. The worker provides `unifi_location_timeline`. The Relay-to-local-server leg is MCP over HTTP. The API server is not involved.
 
+### apps/home
+
+One container for people who connect a bot to their home: the Network, Protect, Access, Drive and InnerSpace servers and the Relay from this workspace. It ships as an image only, is never published to PyPI, and is still being built.
+
+- `src/unifi_mcp_home/` -- supervisor code
+  - `settings.py` -- reads what setup saved in `/config`; a login file may hold connection settings only
+  - `supervisor.py` -- starts each chosen server on loopback with its own random token and its read-only mode, then the Relay once every server answers; restarts what stops, and everything when a setting changes
+  - `__main__.py` -- `run`, `status` and `health`
+- `tests/` -- run the supervisor against real child processes
+- `Dockerfile` -- image build; `scripts/smoke-home-image.sh` starts it and checks it
+
+Each server gets only its own login and token, and the Relay gets no console login. The processes share one user, so this limits mistakes; it does not isolate a compromised server from the others.
+
 ### apps/worker
 
 The Cloudflare Worker gateway is the authenticated edge MCP endpoint and broker used by remote MCP clients. The TypeScript Worker receives MCP JSON-RPC over HTTPS on `/mcp` (Streamable HTTP, with an agent token) and, when OAuth is enabled, on `/oauth/mcp` for connectors that sign in with OAuth. It routes tool calls and resource reads through a Durable Object, resolves the console each call names, and forwards them to connected local Relay sidecars over WebSocket. The plain ESM CLI deploys and manages the Worker with Wrangler.
