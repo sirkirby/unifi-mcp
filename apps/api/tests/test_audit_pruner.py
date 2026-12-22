@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 from unifi_api.db.engine import create_engine
 from unifi_api.db.models import AuditLog, Base
 from unifi_api.db.session import get_sessionmaker
@@ -80,6 +80,38 @@ async def test_prune_by_max_rows_keeps_newest(tmp_path: Path) -> None:
         # Surviving offsets should be roughly 0, 1, 2, 3, 4 days old.
         for expected, actual in zip([0, 1, 2, 3, 4], ages):
             assert abs(actual - expected) < 1
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_prune_by_max_rows_past_the_bound_variable_limit(tmp_path: Path) -> None:
+    """The cap is enforced however many rows are over it, and the age prune with it is kept."""
+    # More than the largest limit SQLite is commonly built with (250,000; its default is 32,766).
+    rows = 260_000
+    engine, sm = await _make_sm(tmp_path)
+    try:
+        await _seed(sm, [-100])
+        async with sm() as session:
+            # One row a second, the newest one second old.
+            await session.execute(
+                text(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < :rows) "
+                    "INSERT INTO audit_log (ts, key_id_prefix, target, outcome) "
+                    "SELECT strftime('%Y-%m-%d %H:%M:%f000', 'now', '-' || i || ' seconds'), 'test', 'row-' || i, 'ok' "
+                    "FROM n"
+                ),
+                {"rows": rows},
+            )
+            await session.commit()
+
+        result = await prune_audit(sm, max_age_days=30, max_rows=5)
+        assert result == {"pruned": rows - 5 + 1, "current_count": 5}
+
+        async with sm() as session:
+            assert (await session.execute(select(func.count(AuditLog.id)))).scalar_one() == 5
+            kept = (await session.execute(select(AuditLog.target).order_by(AuditLog.ts.desc()))).scalars().all()
+        assert kept == [f"row-{i}" for i in range(1, 6)]
     finally:
         await engine.dispose()
 
