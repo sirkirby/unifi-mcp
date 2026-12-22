@@ -72,7 +72,11 @@ def main(argv: list[str] | None = None) -> int:
         # Waiting for setup is healthy: nothing is wrong yet. Servers that never
         # become ready are not; the image's start period covers a normal start.
         status = _status()
-        return 0 if status and status["state"] in ("connected", "connecting", "waiting") else 1
+        if status is None:
+            return 1
+        # A relay that keeps stopping is always about to connect.
+        steady = not status["processes"].get("relay", {}).get("restarts")
+        return 0 if status["state"] in ("connected", "waiting") or (status["state"] == "connecting" and steady) else 1
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
     os.umask(0o077)
     if problem := _unwritable(home.CONFIG_DIR):

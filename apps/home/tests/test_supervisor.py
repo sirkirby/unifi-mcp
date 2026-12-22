@@ -390,7 +390,14 @@ def test_health_fails_when_bots_cannot_reach_the_servers(tmp_path, monkeypatch, 
 
     monkeypatch.setattr(cli, "STATUS_FILE", tmp_path / "status.json")
     assert cli.main(["health"]) == 1
-    (tmp_path / "status.json").write_text(json.dumps({"state": state, "updated": time.time()}))
-    assert cli.main(["health"]) == code
-    (tmp_path / "status.json").write_text(json.dumps({"state": "connected", "updated": time.time() - 60}))
-    assert cli.main(["health"]) == 1
+
+    def health(state: str, age: int = 0, restarts: int = 0) -> int:
+        relay = {"relay": {"state": "running", "restarts": restarts}}
+        status = {"state": state, "processes": relay, "updated": time.time() - age}
+        (tmp_path / "status.json").write_text(json.dumps(status))
+        return cli.main(["health"])
+
+    assert health(state) == code
+    assert health("connected", age=60) == 1
+    assert health("connected", restarts=5) == 0
+    assert health("connecting", restarts=5) == 1
