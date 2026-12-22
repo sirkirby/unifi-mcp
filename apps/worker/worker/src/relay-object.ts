@@ -1007,6 +1007,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
     if (method === "POST" && action === "reject") {
       const home = await this.homeCodes.reject(id);
+      if (home === "changed") {
+        return Response.json({ error: "The home that used this code was confirmed or changed since" }, { status: 409 });
+      }
       if (home?.remove) return this.handleDeleteLocation(home.location_id);
       if (home) {
         this.retireSockets(home.location_id, null, TOKEN_REPLACED_CLOSE_CODE, "link refused");

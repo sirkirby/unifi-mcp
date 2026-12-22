@@ -112,15 +112,16 @@ export class HomeCodes {
   /**
    * Refuse a link. An unused code stops working. A home that used it, and is still
    * held for it, loses its token and what it said it offers; one the code added is
-   * removed. Returns that home, or null when there is none to cut off.
+   * removed. Returns that home, null when there was none to cut off, or "changed" when
+   * the home that used it is no longer held for it.
    */
-  async reject(id: string): Promise<{ location_id: string; remove: boolean } | null> {
+  async reject(id: string): Promise<{ location_id: string; remove: boolean } | "changed" | null> {
     const dead = await hashToken(generateToken());
     return this.storage.transactionSync(() => {
       this.sql.exec("UPDATE home_links SET state='void' WHERE id=? AND state='open'", id);
       const held = this.sql.exec("SELECT location_id FROM locations WHERE pending_link=?", id).toArray()[0];
-      if (!held) return null;
-      const link = this.sql.exec("SELECT replaces FROM home_links WHERE id=?", id).toArray()[0];
+      const link = this.sql.exec("SELECT replaces, state FROM home_links WHERE id=?", id).toArray()[0];
+      if (!held) return link?.state === "used" ? "changed" : null;
       const location_id = String(held.location_id);
       if (link && !link.replaces) return { location_id, remove: true };
       this.sql.exec("DELETE FROM location_tools WHERE location_id=?", location_id);
@@ -172,11 +173,13 @@ export class HomeCodes {
       const now = Date.now();
       const same = own === undefined ? undefined : this.sql.exec(
         `SELECT l.location_id, l.location_name FROM home_links h JOIN locations l ON l.pending_link = h.id
-         WHERE h.hash=? AND h.state='used' AND h.expires_at>? AND l.relay_token_hash=?`, hash, now, tokenHash,
+         WHERE h.hash=? AND h.state='used' AND l.relay_token_hash=?`, hash, tokenHash,
       ).toArray()[0];
       if (same) {
         return { location_id: String(same.location_id), location_name: String(same.location_name), token, replaced: false };
       }
+      // A token leads to one home: a device cannot bring one that another home already has.
+      if (this.sql.exec("SELECT 1 FROM locations WHERE relay_token_hash=?", tokenHash).toArray().length > 0) return null;
       const link = this.sql.exec(
         "UPDATE home_links SET state='void' WHERE hash=? AND state='open' AND expires_at>? RETURNING *", hash, now,
       ).toArray()[0];

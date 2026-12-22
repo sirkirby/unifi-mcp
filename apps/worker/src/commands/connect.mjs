@@ -8,7 +8,7 @@ import {
 import { BOTS } from "../lib/bots.mjs";
 import { showError } from "../lib/display.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
-import { deploy, deploymentOptions, listAccounts, login } from "../lib/wrangler.mjs";
+import { deploy, deploymentOptions, hasWorker, listAccounts, login } from "../lib/wrangler.mjs";
 import { configure as configureSignIn } from "./oauth.mjs";
 import { run as install } from "./install.mjs";
 
@@ -60,7 +60,7 @@ async function relayReady() {
     console.log("The free plan is enough. This sets it up and turns on sign-in, so each bot needs a code from you.\n");
     if (!await confirm("Set up your relay now?")) throw new Stopped();
     await signedIn();
-    const account = await chooseAccount(config, "Which Cloudflare account should it go in?");
+    const account = await chooseAccount(null, "Which Cloudflare account should it go in?");
     await install({ connect: true, accountId: account.id });
     config = loadConfig();
     if (!config || config.setup_incomplete) throw new Error("The relay is not set up yet. Run connect again.");
@@ -99,16 +99,22 @@ async function signedIn() {
 
 /** The account to deploy to. Another one can hold a Worker with the same name, so it is never left to chance. */
 async function chooseAccount(config, question) {
-  const accounts = await listAccounts();
+  let accounts = await listAccounts();
   if (!accounts) {
     throw new Error("Could not read your Cloudflare accounts, so nothing was deployed. Update Wrangler with 'npm install -g wrangler', then try again.");
   }
   const wanted = config?.account_id ?? process.env.CLOUDFLARE_ACCOUNT_ID;
-  let account = accounts.find((row) => row.id === wanted);
-  if (wanted && !account) {
-    throw new Error("Your relay is in a Cloudflare account this sign-in cannot reach. Run 'wrangler login' with the right one, then try again.");
+  if (wanted) accounts = accounts.filter((row) => row.id === wanted);
+  if (config) {
+    // Only an account that has this relay will do: elsewhere this would make a second one.
+    const having = [];
+    for (const row of accounts) if (await hasWorker(row.id, config.worker_name)) having.push(row);
+    accounts = having;
   }
-  account ??= accounts.length === 1 ? accounts[0]
+  if (!accounts.length) {
+    throw new Error("Your relay is not in a Cloudflare account this sign-in can reach. Run 'wrangler login' with the right one, then try again.");
+  }
+  const account = accounts.length === 1 ? accounts[0]
     : accounts[await ask({ type: "select", message: question, choices: accounts.map(({ name }, value) => ({ title: clean(name), value })) })];
   // Wrangler deploys where this says.
   process.env.CLOUDFLARE_ACCOUNT_ID = account.id;
@@ -152,7 +158,7 @@ async function homeReady(config) {
       ],
     })) return waitForHome(config, code.id);
     // The old code must be dead before there is another, or a device could still turn up with it.
-    await rejectHomeCode(config, code.id);
+    if (!await rejectHomeCode(config, code.id)) return changedSince(config);
     homes = await listLocations(config);
   }
   forgetCode(config);
@@ -174,7 +180,7 @@ async function whichHeld(waiting, ownId) {
     type: "select", message: "Which one do you want to check?",
     choices: [
       ...waiting.map((home) => ({ title: clean(home.location_name), value: home })),
-      { title: "None of these now", value: undefined },
+      { title: "None of these now", value: null },
     ],
   });
 }
@@ -238,13 +244,13 @@ async function waitForHome(config, id) {
 
 async function confirmHome(config, id, home) {
   // Anyone who saw the code could have used it first, so the person checks the device itself.
-  if (await confirm(`"${clean(home.location_name)}" connected. Does your device say "Connected"?`)) {
+  if (await confirm(`"${clean(home.location_name)}" connected. Does your device say "Connected"?`, false)) {
     if (!await confirmHomeCode(config, id)) return changedSince(config);
     remember(config, home);
     forgetCode(config);
     return true;
   }
-  await rejectHomeCode(config, id);
+  if (!await rejectHomeCode(config, id)) return changedSince(config);
   forgetCode(config);
   console.log("Then another device used your code. It never reached your bots, and it has been disconnected. Run connect again for a new code.");
   return false;
@@ -252,7 +258,7 @@ async function confirmHome(config, id, home) {
 
 function changedSince(config) {
   forgetCode(config);
-  console.log("\nThis home was changed another way in the meantime. Run connect again.");
+  console.log("\nThis home was confirmed or changed another way in the meantime. Run connect again to see how it stands.");
   return false;
 }
 

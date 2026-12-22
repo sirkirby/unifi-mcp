@@ -39,6 +39,13 @@ export function deploymentOptions(config) {
   };
 }
 
+// Wrangler's isWorkerNotFoundError recognizes these two API codes.
+// Only accept them for this script's versions lookup.
+function isWorkerMissing(err, workerName) {
+  const diagnostic = stripVTControlCharacters(err.stderr ?? "");
+  return diagnostic.includes(`/workers/scripts/${workerName}/versions`) && /\[code: (10007|10090)\]/.test(diagnostic);
+}
+
 export async function assertWorkerAbsent(workerName) {
   assertWorkerName(workerName);
   try {
@@ -46,10 +53,7 @@ export async function assertWorkerAbsent(workerName) {
       cwd: getWorkerDir(), timeout: 30_000,
     });
   } catch (err) {
-    // Wrangler's isWorkerNotFoundError recognizes these two API codes.
-    // Only accept them for this script's versions lookup.
-    const diagnostic = stripVTControlCharacters(err.stderr ?? "");
-    if (diagnostic.includes(`/workers/scripts/${workerName}/versions`) && /\[code: (10007|10090)\]/.test(diagnostic)) return;
+    if (isWorkerMissing(err, workerName)) return;
   }
   throw new Error("Cannot confirm the Worker is absent. Please restore the config or use 'install --force' with --worker-url and --admin-token.");
 }
@@ -209,6 +213,20 @@ export async function deleteWorker(workerName) {
     cwd: workerDir,
     timeout: 30_000,
   });
+}
+
+/** Whether an account holds a Worker by this name. Throws when Cloudflare does not say either way. */
+export async function hasWorker(accountId, workerName) {
+  assertWorkerName(workerName);
+  try {
+    await run("wrangler", ["versions", "list", "--name", workerName, "--json"], {
+      cwd: getWorkerDir(), timeout: 30_000, env: { ...process.env, CLOUDFLARE_ACCOUNT_ID: accountId },
+    });
+    return true;
+  } catch (err) {
+    if (isWorkerMissing(err, workerName)) return false;
+    throw new Error("Cloudflare did not say whether that account has your relay, so nothing was deployed. Try again in a minute.");
+  }
 }
 
 /** The Cloudflare accounts this sign-in can deploy to, or null when Wrangler does not say. */

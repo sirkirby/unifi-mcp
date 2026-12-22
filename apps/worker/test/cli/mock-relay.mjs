@@ -22,7 +22,9 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
     if (args[0] === "whoami" && args[1] === "--json") return output(JSON.stringify({ accounts: s.accounts }));
     if (["--version", "whoami"].includes(args[0])) return output("available");
     if (args[0] === "versions") {
-      if (s.taken) return output("[]");
+      event("looks in", { account });
+      if (s.taken || s.relayIn?.includes(account)) return output("[]");
+      if (s.lookupFails) throw Object.assign(new Error("lookup failed"), { stderr: "timeout" });
       throw Object.assign(new Error("lookup failed"), {
         stderr: `A request to the Cloudflare API (/accounts/a/workers/scripts/${args[3]}/versions) failed. [code: 10007]`,
       });
@@ -73,7 +75,7 @@ globalThis.fetch = async (url, init = {}) => {
   const held = () => s.locations.find((l) => l.awaiting_confirmation);
   if (step.endsWith("/confirm") || step.endsWith("/reject")) {
     const home = s.locations.find((l) => pathname.includes("/" + l.awaiting_confirmation + "/")) ?? held();
-    if (s.changedMeanwhile && step.endsWith("/confirm")) return Response.json({}, { status: 409 });
+    if (s.changedMeanwhile) return Response.json({}, { status: 409 });
     if (step.endsWith("/confirm")) {
       home.awaiting_confirmation = null;
       return Response.json({ confirmed: true });

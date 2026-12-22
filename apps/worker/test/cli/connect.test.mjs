@@ -34,11 +34,12 @@ function connect(t, scenario, { installed = true, signIn = true, saved = {}, com
       HOME: dir, UNIFI_MCP_WORKER_CONFIG_DIR: dir, UNIFI_MCP_WORKER_POLL_MS: "1", UNIFI_MCP_WORKER_WAIT_MS: "400",
       TEST_SCENARIO: JSON.stringify({
         origin, homeCode, botCode, id: "e".repeat(32), admin: installed ? "SENTINEL-admin" : null,
-        accounts: ACCOUNTS.slice(0, 1), locations: [], signIn, ...scenario,
+        accounts: ACCOUNTS.slice(0, 1), relayIn: ["acc-1", "acc-2"], locations: [], signIn, ...scenario,
       }),
     },
   });
-  const events = readFileSync(join(dir, "events"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const all = readFileSync(join(dir, "events"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const events = all.filter((e) => e.step !== "looks in");
   const config = existsSync(file) ? JSON.parse(readFileSync(file)) : null;
   // No token of the relay's is ever shown, whatever happened, and no code is ever saved.
   for (const secret of ["SENTINEL", config?.admin_token, config?.agent_token].filter(Boolean)) {
@@ -53,7 +54,7 @@ const BOT = [GROK, ONLY_LOOK, NO];
 const linked = { usedAt: 3, connectsAt: 5, signsInAt: 2 };
 
 it("goes from nothing to a connected bot", (t) => {
-  const run = connect(t, { answers: [YES, "Home", YES, ...BOT], ...linked }, { installed: false, signIn: false });
+  const run = connect(t, { answers: [YES, "Home", YES, ...BOT], relayIn: [], ...linked }, { installed: false, signIn: false });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.steps, ["deploy", "secret AGENT_TOKEN", "secret ADMIN_TOKEN", "GET /api/oauth/status", "deploy",
     "POST /api/oauth/enable", "POST /api/home-codes", "POST /api/home-codes/link-2/confirm", "POST /api/oauth/pairings"]);
@@ -108,10 +109,16 @@ it("updates an older relay only when told to, and in the account it was told", (
   assert.deepEqual(saved.events.filter((e) => e.step === "deploy").map((e) => e.account), ["acc-2"], "not asked again");
 
   const elsewhere = connect(t, { ...old, answers: [] }, { saved: { account_id: "acc-9" } });
-  assert.match(elsewhere.stderr, /account this sign-in cannot reach/);
+  assert.match(elsewhere.stderr, /not in a Cloudflare account this sign-in can reach/);
   const unknown = connect(t, { ...old, accounts: null, answers: [] }, { saved: { account_id: "acc-2" } });
   assert.match(unknown.stderr, /nothing was deployed/);
-  for (const run of [elsewhere, unknown]) assert.ok(!run.steps.includes("deploy"));
+  const neither = connect(t, { ...old, relayIn: [], answers: [] });
+  assert.match(neither.stderr, /not in a Cloudflare account/);
+  const unsure = connect(t, { ...old, relayIn: [], lookupFails: true, answers: [] });
+  assert.match(unsure.stderr, /did not say whether/);
+  for (const run of [elsewhere, unknown, neither, unsure]) assert.ok(!run.steps.includes("deploy"));
+  const onlyOne = connect(t, { ...old, relayIn: ["acc-2"], answers: [YES, YES, ...BOT] });
+  assert.deepEqual(onlyOne.events.filter((e) => e.step === "deploy").map((e) => e.account), ["acc-2"], "found, not asked");
 
   const slow = connect(t, { ...old, answers: [1, YES, YES, ...BOT], updating: 3 });
   assert.match(slow.stdout, /Grok Bot is connected/, "a relay that is still restarting is waited for");
@@ -167,6 +174,11 @@ it("refuses a device that is not yours", (t) => {
   }
 });
 
+it("trusts a device only on an explicit yes", () => {
+  const source = readFileSync(join(root, "src/commands/connect.mjs"), "utf8");
+  assert.match(source, /Does your device say "Connected"\?`, false\)/, "Enter alone must not let a device through");
+});
+
 it("asks about a held home first, even on a computer that never saw the code", (t) => {
   const held = (id, name) => ({ location_id: id, location_name: name, connected: true, awaiting_confirmation: "link-" + id });
   const [a, b] = [held("a", "Cabin"), held("b", "Home")];
@@ -183,9 +195,12 @@ it("asks about a held home first, even on a computer that never saw the code", (
 });
 
 it("says so when the home was changed before it was confirmed", (t) => {
-  const run = connect(t, { answers: ["Home", YES], ...linked, changedMeanwhile: true });
-  assert.match(run.stdout, /changed another way in the meantime/);
-  assert.ok(!run.steps.includes("POST /api/oauth/pairings"));
+  for (const answer of [YES, NO]) {
+    const run = connect(t, { answers: ["Home", answer], ...linked, changedMeanwhile: true });
+    assert.match(run.stdout, /changed another way in the meantime/);
+    assert.doesNotMatch(run.stdout, /has been disconnected/, "never said when it did not happen");
+    assert.ok(!run.steps.includes("POST /api/oauth/pairings"));
+  }
 });
 
 const pending = { saved: { pending_home: { id: "link-1", location_name: "Home" } } };

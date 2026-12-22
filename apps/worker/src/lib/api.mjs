@@ -95,10 +95,12 @@ export async function confirmHomeCode(config, id) {
   return true;
 }
 
-/** Void an unused code, or cut off the home that used it. Safe to repeat. */
+/** Void an unused code, or cut off the home that used it. False when that home was confirmed or changed since. */
 export async function rejectHomeCode(config, id) {
   const res = await adminRequest(config, `home-codes/${encodeURIComponent(id)}/reject`, {});
+  if (res.status === 409) return false;
   if (!res.ok && res.status !== 404) throw failed(res);
+  return true;
 }
 
 /** Whether trying again can help: no answer at all, or a relay that is busy or restarting. */

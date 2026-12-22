@@ -90,8 +90,19 @@ it("answers the same device again, and nobody else", async () => {
   expect((await locations()).map((l: any) => l.connected), "asking again does not disconnect it").toEqual([true]);
   expect((await send(theirs)).status).toBe(403);
   expect((await enroll(code.code)).status).toBe(403);
+  // Even past the code's hour, as long as nobody has decided about the home.
+  await sql("UPDATE home_links SET expires_at=? WHERE id=?", Date.now() - 1, code.id);
+  expect((await (await send(mine)).json<any>()).location_id).toBe(first.location_id);
   await decide(code.id, "confirm");
   expect((await send(mine)).status, "over once the home is confirmed").toBe(403);
+
+  // The same token cannot stand for a second home, and trying does not spend that home's code.
+  const other = await (await admin("home-codes", { location_name: "Cabin" })).json<any>();
+  const cabin = (token: string) => SELF.fetch(origin + "/enroll", {
+    method: "POST", headers: { "CF-Connecting-IP": "192.0.2.9" }, body: JSON.stringify({ code: other.code, token }),
+  });
+  expect((await cabin(mine)).status).toBe(403);
+  expect((await cabin(theirs)).status).toBe(201);
   device.ws.close();
 });
 
@@ -216,7 +227,7 @@ it("decides only about the device that used that code", async () => {
   const newer = await (await admin("locations/token", { location_id: home.location_id })).json<any>();
   const device = await serve(newer.token);
   expect((await decide(code.id, "confirm")).status).toBe(409);
-  expect((await decide(code.id, "reject")).status).toBe(204);
+  expect((await decide(code.id, "reject")).status, "and says it did nothing").toBe(409);
   expect(await bot("unifi_read", { tool: "unifi_list_devices" })).toContain("this device");
   device.ws.close();
 });
