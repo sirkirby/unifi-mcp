@@ -153,6 +153,47 @@ class TestRoutingManager:
         ]
 
     @pytest.mark.asyncio
+    async def test_get_active_routes_keeps_the_table_of_policy_routes(self, routing_manager, mock_connection):
+        """V2 marks routes outside the main table; without it a policy default looks like the gateway's."""
+        v2_table = {
+            "items": [
+                {
+                    "destination": "0.0.0.0/0",
+                    "distance": 200,
+                    "origin": "DHCP",
+                    "type": "unicast",
+                    "nexthops": [{"gateway": "203.0.113.1", "interface": "net-wan", "in_use": True}],
+                },
+                {
+                    "destination": "0.0.0.0/0",
+                    "distance": 1,
+                    "origin": "Static",
+                    "type": "unicast",
+                    "table": "net-wan2",
+                    "nexthops": [{"interface": "net-wan2", "in_use": True}],
+                },
+                {
+                    "destination": "0.0.0.0/0",
+                    "origin": "PBR",
+                    "type": "blackhole",
+                    "table": 251,
+                    "nexthops": [{"in_use": True}],
+                },
+            ],
+        }
+        mock_connection.request.side_effect = [[], v2_table]
+
+        routes = await routing_manager.get_active_routes()
+
+        assert [route.get("table") for route in routes] == [None, "net-wan2", 251]
+        assert "table" not in routes[0]
+
+        from unifi_core.network.models.route import active_route_from_controller
+
+        shaped = [active_route_from_controller(route).model_dump() for route in routes]
+        assert [route["table"] for route in shaped] == [None, "net-wan2", "251"]
+
+    @pytest.mark.asyncio
     async def test_get_active_routes_stays_empty_without_a_v2_table(self, routing_manager, mock_connection):
         """An empty legacy table is still an empty result when V2 /routes is missing."""
         mock_connection.request.side_effect = [[], Exception("404 from /routes")]

@@ -61,6 +61,11 @@ the table from the V2 API also report origin (Kernel, Static, DHCP, PBR) and rou
 (unicast, blackhole), and name the interface by network ID (resolve it with
 unifi_list_networks) instead of by interface name.
 
+table is null for routes in the main routing table. A route with a table (a number, or
+the ID of the WAN network whose policy table it is) applies only to traffic that
+policy-based routing sends to that table: a default route there is not the gateway's
+default route.
+
 Note: Returns an empty list if the controller exposes no routing table.""",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
