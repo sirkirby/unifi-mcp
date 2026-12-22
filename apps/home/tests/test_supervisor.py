@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import importlib
 import json
 import os
 import socket
@@ -340,6 +341,12 @@ def _second_console(config, text: str, named: bool = True) -> None:
     if named:
         with (config / "network.env").open("a") as file:
             file.write("UNIFI_NETWORK_CONSOLE_NAME=home\nUNIFI_NETWORK_CONSOLE_IDENTITY=mac:02:00:00:00:00:0a\n")
+
+
+@pytest.mark.parametrize("name", ["network", "access"])
+def test_the_extra_console_settings_match_the_servers(name):
+    runtime = importlib.import_module(f"unifi_{name}_mcp.runtime")
+    assert home.PRODUCTS[name].console_keys == runtime._CONSOLE_FILE_KEYS
 
 
 def test_a_second_console_is_passed_on_as_the_server_reads_it(config, tmp_path):
