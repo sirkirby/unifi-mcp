@@ -3478,3 +3478,14 @@ def test_compare_firewall_snapshots_is_skipped_when_save_failed():
     args, reason = runner.args_for_tool("unifi_compare_firewall_snapshots", ["before_snapshot_id"])
 
     assert (args, reason) == (None, "could not discover required argument before_snapshot_id")
+
+
+@pytest.mark.parametrize("server", ["network", "protect", "access", "innerspace", "drive"])
+def test_each_general_read_tool_is_given_a_read_that_needs_no_arguments(server):
+    import live_smoke
+
+    manifest = {tool["name"]: tool for tool in live_smoke.load_manifest(server)["tools"]}
+    general = [name for name in manifest if name.split("_", 1)[1] == "read"]
+    assert len(general) == 1
+    target = manifest[live_smoke.DISPATCHED_READS[general[0]]]
+    assert live_smoke.is_read_only(target) and not live_smoke.required_params(target)
