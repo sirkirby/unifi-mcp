@@ -173,7 +173,7 @@ skills read Access events separately.
 
 `unifi-sitemanager` started at plugin 1.0.0 with server 0.1.0. Its nine
 read-only domain tools inspect cloud hosts, sites, devices, ISP metrics and
-SD-WAN; six meta-tools provide discovery and execution. It has no writes,
+SD-WAN; three meta-tools provide discovery and execution. It has no writes,
 policy gates or support-bundle tool. IDs belong to Site Manager and cannot be
 passed to console tools.
 
@@ -210,7 +210,7 @@ are 18 reads (system info, storage pools and usage, disks and their stats,
 shared drives and snapshots, file services with their SMB and rsync settings,
 NFS clients, users and groups, the system log, throughput and fan profile) and five preview-first
 writes (turn SMB, NFS or Time Machine on or off, add, change or remove NFS
-clients, and create an empty shared drive); six meta-tools provide discovery
+clients, and create an empty shared drive); five meta-tools provide discovery
 and execution. It has no support-bundle tool, so the bundle has no support skill.
 
 The NAS is its own UniFi OS console, not part of the gateway. Setup asks for

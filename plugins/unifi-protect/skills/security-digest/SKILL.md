@@ -47,8 +47,8 @@ For full cross-product correlation (CORR-01 through CORR-05), the unifi-network 
 
 ## Collection Budget
 
-Choose an explicit interval and timezone before collecting. At most three batches
-(one per available product) plus one bounded follow-up batch per product; stop at
+Choose an explicit interval and timezone before collecting. At most three grouped
+reads (one per available product) plus one bounded follow-up read per product; stop at
 six calls or 60 seconds, whichever comes first. Record budget exhaustion as partial.
 Do not keep increasing caps to obtain an all-clear. The default smart-detection
 confidence filter excludes low-score records; record that filter as a coverage limit.
@@ -62,16 +62,16 @@ Default ranges if the user does not specify:
 - **today** — since midnight
 - **recent** — last 4 hours
 
-### Gather Events (parallel batch calls per server)
+### Gather Events (one grouped read per server)
 
-Use each server's batch tool to gather events in parallel within that server. Do not call these tools one at a time.
+Pass a list of `calls` to each server's read tool to gather events in parallel within that server. Do not call these tools one at a time.
 
 **From Protect** (required):
 
 Use `protect_list_smart_detections` as the primary source — these are the highest-signal events (person, vehicle, package, animal). Only add `protect_list_events` with `event_type=motion` if you need raw motion data beyond smart detections. Skip `protect_recent_events` for digests — it only contains the last few minutes of buffered events and adds little value for historical ranges.
 
 ```
-protect_batch(operations=[
+protect_read(calls=[
   { "tool": "protect_list_smart_detections", "arguments": { "start": "...", "end": "...", "limit": 50, "compact": true } },
   { "tool": "protect_list_events", "arguments": { "start": "...", "event_type": "ring", "limit": 20, "compact": true } }
 ])
@@ -84,7 +84,7 @@ Canonical event rows use `camera`; names may be absent. Use `protect_list_camera
 **From Access** (if available):
 
 ```
-access_batch(operations=[
+access_read(calls=[
   { "tool": "access_list_events", "arguments": { "start": "...", "end": "...", "topic": "unlocks", "limit": 100 } },
   { "tool": "access_list_events", "arguments": { "start": "...", "end": "...", "topic": "access_denial", "limit": 100 } },
   { "tool": "access_get_activity_summary", "arguments": { "days": 1 } }
@@ -94,15 +94,15 @@ access_batch(operations=[
 **From Network** (if available):
 
 ```
-unifi_batch(operations=[
+unifi_read(calls=[
   { "tool": "unifi_list_alarms" },
   { "tool": "unifi_list_events", "arguments": { "within_hours": 12, "start": 0, "limit": 100 } }
 ])
 ```
 
-The three batch calls (Protect, Access, Network) can be issued concurrently — they target independent servers.
+The three read calls (Protect, Access, Network) can be issued concurrently — they target independent servers.
 
-Each batch call returns job IDs, not results: read them with that server's `*_batch_status` (`jobIds` takes the whole list). When a server has more than one console configured, its tool index lists them under `consoles` and every operation's `arguments` must carry `console` (one name, a list, or `"*"`); name in Coverage and Limitations which consoles were read.
+Each read call returns its results in the order you asked, one per tool; check each result, because one can fail while the others succeed. When a server has more than one console configured, its tool index lists them under `consoles` and every call's `arguments` must carry `console` (one name, a list, or `"*"`); name in Coverage and Limitations which consoles were read.
 
 ## Analyzing Events
 
@@ -175,7 +175,7 @@ When multiple rules fire on the same events, the highest severity wins and the r
 
 ## Tips
 
-- Use each server's batch tool for parallel data gathering within that server. The three server batches (Protect, Access, Network) can run concurrently.
+- Pass several `calls` to each server's read tool to gather data in parallel within that server. The three reads (Protect, Access, Network) can run concurrently.
 - Smart detections (person, vehicle, package) are the highest-signal events — surface these first when summarizing.
 - If only one MCP server is available, produce a single-source digest. Name every missing source in Coverage and Limitations.
 - Use `protect_get_event_thumbnail` to offer visual evidence for notable person or vehicle detections when the user wants to see what triggered an alert.

@@ -44,8 +44,8 @@ BARE_TOOL_NAME = re.compile(
 # Verb-first identifiers that are fields and parameters, not tools.
 NOT_BARE_TOOLS = frozenset({"create_allow_respond", "remove_port_idxs", "update_data", "update_available"})
 GENERATED_BLOCK = re.compile(r"^<!-- (/?)AUTO:")
-# Every server registers these meta-tools, whatever its manifest lists.
-META_TOOLS = ("tool_index", "execute", "batch", "batch_status", "load_tools")
+# Every server registers these meta-tools, whatever its manifest lists. The manifest names the dispatchers it offers.
+META_TOOLS = ("tool_index", "load_tools")
 # Prefixed identifiers that are not tools: Access event types and topics, and field names.
 NOT_TOOLS = frozenset({"access_granted", "access_denied", "access_denial", "access_end", "protect_camera_id"})
 WORKER_SOURCE = "apps/worker/worker/src/"

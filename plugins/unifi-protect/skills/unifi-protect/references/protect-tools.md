@@ -27,10 +27,9 @@ Always available, regardless of registration mode.
 | Tool | Purpose |
 |------|---------|
 | `protect_tool_index` | Discover tools (names+descriptions by default; pass `include_schemas` for full schemas) |
-| `protect_execute` | Execute any tool by name (essential in lazy mode) |
-| `protect_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `protect_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `protect_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `protect_read` | Look something up: one `tool`, or up to 25 together in `calls` |
+| `protect_change` | Create or edit one thing |
+| `protect_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 
 ---
 
@@ -283,7 +282,7 @@ Reads the console's AI devices (such as an AI Key) and NVR-wide AI settings, and
 
 ### "Check NVR health"
 ```
-protect_batch(operations=[
+protect_read(calls=[
     {"tool": "protect_get_system_info"},
     {"tool": "protect_get_health"},
     {"tool": "protect_get_firmware_status"},

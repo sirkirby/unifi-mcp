@@ -5,6 +5,28 @@ lands. Install steps are in the [agent install guide](agent-install.md);
 prerequisites and verification status are in the
 [plugin support matrix](plugin-support.md).
 
+## Separate read, change and disrupt tools
+
+Each server now lists three general tools in place of `*_execute` and `*_batch`:
+
+| Tool | What it runs |
+|---|---|
+| `*_read` | Lookups, one or several together |
+| `*_change` | One create or edit |
+| `*_disrupt` | One delete, or anything that interrupts service or changes who gets in or what is protected |
+
+- **Your client asks again.** An "always allow" you gave `*_execute` or
+  `*_batch` does not carry over. Many people allow `*_read` always and keep the
+  other two on ask.
+- **Your own prompts and scripts keep working for now.** The old tools are no
+  longer listed but still answer by name, and each answer says what replaces
+  it. They stay for at least 90 days after this release. With more than one
+  console set up, the first servers to have the new tools (Network 0.62.0,
+  Protect 0.22.0, Access 0.15.0, Site Manager 0.3.0, InnerSpace 0.5.0 and Drive
+  0.6.0) refuse the old names; use the new tools there, or a later server.
+- Site Manager only reads, so it lists `sitemanager_read` alone.
+- Previews, confirmation and policy settings are unchanged.
+
 ## After unifi-network 1.17.4: up to unifi-network 1.27.2, unifi-protect 1.15.1, unifi-access 1.9.0, unifi-sitemanager 1.1.12, unifi-drive 1.4.3, unifi-innerspace 1.3.0
 
 Most of these releases move a server pin; the [changelog](../CHANGELOG.md)

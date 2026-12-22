@@ -1,6 +1,6 @@
 """Validate shipped workflows against product manifests and the worker's timeline definition.
 
-Call examples use Python-style keyword arguments or batch operation dictionaries.
+Call examples use Python-style keyword arguments or lists of call dictionaries.
 Payload fields are distinct from top-level tool parameters. Prose parameter names
 use an explicit ``tool`` with ``parameter=value`` phrase.
 """
@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from unifi_mcp_shared.tool_effect import EFFECTS, tool_effect
 
 ROOT = Path(__file__).resolve().parents[1]
 if "plugin_tool_refs" not in sys.modules:
@@ -30,8 +31,11 @@ SERVERS = {"network", "protect", "access", "sitemanager", "drive", "innerspace",
 TIMELINE_TOOL = "apps/worker/worker/src/location-timeline-tool.json"
 
 
-def catalog(*, pinned: bool = True) -> dict[str, tuple[str, dict]]:
-    """Tool input schemas: the server releases plugins pin, or with ``pinned=False`` the workspace servers."""
+def catalog(*, pinned: bool = True) -> dict[str, tuple[str, dict, str | None]]:
+    """Each tool's product, input schema and effect, from the releases plugins pin or, unpinned, the workspace.
+
+    A server's general tools have no effect of their own.
+    """
     result = {}
     # Plugin skills call the server release their plugin pins; repository docs describe the workspace server.
     for product in ("network", "protect", "access", "sitemanager", "drive", "innerspace"):
@@ -41,10 +45,13 @@ def catalog(*, pinned: bool = True) -> dict[str, tuple[str, dict]]:
             else json.loads((ROOT / refs.manifest_path(product)).read_text(encoding="utf-8"))
         )
         for tool in manifest["tools"]:
-            result[tool["name"]] = (product, tool["schema"]["input"])
+            effect = None
+            if tool["name"] in manifest["module_map"]:
+                effect = tool_effect(tool.get("annotations"), tool.get("permission_action"), tool.get("risk"))
+            result[tool["name"]] = (product, tool["schema"]["input"], effect)
     # The cloud worker serves this definition; skills reach it through a connected relay.
     timeline = json.loads((ROOT / TIMELINE_TOOL).read_text(encoding="utf-8"))
-    result[timeline["name"]] = ("worker", timeline["inputSchema"])
+    result[timeline["name"]] = ("worker", timeline["inputSchema"], "read")
     return result
 
 
@@ -57,6 +64,27 @@ def check_parameters(name: str, keys: set[str], tools: dict) -> list[str]:
         return [f"unknown tool: {name}"]
     unknown = keys - tools[name][1].get("properties", {}).keys()
     return [f"{name}: unknown parameter {key}" for key in sorted(unknown)]
+
+
+def check_effect(dispatcher: str, runs: str, name: str, tools: dict) -> list[str]:
+    """An example must send a tool through the dispatcher that runs it; the others refuse it."""
+    if runs not in EFFECTS or name not in tools:
+        return []
+    product, _, effect = tools[name]
+    if effect == runs and product == tools[dispatcher][0]:
+        return []
+    return [f"{dispatcher}: does not run {name}, a {product} {effect or 'general'} tool"]
+
+
+# The server adds these to a tool's schema when it needs them; the manifest is generated without them.
+RUNTIME_ARGUMENTS = {"console", "preview_token"}
+
+
+def check_arguments(name: str, arguments: ast.expr | None, tools: dict) -> list[str]:
+    if not isinstance(arguments, ast.Dict):
+        return []
+    keys = {k.value for k in arguments.keys if isinstance(k, ast.Constant)}
+    return check_parameters(name, keys - RUNTIME_ARGUMENTS, tools)
 
 
 def reference_errors(text: str, tools: dict) -> list[str]:
@@ -95,8 +123,14 @@ def reference_errors(text: str, tools: dict) -> list[str]:
             errors.append(f"unparseable call: {example}")
             continue
         errors.extend(check_parameters(match[1], {kw.arg for kw in call.keywords if kw.arg}, tools))
-        if match[1].endswith("_batch") and call.args:
-            errors.append(f"{match[1]}: use named operations parameter")
+        runs = match[1].partition("_")[2]
+        if runs in EFFECTS and call.args:
+            errors.append(f"{match[1]}: use named parameters")
+        given = {kw.arg: kw.value for kw in call.keywords}
+        named = given.get("tool")
+        if isinstance(named, ast.Constant) and runs in EFFECTS:
+            errors.extend(check_effect(match[1], runs, named.value, tools))
+            errors.extend(check_arguments(named.value, given.get("arguments"), tools))
         for node in ast.walk(call):
             if not isinstance(node, ast.Dict):
                 continue
@@ -104,11 +138,9 @@ def reference_errors(text: str, tools: dict) -> list[str]:
             tool = pairs.get("tool")
             if not isinstance(tool, ast.Constant) or not isinstance(tool.value, str):
                 continue
-            errors.extend(f"{tool.value}: unknown batch key {key}" for key in pairs.keys() - {"tool", "arguments"})
-            arguments = pairs.get("arguments")
-            if isinstance(arguments, ast.Dict):
-                keys = {k.value for k in arguments.keys if isinstance(k, ast.Constant)}
-                errors.extend(check_parameters(tool.value, keys, tools))
+            errors.extend(f"{tool.value}: unknown call key {key}" for key in pairs.keys() - {"tool", "arguments"})
+            errors.extend(check_effect(match[1], runs, tool.value, tools))
+            errors.extend(check_arguments(tool.value, pairs.get("arguments"), tools))
     # Inline prose examples, e.g. `protect_get_snapshot` with `include_image=true`.
     for match in re.finditer(rf"`({TOOL})` with `([a-z][a-z0-9_]*)=", text):
         errors.extend(check_parameters(match[1], {match[2]}, tools))
@@ -140,7 +172,8 @@ def structure_errors(text: str) -> list[str]:
 WORKER_SKILL_RULES = (
     "stop with no tool call at all",
     "make none until the user agrees",
-    "Never use `*_execute` or `*_batch`, even for a lookup",
+    "Never run a tool through a general tool (`*_read`, `*_change`, `*_disrupt`, or the older `*_execute` and "
+    "`*_batch`), even for a lookup",
     "Identifiers come from the user.",
     "make it only after the user says yes",
 )
@@ -201,13 +234,17 @@ def test_dropping_a_timeline_skill_rule_is_rejected(path: Path, rule: str) -> No
 INTELLIGENCE_SKILLS = sorted((ROOT / "plugins/unifi-intelligence/skills").glob("*/SKILL.md"))
 OFFER_RULES = (
     "Offer only reads the directly listed read-only tools can make",
-    "Never offer to list devices, cameras, access points or doors, and never reach for `*_load_tools`, "
-    "`*_execute` or `*_batch`.",
+    "Never offer to list devices, cameras, access points or doors, and never reach for `*_load_tools` or "
+    "a general tool.",
     "When an identifier is missing, ask the user for it: they can find it in the UniFi app, or by running the "
     "product's own list tool in eager mode.",
 )
 LISTING_TOOL = re.compile(
     r"\b(?:unifi|protect|access|sitemanager|drive|innerspace)_(?:list_(?:devices|clients|cameras|doors|users|visitors)|load_tools)\b"
+)
+# These workflows call each lookup by its own name, so a client shows the user what is read.
+GENERAL_TOOL = re.compile(
+    r"\b(?:unifi|protect|access|sitemanager|drive|innerspace)_(?:read|change|disrupt|execute|batch(?:_status|_cancel)?)\b"
 )
 LISTING_OFFER = re.compile(r"\b(?:offer|offers|I can|let me|show)\b[^.]{0,60}\blist\b", re.IGNORECASE)
 
@@ -217,6 +254,7 @@ def offer_errors(text: str) -> list[str]:
     flat = " ".join(text.split())
     errors = [f"missing offer rule: {rule}" for rule in OFFER_RULES if rule not in flat]
     errors.extend(f"names a listing or loader tool: {name}" for name in sorted(set(LISTING_TOOL.findall(text))))
+    errors.extend(f"names a general tool: {name}" for name in sorted(set(GENERAL_TOOL.findall(text))))
     # The rules themselves say what never to offer; any other sentence must not offer a listing.
     for sentence in re.split(r"(?<=[.!?])\s+", flat):
         if "never" not in sentence.lower() and LISTING_OFFER.search(sentence):
@@ -237,6 +275,8 @@ def test_skills_offer_only_reads_they_can_make(path: Path) -> None:
         ("\nLet me list your access points so you can choose one.\n", "offers a listing"),
         ("\nI can list the devices on this site for you.\n", "offers a listing"),
         ("\nLoad the camera tools with `protect_load_tools` first.\n", "names a listing or loader tool"),
+        ('\nCall `unifi_read(tool="unifi_get_client_details")`.\n', "names a general tool"),
+        ("\nLook it up with `protect_execute`.\n", "names a general tool"),
         ('\nShow candidates from `unifi_list_devices(search="door")`.\n', "names a listing or loader tool"),
     ],
 )
@@ -275,11 +315,16 @@ def test_shipped_skill_contract(path: Path) -> None:
         ("`unifi_nonexistent_tool()`", "unknown tool"),
         ('`unifi_list_devices(nonexistent_parameter="x")`', "unknown parameter"),
         (
-            'unifi_batch(operations=[{"tool": "unifi_list_devices", "arguments": {"nonexistent_parameter": 1}}])',
+            'unifi_read(calls=[{"tool": "unifi_list_devices", "arguments": {"nonexistent_parameter": 1}}])',
             "unknown parameter",
         ),
-        ('unifi_batch(operations=[{"tool": "unifi_list_devices", "args": {}}])', "unknown batch key"),
+        ('unifi_read(calls=[{"tool": "unifi_list_devices", "args": {}}])', "unknown call key"),
         ("`unifi_list_devices` with `nonexistent_parameter=true`", "unknown parameter"),
+        ('access_read(calls=[{"tool": "access_lock_door", "arguments": {"door_id": "x"}}])', "does not run"),
+        ('access_change(tool="access_lock_door", arguments={"door_id": "x"})', "does not run"),
+        ('access_read(tool="unifi_list_devices")', "does not run"),
+        ('unifi_read(tool="unifi_get_support_bundle")', "does not run"),
+        ('access_disrupt(tool="access_lock_door", arguments={"door_id_typo": "x"})', "unknown parameter"),
     ],
 )
 def test_reference_mutations_are_rejected(example: str, expected: str) -> None:

@@ -90,7 +90,7 @@ the included/excluded data classes before invoking the tool.
 ## Generate
 
 Call `{product.tool}(probe="summary")` unless the user selected and confirmed another
-supported probe. Never route this tool through `*_execute`, `*_batch`, a relay, or a
+supported probe. Never route this tool through `*_read`, `*_execute`, `*_batch`, a relay, or a
 multi-location fan-out.
 {consoles}
 If the tool is missing, recommend updating the `{product.slug}` plugin or package and

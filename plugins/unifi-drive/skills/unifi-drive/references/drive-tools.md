@@ -1,6 +1,6 @@
 # Drive Server Tool Reference (23 domain tools, plus 5 meta-tools)
 
-UniFi Drive tools for a UniFi NAS, pinned to `unifi-drive-mcp==0.1.0`.
+UniFi Drive tools for a UniFi NAS, from the release the plugin pins.
 Writes preview by default and apply with `confirm=true`. These IDs are scoped
 to the Drive tool family — do not pass them to Network, Protect or Access tools.
 
@@ -9,11 +9,10 @@ to the Drive tool family — do not pass them to Network, Protect or Access tool
 | Tool | Purpose |
 |---|---|
 | `drive_tool_index` | Discover names and schemas |
-| `drive_execute` | Dispatch one domain tool |
+| `drive_read` | Look something up: one `tool`, or up to 25 together in `calls` |
+| `drive_change` | Create or edit one thing |
+| `drive_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 | `drive_load_tools` | Load selected lazy tools |
-| `drive_batch` | Dispatch a bounded group of calls |
-| `drive_batch_status` | Check dispatched jobs |
-| `drive_batch_cancel` | Cancel dispatched jobs that have not started |
 
 ## System
 

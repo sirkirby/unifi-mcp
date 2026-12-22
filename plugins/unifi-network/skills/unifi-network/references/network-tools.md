@@ -35,10 +35,9 @@ Always available, regardless of registration mode.
 | Tool | Purpose |
 |------|---------|
 | `unifi_tool_index` | Discover tools (names+descriptions by default; pass `include_schemas` for full schemas) |
-| `unifi_execute` | Execute any tool by name (essential in lazy mode) |
-| `unifi_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `unifi_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `unifi_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `unifi_read` | Look something up: one `tool`, or up to 25 together in `calls` |
+| `unifi_change` | Create or edit one thing |
+| `unifi_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 
 ---
 
@@ -669,7 +668,7 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 
 ### "Network health check"
 ```
-unifi_batch(operations=[
+unifi_read(calls=[
     {"tool": "unifi_get_system_info"},
     {"tool": "unifi_get_network_health"},
     {"tool": "unifi_list_devices"},

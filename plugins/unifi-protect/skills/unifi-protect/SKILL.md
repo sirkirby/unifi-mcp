@@ -45,18 +45,17 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 | Meta-Tool | Purpose |
 |-----------|---------|
 | `protect_tool_index` | Discover tools by name/description; use `category`, `search`, or `include_schemas` to filter |
-| `protect_execute` | Call any tool by name (essential in lazy mode) |
-| `protect_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `protect_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `protect_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `protect_read` | Look something up: one `tool`, or several together in `calls` (up to 25) |
+| `protect_change` | Create or edit one thing |
+| `protect_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 | `protect_load_tools` | Register selected tools directly, for clients that handle tool-list changes |
 | `protect_get_support_bundle` | Privacy-bounded troubleshooting evidence; use the `unifi-protect-support` skill |
 
-`protect_get_camera` and `protect_get_incident_evidence` are read-only and listed directly in lazy mode, so a client that allows only read-only tools can call them without `protect_execute`.
+`protect_get_camera` and `protect_get_incident_evidence` are read-only and listed directly in lazy mode, so you can call them by name.
 
-**Workflow:** Call `protect_tool_index` to find the right tool, then `protect_execute` to call it. Use `protect_batch` for multiple independent queries.
+**Workflow:** Call `protect_tool_index` to find the right tool; its `run_with` field names the tool that runs it. Look things up with `protect_read`, and pass several lookups together in `calls`: they run at the same time and come back in order. Make changes one at a time with `protect_change` or `protect_disrupt`. If you pick the wrong one, nothing is sent and the answer names the right one.
 
-**More than one console:** when setup added other consoles, `protect_tool_index` lists them under `consoles`, and every tool takes a required `console` argument naming one. A read also accepts a list of names or `"*"` for every console, and returns one entry per console under `data.results`. A write names exactly one console, always previews first, and its confirm needs the `preview_token` from that preview, so a batch cannot run it. With one console, leave `console` out.
+**More than one console:** when setup added other consoles, `protect_tool_index` lists them under `consoles`, and every tool takes a required `console` argument naming one. A read also accepts a list of names or `"*"` for every console, and returns one entry per console under `data.results`. A write names exactly one console, always previews first, and its confirm needs the `preview_token` from that preview. With one console, leave `console` out.
 
 ## Safety Model
 
@@ -110,12 +109,12 @@ All tools return: `{"success": true, "data": ...}`, `{"success": false, "error":
 
 ## Efficiency Tips
 
-- **Use `protect_batch` for independent reads** — biggest performance win: reads in a batch run concurrently, up to a cap. Batch smart detections + events in one call. Writes in a batch run one at a time, in submission order.
+- **Pass independent reads together in `protect_read`'s `calls`** — biggest performance win: they run concurrently, up to a cap. Ask for smart detections and events in one call.
 - **Prefer `protect_list_smart_detections` over `protect_list_events`** for security analysis — smart detections are pre-classified (person, vehicle, etc.) and higher signal than raw motion.
 - **Use `protect_search_detections` for Find Anything questions** — if the user asks for "white vans", "animals in the driveway", or other attribute searches, discover labels first and reuse the returned `value` strings.
 - **`protect_recent_events` is fast but small** — only a few minutes of buffered data. For anything beyond real-time monitoring, use `protect_list_events` with time range filters.
 - **Limit results** — event queries default to 30 but can return large payloads. Use `limit` parameter to keep responses focused.
-- **Security digest** — for coverage-aware event summaries, use the `security-digest` skill which handles batch calls, severity classification, and cross-product correlation.
+- **Security digest** — for coverage-aware event summaries, use the `security-digest` skill which handles grouped reads, severity classification, and cross-product correlation.
 
 ## Authentication
 

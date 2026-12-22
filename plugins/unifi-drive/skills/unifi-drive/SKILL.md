@@ -28,11 +28,10 @@ configured.
 It provides 23 domain tools, plus 5 meta-tools.
 Eighteen domain tools read and five write. In default lazy mode, start with
 `drive_tool_index`, filtered by name or search, and request
-`include_schemas=True` for the intended tool. Use `drive_execute` with its
-`tool` and `arguments` fields when the domain tool is not directly listed.
-`drive_batch` runs several calls as jobs, reads side by side and writes one at
-a time; `drive_batch_status` and
-`drive_batch_cancel` follow and withdraw its jobs, and `drive_load_tools`
+`include_schemas=True` for the intended tool. Its `run_with` field names
+the tool that runs it: `drive_read` for lookups (one `tool`, or several together
+in `calls`), `drive_change` to create an empty shared drive, and `drive_disrupt`
+for anything that changes who can reach stored data. `drive_load_tools`
 loads selected tools for clients that handle tool-list changes.
 
 When setup added other NAS consoles, `drive_tool_index` lists them under
@@ -40,7 +39,7 @@ When setup added other NAS consoles, `drive_tool_index` lists them under
 read also accepts a list of names or `"*"` for every console, and returns one
 entry per console under `data.results`. A write names exactly one console,
 always previews first, and its confirm needs the `preview_token` from that
-preview, so a batch cannot run it. With one console, leave `console` out.
+preview. With one console, leave `console` out.
 
 Read [the tool reference](references/drive-tools.md) for all twenty-three tools
 before constructing a call. `drive_list_disks` hides empty bays unless called

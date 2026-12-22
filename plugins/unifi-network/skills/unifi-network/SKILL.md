@@ -45,14 +45,13 @@ The server uses **lazy loading** by default: only the meta-tools below, plus the
 | Meta-Tool | Purpose |
 |-----------|---------|
 | `unifi_tool_index` | Discover tools by name/description; use `category`, `search`, or `include_schemas` to filter |
-| `unifi_execute` | Call any tool by name (essential in lazy mode) |
-| `unifi_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `unifi_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `unifi_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `unifi_read` | Look something up: one `tool`, or several together in `calls` (up to 25) |
+| `unifi_change` | Create or edit one thing |
+| `unifi_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 | `unifi_load_tools` | Register named tools for direct calls (advanced; the client must handle `tools/list_changed`) |
 | `unifi_get_support_bundle` | Sanitized support evidence for a bug report; see the `unifi-network-support` skill |
 
-**Workflow:** Call `unifi_tool_index` to find the right tool, then `unifi_execute` to call it. For multiple independent queries, use `unifi_batch` — its reads run concurrently, so it's significantly faster than sequential calls. Confirmed writes run one at a time, in order, whichever way they are called.
+**Workflow:** Call `unifi_tool_index` to find the right tool; its `run_with` field names the tool that runs it. Look things up with `unifi_read`, and pass several lookups together in `calls`: they run at the same time and come back in order. Make changes one at a time with `unifi_change` or `unifi_disrupt`. If you pick the wrong one, nothing is sent and the answer names the right one. Confirmed writes run one at a time, in order, whichever way they are called.
 
 **More than one console:** when the server is set up for several consoles, `unifi_tool_index` lists them under `consoles`, and every tool takes a required `console` argument. A read accepts one console handle, a list of handles, or `"*"` for every console, and returns one entry per console under `data.results`. A write names exactly one console. A missing or unknown console is refused before anything is sent. With one console, leave `console` out.
 
@@ -70,11 +69,11 @@ If a mutation fails with a permission error, tell the user the env var to set: `
 1. Default call → returns preview of what would change
 2. Call with `confirm=true` → executes the mutation
 
-Always preview first and show the user before confirming. When the operator turns on preview tokens (`UNIFI_REQUIRE_PREVIEW_TOKEN=true` or `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true`), each preview carries a single-use `preview_token`, and the confirmed call must send it back with the same arguments. With more than one console configured, every write works this way, and `unifi_batch` refuses writes.
+Always preview first and show the user before confirming. When the operator turns on preview tokens (`UNIFI_REQUIRE_PREVIEW_TOKEN=true` or `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true`), each preview carries a single-use `preview_token`, and the confirmed call must send it back with the same arguments. With more than one console configured, every write works this way.
 
 **Risk classes** — `unifi_tool_index` shows each write tool's `risk`:
-- **Erases data** (`unifi_delete_backup`, `unifi_forget_client`): off by default. Each needs its usual gate *and* the destructive gate, `UNIFI_POLICY_NETWORK_<CATEGORY>_DESTRUCTIVE=true` (`SYSTEM` for backups, `CLIENTS` for forgetting a client) or `UNIFI_POLICY_NETWORK_DESTRUCTIVE=true`. A `DELETE` variable never opens it. The tool's `destructive_gate` field names the variables. In Claude Code the user turns on the plugin option **Allow data-erasing changes** instead, which opens the server-wide gate. Even with the gate open, every confirmed call needs the `preview_token` from that tool's own preview with the same arguments, bypass mode included, and `unifi_batch` refuses them.
-- **Can cut a device off** (device IP settings, network update/delete, radios, PDU outlets, switch port profiles, port aggregation and mirroring, port profile update/delete): every confirmed call needs the `preview_token` from that tool's own preview, even in bypass mode, and `unifi_batch` refuses them. Show the user the preview's `reachability` block (affected devices, ports, clients and whether it touches the path this server uses) before confirming.
+- **Erases data** (`unifi_delete_backup`, `unifi_forget_client`): off by default. Each needs its usual gate *and* the destructive gate, `UNIFI_POLICY_NETWORK_<CATEGORY>_DESTRUCTIVE=true` (`SYSTEM` for backups, `CLIENTS` for forgetting a client) or `UNIFI_POLICY_NETWORK_DESTRUCTIVE=true`. A `DELETE` variable never opens it. The tool's `destructive_gate` field names the variables. In Claude Code the user turns on the plugin option **Allow data-erasing changes** instead, which opens the server-wide gate. Even with the gate open, every confirmed call needs the `preview_token` from that tool's own preview with the same arguments, bypass mode included.
+- **Can cut a device off** (device IP settings, network update/delete, radios, PDU outlets, switch port profiles, port aggregation and mirroring, port profile update/delete): every confirmed call needs the `preview_token` from that tool's own preview, even in bypass mode. Show the user the preview's `reachability` block (affected devices, ports, clients and whether it touches the path this server uses) before confirming.
 - `unifi_update_autobackup_settings` refuses a retention change that would prune existing backups unless the `SYSTEM` destructive gate is open.
 
 Some changes are refused outright in both preview and confirm: disabling a gateway or a device others uplink through, broad firewall or ACL rules that would block management traffic to the gateway or managed devices, blocking the client this MCP server's host reaches the controller from, disabling the VPN server that host connects through, routes that shadow a local network, and port override or port profile changes that alter what a switch uplink, or a port on this server's path to the controller, runs. An uplink may still move to a port profile whose settings, with the port's overrides applied, match what it runs now; the preview names the settings that would change when it refuses. Explain the refusal to the user; don't look for another way to make the same change.

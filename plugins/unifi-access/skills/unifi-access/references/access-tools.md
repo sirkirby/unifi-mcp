@@ -23,10 +23,9 @@ Always available, regardless of registration mode.
 | Tool | Purpose |
 |------|---------|
 | `access_tool_index` | Discover tools (names+descriptions by default; pass `include_schemas` for full schemas) |
-| `access_execute` | Execute any tool by name (essential in lazy mode) |
-| `access_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `access_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `access_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `access_read` | Look something up: one `tool`, or up to 25 together in `calls` |
+| `access_change` | Create or edit one thing |
+| `access_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 
 ---
 
@@ -245,7 +244,7 @@ If mutations fail with auth errors, the user likely needs to set `UNIFI_ACCESS_U
 
 ### "Security audit — who has access?"
 ```
-access_batch(operations=[
+access_read(calls=[
     {"tool": "access_list_users"},
     {"tool": "access_list_credentials"},
     {"tool": "access_list_policies"},
@@ -262,10 +261,6 @@ access_batch(operations=[
 
 ### "Lock everything down"
 1. `access_list_doors` → get all door IDs
-2. Lock each door via batch:
-```
-access_batch(operations=[
-    {"tool": "access_lock_door", "arguments": {"door_id": "door-1-uuid", "confirm": true}},
-    {"tool": "access_lock_door", "arguments": {"door_id": "door-2-uuid", "confirm": true}}
-])
-```
+2. For each door, `access_disrupt(tool="access_lock_door", arguments={"door_id": "...", "confirm": false})` → preview. Always send `"confirm": false` here: a server set to skip confirmation locks the door when it is left out
+3. Show the user every preview and wait for their yes
+4. For each door, `access_disrupt(tool="access_lock_door", arguments={"door_id": "...", "confirm": true})`, with the same `door_id` and `console`, plus the `preview_token` when its preview returned one
