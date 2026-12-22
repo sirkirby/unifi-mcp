@@ -11,7 +11,8 @@ from dataclasses import replace
 
 import pytest
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.supervisor import Supervisor
+from unifi_mcp_home.supervisor import Supervisor, offers_tools, server_environment
+from unifi_mcp_shared.settings_file import apply_settings_file
 
 CHILD = """
 import json, os, pathlib, socket, sys, time
@@ -22,6 +23,12 @@ if port := os.environ.get("UNIFI_MCP_PORT"):
 if status := os.environ.get("UNIFI_RELAY_STATUS_FILE"):
     pathlib.Path(status).write_text(json.dumps({"state": "connected", "pid": os.getpid()}))
 time.sleep(60)
+"""
+
+
+LOGIN = """UNIFI_{upper}_HOST=192.0.2.1
+UNIFI_{upper}_USERNAME=bot
+UNIFI_{upper}_PASSWORD='SENTINEL-{name} "quoted" # = kept'
 """
 
 
@@ -38,8 +45,8 @@ def config(tmp_path, monkeypatch):
     relay = {"url": "https://relay.example", "token": "SENTINEL-relay", "location_name": "Home"}
     (folder / "relay.json").write_text(json.dumps(relay))
     (folder / "products.json").write_text(json.dumps({"network": {"changes": False}, "protect": {"changes": True}}))
-    (folder / "network.env").write_text("UNIFI_NETWORK_HOST=192.0.2.1\nUNIFI_NETWORK_PASSWORD=SENTINEL-network\n")
-    (folder / "protect.env").write_text("UNIFI_PROTECT_HOST=192.0.2.1\nUNIFI_PROTECT_PASSWORD=SENTINEL-protect\n")
+    for name in ("network", "protect"):
+        (folder / f"{name}.env").write_text(LOGIN.format(name=name, upper=name.upper()))
     return folder
 
 
@@ -47,12 +54,14 @@ class Running:
     def __init__(self, config, tmp_path):
         self.seen = tmp_path / "seen"
         self.seen.mkdir()
-        self.status_file = tmp_path / "run" / "status.json"
+        self.run_dir = tmp_path / "run"
+        self.status_file = self.run_dir / "status.json"
         names = {product.module: product.name for product in home.PRODUCTS.values()}
         self.supervisor = Supervisor(
             config,
-            self.status_file,
+            self.run_dir,
             lambda module: [sys.executable, "-c", CHILD, names.get(module, "relay"), str(self.seen)],
+            ready=_listens,
             poll=0.05,
         )
 
@@ -85,6 +94,15 @@ class Running:
         return list(self.environments(name).values())[-1]
 
 
+async def _listens(product, _token) -> bool:
+    try:
+        _, writer = await asyncio.open_connection("127.0.0.1", product.port)
+    except OSError:
+        return False
+    writer.close()
+    return True
+
+
 def _alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -99,6 +117,11 @@ async def test_each_process_gets_only_what_it_needs(config, tmp_path, monkeypatc
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "connected")
         network, protect, relay = [await running.environment(name) for name in ("network", "protect", "relay")]
+        given = {"UNIFI_SETTINGS_FILE": network["UNIFI_SETTINGS_FILE"]}
+        assert apply_settings_file(given).state == "loaded"
+        assert given["UNIFI_NETWORK_PASSWORD"] == 'SENTINEL-network "quoted" # = kept'
+        assert os.stat(network["UNIFI_SETTINGS_FILE"]).st_mode & 0o077 == 0
+    assert "SENTINEL" not in "".join(path.read_text() for path in running.run_dir.rglob("*") if path.is_file())
 
     for server, mode in ((network, "true"), (protect, "false")):
         assert server["UNIFI_READ_ONLY"] == mode
@@ -173,6 +196,44 @@ async def test_a_relay_that_stopped_does_not_count_as_connected(config, tmp_path
         assert len(running.environments("relay")) == 2
 
 
+async def test_servers_read_the_checked_settings_and_not_the_live_files(config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        environment = await running.environment("network")
+        (config / "network.env").write_text("UNIFI_NETWORK_READ_ONLY=false\n")
+        given = {"UNIFI_SETTINGS_FILE": environment["UNIFI_SETTINGS_FILE"]}
+        apply_settings_file(given)
+        assert "UNIFI_NETWORK_READ_ONLY" not in given and given["UNIFI_NETWORK_HOST"] == "192.0.2.1"
+        assert str(config) not in environment["UNIFI_SETTINGS_FILE"] + environment["UNIFI_NETWORK_CONSOLES_DIR"]
+        await running.until(lambda: running.status()["state"] == "error")
+        assert "UNIFI_NETWORK_READ_ONLY" in running.status()["detail"]
+
+
+@pytest.mark.parametrize("complete", [True, False])
+async def test_a_real_server_is_ready_only_with_a_login_and_its_token(tmp_path, monkeypatch, complete):
+    """Without an address the real server still listens, and offers only a tool that says so."""
+    product = replace(home.PRODUCTS["network"], port=_free_port())
+    values = {"UNIFI_NETWORK_USERNAME": "bot", "UNIFI_NETWORK_PASSWORD": "x"}
+    if complete:
+        values["UNIFI_NETWORK_HOST"] = "192.0.2.1"
+    folder, token = tmp_path / "network", "t" * 40
+    item = home.ProductSettings(product, False, values)
+    item.write_to(folder)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", product.module, env=server_environment(item, token, folder)
+    )
+    try:
+        async with asyncio.timeout(40):
+            while not await _listens(product, token):
+                assert process.returncode is None
+                await asyncio.sleep(0.2)
+        assert await offers_tools(product, token) is complete
+        assert await offers_tools(product, "w" * 40) is False
+    finally:
+        process.terminate()
+        await process.wait()
+
+
 async def test_changed_settings_replace_every_process(config, tmp_path):
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "connected")
@@ -210,9 +271,10 @@ async def test_stopping_leaves_nothing_running(config, tmp_path):
         "UNIFI_PROTECT_PASSWORD=SENTINEL",
     ],
 )
-def test_a_login_file_can_only_say_how_to_connect(config, line):
-    with (config / "network.env").open("a") as file:
-        file.write(line + "\n")
+@pytest.mark.parametrize("start", ["", "\ufeff"], ids=["plain", "byte-order-mark"])
+def test_a_login_file_can_only_say_how_to_connect(config, line, start):
+    login = config / "network.env"
+    login.write_text(f"{start}{line}\n{login.read_text()}", encoding="utf-8")
     with pytest.raises(home.SettingsError, match=line.partition("=")[0]) as error:
         home.load(config)
     assert "SENTINEL" not in str(error.value)
@@ -235,6 +297,21 @@ def test_unusable_settings_are_refused_without_showing_them(config, name, text):
         home.load(config)
     assert not isinstance(error.value, home.NotSetUp)
     assert "SENTINEL" not in str(error.value) and "SENTINEL" not in repr(error.value.__context__ or "")
+
+
+@pytest.mark.parametrize(
+    ("text", "mode", "words"),
+    [
+        ("", 0o600, "has no host or username or password"),
+        ("UNIFI_NETWORK_HOST=192.0.2.1\nUNIFI_NETWORK_USERNAME=bot\n", 0o600, "has no password"),
+        (LOGIN.format(name="network", upper="NETWORK"), 0o666, "cannot be used"),
+    ],
+)
+def test_a_login_file_that_would_not_work_is_refused(config, text, mode, words):
+    (config / "network.env").write_text(text)
+    (config / "network.env").chmod(mode)
+    with pytest.raises(home.SettingsError, match=f"network.env {words}"):
+        home.load(config)
 
 
 def test_a_second_console_is_checked_too(config):

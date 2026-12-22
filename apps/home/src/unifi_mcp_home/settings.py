@@ -11,11 +11,12 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from unifi_mcp_shared.settings_file import SettingsFileReport, parse_settings
+from unifi_mcp_shared.settings_file import SETTINGS_FILE_VAR, apply_settings_file
 
 CONFIG_DIR = Path("/config")
 
@@ -25,6 +26,10 @@ class Product:
     name: str
     module: str
     port: int
+
+    @property
+    def lookup_tool(self) -> str:
+        return "unifi_read" if self.name == "network" else f"{self.name}_read"
 
     @property
     def prefix(self) -> str:
@@ -67,10 +72,23 @@ class RelaySettings:
 
 @dataclass(frozen=True)
 class ProductSettings:
+    """One product's checked settings. The servers get these values, never the live files."""
+
     product: Product
-    file: Path
-    consoles_dir: Path
     changes: bool
+    login: dict[str, str] = field(repr=False)
+    consoles: dict[str, dict[str, str]] = field(repr=False, default_factory=dict)
+
+    def write_to(self, folder: Path) -> None:
+        """Save the checked values as ``login.env`` and ``consoles/<name>.env`` for the server to read."""
+        (folder / "consoles").mkdir(mode=0o700, parents=True)
+        for path, values in {
+            folder / "login.env": self.login,
+            **{folder / "consoles" / f"{name}.env": values for name, values in self.consoles.items()},
+        }.items():
+            path.touch(mode=0o600)
+            # The reader takes off one pair of quotes and interprets nothing else.
+            path.write_text("".join(f'{key}="{value}"\n' for key, value in values.items()), encoding="utf-8")
 
 
 @dataclass(frozen=True)
@@ -91,17 +109,25 @@ def _load_json(path: Path) -> dict:
     return data
 
 
-def _check_login_file(path: Path, product: Product) -> None:
-    try:
-        text = path.read_bytes().decode("utf-8")
-    except FileNotFoundError:
-        raise NotSetUp(f"{path.name} is not there yet") from None
-    except (OSError, UnicodeDecodeError) as error:
-        raise SettingsError(f"{path.name} cannot be read ({type(error).__name__})") from None
-    for key in parse_settings(text, SettingsFileReport(), path.name):
+def _read_login(path: Path, product: Product) -> dict[str, str]:
+    """Read one login file the way the servers do, and refuse anything but connection settings."""
+    values = {SETTINGS_FILE_VAR: str(path)}
+    report = apply_settings_file(values)
+    if report.state == "missing":
+        raise NotSetUp(f"{path.name} is not there yet")
+    if report.state != "loaded" or any(level >= logging.ERROR for level, *_ in report.messages):
+        raise SettingsError(f"{path.name} cannot be used; it must be a regular file only this container can change")
+    del values[SETTINGS_FILE_VAR]
+    names = {}
+    for key, value in values.items():
         name = key.removeprefix(product.prefix) if key.startswith(product.prefix) else key.removeprefix("UNIFI_")
         if not _CONNECTION.fullmatch(name):
             raise SettingsError(f"{path.name} sets {key}, which is not a connection setting")
+        names[name] = value
+    missing = [name for name in ("HOST", "USERNAME", "PASSWORD") if not names.get(name)]
+    if missing:
+        raise SettingsError(f"{path.name} has no {' or '.join(name.lower() for name in missing)}")
+    return values
 
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
@@ -121,11 +147,15 @@ def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
             raise SettingsError("products.json names a product this container does not have")
         if not isinstance(options, dict) or not isinstance(options.get("changes"), bool):
             raise SettingsError(f"products.json: {name} needs changes set to true or false")
-        login, consoles = config_dir / f"{name}.env", config_dir / f"{name}.d"
-        _check_login_file(login, product)
-        for extra in sorted(consoles.glob("*.env")) if consoles.is_dir() else ():
-            _check_login_file(extra, product)
-        products.append(ProductSettings(product, login, consoles, options["changes"]))
+        folder = config_dir / f"{name}.d"
+        products.append(
+            ProductSettings(
+                product,
+                options["changes"],
+                _read_login(config_dir / f"{name}.env", product),
+                {extra.stem: _read_login(extra, product) for extra in sorted(folder.glob("*.env"))},
+            )
+        )
     return HomeSettings(RelaySettings(relay["url"], relay["location_name"], relay["token"]), tuple(products))
 
 

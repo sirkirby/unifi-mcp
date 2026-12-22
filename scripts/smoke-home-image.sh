@@ -25,6 +25,31 @@ versions = {name: metadata.version(name) for name in names}
 print(versions)
 assert not any(version.startswith("0.0.0") for version in versions.values()), "a package has no real version"
 '
+
+# Settings for a console and a relay that do not exist: every server must still
+# come up, because a home restarts its console and its bots' container together.
+docker exec -i "$name" sh -eu <<'SETUP'
+umask 077
+products=""
+for product in network protect access drive innerspace; do
+  upper="$(echo "$product" | tr a-z A-Z)"
+  printf 'UNIFI_%s_HOST=192.0.2.1\nUNIFI_%s_USERNAME=bot\nUNIFI_%s_PASSWORD=none\n' \
+    "$upper" "$upper" "$upper" >"/config/$product.env"
+  products="$products,\"$product\":{\"changes\":false}"
+done
+printf '{"url":"https://relay.invalid","token":"none","location_name":"Smoke"}' >/config/relay.json
+printf '{%s}' "${products#,}" >/config/products.json
+SETUP
+for _ in $(seq 1 60); do
+  status="$(docker exec "$name" unifi-mcp-home status || true)"
+  [[ "$status" == Offline* ]] && break
+  sleep 1
+done
+echo "$status"
+[[ "$status" == Offline* ]] || { docker logs "$name" 2>&1 | tail -40; exit 1; }
+[[ "$(grep -c "running, can only look" <<<"$status")" == 5 ]] || { echo "not every server is running"; exit 1; }
+if docker exec "$name" unifi-mcp-home health; then echo "healthy while offline"; exit 1; fi
+
 docker stop "$name" >/dev/null
 [[ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" == 0 ]] || { echo "did not stop cleanly"; exit 1; }
 echo "home image OK"

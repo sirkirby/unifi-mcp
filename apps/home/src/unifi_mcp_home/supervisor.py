@@ -7,18 +7,27 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import sys
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from unifi_mcp_relay.discovery import McpHttpClient
+from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
+
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.settings import HomeSettings, NotSetUp, ProductSettings, SettingsError
+from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSettings, SettingsError
 
 logger = logging.getLogger("unifi-mcp-home")
 
-STATUS_FILE = Path("/tmp/unifi-mcp-home/status.json")
+# Memory only: the servers' copies of the logins never reach the disk.
+RUN_DIR = Path("/dev/shm/unifi-mcp-home")
+STATUS_FILE = RUN_DIR / "status.json"
+# Docker allows a container 10 seconds to stop; leave it time to finish after the last child.
+STOP_GRACE = 5
 MAX_BACKOFF = 60
 STEADY_AFTER = 60  # seconds a process must stay up before its next restart is quick again
 # What a child gets from the container. Nothing else is passed on, so a
@@ -33,6 +42,7 @@ CONNECTION = {
 }
 
 Command = Callable[[str], list[str]]
+Ready = Callable[[Product, str], Awaitable[bool]]
 
 
 def _module(name: str) -> list[str]:
@@ -43,13 +53,13 @@ def _base_environment() -> dict[str, str]:
     return {name: os.environ[name] for name in PASSED_ON if name in os.environ}
 
 
-def server_environment(item: ProductSettings, token: str) -> dict[str, str]:
+def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[str, str]:
     """A server sees its own login and token: never another product's, and never the relay's."""
     read_only = "false" if item.changes else "true"
     return {
         **_base_environment(),
-        "UNIFI_SETTINGS_FILE": str(item.file),
-        f"{item.product.prefix}CONSOLES_DIR": str(item.consoles_dir),
+        "UNIFI_SETTINGS_FILE": str(folder / "login.env"),
+        f"{item.product.prefix}CONSOLES_DIR": str(folder / "consoles"),
         # Both spellings, so neither can be set differently.
         "UNIFI_READ_ONLY": read_only,
         f"{item.product.prefix}READ_ONLY": read_only,
@@ -108,7 +118,7 @@ class Child:
             await asyncio.sleep(delay)
             delay = min(delay * 2, MAX_BACKOFF)
 
-    async def stop(self, grace: float = 10) -> None:
+    async def stop(self, grace: float = STOP_GRACE) -> None:
         process, self.process = self.process, None
         if process is None or process.returncode is not None:
             return
@@ -120,27 +130,46 @@ class Child:
             await process.wait()
 
 
-async def _answers(port: int) -> bool:
+async def offers_tools(product: Product, token: str) -> bool:
+    """True once the server takes its token and lists its lookup tool.
+
+    An open port is not enough: a server that cannot use its settings still
+    answers, with nothing but a tool that says so.
+    """
+    client = McpHttpClient(f"http://127.0.0.1:{product.port}", auth_token=token)
+    hello = {
+        "protocolVersion": DEFAULT_MCP_PROTOCOL_REVISION,
+        "capabilities": {},
+        "clientInfo": {"name": "unifi-mcp-home", "version": "1"},
+    }
     try:
-        _, writer = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 2)
-    except (OSError, TimeoutError):
+        async with asyncio.timeout(5):
+            await client.request("initialize", hello)
+            await client.notify("notifications/initialized")
+            listed = await client.request("tools/list")
+    except Exception as error:
+        logger.debug("%s is not ready: %s", product.name, type(error).__name__)
         return False
-    writer.close()
-    return True
+    finally:
+        await client.close()
+    return any(tool.get("name") == product.lookup_tool for tool in listed.get("tools", ()))
 
 
 class Supervisor:
     def __init__(
         self,
         config_dir: Path = home.CONFIG_DIR,
-        status_file: Path = STATUS_FILE,
+        run_dir: Path = RUN_DIR,
         command: Command = _module,
+        ready: Ready = offers_tools,
         poll: float = 2,
     ) -> None:
         self._config_dir = config_dir
-        self._status_file = status_file
-        self._relay_file = status_file.with_name("relay.json")
+        self._run_dir = run_dir
+        self._status_file = run_dir / STATUS_FILE.name
+        self._relay_file = run_dir / "relay.json"
         self._command = command
+        self._ready = ready
         self._poll = poll
         self._said = ""
 
@@ -154,7 +183,6 @@ class Supervisor:
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
             "updated": int(time.time()),
         }
-        self._status_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         staged = self._status_file.with_suffix(".new")
         staged.write_text(json.dumps(status))
         staged.replace(self._status_file)
@@ -173,6 +201,8 @@ class Supervisor:
 
     async def run(self) -> None:
         """Wait for setup, run what it chose, and start over when it changes."""
+        shutil.rmtree(self._run_dir, ignore_errors=True)
+        self._run_dir.mkdir(mode=0o700, parents=True)
         while True:
             seen = home.fingerprint(self._config_dir)
             try:
@@ -188,12 +218,15 @@ class Supervisor:
             await self._run_until_changed(saved, seen)
 
     async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
+        private = Path(tempfile.mkdtemp(dir=self._run_dir))
+        for item in saved.products:
+            item.write_to(private / item.product.name)
         tokens = {item.product.name: secrets.token_urlsafe(32) for item in saved.products}
         children = [
             Child(
                 item.product.name,
                 self._command(item.product.module),
-                server_environment(item, tokens[item.product.name]),
+                server_environment(item, tokens[item.product.name], private / item.product.name),
             )
             for item in saved.products
         ]
@@ -206,14 +239,21 @@ class Supervisor:
         self._relay_file.unlink(missing_ok=True)
         tasks = [asyncio.create_task(child.keep_running()) for child in children]
         everyone = [*children, relay]
+        up: dict[str, int] = {}
         try:
             while home.fingerprint(self._config_dir) == seen:
-                ready = [await _answers(item.product.port) for item in saved.products]
-                if all(ready) and relay.state == "waiting":
+                for item, child in zip(saved.products, children, strict=True):
+                    # Asked again after every restart; a process that stops is not up.
+                    pid = child.process.pid if child.process else None
+                    if pid != up.get(item.product.name) or pid is None:
+                        up.pop(item.product.name, None)
+                        if pid is not None and await self._ready(item.product, tokens[item.product.name]):
+                            up[item.product.name] = pid
+                waiting = [item.product.name for item in saved.products if item.product.name not in up]
+                if not waiting and relay.state == "waiting":
                     # The relay offers a home only once every chosen server answers.
                     relay.state = "starting"
                     tasks.append(asyncio.create_task(relay.keep_running()))
-                waiting = [item.product.name for item, up in zip(saved.products, ready, strict=True) if not up]
                 state, detail = "starting", f"waiting for {', '.join(waiting)}"
                 if not waiting:
                     state = self._connection(relay)
@@ -226,3 +266,4 @@ class Supervisor:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await asyncio.gather(*(child.stop() for child in everyone))
+            shutil.rmtree(private, ignore_errors=True)

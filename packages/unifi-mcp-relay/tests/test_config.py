@@ -104,6 +104,17 @@ def _with_tokens(raw: str) -> dict[str, str]:
     }
 
 
+@pytest.mark.parametrize(("value", "expected"), [(None, None), ("", None), ("/run/relay.json", "/run/relay.json")])
+def test_the_status_file_is_optional(monkeypatch, value, expected):
+    from unifi_mcp_relay.config import load_config
+
+    with patch.dict(os.environ, _with_tokens(""), clear=False):
+        monkeypatch.delenv("UNIFI_RELAY_STATUS_FILE", raising=False)
+        if value is not None:
+            monkeypatch.setenv("UNIFI_RELAY_STATUS_FILE", value)
+        assert load_config().status_file == expected
+
+
 def test_server_tokens_match_their_servers_and_stay_out_of_the_repr():
     from unifi_mcp_relay.config import load_config
 
