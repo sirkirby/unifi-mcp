@@ -235,8 +235,8 @@ async def test_a_save_that_cannot_be_used_stops_the_servers_and_says_why(config,
         config.save()
         # What the server was given does not follow the file, whenever it reads it again.
         given = {"UNIFI_SETTINGS_FILE": environment["UNIFI_SETTINGS_FILE"]}
-        if apply_settings_file(given).state == "loaded":
-            assert "UNIFI_NETWORK_READ_ONLY" not in given and given["UNIFI_NETWORK_HOST"] == "192.0.2.1"
+        assert apply_settings_file(given).state == "loaded"
+        assert "UNIFI_NETWORK_READ_ONLY" not in given and given["UNIFI_NETWORK_HOST"] == "192.0.2.1"
         await running.until(lambda: running.status()["state"] == "error")
         assert "UNIFI_NETWORK_READ_ONLY" in running.status()["detail"]
         assert not any(_alive(pid) for pid in running.environments("network"))

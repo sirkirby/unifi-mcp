@@ -71,6 +71,13 @@ def _setup() -> int:
     if not sys.stdin.isatty():
         print("Setup asks questions, so it needs a terminal: docker exec -it unifi-mcp setup", file=sys.stderr)
         return 1
+
+    def stop(*_: object) -> None:
+        raise KeyboardInterrupt
+
+    # asyncio's own handler waits for the next await, which a question never reaches: with it, Ctrl-C at a
+    # question would be ignored and the answers after it saved.
+    signal.signal(signal.SIGINT, stop)
     try:
         return asyncio.run(Setup(Terminal(), status=_status).run())
     except (KeyboardInterrupt, EOFError):

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import pty
 import ssl
 import subprocess
+import sys
+import time
 
 import pytest
 from aiohttp import web
@@ -13,7 +17,7 @@ from unifi_core.policy_gate import PolicyGateChecker
 from unifi_mcp_home import console, relay_link, setup
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
-from unifi_mcp_home.relay_link import LinkProblem
+from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.supervisor import server_environment
 
 CODE = "HOME-ABCD-EFGH-IJKL-MNOP"
@@ -58,7 +62,7 @@ def _setup(person: Person, folder, **parts) -> setup.Setup:
     async def sign_in(found, _username, _password):
         return RUNS[found]
 
-    async def link(_relay, _code):
+    async def link(_relay, _code, _token):
         return dict(LINKED)
 
     parts = {"look_at": look_at, "sign_in": sign_in, "link": link, "pause": 0, **parts}
@@ -217,13 +221,35 @@ async def test_a_code_that_was_spent_is_kept_when_the_save_after_it_fails(tmp_pa
     assert not (tmp_path / "link.json").exists()
 
 
+async def test_a_lost_answer_can_be_asked_for_again(tmp_path):
+    asked = []
+
+    async def lost(*given):
+        asked.append(given)
+        raise KeyboardInterrupt if len(asked) == 3 else LinkProblem("Could not reach the relay.")
+
+    first = _first()
+    with pytest.raises(KeyboardInterrupt):
+        await _setup(first, tmp_path, link=lost).run()
+
+    async def link(*given):
+        asked.append(given)
+        return dict(LINKED)
+
+    second = Person(("address", "192.0.2.1"), ("Username", "bot"), ("Password", "x"))
+    assert await _setup(second, tmp_path, link=link).run() == 0
+    assert "Carrying on with the home code" in second.screen
+    assert len(asked) == 4 and len(set(asked)) == 1, "always the same relay, code and token"
+    assert len(asked[0][2]) >= 40
+
+
 async def test_a_code_that_does_not_work_is_asked_for_again_without_losing_the_answers(tmp_path):
     codes = []
 
-    async def link(_relay, code):
+    async def link(_relay, code, _token):
         codes.append(code)
         if len(codes) == 1:
-            raise LinkProblem("The relay did not accept that code.")
+            raise CodeRefused("The relay did not accept that code.")
         return dict(LINKED)
 
     other = CODE.replace("A", "Z")
@@ -365,8 +391,8 @@ async def test_each_refusal_says_what_to_do(status, body, words):
     app.router.add_post("/enroll", enroll)
     async with TestServer(app) as server:
         with pytest.raises(LinkProblem, match=words) as problem:
-            await relay_link.link(str(server.make_url("")).rstrip("/"), CODE)
-    assert reached == [{"code": CODE}] and CODE not in str(problem.value)
+            await relay_link.link(str(server.make_url("")).rstrip("/"), CODE, "t")
+    assert reached == [{"code": CODE, "token": "t"}] and CODE not in str(problem.value)
 
 
 async def test_an_answer_that_arrives_in_pieces_is_read_whole():
@@ -382,7 +408,7 @@ async def test_an_answer_that_arrives_in_pieces_is_read_whole():
     app.router.add_post("/enroll", enroll)
     async with TestServer(app) as server:
         relay = str(server.make_url("")).rstrip("/")
-        assert await relay_link.link(relay, CODE) == {"url": relay, "token": "t", "location_name": "Home"}
+        assert await relay_link.link(relay, CODE, "t") == {"url": relay, "token": "t", "location_name": "Home"}
 
 
 # -- the console, over real TLS -------------------------------------------------
@@ -457,7 +483,7 @@ async def test_a_login_is_never_sent_to_another_certificate(certificates):
     other = TestServer(_console_app(logins), scheme="https", port=found.port)
     await other.start_server(ssl=certificates[1])
     try:
-        with pytest.raises(ConsoleProblem):
+        with pytest.raises(ConsoleProblem, match="certificate at that address is not the one you confirmed"):
             await console.sign_in(found, "bot", "secret")
         assert logins == []
     finally:
@@ -499,6 +525,68 @@ async def test_a_login_never_goes_over_a_connection_that_was_not_checked(certifi
         assert logins == []
     finally:
         await server.close()
+
+
+async def test_a_self_hosted_network_controller_can_sign_in(certificates):
+    """It answers /api/system with an empty 404, and says who it is on /status."""
+    logins: list = []
+
+    async def status(_):
+        return web.json_response({"meta": {"uuid": "0a1b2c3d-0000-4000-8000-000000000001"}})
+
+    async def nothing(_):
+        return web.Response(status=404)
+
+    async def login(request):
+        logins.append(await request.json())
+        return web.json_response({})
+
+    app = web.Application()
+    app.router.add_get("/api/system", nothing)
+    app.router.add_get("/status", status)
+    app.router.add_post("/api/login", login)
+    server = TestServer(app, scheme="https")
+    await server.start_server(ssl=certificates[0])
+    try:
+        found = await console.look_at(f"127.0.0.1:{server.port}")
+        assert found.identity.startswith("controller:")
+        assert await console.sign_in(found, "bot", "secret") == ["network"]
+        assert logins == [{"username": "bot", "password": "secret"}]
+    finally:
+        await server.close()
+
+
+def test_ctrl_c_at_a_question_stops_at_once(tmp_path):
+    """The real command on a real terminal, with settings that a later answer could change."""
+    login = {"UNIFI_NETWORK_HOST": "192.0.2.1", "UNIFI_NETWORK_USERNAME": "bot", "UNIFI_NETWORK_PASSWORD": "x"}
+    network = {"changes": False, "doors": False, "login": login, "consoles": {}}
+    home.write_private(tmp_path / "home.json", {"id": "1", "relay": LINKED, "products": {"network": network}})
+    before = (tmp_path / "home.json").read_bytes()
+    code = f"""
+import functools, pathlib, sys
+from unifi_mcp_home import settings, setup, __main__ as cli
+settings.CONFIG_DIR = pathlib.Path({str(tmp_path)!r})
+cli.Setup = functools.partial(setup.Setup, config_dir=settings.CONFIG_DIR)
+sys.exit(cli.main(["setup"]))
+"""
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-c", code])
+    seen = b""
+    while b"Link it again?" not in seen:
+        seen += os.read(terminal, 1024)
+    os.write(terminal, b"\x03")
+    time.sleep(0.5)
+    try:
+        os.write(terminal, b"n\nn\ny\n")  # the answers someone might type before they notice
+        while chunk := os.read(terminal, 1024):
+            seen += chunk
+    except OSError:
+        pass  # The terminal closes when the command ends.
+    _, result = os.waitpid(pid, 0)
+    assert os.waitstatus_to_exitcode(result) == 1
+    assert b"Stopped." in seen and b"Allow changes" not in seen
+    assert (tmp_path / "home.json").read_bytes() == before
 
 
 async def test_an_identity_that_could_change_the_screen_or_the_settings_is_refused(certificates):

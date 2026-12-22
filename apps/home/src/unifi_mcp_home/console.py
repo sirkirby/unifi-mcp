@@ -148,7 +148,9 @@ async def _still_the_same(session: aiohttp.ClientSession, base: str, pin: object
     """Ask who answers on the very connection the password is about to use."""
     for path, parse in ((SYSTEM_PATH, identity_from_system), (STATUS_PATH, identity_from_status)):
         async with session.get(base + path, ssl=pin, allow_redirects=False) as answer:
-            now = parse(await read_object(answer, MAX_BODY)) if answer.status == 200 else await answer.read() and None
+            # Read whatever it says, so the connection can be used again.
+            body = await read_object(answer, MAX_BODY)
+            now = parse(body) if answer.status == 200 else None
         if now is not None:
             if now.token != console.identity:
                 raise ConsoleProblem("Another console answers at that address now. Nothing was sent.")
@@ -197,6 +199,11 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
                     pass
             except (aiohttp.ClientError, TimeoutError, _Reconnected):
                 pass  # The session ends by itself.
+    except aiohttp.ServerFingerprintMismatch:
+        raise ConsoleProblem(
+            "The certificate at that address is not the one you confirmed. Nothing was sent. If you did not just "
+            "update or replace the console, find out why before you go on."
+        ) from None
     except (aiohttp.ClientError, OSError, TimeoutError):
         raise ConsoleProblem("The console stopped answering during the sign-in. Try again.") from None
     return applications

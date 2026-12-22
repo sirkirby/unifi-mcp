@@ -14,7 +14,7 @@ from unifi_mcp_home import console as consoles
 from unifi_mcp_home import relay_link
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
-from unifi_mcp_home.relay_link import LinkProblem
+from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.web import plain
 
 # What each application is to a person, and whether setup suggests including it.
@@ -124,7 +124,7 @@ class Setup:
     status: Callable[[], dict | None] = lambda: None
     look_at: Callable[[str], Awaitable[Console]] = consoles.look_at
     sign_in: Callable[[Console, str, str], Awaitable[list[str]]] = consoles.sign_in
-    link: Callable[[str, str], Awaitable[dict[str, str]]] = relay_link.link
+    link: Callable[[str, str, str], Awaitable[dict[str, str]]] = relay_link.link
     pause: float = 2
     refusals: dict[str, int] = field(default_factory=dict)
 
@@ -144,7 +144,7 @@ class Setup:
             self.terminal.say(f"{stopped}\nNothing was changed.")
             return 1
         # A code cuts off the device it replaces, so it is used only now that the rest is ready to save.
-        relay = code if isinstance(code, dict) else await self._use(code)
+        relay = code if "location_name" in code else await self._use(code)
         saved = {"id": uuid.uuid4().hex, "relay": relay, "products": products}
         home.parse(saved)
         home.write_private(self.config_dir / home.HOME_FILE, saved)
@@ -162,13 +162,16 @@ class Setup:
 
     # -- 1. the relay ---------------------------------------------------------
 
-    def _relay_choice(self, data: dict) -> dict[str, str] | tuple[str, str]:
+    def _relay_choice(self, data: dict) -> dict[str, str]:
         """The link to keep, or the relay and code to use once everything else is answered."""
         ui = self.terminal
         try:
             unfinished = home.read_json(self.config_dir / home.LINK_FILE)
-            name = home.relay_from(unfinished).location_name
-            ui.say(f'Carrying on: this device is linked to your relay as "{plain(name)}".')
+            if relay_link.is_attempt(unfinished):
+                ui.say("Carrying on with the home code you gave before.")
+            else:
+                name = home.relay_from(unfinished).location_name
+                ui.say(f'Carrying on: this device is linked to your relay as "{plain(name)}".')
             return unfinished
         except home.SettingsError:
             pass
@@ -181,24 +184,32 @@ class Setup:
         ui.say("It shows a home code. Paste the whole line it gives you.\n")
         return self._ask_code()
 
-    def _ask_code(self) -> tuple[str, str]:
+    def _ask_code(self) -> dict[str, str]:
         while True:
             try:
                 relay, code = relay_link.parse_home_code(self.terminal.ask("Home code"))
-                return relay or relay_link.parse_relay(self.terminal.ask("Your relay's address")), code
+                relay = relay or relay_link.parse_relay(self.terminal.ask("Your relay's address"))
+                return {"url": relay, "code": code, "token": relay_link.new_token()}
             except LinkProblem as problem:
                 self.terminal.say(f"{problem}\n")
 
-    async def _use(self, choice: tuple[str, str]) -> dict[str, str]:
+    async def _use(self, attempt: dict[str, str]) -> dict[str, str]:
+        waiting = self.config_dir / home.LINK_FILE
         while True:
+            # Saved first: if the answer is lost, or this stops, the same code and token work again.
+            home.write_private(waiting, attempt)
             try:
-                made = await self.link(*choice)
+                made = await self.link(attempt["url"], attempt["code"], attempt["token"])
                 break
+            except CodeRefused as problem:
+                waiting.unlink(missing_ok=True)
+                self.terminal.say(f"\n{problem}\n")
+                attempt = self._ask_code()
             except LinkProblem as problem:
                 self.terminal.say(f"\n{problem}\n")
-                choice = self._ask_code()
-        # The code is spent now, so keep what it gave even if the save after this fails.
-        home.write_private(self.config_dir / home.LINK_FILE, made)
+                if not self.terminal.yes("Try the same code again? (No asks for another one)", True):
+                    attempt = self._ask_code()
+        home.write_private(waiting, made)
         self.terminal.say(f'\nLinked. Your relay knows this home as "{plain(made["location_name"])}".')
         return made
 

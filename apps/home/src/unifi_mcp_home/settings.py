@@ -8,7 +8,8 @@
                               "login": {"UNIFI_NETWORK_HOST": ...},
                               "consoles": {"cabin": {"UNIFI_HOST": ...}}}}}
 
-``/config/link.json`` is a relay link whose setup has not finished; nothing runs from it.
+``/config/link.json`` is a relay link whose setup has not finished; nothing runs from it. It is
+written before the home code is used, so a lost answer can be asked for again.
 """
 
 from __future__ import annotations
