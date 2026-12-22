@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from test_plugin_skill_contracts import DATA_NAMES, TOOL, structure_errors
+from test_plugin_skill_contracts import DATA_NAMES, GENERAL_TOOL, TOOL, structure_errors
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = ROOT / "plugins/unifi-intelligence/skills/incident-investigation"
@@ -119,10 +119,10 @@ def lazy_direct_tools() -> set[str]:
 
 
 def read_only_errors(text: str, annotations: dict[str, bool]) -> list[str]:
-    """Every tool the text names must be annotated readOnlyHint: true."""
+    """Every tool the text names must be annotated readOnlyHint: true and called by its own name."""
     errors = []
     for name in sorted(set(re.findall(rf"\b{TOOL}\b", text)) - DATA_NAMES):
-        if not annotations.get(name, False):
+        if not annotations.get(name, False) or GENERAL_TOOL.fullmatch(name):
             errors.append(f"not a read-only tool: {name}")
     return errors
 
@@ -503,6 +503,7 @@ def test_example_matches_its_golden_case(title: str) -> None:
         'protect_reboot_camera(camera_id="cam-fixture-000a")',
         "`unifi_execute`",
         "`protect_batch`",
+        'unifi_read(tool="unifi_get_client_details")',
         "`unifi_no_such_tool`",
     ],
 )

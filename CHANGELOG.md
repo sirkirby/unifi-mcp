@@ -18,7 +18,8 @@ existing install.
   allow lookups and still be asked before a reboot. The skills use them.
 - Your client asks about the new tools the first time, even if you always allowed
   `*_execute` or `*_batch`. Those no longer appear in the tool list but still
-  work, for at least 90 days. See the
+  work, for at least 90 days. With more than one console set up, the servers
+  this release installs refuse the old names, so use the new ones. See the
   [upgrade guide](docs/plugin-upgrade.md#separate-read-change-and-disrupt-tools).
 - Several lookups together now return their results in one answer, with no job
   to check on.

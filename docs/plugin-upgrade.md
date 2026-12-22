@@ -20,7 +20,10 @@ Each server now lists three general tools in place of `*_execute` and `*_batch`:
   other two on ask.
 - **Your own prompts and scripts keep working for now.** The old tools are no
   longer listed but still answer by name, and each answer says what replaces
-  it. They stay for at least 90 days after this release.
+  it. They stay for at least 90 days after this release. With more than one
+  console set up, the first servers to have the new tools (Network 0.62.0,
+  Protect 0.22.0, Access 0.15.0, Site Manager 0.3.0, InnerSpace 0.5.0 and Drive
+  0.6.0) refuse the old names; use the new tools there, or a later server.
 - Site Manager only reads, so it lists `sitemanager_read` alone.
 - Previews, confirmation and policy settings are unchanged.
 

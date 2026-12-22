@@ -261,5 +261,6 @@ access_read(calls=[
 
 ### "Lock everything down"
 1. `access_list_doors` → get all door IDs
-2. For each door, `access_disrupt(tool="access_lock_door", arguments={"door_id": "..."})` → preview
-3. Show the user every preview, then send each again with `"confirm": true` once they agree
+2. For each door, `access_disrupt(tool="access_lock_door", arguments={"door_id": "...", "confirm": false})` → preview. Always send `"confirm": false` here: a server set to skip confirmation locks the door when it is left out
+3. Show the user every preview and wait for their yes
+4. For each door, `access_disrupt(tool="access_lock_door", arguments={"door_id": "...", "confirm": true})`, with the same `door_id` and `console`, plus the `preview_token` when its preview returned one
