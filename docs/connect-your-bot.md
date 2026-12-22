@@ -1,0 +1,105 @@
+# Connect Your Bot
+
+Give Grok Bot, Claude, ChatGPT or another always-on bot a safe way to see your UniFi home. You run one command on your computer and two on a device that stays on at home. No ports are opened and there are no files to edit.
+
+Your bot talks to a small relay in your own Cloudflare account, and your home device calls out to that relay. Bots can only look unless you allow more.
+
+## What you need
+
+- **A computer** with a browser and Node.js 22 or newer.
+- **A free Cloudflare account.** The relay runs there and belongs to you.
+- **A device that stays on at home** with Docker, such as a Raspberry Pi, NAS or mini PC, 64-bit Intel or ARM.
+- **A local UniFi account made just for this.** In UniFi, open Settings > Admins & Users > Create New, then Restrict to Local Access Only. Give it the View Only role if your bots will only look.
+
+## 1. Start on your computer
+
+```bash
+npx unifi-mcp-worker connect
+```
+
+It signs you in to Cloudflare, sets up your relay and asks what to call your home. Then it shows a one-time home code and waits.
+
+## 2. Set up your home device
+
+Run the two commands it shows you on the device that stays on:
+
+```bash
+docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
+docker exec -it unifi-mcp setup
+```
+
+Setup asks for:
+
+1. **Your home code.** Paste the whole line from your computer.
+2. **Your console's address and the login you made.** Setup shows which console answered before it asks for the password. If your cameras or files are on a separate recorder or NAS, add that too.
+3. **What your bots should see,** and whether they may make changes. That's one question per app, and the answer is no unless you say yes. Unlocking doors is a separate question.
+
+When the device says **Connected**, go back to your computer. It asks whether your device says Connected before any bot can reach it, in case someone else used your code.
+
+## 3. Add your bot
+
+Pick your bot and what it may do. `connect` shows your relay's address and a one-time code, then waits for the bot to sign in.
+
+**Grok Bot**
+
+1. In the Grok Bot desktop app, open Connect apps in the sidebar, then Add a custom connector.
+2. Name it UniFi and set Type to Remote HTTPS.
+3. Paste this as the Server URL: `https://<your-relay>/oauth/mcp`
+4. Leave the headers, client ID and secret empty, then choose Add plugin.
+
+**Claude and Claude Duet** (they share the same connector)
+
+1. In Claude, open Connectors, then + Add, then Add custom connector.
+2. Name it UniFi and paste this address: `https://<your-relay>/oauth/mcp`
+3. Add it, then choose Connect.
+
+**ChatGPT**
+
+1. In ChatGPT, open Plugins, then Add, then Add custom MCP server.
+2. Name it UniFi and paste this under Connection: `https://<your-relay>/oauth/mcp`
+3. Accept the warning, choose Create as a plugin, then Continue.
+
+**Another bot or app**
+
+1. Add a custom or remote MCP server. It must support signing in with OAuth.
+2. Paste this address: `https://<your-relay>/oauth/mcp`
+3. Leave any client ID, secret, token or header empty.
+
+Your browser then opens your relay's sign-in page. Check that its address starts with your relay's address, paste the code, choose **Review access**, check what it says, then **Approve**. Paste the code only on that page, never into a chat.
+
+## Try it
+
+- "Is anything on my network offline?"
+- "Which access points are the busiest right now?"
+- "Are all my cameras connected and recording?"
+
+## Change your mind later
+
+| To | Run |
+|---|---|
+| Add another bot, or move to a new home device | `npx unifi-mcp-worker connect` on your computer |
+| Change what bots may do, or your consoles | `docker exec -it unifi-mcp setup` on the home device |
+| See which bots are connected | `npx unifi-mcp-worker oauth grants` |
+| Cut off one bot | `npx unifi-mcp-worker oauth revoke <key>` |
+| Check the home device | `docker exec unifi-mcp status` |
+
+A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot that can only look make changes, add it again with `connect` and choose that.
+
+Keep the `.unifi-mcp-worker` folder in your computer's home folder. It holds your relay's settings and keys, and `connect` needs it.
+
+## If something doesn't work
+
+- **"Cloudflare is still switching to the new version"**: wait. It can take up to five minutes after your relay is set up or updated.
+- **The code was refused or ran out**: a home code works once, for 60 minutes. A bot's code works once, for 10 minutes. Run `connect` again for a new one.
+- **The device isn't connected**: run `docker exec unifi-mcp status` on it. It says what it's waiting for.
+- **Status says your relay no longer accepts this home**: another device was linked in its place, or the home was removed. Run setup again with a new home code.
+- **The bot says to name a console**: you have more than one. Tell it which one you mean, or ask it to look at all of them.
+- **An app reports a rejected login right after a restart**: UniFi limits how often an account can sign in. Wait a minute and ask again.
+
+## Before you allow changes
+
+- Names on your network, such as a guest's device or a visitor, are text your bot reads. Someone could put instructions in one. Leave changes off for any app where that would matter to you.
+- The home device keeps your console's password in its Docker volume, so backups of that volume hold it too.
+- Whoever controls your Cloudflare account controls everything your home device allows. Turn on two-factor sign-in there.
+
+More detail: [home container](../apps/home/README.md), [relay](../apps/worker/README.md), [security](../SECURITY.md).

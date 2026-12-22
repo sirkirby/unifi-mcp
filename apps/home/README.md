@@ -2,11 +2,10 @@
 
 One container that runs the UniFi MCP servers you choose and the relay that connects them to your bots. It opens no ports: it calls out to your own Cloudflare relay, and your bots talk to that.
 
-This image isn't published yet. To try it from a checkout:
+[Connect Your Bot](../../docs/connect-your-bot.md) walks through the whole setup. On the device that stays on at home, it comes down to:
 
 ```bash
-docker build -f apps/home/Dockerfile -t unifi-mcp --build-arg PACKAGE_VERSIONS="$(python3 scripts/package_versions.py --home)" .
-docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config unifi-mcp
+docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
 docker exec -it unifi-mcp setup
 ```
 
@@ -36,3 +35,11 @@ docker logs unifi-mcp
 - The servers share one user inside the container. That limits mistakes; it does not isolate a server that has been broken into from the others.
 - Names on your network, such as a guest's device or a visitor, are text a bot reads. Someone could put instructions in one. Leave changes off for apps where that would matter.
 - Whoever controls your Cloudflare account or the relay's admin token controls everything this container exposes.
+
+## Build it yourself
+
+From a checkout of this repository:
+
+```bash
+docker build -f apps/home/Dockerfile -t unifi-mcp --build-arg PACKAGE_VERSIONS="$(python3 scripts/package_versions.py --home)" .
+```
