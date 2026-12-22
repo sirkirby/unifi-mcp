@@ -183,6 +183,25 @@ it("asks before turning sign-in on for a relay that is already running", (t) => 
   assert.match(yes.stdout, /Grok Bot is connected/);
 });
 
+it("says when a second home would cut bots off from the first", (t) => {
+  const unnamed = { ...home(true), consoles: [{ console: "Cabin", identity_recorded: false }, { console: "x", identity_recorded: true }] };
+  const stopped = connect(t, { answers: [NO, "Lake", NO], locations: [unnamed], ...linked });
+  assert.match(stopped.stdout, /Your bots would stop working with "Cabin"/);
+  assert.ok(!stopped.steps.includes("POST /api/home-codes"), "no code was made");
+  const anyway = connect(t, { answers: [NO, "Lake", YES, YES, ...BOT], locations: [unnamed], ...linked });
+  assert.deepEqual(anyway.body("POST /api/home-codes"), { location_name: "Lake", replace: false });
+  // Nothing to say when the first home has names, is being replaced, or the relay does not tell.
+  for (const [first, answers] of [
+    [{ ...unnamed, consoles: [{ console: "cabin", identity_recorded: true }] }, [NO, "Lake", YES, ...BOT]],
+    [unnamed, [NO, "Cabin", YES, YES, ...BOT]],
+    [home(true), [NO, "Lake", YES, ...BOT]],
+  ]) {
+    const run = connect(t, { answers, locations: [first], ...linked });
+    assert.ok(!run.stdout.includes("would stop working"));
+    assert.ok(run.steps.includes("POST /api/home-codes"), run.stdout);
+  }
+});
+
 it("replaces a home only when told to, connected or not", (t) => {
   for (const connected of [true, false]) {
     const start = connected ? [NO] : [];

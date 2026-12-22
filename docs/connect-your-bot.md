@@ -93,6 +93,7 @@ Keep the `.unifi-mcp-worker` folder in your computer's home folder. It holds you
 - **The code was refused or ran out**: a home code works once, for 60 minutes. A bot's code works once, for 10 minutes. Run `connect` again for a new one.
 - **The device isn't connected**: run `docker exec unifi-mcp status` on it. It says what it's waiting for.
 - **Status says your relay no longer accepts this home**: another device was linked in its place, or the home was removed. Run setup again with a new home code.
+- **Bots stopped working after you added a second home**: the first one was set up without names for its consoles. See [Homes Without Console Names](../apps/worker/README.md#homes-without-console-names).
 - **The bot says to name a console**: you have more than one. Tell it which one you mean, or ask it to look at all of them.
 - **An app reports a rejected login right after a restart**: UniFi limits how often an account can sign in. Wait a minute and ask again.
 

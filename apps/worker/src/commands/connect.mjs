@@ -208,6 +208,7 @@ async function linkHome(config, homes) {
     : `"${clean(name)}" was set up before. Link a new device in its place? The old one stops working.`, !before.connected)) {
     throw new Stopped();
   }
+  if (!before && !await besideUnnamed(homes, name)) throw new Stopped();
   // Making another code ends the one before it, so a lost answer can be asked for again.
   const made = await patiently(() => createHomeCode(config, name, Boolean(before)));
   if (made.status === "exists") throw new Error("That home was added a moment ago. Run connect again.");
@@ -224,6 +225,22 @@ async function linkHome(config, homes) {
   console.log(chalk.yellow.bold(`  ${new URL(publicOrigin(config)).host}/#${made.code}`));
   console.log(`\nIt works once, until ${until}. Give it only to that device.`);
   return waitForHome(config, made.id);
+}
+
+/**
+ * One home works without names for its consoles. Beside a second one the relay refuses it to every bot,
+ * so the person hears that before there is a code, not from a bot that stopped working.
+ */
+async function besideUnnamed(homes, name) {
+  const unnamed = homes.filter((home) => !home.awaiting_confirmation && home.consoles?.some((row) => !row.identity_recorded))
+    .map((home) => `"${clean(home.location_name)}"`);
+  if (!unnamed.length) return true;
+  const [list, were, its] = [unnamed.join(" and "), ...(unnamed.length > 1 ? ["were", "their"] : ["was", "its"])];
+  console.log(chalk.yellow(`\nYour bots would stop working with ${list}.`));
+  console.log(`Your relay tells homes apart by the names of their consoles, and ${list} ${were} set up without them.`);
+  console.log(`To put this device in place of an older one, stop here, run connect again and give it the same name.`);
+  console.log(`To keep both, name ${its} consoles first: https://github.com/sirkirby/unifi-mcp/blob/main/apps/worker/README.md#homes-without-console-names\n`);
+  return confirm(`Add "${clean(name)}" anyway?`, false);
 }
 
 /** The relay says which home used the code, so an older device or another home is never mistaken for it. */

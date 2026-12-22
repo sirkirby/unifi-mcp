@@ -356,6 +356,20 @@ If it was someone else's device, send `reject` in place of `confirm`. The device
 
 The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A device can bring its own `token`, 32 random bytes in URL-safe base64: asking again with the same code and token gets the same answer until you confirm the home, so a lost answer costs nothing. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
 
+### Homes Without Console Names
+
+One home works without names for its consoles. Once your relay has two homes, every console needs a name and a recorded identity so a call can't reach the wrong one. Until then, bots that see both homes are refused by the servers without them. The [home container](../home/README.md) names its consoles during setup. Servers you run yourself, for example with Docker Compose, have no names unless you set them.
+
+`connect` warns you before it adds a home beside one like that. You can:
+
+- **Replace the older home.** Run `connect` and give the new device the same name. The older one is disconnected.
+- **Name its consoles.** Set `UNIFI_<PRODUCT>_CONSOLE_NAME` and `UNIFI_<PRODUCT>_CONSOLE_IDENTITY` on each server, with the same name and identity for servers that share a console, and restart them. This reads an identity, and sends no login:
+
+  ```bash
+  docker compose exec <service> python -m unifi_core.targeting.read_identity --host <console address>
+  ```
+- **Limit each bot to one home** with `unifi-mcp-worker oauth pair --locations <name>`.
+
 ### List Registered Locations
 
 ```bash
