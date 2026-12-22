@@ -11,8 +11,10 @@ Ubiquiti's Site Manager API is a fourth, cloud-only surface. The Site Manager se
 
 ## Getting Started
 
+- [Connect your bot](https://github.com/sirkirby/unifi-mcp/blob/main/docs/connect-your-bot.md): Connect an always-on bot (Grok Bot, Claude, ChatGPT) to a UniFi home with one command on a computer and one container at home.
 - [Quick start](https://github.com/sirkirby/unifi-mcp/blob/main/QUICKSTART.md): Install and configure a local MCP server.
-- [Repository overview](https://github.com/sirkirby/unifi-mcp/blob/main/README.md): Product map, install paths, configuration, and examples.
+- [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/docs/configuration.md): Shared server settings: accounts, several controllers, HTTP access, and secret redaction.
+- [Repository overview](https://github.com/sirkirby/unifi-mcp/blob/main/README.md): Product map, install paths, and examples.
 - [Agent install guide](https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md): Plugin, skills, and manual MCP install paths for each agent client.
 - [Plugin support matrix](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-support.md): Plugin prerequisites, versions, client update steps, and verification status.
 - [Plugin upgrade guide](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md): Updating existing plugin installs, including the 1.0.0 Claude Code settings migration.

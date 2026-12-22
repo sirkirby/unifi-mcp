@@ -114,6 +114,8 @@ SERVER_SURFACES = (
     Path("docs/privacy.html"),
     Path("docs/llms.txt"),
     Path("docs/README.md"),
+    Path("docs/configuration.md"),
+    Path("docs/connect-your-bot.md"),
     Path("docs/tool-index.md"),
     Path("docs/ARCHITECTURE.md"),
     Path("docs/agent-install.md"),
@@ -1064,16 +1066,59 @@ class ContentReconciliationTests(unittest.TestCase):
                 with self.subTest(path=path, product=product):
                     self.assertIn(url, content)
 
+    def test_readme_leads_with_bots_then_plugins_then_everything_else(self):
+        readme = Path("README.md").read_text(encoding="utf-8")
+        order = [
+            readme.index(heading)
+            for heading in (
+                "## Connect a bot",
+                "## Use it on your computer",
+                "## Servers",
+                "## More ways to set up",
+            )
+        ]
+        self.assertEqual(order, sorted(order))
+        bots = readme.split("## Connect a bot", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("npx unifi-mcp-worker connect", bots)
+        self.assertIn("docs/connect-your-bot.md", bots)
+        self.assertNotIn("UNIFI_", bots)
+
+    def test_older_readme_links_still_land(self):
+        readme = Path("README.md").read_text(encoding="utf-8")
+        for anchor in (
+            "quick-start",
+            "plugins",
+            "choose-an-integration",
+            "multi-controller-setups",
+            "secret-redaction",
+            "mcp-http-access",
+            "mcp-response-size",
+            "unifi-account-requirements",
+            "site-manager",
+            "innerspace",
+            "drive",
+            "openclaw",
+            "other-mcp-clients",
+            "usage-examples",
+            "architecture",
+            "development",
+        ):
+            with self.subTest(anchor=anchor):
+                self.assertIn(f'<a id="{anchor}"></a>', readme)
+        for heading in ("## Agent Skills", "### Configuration", "### Cloud Relay", "### REST + GraphQL API"):
+            with self.subTest(heading=heading):
+                self.assertIn(f"\n{heading}\n", readme)
+
     def test_discovery_docs_route_custom_apps_and_mcp_adapters_to_api(self):
         readme = Path("README.md").read_text(encoding="utf-8")
-        chooser = readme.split("## Choose an integration", 1)[1].split("\n## ", 1)[0]
-        api_section = readme.split("## REST + GraphQL API", 1)[1].split("\n## ", 1)[0]
+        chooser = readme.split("## More ways to set up", 1)[1].split("\n### ", 1)[0]
+        api_section = readme.split("### REST + GraphQL API", 1)[1].split("\n## ", 1)[0]
 
         self.assertRegex(
             chooser,
             r"(?is)custom application.*MCP adapter.*unifi-api-server",
         )
-        self.assertRegex(chooser, r"(?is)MCP adapter.*expose.*tools.*backend")
+        self.assertRegex(api_section, r"(?is)MCP adapter.*expose.*tools.*backend")
         self.assertIn("independent HTTP service", api_section)
         self.assertIn("does not proxy or require them", api_section)
 
@@ -1190,8 +1235,8 @@ class ContentReconciliationTests(unittest.TestCase):
         expected = {
             Path("README.md"): (
                 "img.shields.io/pypi/v/unifi-sitemanager-mcp",
-                "uvx unifi-sitemanager-mcp@latest",
-                "unifi-sitemanager@unifi-plugins",
+                "pypi.org/project/unifi-sitemanager-mcp",
+                "`unifi-sitemanager`",
             ),
             Path("QUICKSTART.md"): ("uvx unifi-sitemanager-mcp@latest", "unifi-sitemanager@unifi-plugins"),
             Path("SECURITY.md"): ("| unifi-sitemanager-mcp | Latest release (beta) |",),
@@ -1213,7 +1258,7 @@ class ContentReconciliationTests(unittest.TestCase):
         warning = "is set but not used: the host comes from UNIFI_{p}_HOST, which differs from UNIFI_HOST"
         surfaces = {
             Path("docs/credential-providers.md"): ("### Credentials follow the host", warning.format(p="PROTECT")),
-            Path("README.md"): ("Credentials follow the host.", "#credentials-follow-the-host"),
+            Path("docs/configuration.md"): ("Credentials follow the host.", "#credentials-follow-the-host"),
             **{
                 Path(f"apps/{app}/docs/configuration.md"): (
                     "**Credentials follow the host.**",
@@ -1230,7 +1275,8 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_site_manager_cloud_boundary_is_stated_where_servers_are_configured(self):
         surfaces = {
-            Path("README.md"): ("https://api.ui.com", "UNIFI_SITEMANAGER_API_KEY", "no shared fallback"),
+            Path("README.md"): ("https://api.ui.com", "read the whole UI account"),
+            Path("docs/configuration.md"): ("UNIFI_SITEMANAGER_API_KEY", "no shared fallback"),
             Path("QUICKSTART.md"): ("https://api.ui.com", "even when your client runs", "port 3003"),
             Path("SECURITY.md"): ("https://api.ui.com", "cannot be changed", "never sent to a console"),
             Path(".env.example"): (
@@ -1328,8 +1374,8 @@ class ContentReconciliationTests(unittest.TestCase):
         expected = {
             Path("README.md"): (
                 "img.shields.io/pypi/v/unifi-innerspace-mcp",
-                "uvx unifi-innerspace-mcp@latest",
-                "/plugin install unifi-innerspace@unifi-plugins",
+                "pypi.org/project/unifi-innerspace-mcp",
+                "`unifi-innerspace`",
             ),
             Path("QUICKSTART.md"): (
                 "uvx unifi-innerspace-mcp@latest",
@@ -1484,8 +1530,6 @@ class ContentReconciliationTests(unittest.TestCase):
         expected = {
             Path("README.md"): (
                 "img.shields.io/pypi/v/unifi-drive-mcp",
-                "uvx unifi-drive-mcp@latest",
-                "unifi-drive@unifi-plugins",
                 "| `unifi-drive` |",
             ),
             Path("QUICKSTART.md"): ("uvx unifi-drive-mcp@latest", "unifi-drive@unifi-plugins"),
@@ -1514,7 +1558,8 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_drive_is_listed_where_the_products_are_enumerated(self):
         surfaces = {
-            Path("README.md"): ("unifi-drive-mcp", "apps/drive/docs/configuration.md", "port 3004"),
+            Path("README.md"): ("unifi-drive-mcp", "apps/drive/docs/configuration.md"),
+            Path("docs/configuration.md"): ("apps/drive/docs/configuration.md", "port 3004"),
             Path("QUICKSTART.md"): ("Drive", "unifi-drive-mcp", "port 3004"),
             Path("CONTRIBUTING.md"): ("apps/drive/", "drive/v*", "apps/drive/docs/troubleshooting.md"),
             Path("SECURITY.md"): ("UniFi Drive NAS Login", "UNIFI_DRIVE_SSL_FINGERPRINT", "port 3004"),

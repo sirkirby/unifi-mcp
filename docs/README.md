@@ -8,7 +8,9 @@ Complete documentation for the UniFi MCP ecosystem.
 
 - **[Main README](../README.md)** - Project overview and installation
 - **[Connect Your Bot](connect-your-bot.md)** - Give Grok Bot, Claude, ChatGPT or another always-on bot access to your UniFi home
-- **[Quick Start](../QUICKSTART.md)** - Get started in 5 minutes
+- **[Quick Start](../QUICKSTART.md)** - Run a server yourself, from any MCP client
+- **[Configuration](configuration.md)** - Settings the servers share: accounts, several controllers, HTTP access and secret redaction
+- **[Agent Install Guide](agent-install.md)** - Plugins and every other client, step by step
 - **[Plugin Support Matrix](plugin-support.md)** - Plugin prerequisites, versions and client verification status
 - **[Plugin Upgrade Guide](plugin-upgrade.md)** - Updating existing plugin installs, including the 1.0.0 Claude Code settings migration
 - **[Plugin Acceptance Procedure](plugin-acceptance.md)** - How real-client evidence for the support matrix is produced
@@ -95,11 +97,17 @@ Complete guide to the permission system:
 
 ### I want to...
 
-**...get started quickly**
-→ See [Quick Start Guide](../QUICKSTART.md)
+**...connect a bot that's always on**
+→ See [Connect Your Bot](connect-your-bot.md)
+
+**...use it in Claude or Codex on my computer**
+→ See [Use it on your computer](../README.md#use-it-on-your-computer)
+
+**...run a server myself**
+→ See [Quick Start](../QUICKSTART.md)
 
 **...configure the server**
-→ See [Main README - Configuration](../README.md#configuration)
+→ See [Configuration](configuration.md)
 
 **...build automation scripts**
 → For a custom application or service, use [`unifi-api-server`](../apps/api/).
@@ -201,6 +209,8 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for the development workflow and [AGEN
 - [CHANGELOG.md](../CHANGELOG.md) - Plugin release notes
 
 ### Core Documentation (docs/)
+- [connect-your-bot.md](connect-your-bot.md) - Connecting an always-on bot
+- [configuration.md](configuration.md) - Settings the servers share
 - [context-optimization-comparison.md](context-optimization-comparison.md) - Mode comparison
 - [credential-providers.md](credential-providers.md) - Credential indirection contract
 - [permissions.md](permissions.md) - Permission modes, policy gates, read-only mode and risk classes
