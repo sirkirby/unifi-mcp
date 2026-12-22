@@ -1,5 +1,8 @@
+# Runs the published images. `docker compose pull` fetches newer ones.
+# To run this checkout's code instead, add --build (or use `make docker-up`).
 services:
   unifi-network-mcp:
+    image: ghcr.io/sirkirby/unifi-network-mcp:latest
     build:
       context: ..
       dockerfile: apps/network/Dockerfile
@@ -19,6 +22,7 @@ services:
     container_name: unifi-network-mcp
 
   unifi-protect-mcp:
+    image: ghcr.io/sirkirby/unifi-protect-mcp:latest
     build:
       context: ..
       dockerfile: apps/protect/Dockerfile
@@ -38,6 +42,7 @@ services:
     container_name: unifi-protect-mcp
 
   unifi-access-mcp:
+    image: ghcr.io/sirkirby/unifi-access-mcp:latest
     build:
       context: ..
       dockerfile: apps/access/Dockerfile
@@ -64,6 +69,7 @@ services:
   # the image. For _FILE, mount the secret read-only and give its container
   # path; _COMMAND must name a helper installed in the image.
   unifi-sitemanager-mcp:
+    image: ghcr.io/sirkirby/unifi-sitemanager-mcp:latest
     build:
       context: ..
       dockerfile: apps/sitemanager/Dockerfile
@@ -105,6 +111,7 @@ services:
   # inside the container, so it needs a read-only mount added in an override
   # file; the password variable needs none.
   unifi-innerspace-mcp:
+    image: ghcr.io/sirkirby/unifi-innerspace-mcp:latest
     build:
       context: ..
       dockerfile: apps/innerspace/Dockerfile
@@ -150,6 +157,7 @@ services:
   # needs a read-only mount added in an override file; the password variable
   # needs none. Policy gates (UNIFI_POLICY_DRIVE_*) go in an override file too.
   unifi-drive-mcp:
+    image: ghcr.io/sirkirby/unifi-drive-mcp:latest
     build:
       context: ..
       dockerfile: apps/drive/Dockerfile
@@ -183,6 +191,7 @@ services:
       - drive
 
   unifi-mcp-relay:
+    image: ghcr.io/sirkirby/unifi-mcp-relay:latest
     build:
       context: ..
       dockerfile: packages/unifi-mcp-relay/Dockerfile
@@ -202,6 +211,7 @@ services:
       - relay
 
   unifi-api:
+    image: ghcr.io/sirkirby/unifi-api-server:latest
     build:
       context: ..
       dockerfile: apps/api/Dockerfile

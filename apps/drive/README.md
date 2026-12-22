@@ -102,7 +102,7 @@ Set these variables in the server's process environment. The server does not loa
 
 With certificate checks off, the server logs one warning at startup. Pin the certificate or turn verification on; see [TLS verification](../../docs/tls-verification.md). The full list, including the NAS operation gate, HTTP, diagnostics and tracing, is in [docs/configuration.md](docs/configuration.md).
 
-HTTP is opt-in, listens on port 3004 by default, and takes a bearer token from `UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form; falls back to `UNIFI_MCP_HTTP_AUTH_TOKEN`). `UNIFI_DRIVE_MCP_HTTP_AUTH_TRUSTED_NETWORKS` names an authenticating proxy's address that skips the token for this server only. Anyone who reaches the endpoint can call the write tools, so set a token before serving HTTP to anything but loopback. The opt-in `drive` Docker Compose profile builds the image from a checkout; see [Docker Compose](docs/configuration.md#docker-compose). The Cloud Relay does not include this server unless you add it to `UNIFI_RELAY_SERVERS`.
+HTTP is opt-in, listens on port 3004 by default, and takes a bearer token from `UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form; falls back to `UNIFI_MCP_HTTP_AUTH_TOKEN`). `UNIFI_DRIVE_MCP_HTTP_AUTH_TRUSTED_NETWORKS` names an authenticating proxy's address that skips the token for this server only. Anyone who reaches the endpoint can call the write tools, so set a token before serving HTTP to anything but loopback. The opt-in `drive` Docker Compose profile runs the published image; see [Docker Compose](docs/configuration.md#docker-compose). The Cloud Relay does not include this server unless you add it to `UNIFI_RELAY_SERVERS`.
 
 ### NAS operation gate
 

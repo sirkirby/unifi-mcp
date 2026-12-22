@@ -113,14 +113,14 @@ HTTP binds only in the container's main process (PID 1). Started any other way w
 
 ### Docker Compose
 
-The `unifi-drive-mcp` service in `docker/docker-compose.yml` is in the opt-in `drive` profile, so it does not start with the default stack. The Compose service builds the image from this checkout; the published image is `ghcr.io/sirkirby/unifi-drive-mcp`.
+The `unifi-drive-mcp` service in `docker/docker-compose.yml` is in the opt-in `drive` profile, so it does not start with the default stack. It runs the published image, `ghcr.io/sirkirby/unifi-drive-mcp`; add `--build` to run this checkout's code instead.
 
 ```bash
 export UNIFI_DRIVE_HOST=192.168.1.20
 export UNIFI_DRIVE_USERNAME=mcp
 export UNIFI_DRIVE_PASSWORD="$(cat "$HOME/.config/unifi-mcp/drive-password")"
 export UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN="$(cat "$HOME/.config/unifi-mcp/drive-http-token")"
-docker compose -f docker/docker-compose.yml --profile drive up --build unifi-drive-mcp
+docker compose -f docker/docker-compose.yml --profile drive up unifi-drive-mcp
 ```
 
 The example passes the password itself because the service mounts no files: a `_FILE` path is read inside the container, so `UNIFI_DRIVE_PASSWORD_FILE` works only with a read-only mount you add in an override file, for example `docker/docker-compose.override.yml`:

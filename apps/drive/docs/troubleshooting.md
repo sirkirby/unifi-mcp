@@ -127,10 +127,10 @@ One request waits up to `UNIFI_DRIVE_TIMEOUT_SECONDS` (30 by default). Check tha
 
 ## Docker
 
-The published image is `ghcr.io/sirkirby/unifi-drive-mcp`. The Compose service builds the image from a checkout; see [configuration.md](configuration.md#docker-compose). The service is in the opt-in `drive` profile, so the default stack does not start it, and it is not in the relay's default server list.
+The published image is `ghcr.io/sirkirby/unifi-drive-mcp`. The Compose service runs it, or builds from your checkout with `--build`; see [configuration.md](configuration.md#docker-compose). The service is in the opt-in `drive` profile, so the default stack does not start it, and it is not in the relay's default server list.
 
 ```bash
-docker compose -f docker/docker-compose.yml --profile drive up --build unifi-drive-mcp
+docker compose -f docker/docker-compose.yml --profile drive up unifi-drive-mcp
 ```
 
 The service mounts no files. A `_FILE` password needs a read-only mount added in an override file; see [configuration.md](configuration.md#docker-compose). Without one, pass `UNIFI_DRIVE_PASSWORD`.

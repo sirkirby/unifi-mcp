@@ -303,7 +303,7 @@ uvx <span class="value">unifi-drive-mcp@latest</span></code></pre>
   -e <span class="command">UNIFI_PASSWORD</span>=<span class="value">your-password</span> \
   <span class="value">ghcr.io/sirkirby/unifi-network-mcp:latest</span>
 
-<span class="comment"># Or build the Network, Protect, and Access compose stack from a checkout</span>
+<span class="comment"># Or run Network, Protect, and Access together with Compose</span>
 git clone https://github.com/sirkirby/unifi-mcp.git &amp;&amp; cd unifi-mcp
 cp .env.example .env  <span class="comment"># then set your controller values</span>
 docker compose -f docker/docker-compose.yml up -d</code></pre>
