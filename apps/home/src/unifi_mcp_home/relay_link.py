@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-import json
 import re
 
 import aiohttp
 
+from unifi_mcp_home.web import read_object
+
 TIMEOUT = 20
-_CODE = re.compile(r"HOME(?:[ -]*[A-Z2-7]){16}", re.IGNORECASE)
+# As it is printed first, then as someone may type it. An address can hold the word "home" too.
+_PRINTED = re.compile(r"(?<![A-Z0-9-])HOME(?:-[A-Z2-7]{4}){4}(?![A-Z0-9-])", re.IGNORECASE)
+_TYPED = re.compile(r"(?<![A-Z0-9.-])HOME(?:[ -]*[A-Z2-7]){16}(?![A-Z0-9.-])", re.IGNORECASE)
 
 
 class LinkProblem(Exception):
@@ -17,7 +20,7 @@ class LinkProblem(Exception):
 
 def parse_home_code(text: str) -> tuple[str | None, str]:
     """The relay's address, when it was pasted along, and the code."""
-    found = _CODE.search(text)
+    found = _PRINTED.search(text) or _TYPED.search(text)
     if found is None:
         raise LinkProblem("That does not look like a home code. It starts with HOME- and has four more groups.")
     address = (text[: found.start()] + text[found.end() :]).strip(" /#")
@@ -36,7 +39,7 @@ async def link(relay: str, code: str, session_factory=aiohttp.ClientSession) -> 
     try:
         async with session_factory(trust_env=False, timeout=aiohttp.ClientTimeout(total=TIMEOUT)) as session:
             async with session.post(f"{relay}/enroll", json={"code": code}, allow_redirects=False) as answer:
-                status, raw = answer.status, await answer.content.read(16 * 1024)
+                status, home = answer.status, await read_object(answer, 16 * 1024)
     except (aiohttp.ClientError, OSError, TimeoutError):
         raise LinkProblem(
             f"Could not reach {relay}. Check the address and this device's internet connection."
@@ -49,11 +52,7 @@ async def link(relay: str, code: str, session_factory=aiohttp.ClientSession) -> 
         raise LinkProblem("Too many tries. Wait a minute, then try again.")
     if status in (404, 401):
         raise LinkProblem("That relay does not know home codes yet. Update it with: npx unifi-mcp-worker upgrade")
-    try:
-        home = json.loads(raw)
-        token, name = home["token"], home["location_name"]
-    except (ValueError, KeyError, TypeError):
-        token = name = None
+    token, name = home.get("token"), home.get("location_name")
     if status != 201 or not isinstance(token, str) or not isinstance(name, str) or not token or not name:
         raise LinkProblem(f"The relay gave an answer this container does not understand ({status}).")
     return {"url": relay, "token": token, "location_name": name}

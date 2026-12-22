@@ -30,17 +30,18 @@ assert not any(version.startswith("0.0.0") for version in versions.values()), "a
 
 # Settings for a console and a relay that do not exist: every server must still
 # come up, because a home restarts its console and its bots' container together.
-docker exec -i "$name" sh -eu <<'SETUP'
-umask 077
-products=""
-for product in network protect access drive innerspace; do
-  upper="$(echo "$product" | tr a-z A-Z)"
-  printf 'UNIFI_%s_HOST=192.0.2.1\nUNIFI_%s_USERNAME=bot\nUNIFI_%s_PASSWORD=none\n' \
-    "$upper" "$upper" "$upper" >"/config/$product.env"
-  products="$products,\"$product\":{\"changes\":false}"
-done
-printf '{"url":"https://relay.invalid","token":"none","location_name":"Smoke"}' >/config/relay.json
-printf '{%s}' "${products#,}" >/config/products.json
+docker exec -i "$name" python - <<'SETUP'
+import json, os
+products = {}
+for product in ("network", "protect", "access", "drive", "innerspace"):
+    login = {"HOST": "192.0.2.1", "USERNAME": "bot", "PASSWORD": "none"}
+    login = {f"UNIFI_{product.upper()}_{key}": value for key, value in login.items()}
+    products[product] = {"changes": False, "doors": False, "login": login, "consoles": {}}
+relay = {"url": "https://relay.invalid", "token": "none", "location_name": "Smoke"}
+os.umask(0o077)
+with open("/config/home.json.new", "w") as file:
+    json.dump({"id": "smoke", "relay": relay, "products": products}, file)
+os.replace("/config/home.json.new", "/config/home.json")
 SETUP
 for _ in $(seq 1 60); do
   status="$(docker exec "$name" unifi-mcp-home status || true)"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import ssl
 import subprocess
 
@@ -11,7 +12,7 @@ from aiohttp.test_utils import TestServer
 from unifi_core.policy_gate import PolicyGateChecker
 from unifi_mcp_home import console, relay_link, setup
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, SignInRefused
+from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
 from unifi_mcp_home.relay_link import LinkProblem
 from unifi_mcp_home.supervisor import server_environment
 
@@ -84,7 +85,8 @@ async def test_the_shortest_path_only_looks(tmp_path):
     assert network.login["UNIFI_NETWORK_PASSWORD"] == 'p "a" #1\' ='
     assert network.login["UNIFI_NETWORK_SSL_FINGERPRINT"] == "a" * 64
     assert network.login["UNIFI_NETWORK_CONSOLE_IDENTITY"] == GATEWAY.identity
-    assert all(path.stat().st_mode & 0o077 == 0 for path in tmp_path.iterdir())
+    assert [path.name for path in tmp_path.iterdir()] == ["home.json"]
+    assert (tmp_path / "home.json").stat().st_mode & 0o077 == 0
     assert 'p "a"' not in person.screen and "SENTINEL" not in person.screen
 
 
@@ -124,11 +126,8 @@ async def test_unlocking_doors_is_its_own_choice(tmp_path, monkeypatch, changes,
     assert gate.check("visitor", "create") is changes
 
 
-async def test_a_wrong_login_can_be_tried_again_and_then_the_address(tmp_path):
-    tries = []
-
-    async def sign_in(found, username, password):
-        tries.append((found.host, password))
+async def test_a_wrong_login_can_be_tried_again(tmp_path):
+    async def sign_in(_console, _username, password):
         if password != "right":
             raise SignInRefused("The console did not accept that username and password.")
         return ["network"]
@@ -136,12 +135,75 @@ async def test_a_wrong_login_can_be_tried_again_and_then_the_address(tmp_path):
     person = Person(
         ("Home code", CODE),
         ("relay's address", "relay.example"),
-        *[("address", "192.0.2.1"), *[("Username", "bot"), ("Password", "wrong")] * 3],
-        *[("address", "192.0.2.1"), ("Username", "bot"), ("Password", "right")],
+        ("address", "192.0.2.1"),
+        *[("Username", "bot"), ("Password", "wrong"), ("Username", "bot"), ("Password", "right")],
     )
     assert await _setup(person, tmp_path, sign_in=sign_in).run() == 0
-    assert [password for _, password in tries] == ["wrong"] * 3 + ["right"]
     assert home.load(tmp_path).products[0].login["UNIFI_NETWORK_PASSWORD"] == "right"
+
+
+@pytest.mark.parametrize("between", [None, "a console that stops answering"])
+async def test_it_stops_before_a_console_locks_you_out(tmp_path, between):
+    tries = []
+
+    async def sign_in(_console, _username, password):
+        tries.append(password)
+        if between and len(tries) == 2:
+            raise ConsoleProblem("The console stopped answering.")
+        raise SignInRefused("The console did not accept that username and password.")
+
+    person = Person(
+        ("Home code", f"relay.example/{CODE}"),
+        *[("address", "192.0.2.1")] * 2,
+        *[("Username", "bot"), ("Password", "wrong")] * 9,
+    )
+    assert await _setup(person, tmp_path, sign_in=sign_in).run() == 1
+    assert len(tries) == (4 if between else 3), "three refusals, however often the address is typed"
+    assert "wait 15 minutes" in person.screen
+
+
+async def test_it_asks_for_no_more_passwords_once_the_console_refuses_them_all(tmp_path):
+    tries = []
+
+    async def sign_in(*_):
+        tries.append(1)
+        raise SignInPaused("The console is refusing sign-ins for now. Wait 15 minutes, then run setup again.")
+
+    assert await _setup(_first(), tmp_path, sign_in=sign_in).run() == 1
+    assert len(tries) == 1
+
+
+async def test_stopping_halfway_leaves_the_old_settings_running(tmp_path):
+    await _setup(_first(), tmp_path).run()
+    before = (tmp_path / "home.json").read_bytes()
+
+    async def link(_relay, _code):
+        return {**LINKED, "token": "SENTINEL-new", "location_name": "New"}
+
+    async def stop(*_):
+        raise KeyboardInterrupt
+
+    again = Person(
+        ("Link it again", "y"), ("Home code", f"relay.example/{CODE}"), ("logins again", "y"), ("address", "x")
+    )
+    with pytest.raises(KeyboardInterrupt):
+        await _setup(again, tmp_path, link=link, look_at=stop).run()
+    assert (tmp_path / "home.json").read_bytes() == before
+
+    # The code is spent, so the next run carries on from the link it gave.
+    third = Person()
+    assert await _setup(third, tmp_path, link=stop, look_at=stop).run() == 0
+    assert 'linked to your relay as "New"' in third.screen
+    assert home.load(tmp_path).relay.token == "SENTINEL-new"
+    assert not (tmp_path / "link.json").exists()
+
+
+async def test_choosing_nothing_can_be_put_right(tmp_path):
+    person = _first(
+        ("  Network", "n"), ("  InnerSpace", "n"), ("list again", "y"), ("  Network", "n"), ("  InnerSpace", "y")
+    )
+    assert await _setup(person, tmp_path).run() == 0
+    assert [item.product.name for item in home.load(tmp_path).products] == ["innerspace"]
 
 
 async def test_a_console_that_is_not_yours_is_not_signed_in_to(tmp_path):
@@ -157,14 +219,14 @@ async def test_a_console_that_is_not_yours_is_not_signed_in_to(tmp_path):
 
 async def test_running_it_again_keeps_what_you_do_not_change(tmp_path):
     await _setup(_first(), tmp_path).run()
-    before = (tmp_path / "network.env").read_text()
+    before = home.load(tmp_path).products[0].login
 
     async def never(*_):
         raise AssertionError("nothing should be asked of the relay or the console")
 
     again = Person(("Allow changes in Network", "y"))
     assert await _setup(again, tmp_path, link=never, look_at=never, sign_in=never).run() == 0
-    assert (tmp_path / "network.env").read_text() == before
+    assert home.load(tmp_path).products[0].login == before
     assert home.load(tmp_path).products[0].changes is True
     third = Person()
     await _setup(third, tmp_path, link=never, look_at=never, sign_in=never).run()
@@ -174,25 +236,45 @@ async def test_running_it_again_keeps_what_you_do_not_change(tmp_path):
 async def test_a_new_set_of_consoles_replaces_the_old_one(tmp_path):
     first = _first(("another console", "y"), ("address", "192.0.2.2"), ("Password", "x"), ("InnerSpace", "y"))
     await _setup(first, tmp_path).run()
-    assert (tmp_path / "innerspace.d" / "recorder.env").exists()
+    assert len(home.load(tmp_path).products) == 4
     again = Person(("logins again", "y"), ("address", "192.0.2.1"), ("Username", "bot"), ("Password", "x"))
     await _setup(again, tmp_path).run()
-    assert sorted(path.name for path in tmp_path.iterdir()) == ["network.env", "products.json", "relay.json"]
+    assert [item.product.name for item in home.load(tmp_path).products] == ["network"]
 
 
 @pytest.mark.parametrize(
-    ("status", "words", "code"),
+    ("state", "detail", "words", "code"),
     [
-        ({"state": "connected", "detail": ""}, "Connected.", 0),
-        ({"state": "offline", "detail": "your relay cannot be reached"}, "Not connected yet: your relay", 1),
-        ({"state": "refused", "detail": "run setup again"}, "run setup again", 1),
-        (None, "not running yet", 0),
+        ("connected", "", "Connected.", 0),
+        ("offline", "your relay cannot be reached", "Not connected yet: your relay", 1),
+        ("refused", "run setup again", "run setup again", 1),
+        (None, "", "not running yet", 0),
     ],
 )
-async def test_it_says_whether_it_worked(tmp_path, status, words, code):
+async def test_it_says_whether_it_worked(tmp_path, state, detail, words, code):
+    def status():
+        saved = home.load(tmp_path).id
+        return state and {"state": state, "detail": detail, "settings": saved}
+
     person = _first()
-    assert await _setup(person, tmp_path, status=lambda: status).run() == code
+    assert await _setup(person, tmp_path, status=status).run() == code
     assert words in person.screen
+
+
+async def test_the_old_settings_being_connected_does_not_count(tmp_path):
+    looks = []
+
+    def status():
+        looks.append(1)
+        try:
+            saved = home.load(tmp_path).id
+        except home.SettingsError:
+            return None
+        return {"state": "connected", "detail": "", "settings": saved if len(looks) > 20 else "the one before"}
+
+    person = _first()
+    assert await _setup(person, tmp_path, status=status).run() == 0
+    assert len(looks) == 21
 
 
 # -- the home code and the relay ----------------------------------------------
@@ -206,6 +288,11 @@ async def test_it_says_whether_it_worked(tmp_path, status, words, code):
         (f" https://Relay.Example/#{CODE.lower()} ", "https://relay.example"),
         (f"{CODE} relay.example:8443", "https://relay.example:8443"),
         ("home abcd efgh ijkl mnop", None),
+        (
+            f"https://home-office-network-setup.me.workers.dev/#{CODE}",
+            "https://home-office-network-setup.me.workers.dev",
+        ),
+        (f"home-abcd-efgh-ijkl-mnopq.example/#{CODE}", "https://home-abcd-efgh-ijkl-mnopq.example"),
     ],
 )
 def test_a_home_code_can_be_pasted_with_the_address(text, relay):
@@ -248,6 +335,22 @@ async def test_each_refusal_says_what_to_do(status, body, words):
     assert reached == [{"code": CODE}] and CODE not in str(problem.value)
 
 
+async def test_an_answer_that_arrives_in_pieces_is_read_whole():
+    async def enroll(request):
+        answer = web.StreamResponse(status=201)
+        await answer.prepare(request)
+        for piece in (b'{"token": "t", ', b'"location_', b'name": "Home"}'):
+            await answer.write(piece)
+            await asyncio.sleep(0.02)
+        return answer
+
+    app = web.Application()
+    app.router.add_post("/enroll", enroll)
+    async with TestServer(app) as server:
+        relay = str(server.make_url("")).rstrip("/")
+        assert await relay_link.link(relay, CODE) == {"url": relay, "token": "t", "location_name": "Home"}
+
+
 # -- the console, over real TLS -------------------------------------------------
 
 
@@ -268,11 +371,10 @@ def certificates(tmp_path_factory):
     return made
 
 
-def _console_app(logins: list, login_status: int = 200) -> web.Application:
+def _console_app(logins: list, login_status: int = 200, macs: list | None = None) -> web.Application:
     async def system(_):
-        return web.json_response(
-            {"mac": "020000000001", "name": "My\x1b[31m House", "hardware": {"shortname": "UDMPROSE"}}
-        )
+        mac = macs.pop(0) if macs else "020000000001"
+        return web.json_response({"mac": mac, "name": "My\x1b[31m House", "hardware": {"shortname": "UDMPROSE"}})
 
     async def login(request):
         logins.append(await request.json())
@@ -328,13 +430,50 @@ async def test_a_login_is_never_sent_to_another_certificate(certificates):
         await other.close()
 
 
-@pytest.mark.parametrize(("status", "words"), [(403, "did not accept"), (429, "Wait a few"), (499, "second step")])
-async def test_a_refused_login_says_why(certificates, status, words):
+async def test_a_login_is_never_sent_to_another_console_with_the_same_certificate(certificates):
+    logins: list = []
+    # Two answers while looking (identity, then name), then another console takes the address.
+    macs = ["020000000001", "020000000001", "020000000002"]
+    server = TestServer(_console_app(logins, macs=macs), scheme="https")
+    await server.start_server(ssl=certificates[0])
+    try:
+        found = await console.look_at(f"127.0.0.1:{server.port}")
+        with pytest.raises(ConsoleProblem, match="Another console answers"):
+            await console.sign_in(found, "bot", "secret")
+        assert logins == []
+    finally:
+        await server.close()
+
+
+async def test_an_identity_that_could_change_the_screen_or_the_settings_is_refused(certificates):
+    async def status(_):
+        return web.json_response({"meta": {"uuid": "abc\nUNIFI_READ_ONLY=false"}})
+
+    app = web.Application()
+    app.router.add_get("/status", status)
+    server = TestServer(app, scheme="https")
+    await server.start_server(ssl=certificates[0])
+    try:
+        with pytest.raises(ConsoleProblem):
+            await console.look_at(f"127.0.0.1:{server.port}")
+    finally:
+        await server.close()
+
+
+REFUSED = [
+    (403, SignInRefused, "did not accept"),
+    (429, SignInPaused, "15 minutes"),
+    (499, SignInRefused, "second step"),
+]
+
+
+@pytest.mark.parametrize(("status", "kind", "words"), REFUSED)
+async def test_a_refused_login_says_why(certificates, status, kind, words):
     server = TestServer(_console_app([], status), scheme="https")
     await server.start_server(ssl=certificates[0])
     try:
         found = await console.look_at(f"127.0.0.1:{server.port}")
-        with pytest.raises(SignInRefused, match=words) as problem:
+        with pytest.raises(kind, match=words) as problem:
             await console.sign_in(found, "bot", "SENTINEL")
         assert "SENTINEL" not in str(problem.value)
     finally:
@@ -354,7 +493,21 @@ async def test_something_else_at_the_address_is_not_a_console(certificates):
         await console.look_at(f"127.0.0.1:{port}")
 
 
-@pytest.mark.parametrize("text", ["", "ftp://x", "me@host", "host:port", "host:0"])
+@pytest.mark.parametrize(
+    ("text", "address"),
+    [
+        ("192.168.1.1", ("192.168.1.1", 443)),
+        (" https://unifi.home:8443/network/default ", ("unifi.home", 8443)),
+        ("https://[fd00::1]:8443/", ("fd00::1", 8443)),
+        ("[fd00::1]", ("fd00::1", 443)),
+        ("fd00::1", ("fd00::1", 443)),
+    ],
+)
+def test_an_address_can_be_typed_or_pasted(text, address):
+    assert console.parse_address(text) == address
+
+
+@pytest.mark.parametrize("text", ["", "ftp://x", "http://x", "me@host", "host:port", "host:0", "https://"])
 def test_an_address_that_cannot_be_used_is_explained(text):
     with pytest.raises(ConsoleProblem):
         console.parse_address(text)

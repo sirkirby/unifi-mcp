@@ -185,6 +185,8 @@ class Supervisor:
             if saved
             else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
+            # Which save this is about, so setup does not mistake an earlier one for its own.
+            "settings": saved.id if saved else None,
             "updated": int(time.time()),
         }
         staged = self._status_file.with_suffix(".new")
@@ -223,8 +225,15 @@ class Supervisor:
 
     async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
         private = Path(tempfile.mkdtemp(dir=self._run_dir))
-        for item in saved.products:
-            item.write_to(private / item.product.name)
+        try:
+            for item in saved.products:
+                item.write_to(private / item.product.name)
+        except SettingsError as error:
+            shutil.rmtree(private, ignore_errors=True)
+            self._say("error", str(error), saved=saved)
+            await asyncio.sleep(self._poll)
+            return
+        self._say("starting", "starting your servers", saved=saved)
         tokens = {item.product.name: secrets.token_urlsafe(32) for item in saved.products}
         children = [
             Child(

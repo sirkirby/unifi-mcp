@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import getpass
-import json
-import os
 import re
-import shutil
+import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -15,24 +13,32 @@ from pathlib import Path
 from unifi_mcp_home import console as consoles
 from unifi_mcp_home import relay_link
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, SignInRefused
+from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
 from unifi_mcp_home.relay_link import LinkProblem
 
 # What each application is to a person, and whether setup suggests including it.
 APPLICATIONS = {
     "network": ("Network (devices, Wi-Fi, clients)", True),
     "protect": ("Protect (cameras and sensors)", True),
-    "access": ("Access (doors and visitors)", True),
+    "access": ("Access (doors and who uses them)", True),
     "drive": ("Drive (files on a UniFi NAS)", False),
     "innerspace": ("InnerSpace (floor plans of your home)", False),
 }
 CHANGES = {
     "network": "rename devices, change Wi-Fi and firewall rules, and restart equipment",
     "protect": "change camera settings and alarms",
-    "access": "create visitors, passes and PINs",
+    "access": "add or remove PINs and cards, and change who may use which door",
     "drive": "change which computers can reach your files",
     "innerspace": "edit your floor plans",
 }
+
+
+# A console locks out someone who keeps guessing, so setup stops well before that.
+TRIES = 3
+
+
+class SetupStopped(Exception):
+    """Setup cannot go on now. What was saved before is untouched."""
 
 
 class Terminal:
@@ -73,9 +79,6 @@ class Choice:
     changes: bool = False
     doors: bool = False
 
-    def options(self) -> dict[str, bool]:
-        return {"changes": self.changes, **({"doors": self.doors} if self.name == "access" else {})}
-
 
 def _handle(console: Console, taken: set[str]) -> str:
     """A short name for a console: its own name where that works, and never one in use."""
@@ -88,46 +91,29 @@ def _handle(console: Console, taken: set[str]) -> str:
     return handle
 
 
-def _write(path: Path, text: str) -> None:
-    """Replace a file in one step. Only this container's user can read it."""
-    staged = path.with_name(path.name + ".new")
-    staged.unlink(missing_ok=True)
-    with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
-        file.write(text)
-        file.flush()
-        os.fsync(file.fileno())
-    staged.replace(path)
-
-
-def _login_lines(prefix: str, item: SignedIn) -> str:
-    values = {
-        "HOST": item.console.host,
-        "PORT": item.console.port,
-        "USERNAME": item.username,
-        "PASSWORD": item.password,
-        "SSL_FINGERPRINT": item.console.fingerprint,
-        "CONSOLE_IDENTITY": item.console.identity,
+def _login(prefix: str, item: SignedIn) -> dict[str, str]:
+    return {
+        f"{prefix}HOST": item.console.host,
+        f"{prefix}PORT": str(item.console.port),
+        f"{prefix}USERNAME": item.username,
+        f"{prefix}PASSWORD": item.password,
+        f"{prefix}SSL_FINGERPRINT": item.console.fingerprint,
+        f"{prefix}CONSOLE_IDENTITY": item.console.identity,
     }
-    # The reader takes off one pair of quotes and interprets nothing else.
-    return "".join(f'{prefix}{key}="{value}"\n' for key, value in values.items())
 
 
-def save(config_dir: Path, choices: list[Choice]) -> None:
-    """Save every login, then the choices. The servers wait until the last file is there."""
-    (config_dir / "products.json").unlink(missing_ok=True)
-    for product in home.PRODUCTS.values():
-        (config_dir / f"{product.name}.env").unlink(missing_ok=True)
-        shutil.rmtree(config_dir / f"{product.name}.d", ignore_errors=True)
+def _products(choices: list[Choice]) -> dict[str, dict]:
+    products = {}
     for choice in choices:
         main, *others = choice.on
         prefix = home.PRODUCTS[choice.name].prefix
-        lines = _login_lines(prefix, main) + f'{prefix}CONSOLE_NAME="{main.handle}"\n'
-        _write(config_dir / f"{choice.name}.env", lines)
-        for other in others:
-            folder = config_dir / f"{choice.name}.d"
-            folder.mkdir(mode=0o700, exist_ok=True)
-            _write(folder / f"{other.handle}.env", _login_lines("UNIFI_", other))
-    _write(config_dir / "products.json", json.dumps({choice.name: choice.options() for choice in choices}, indent=2))
+        products[choice.name] = {
+            "changes": choice.changes,
+            "doors": choice.doors,
+            "login": {**_login(prefix, main), f"{prefix}CONSOLE_NAME": main.handle},
+            "consoles": {other.handle: _login("UNIFI_", other) for other in others},
+        }
+    return products
 
 
 @dataclass
@@ -139,52 +125,70 @@ class Setup:
     sign_in: Callable[[Console, str, str], Awaitable[list[str]]] = consoles.sign_in
     link: Callable[[str, str], Awaitable[dict[str, str]]] = relay_link.link
     pause: float = 2
+    refusals: dict[str, int] = field(default_factory=dict)
 
     async def run(self) -> int:
-        say = self.terminal.say
-        say("Let's connect your UniFi home to your bots.\n")
-        await self._link()
-        saved = self._saved_products()
-        if saved and not self.terminal.yes("\nSet up your consoles and logins again?", False):
-            for name, options in saved.items():
-                choice = Choice(name, [], options["changes"], options.get("doors", False))
-                options.update(self._what_bots_may_do(choice).options())
-            _write(self.config_dir / "products.json", json.dumps(saved, indent=2))
-        else:
-            choices = await self._choose()
-            save(self.config_dir, choices)
-        return await self._wait_until_connected()
+        self.terminal.say("Let's connect your UniFi home to your bots.\n")
+        try:
+            data = self._saved()
+            relay = await self._relay(data)
+            products = data.get("products")
+            if products and not self.terminal.yes("\nSet up your consoles and logins again?", False):
+                for name, options in products.items():
+                    choice = self._what_bots_may_do(Choice(name, [], options["changes"], options["doors"]))
+                    options.update(changes=choice.changes, doors=choice.doors)
+            else:
+                products = _products(await self._choose())
+        except SetupStopped as stopped:
+            self.terminal.say(f"{stopped}\nNothing about what bots can reach was changed.")
+            return 1
+        # Everything changes here, in one step, or not at all.
+        saved = {"id": uuid.uuid4().hex, "relay": relay, "products": products}
+        home.parse(saved)
+        home.write_private(self.config_dir / home.HOME_FILE, saved)
+        (self.config_dir / home.LINK_FILE).unlink(missing_ok=True)
+        return await self._wait_until_connected(saved["id"])
+
+    def _saved(self) -> dict:
+        """The settings in use, when they are whole."""
+        try:
+            data = home.read_json(self.config_dir / home.HOME_FILE)
+            home.parse(data)
+            return data
+        except home.SettingsError:
+            return {}
 
     # -- 1. the relay ---------------------------------------------------------
 
-    async def _link(self) -> None:
-        ui, path = self.terminal, self.config_dir / "relay.json"
+    async def _relay(self, data: dict) -> dict[str, str]:
+        """The link to use. A new one waits in a file of its own until the rest of setup is done."""
+        ui, waiting = self.terminal, self.config_dir / home.LINK_FILE
         try:
-            linked = json.loads(path.read_text(encoding="utf-8"))["location_name"]
-        except (OSError, ValueError, KeyError, TypeError):
-            linked = None
-        if linked and not ui.yes(f'This device is linked to your relay as "{linked}". Link it again?', False):
-            return
+            unfinished = home.read_json(waiting)
+            linked = home.relay_from(unfinished)
+            ui.say(f'Carrying on: this device is linked to your relay as "{linked.location_name}".')
+            return unfinished
+        except home.SettingsError:
+            pass
+        if data:
+            name = data["relay"]["location_name"]
+            refused = (self.status() or {}).get("state") == "refused"
+            if not ui.yes(f'This device is linked to your relay as "{name}". Link it again?', refused):
+                return data["relay"]
         ui.say("On your computer, run:  npx unifi-mcp-worker connect")
         ui.say("It shows a home code. Paste the whole line it gives you.\n")
         while True:
             try:
                 relay, code = relay_link.parse_home_code(ui.ask("Home code"))
                 relay = relay or relay_link.parse_relay(ui.ask("Your relay's address"))
-                saved = await self.link(relay, code)
+                made = await self.link(relay, code)
             except LinkProblem as problem:
                 ui.say(f"{problem}\n")
                 continue
-            _write(path, json.dumps(saved))
-            ui.say(f'Linked. Your relay knows this home as "{saved["location_name"]}".')
-            return
-
-    def _saved_products(self) -> dict[str, dict]:
-        try:
-            home.load(self.config_dir)
-            return json.loads((self.config_dir / "products.json").read_text(encoding="utf-8"))
-        except home.SettingsError:
-            return {}
+            # The code is spent now, so keep what it gave even if setup stops here.
+            home.write_private(waiting, made)
+            ui.say(f'Linked. Your relay knows this home as "{made["location_name"]}".')
+            return made
 
     # -- 2. the consoles ------------------------------------------------------
 
@@ -199,9 +203,12 @@ class Setup:
             signed_in.append(await self._one_console({item.handle for item in signed_in}, signed_in))
             if ui.yes("\nDo you have another console, such as a separate recorder or NAS?", False):
                 continue
-            if choices := self._choose_applications(signed_in):
+            while not (choices := self._choose_applications(signed_in)):
+                ui.say("\nBots need at least one app to look at.")
+                if not ui.yes("Choose from the list again? (No adds another console)", True):
+                    break
+            if choices:
                 break
-            ui.say("Bots need at least one app to look at. Let's add another console.")
         for choice in choices:
             self._what_bots_may_do(choice)
         return choices
@@ -229,20 +236,28 @@ class Setup:
 
     async def _sign_in(self, console: Console, before: list[SignedIn]) -> tuple[str, str, list[str]] | None:
         ui = self.terminal
-        # A few tries, then back to the address: a console locks out someone who keeps guessing.
-        for _ in range(3):
+        while True:
             username = ui.ask("\nUsername", before[-1].username if before else "")
             password = ui.secret("Password")
             if not username or not password:
                 ui.say("Both are needed.")
                 continue
-            if "\n" in password or not password.isprintable():
-                ui.say("That password has a character this container cannot save. Choose another one in UniFi.")
+            if not (username + password).isprintable():
+                ui.say("That has a character this container cannot save. Choose another one in UniFi.")
                 continue
             try:
                 applications = await self.sign_in(console, username, password)
+            except SignInPaused as problem:
+                raise SetupStopped(str(problem)) from None
             except SignInRefused as problem:
                 ui.say(str(problem))
+                # Counted for the console, so typing its address again does not start over.
+                self.refusals[console.identity] = self.refusals.get(console.identity, 0) + 1
+                if self.refusals[console.identity] >= TRIES:
+                    raise SetupStopped(
+                        "That was the third time. To keep the console from locking you out, check the login in "
+                        "UniFi, wait 15 minutes, then run setup again."
+                    ) from None
                 continue
             except ConsoleProblem as problem:
                 ui.say(str(problem))
@@ -257,8 +272,6 @@ class Setup:
             return username, password, [
                 name for name, (what, _) in APPLICATIONS.items() if ui.yes(f"Does it run {what}?", False)
             ]  # fmt: skip
-        ui.say("Let's check the address again.")
-        return None
 
     def _choose_applications(self, signed_in: list[SignedIn]) -> list[Choice]:
         ui, choices = self.terminal, []
@@ -278,7 +291,7 @@ class Setup:
     def _what_bots_may_do(self, choice: Choice) -> Choice:
         ui = self.terminal
         title = APPLICATIONS[choice.name][0].partition(" (")[0]
-        ui.say(f"\n{title}: bots can look at everything. They can also {CHANGES[choice.name]}, if you allow it.")
+        ui.say(f"\n{title}: bots can look. They can also {CHANGES[choice.name]}, if you allow it.")
         choice.changes = ui.yes(f"Allow changes in {title}?", choice.changes)
         if choice.name == "access" and choice.changes:
             ui.say("Unlocking a door lets someone into your home. A bot can be tricked by text it reads,")
@@ -286,11 +299,13 @@ class Setup:
             choice.doors = ui.yes("Also allow locking and unlocking doors?", choice.doors)
         else:
             choice.doors = False
+        if choice.name == "access":
+            ui.say("Visitor passes need an Access API key, which setup does not ask for yet.")
         return choice
 
     # -- 4. the result --------------------------------------------------------
 
-    async def _wait_until_connected(self) -> int:
+    async def _wait_until_connected(self, saved_id: str) -> int:
         ui = self.terminal
         ui.say("\nSaved. Starting...")
         status = None
@@ -299,15 +314,16 @@ class Setup:
             status = self.status()
             if status is None and tries >= 2:
                 break
-            # An earlier look may still show the settings from before this save.
-            if status and tries >= 2 and status["state"] in ("connected", "refused", "error"):
+            # Until it names this save, it is still about the settings before it.
+            if status and status["settings"] == saved_id and status["state"] in ("connected", "refused", "error"):
                 break
         if status is None:
             ui.say("The container is not running yet. Start it, then check with: docker exec unifi-mcp status")
             return 0
-        if status["state"] == "connected":
+        if status["settings"] == saved_id and status["state"] == "connected":
             ui.say("Connected. Go back to your computer to add your bot.")
             return 0
-        ui.say(f"Not connected yet: {status['detail'] or status['state']}.")
+        waiting = status["settings"] != saved_id
+        ui.say(f"Not connected yet: {'still starting' if waiting else status['detail'] or status['state']}.")
         ui.say("Check again with: docker exec unifi-mcp status")
         return 1
