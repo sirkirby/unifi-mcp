@@ -1,4 +1,4 @@
-"""Read a whole answer, however it arrives, up to a limit."""
+"""Take what other devices say: a whole answer up to a limit, and text that is safe to show."""
 
 from __future__ import annotations
 
@@ -19,3 +19,8 @@ async def read_object(answer: aiohttp.ClientResponse, limit: int) -> dict:
     except ValueError:
         return {}
     return body if isinstance(body, dict) else {}
+
+
+def plain(text: str) -> str:
+    """Another device's own text, safe to print: no control characters, and short."""
+    return "".join(char for char in text if char.isprintable())[:60].strip()

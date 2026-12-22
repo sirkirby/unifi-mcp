@@ -173,29 +173,63 @@ async def test_it_asks_for_no_more_passwords_once_the_console_refuses_them_all(t
     assert len(tries) == 1
 
 
-async def test_stopping_halfway_leaves_the_old_settings_running(tmp_path):
+async def test_stopping_halfway_changes_nothing_and_spends_no_code(tmp_path):
     await _setup(_first(), tmp_path).run()
     before = (tmp_path / "home.json").read_bytes()
 
-    async def link(_relay, _code):
-        return {**LINKED, "token": "SENTINEL-new", "location_name": "New"}
-
     async def stop(*_):
         raise KeyboardInterrupt
+
+    async def never(*_):
+        raise AssertionError("the code cuts off the running home, so it must wait for the last answer")
 
     again = Person(
         ("Link it again", "y"), ("Home code", f"relay.example/{CODE}"), ("logins again", "y"), ("address", "x")
     )
     with pytest.raises(KeyboardInterrupt):
-        await _setup(again, tmp_path, link=link, look_at=stop).run()
-    assert (tmp_path / "home.json").read_bytes() == before
+        await _setup(again, tmp_path, link=never, look_at=stop).run()
+    assert [(path.name, path.read_bytes()) for path in tmp_path.iterdir()] == [("home.json", before)]
 
-    # The code is spent, so the next run carries on from the link it gave.
+
+async def test_a_code_that_was_spent_is_kept_when_the_save_after_it_fails(tmp_path, monkeypatch):
+    real, new = home.write_private, {**LINKED, "token": "SENTINEL-new", "location_name": "New\x1b[2J"}
+    await _setup(_first(), tmp_path).run()
+
+    async def link(*_):
+        return new
+
+    def full(path, data):
+        if path.name == "home.json":
+            raise OSError(28, "No space left on device")
+        real(path, data)
+
+    monkeypatch.setattr(home, "write_private", full)
+    again = Person(("Link it again", "y"), ("Home code", f"relay.example/{CODE}"))
+    with pytest.raises(OSError):
+        await _setup(again, tmp_path, link=link).run()
+    assert "\x1b" not in again.screen
+    monkeypatch.setattr(home, "write_private", real)
+
     third = Person()
-    assert await _setup(third, tmp_path, link=stop, look_at=stop).run() == 0
-    assert 'linked to your relay as "New"' in third.screen
-    assert home.load(tmp_path).relay.token == "SENTINEL-new"
+    assert await _setup(third, tmp_path).run() == 0
+    assert "Carrying on" in third.screen and "\x1b" not in third.screen
+    assert home.load(tmp_path).relay == home.RelaySettings("https://relay.example", new["location_name"], new["token"])
     assert not (tmp_path / "link.json").exists()
+
+
+async def test_a_code_that_does_not_work_is_asked_for_again_without_losing_the_answers(tmp_path):
+    codes = []
+
+    async def link(_relay, code):
+        codes.append(code)
+        if len(codes) == 1:
+            raise LinkProblem("The relay did not accept that code.")
+        return dict(LINKED)
+
+    other = CODE.replace("A", "Z")
+    person = _first(("Home code", f"relay.example/{other}"))
+    assert await _setup(person, tmp_path, link=link).run() == 0
+    assert codes == [CODE, other]
 
 
 async def test_choosing_nothing_can_be_put_right(tmp_path):
@@ -432,13 +466,35 @@ async def test_a_login_is_never_sent_to_another_certificate(certificates):
 
 async def test_a_login_is_never_sent_to_another_console_with_the_same_certificate(certificates):
     logins: list = []
-    # Two answers while looking (identity, then name), then another console takes the address.
+    # Two answers while looking (identity, then name), then another console answers.
     macs = ["020000000001", "020000000001", "020000000002"]
     server = TestServer(_console_app(logins, macs=macs), scheme="https")
     await server.start_server(ssl=certificates[0])
     try:
         found = await console.look_at(f"127.0.0.1:{server.port}")
         with pytest.raises(ConsoleProblem, match="Another console answers"):
+            await console.sign_in(found, "bot", "secret")
+        assert logins == []
+    finally:
+        await server.close()
+
+
+async def test_a_login_never_goes_over_a_connection_that_was_not_checked(certificates):
+    logins: list = []
+    app = _console_app(logins)
+
+    @web.middleware
+    async def hang_up(request, handler):
+        answer = await handler(request)
+        answer.force_close()
+        return answer
+
+    app.middlewares.append(hang_up)
+    server = TestServer(app, scheme="https")
+    await server.start_server(ssl=certificates[0])
+    try:
+        found = await console.look_at(f"127.0.0.1:{server.port}")
+        with pytest.raises(ConsoleProblem, match="closed the connection"):
             await console.sign_in(found, "bot", "secret")
         assert logins == []
     finally:

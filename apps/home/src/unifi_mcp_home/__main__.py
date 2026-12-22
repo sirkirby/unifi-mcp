@@ -15,6 +15,7 @@ from pathlib import Path
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.setup import Setup, Terminal
 from unifi_mcp_home.supervisor import STATUS_FILE, Supervisor
+from unifi_mcp_home.web import plain
 
 STALE_AFTER = 30
 
@@ -54,9 +55,9 @@ def _print_status() -> int:
         return 1
     print(f"{status['state'].capitalize()}{': ' + status['detail'] if status['detail'] else ''}")
     if status["location"]:
-        print(f"Location: {status['location']}")
+        print(f"Location: {plain(status['location'])}")
     for name, options in status["products"].items():
-        state = status["processes"][name]["state"]
+        state = status["processes"].get(name, {}).get("state", "not started")
         allowed = "can look and change" if options["changes"] else "can only look"
         if name == "access" and options["changes"]:
             allowed += ", and unlock doors" if options["doors"] else ", but not unlock doors"

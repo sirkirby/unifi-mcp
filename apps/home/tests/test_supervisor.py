@@ -233,6 +233,10 @@ async def test_a_save_that_cannot_be_used_stops_the_servers_and_says_why(config,
         assert str(config.folder) not in environment["UNIFI_SETTINGS_FILE"] + environment["UNIFI_NETWORK_CONSOLES_DIR"]
         config.data["products"]["network"]["login"]["UNIFI_NETWORK_READ_ONLY"] = "false"
         config.save()
+        # What the server was given does not follow the file, whenever it reads it again.
+        given = {"UNIFI_SETTINGS_FILE": environment["UNIFI_SETTINGS_FILE"]}
+        if apply_settings_file(given).state == "loaded":
+            assert "UNIFI_NETWORK_READ_ONLY" not in given and given["UNIFI_NETWORK_HOST"] == "192.0.2.1"
         await running.until(lambda: running.status()["state"] == "error")
         assert "UNIFI_NETWORK_READ_ONLY" in running.status()["detail"]
         assert not any(_alive(pid) for pid in running.environments("network"))
@@ -381,6 +385,35 @@ def test_a_link_to_a_file_elsewhere_is_not_used(config, tmp_path):
     config.file.symlink_to(tmp_path / "home.json")
     with pytest.raises(home.SettingsError, match="home.json cannot be read"):
         home.load(config.folder)
+
+
+def test_two_saves_at_once_leave_one_whole_file(config):
+    from concurrent.futures import ThreadPoolExecutor
+
+    saves = [{**config.data, "id": str(number) * 50_000} for number in range(8)]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda data: home.write_private(config.file, data), saves * 4))
+    assert home.read_json(config.file) in saves
+    assert [path.name for path in config.folder.iterdir()] == ["home.json"]
+
+
+@pytest.mark.parametrize("processes", [{}, {"network": {"state": "running", "restarts": 0}}])
+def test_the_status_command_works_before_anything_has_started(tmp_path, monkeypatch, capsys, processes):
+    from unifi_mcp_home import __main__ as cli
+
+    monkeypatch.setattr(cli, "STATUS_FILE", tmp_path / "status.json")
+    status = {
+        "state": "error",
+        "detail": "x",
+        "location": "Home\x1b[2J",
+        "products": {"network": {"changes": False, "doors": False}},
+        "processes": processes,
+        "updated": time.time(),
+    }
+    (tmp_path / "status.json").write_text(json.dumps(status))
+    assert cli.main(["status"]) == 0
+    shown = capsys.readouterr().out
+    assert ("running" if processes else "not started") in shown and "\x1b" not in shown
 
 
 def test_a_save_that_fails_leaves_the_one_before_it(config, monkeypatch):

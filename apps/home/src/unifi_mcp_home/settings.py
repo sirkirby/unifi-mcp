@@ -17,6 +17,7 @@ import json
 import os
 import re
 import stat
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -216,10 +217,11 @@ def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
 
 def write_private(path: Path, data: dict) -> None:
     """Replace a file in one step: a crash or a full disk leaves the one before it."""
-    staged = path.with_name(path.name + ".new")
-    staged.unlink(missing_ok=True)
+    # A name of its own for every write, private from the start: two at once cannot mix.
+    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    staged = Path(name)
     try:
-        with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
             json.dump(data, file, indent=2)
             file.flush()
             os.fsync(file.fileno())

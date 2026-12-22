@@ -12,13 +12,16 @@ import aiohttp
 from unifi_core.targeting.identity import (
     ConsoleIdentityUnavailable,
     ConsoleIdentityUnreachable,
+    identity_from_status,
+    identity_from_system,
     read_console_identity,
 )
 from unifi_core.tls import CertificateVerificationError, ssl_setting
 
-from unifi_mcp_home.web import read_object
+from unifi_mcp_home.web import plain, read_object
 
 TIMEOUT = 15
+SYSTEM_PATH, STATUS_PATH = "/api/system", "/status"
 MAX_BODY = 4 * 1024 * 1024
 
 
@@ -81,8 +84,27 @@ async def _certificate(host: str, port: int) -> str:
         writer.close()
 
 
-def _session() -> aiohttp.ClientSession:
+class _Reconnected(ConsoleProblem):
+    """A second connection was about to open, and it could reach another console."""
+
+
+def _one_connection() -> aiohttp.TraceConfig:
+    """Let a session open one connection and no other: the next would not be the one that was checked."""
+    opened = []
+
+    async def opening(*_: object) -> None:
+        if opened:
+            raise _Reconnected("The console closed the connection during the sign-in. Try again.")
+        opened.append(True)
+
+    trace = aiohttp.TraceConfig()
+    trace.on_connection_create_start.append(opening)
+    return trace
+
+
+def _session(*, one_connection: bool = False) -> aiohttp.ClientSession:
     return aiohttp.ClientSession(
+        trace_configs=[_one_connection()] if one_connection else [],
         trust_env=False,
         cookie_jar=aiohttp.CookieJar(unsafe=True),
         timeout=aiohttp.ClientTimeout(total=TIMEOUT),
@@ -112,9 +134,9 @@ async def look_at(address: str) -> Console:
     except (aiohttp.ClientError, TimeoutError):
         body = {}
     if isinstance(body.get("name"), str):
-        name = _plain(body["name"])
+        name = plain(body["name"])
     if isinstance(body.get("hardware"), dict) and isinstance(body["hardware"].get("shortname"), str):
-        model = _plain(body["hardware"]["shortname"])
+        model = plain(body["hardware"]["shortname"])
     return Console(host, port, fingerprint, identity.token, name, model)
 
 
@@ -122,21 +144,16 @@ def _url(host: str) -> str:
     return f"[{host}]" if ":" in host else host
 
 
-def _plain(text: str) -> str:
-    """A console's own text, safe to print: no control characters, and short."""
-    return "".join(char for char in text if char.isprintable())[:60].strip()
-
-
-async def _still_the_same(console: Console) -> None:
-    """Right before a password is sent: a certificate can be shared, so the identity is asked for again."""
-    try:
-        now = await read_console_identity(
-            console.host, console.port, ssl_fingerprint=console.fingerprint, timeout=TIMEOUT
-        )
-    except (ConsoleIdentityUnavailable, CertificateVerificationError, OSError, TimeoutError):
-        raise ConsoleProblem("The console stopped answering, or shows another certificate. Nothing was sent.") from None
-    if now.token != console.identity:
-        raise ConsoleProblem("Another console answers at that address now. Nothing was sent.")
+async def _still_the_same(session: aiohttp.ClientSession, base: str, pin: object, console: Console) -> None:
+    """Ask who answers on the very connection the password is about to use."""
+    for path, parse in ((SYSTEM_PATH, identity_from_system), (STATUS_PATH, identity_from_status)):
+        async with session.get(base + path, ssl=pin, allow_redirects=False) as answer:
+            now = parse(await read_object(answer, MAX_BODY)) if answer.status == 200 else await answer.read() and None
+        if now is not None:
+            if now.token != console.identity:
+                raise ConsoleProblem("Another console answers at that address now. Nothing was sent.")
+            return
+    raise ConsoleProblem("The console did not say who it is this time. Nothing was sent.")
 
 
 async def sign_in(console: Console, username: str, password: str) -> list[str]:
@@ -144,13 +161,14 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
     base = f"https://{_url(console.host)}:{console.port}"
     pin = ssl_setting(False, console.fingerprint)
     login, logout = ("/api/auth/login", "/api/auth/logout") if console.runs_unifi_os else ("/api/login", "/api/logout")
-    await _still_the_same(console)
     try:
-        async with _session() as session:
+        async with _session(one_connection=True) as session:
+            await _still_the_same(session, base, pin, console)
             async with session.post(
                 base + login, ssl=pin, allow_redirects=False, json={"username": username, "password": password}
             ) as answer:
                 status, headers = answer.status, answer.headers
+                await answer.read()
             if status == 499:
                 raise SignInRefused("That account asks for a second step at sign-in, which this container cannot do.")
             if status == 429:
@@ -177,7 +195,7 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
                     base + logout, ssl=pin, allow_redirects=False, headers={"X-CSRF-Token": token} if token else {}
                 ):
                     pass
-            except (aiohttp.ClientError, TimeoutError):
+            except (aiohttp.ClientError, TimeoutError, _Reconnected):
                 pass  # The session ends by itself.
     except (aiohttp.ClientError, OSError, TimeoutError):
         raise ConsoleProblem("The console stopped answering during the sign-in. Try again.") from None
