@@ -18,7 +18,8 @@ dependencies = [
     # One refusal code and fan-out counts on every surface, console-named log lines, and refusals that never connect require Shared 0.6.58.
     # Resources read from the console their URI names (console_resource) require Shared 0.6.59.
     # The read, change and disrupt dispatchers require Shared 0.7.0.
-    "unifi-mcp-shared>=0.7.0,<0.8",
+    # Answering the deprecated tool names with more than one console requires Shared 0.7.1.
+    "unifi-mcp-shared>=0.7.1,<0.8",
     # Protect managers in unifi-core import uiprotect; pull it in via the
     # [protect] extra rather than declaring uiprotect here directly. Camera
     # detail fields require Core 0.4.35; explicit zero event limits require
