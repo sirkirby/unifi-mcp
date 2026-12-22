@@ -616,14 +616,16 @@ it.each(["single", "restricted", "multi"])("enforces %s grant scope before relay
   const write = { tool: "write", arguments: args };
   expect((await call(bearer, "write", args)).success).toBe(false);
   expect((await call(bearer, "write", { ...args, confirm: true })).success).toBe(false);
-  expect((await call(bearer, "unifi_execute", write)).success).toBe(false);
-  const batch = await call(bearer, "unifi_batch", { calls: [write] });
+  for (const through of ["unifi_execute", "unifi_read", "unifi_change", "unifi_disrupt"]) {
+    expect((await call(bearer, through, write)).success).toBe(false);
+  }
+  const batch = await call(bearer, "unifi_read", { calls: [write] });
   expect(batch.data.results[0].result.success).toBe(false);
   if (restricted) {
     expect((await call(bearer, "read", { __location: away!.location_id })).success).toBe(false);
     expect(JSON.stringify(await call(bearer, "unifi_tool_index", {}))).not.toContain("away");
   }
-  const meta = ["unifi_tool_index", "unifi_batch", "unifi_execute", "unifi_location_timeline"];
+  const meta = ["unifi_tool_index", "unifi_read", "unifi_location_timeline", ...(restricted ? ["unifi_change", "unifi_disrupt"] : [])];
   try {
     for (const registration of ["lazy", "eager"]) {
       await setMode(registration);

@@ -541,19 +541,6 @@ describe("meta-tool definitions", () => {
     expect(index!.annotations?.idempotentHint).toBe(true);
   });
 
-  it("unifi_execute and unifi_batch are not read-only", async () => {
-    const relay = createMockRelay(new Map());
-    const tools = await relay.getToolList("lazy", FULL_AGENT_SCOPE);
-
-    const execute = tools.find((t) => t.name === "unifi_execute");
-    const batch = tools.find((t) => t.name === "unifi_batch");
-
-    expect(execute).toBeDefined();
-    expect(execute!.annotations?.readOnlyHint).toBe(false);
-
-    expect(batch).toBeDefined();
-    expect(batch!.annotations?.readOnlyHint).toBe(false);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1190,7 +1177,7 @@ describe("location tools named like the worker's meta-tools", () => {
     return relay;
   }
 
-  const kept = ["protect_batch", "protect_batch_status", "protect_list_cameras", "unifi_list_clients"];
+  const kept = ["protect_list_cameras", "unifi_list_clients"];
 
   it("leaves them out of the tool index", async () => {
     const relay = relayWithServerMetaTools();
@@ -1206,9 +1193,10 @@ describe("location tools named like the worker's meta-tools", () => {
       const eager: ToolInfo[] = await relay.getToolList("eager", FULL_AGENT_SCOPE);
 
       expect(workerMetaTools.map((tool) => tool.name).sort()).toEqual([
-        "unifi_batch",
-        "unifi_execute",
+        "unifi_change",
+        "unifi_disrupt",
         "unifi_location_timeline",
+        "unifi_read",
         "unifi_tool_index",
       ]);
       for (const meta of workerMetaTools) {
@@ -1234,7 +1222,7 @@ describe("location tools named like the worker's meta-tools", () => {
     expect(relay.sendToolCall).not.toHaveBeenCalled();
   });
 
-  it("keeps routing another server's meta-tools", async () => {
+  it("keeps routing another server's meta-tools for clients that call them by name", async () => {
     const relay = relayWithServerMetaTools();
 
     const result = await relay.handleToolCall("protect_batch", { operations: [] }, FULL_AGENT_SCOPE);
@@ -2858,5 +2846,121 @@ describe("MCP resources through the worker", () => {
 
     const access = relay.serversOf("loc-l").find((server: RelayServer) => server.server === ACCESS);
     expect(access.resources.map((r: any) => [r.uri, r.name])).toEqual([["access://events/stream", "Access Event Stream"]]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// One relay tool per effect
+// ---------------------------------------------------------------------------
+
+describe("read, change and disrupt tools", () => {
+  const READ_ONLY = { readOnly: true, locations: null, principal: "oauth:reader" };
+  const SIGNED_IN = { readOnly: false, locations: null, principal: "oauth:writer" };
+  const EFFECTS = { read: "unifi_read", change: "unifi_change", disrupt: "unifi_disrupt" } as const;
+  const tool = (name: string, readOnlyHint?: boolean, destructiveHint?: boolean, action?: string, risk?: string): ToolInfo => ({
+    name, description: name, annotations: { readOnlyHint, destructiveHint }, permission_action: action, risk,
+  } as ToolInfo);
+  // [tool, the effect it has]
+  const CATALOG: Array<[ToolInfo, keyof typeof EFFECTS]> = [
+    [tool("list_clients", true, undefined, "read"), "read"],
+    [tool("rename_client", false, false, "update", "none"), "change"],
+    [tool("unlock_door", false, true, "update", "none"), "disrupt"],
+    [tool("set_uplink", false, false, "update", "reachability"), "disrupt"],
+    [tool("delete_group", false, false, "delete", "none"), "disrupt"],
+    [tool("old_relay_read", true), "read"],
+    [tool("old_relay_write", false, false), "change"],
+    [tool("says_nothing"), "disrupt"],
+    [tool("mislabelled_write", true, undefined, "update", "none"), "change"],
+    [tool("protect_execute", false, false), "disrupt"],
+  ];
+  function relayWithCatalog(): any {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", CATALOG.map(([info]) => info));
+    return relay;
+  }
+  const domain = CATALOG.filter(([info]) => info.name !== "protect_execute");
+
+  it.each(domain.map(([info, effect]) => [info.name, effect] as const))("runs %s only through its %s tool", async (name, effect) => {
+    const relay = relayWithCatalog();
+    for (const [other, through] of Object.entries(EFFECTS)) {
+      const result = await relay.handleToolCall(through, { tool: name }, FULL_AGENT_SCOPE);
+      if (other === effect) expect(result).toMatchObject({ success: true });
+      else expect(result).toMatchObject({ success: false, refused: "wrong_tool", run_with: EFFECTS[effect] });
+    }
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the same tool in the index as routing accepts, and leaves dispatchers out", async () => {
+    const index = await relayWithCatalog().handleToolCall("unifi_tool_index", {}, FULL_AGENT_SCOPE);
+    expect(Object.fromEntries(index.data.tools.map((t: any) => [t.name, t.run_with]))).toEqual(
+      Object.fromEntries(domain.map(([info, effect]) => [info.name, EFFECTS[effect]])),
+    );
+  });
+
+  it("takes the widest effect when locations disagree about a tool", async () => {
+    const relay = createScopedRelay();
+    addLocation(relay, "loc-a", "Home", [tool("toggle", false, false, "update", "none")]);
+    addLocation(relay, "loc-b", "Office", [tool("toggle", false, true, "update", "none")]);
+    const result = await relay.handleToolCall("unifi_change", { tool: "toggle", arguments: { console: "Home" } }, FULL_AGENT_SCOPE);
+    expect(result).toMatchObject({ refused: "wrong_tool", run_with: "unifi_disrupt" });
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it("does not run a server's own dispatcher through any of them", async () => {
+    const relay = relayWithCatalog();
+    const inner = { tool: "protect_execute", arguments: { tool: "protect_reboot_camera" } };
+    for (const through of Object.values(EFFECTS)) {
+      expect(await relay.handleToolCall(through, inner, FULL_AGENT_SCOPE)).toMatchObject({ success: false, refused: "wrong_tool" });
+    }
+    expect(await relay.handleToolCall("protect_execute", inner.arguments, SIGNED_IN)).toMatchObject({ success: false });
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it("reads several at once, in order, and sends none of the writes among them", async () => {
+    const relay = relayWithCatalog();
+    const result = await relay.handleToolCall(
+      "unifi_read", { calls: [{ tool: "list_clients" }, { tool: "unlock_door" }, { tool: "old_relay_read" }] }, FULL_AGENT_SCOPE,
+    );
+    expect(result.data.results.map((r: any) => [r.tool, r.result.success])).toEqual([
+      ["list_clients", true], ["unlock_door", false], ["old_relay_read", true],
+    ]);
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(2);
+  });
+
+  it("refuses too many reads, or a tool beside a list", async () => {
+    const relay = relayWithCatalog();
+    const calls = Array.from({ length: 26 }, () => ({ tool: "list_clients" }));
+    expect(await relay.handleToolCall("unifi_read", { calls }, FULL_AGENT_SCOPE)).toMatchObject({ success: false });
+    expect(await relay.handleToolCall("unifi_read", { tool: "list_clients", calls: [] }, FULL_AGENT_SCOPE)).toMatchObject({ success: false });
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it("labels each one so a client can tell them apart", async () => {
+    const tools: ToolInfo[] = await relayWithCatalog().getToolList("lazy", SIGNED_IN);
+    const hints = Object.fromEntries(tools.map((t) => [t.name, [t.annotations?.readOnlyHint, t.annotations?.destructiveHint]]));
+    expect(hints).toEqual({
+      unifi_tool_index: [true, false], unifi_read: [true, false], unifi_location_timeline: [true, false],
+      unifi_change: [false, false], unifi_disrupt: [false, true],
+    });
+  });
+
+  it("shows a read-only connection nothing that writes", async () => {
+    const relay = relayWithCatalog();
+    const names = (await relay.getToolList("lazy", READ_ONLY)).map((t: ToolInfo) => t.name);
+    expect(names).toEqual(["unifi_tool_index", "unifi_read", "unifi_location_timeline"]);
+    for (const through of ["unifi_change", "unifi_disrupt"]) {
+      expect(await relay.handleToolCall(through, { tool: "unlock_door" }, READ_ONLY)).toMatchObject({ success: false });
+    }
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
+  });
+
+  it("answers the old names for bearer tokens and read-only sign-ins, not for a sign-in that can write", async () => {
+    const relay = relayWithCatalog();
+    expect(await relay.handleToolCall("unifi_execute", { tool: "unlock_door" }, FULL_AGENT_SCOPE)).toMatchObject({ success: true });
+    expect(await relay.handleToolCall("unifi_execute", { tool: "list_clients" }, READ_ONLY)).toMatchObject({ success: true });
+    for (const [name, args] of [["unifi_execute", { tool: "list_clients" }], ["unifi_batch", { calls: [{ tool: "unlock_door" }] }]] as const) {
+      expect(await relay.handleToolCall(name, args, SIGNED_IN)).toMatchObject({ success: false, refused: "retired_tool" });
+    }
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(2);
   });
 });

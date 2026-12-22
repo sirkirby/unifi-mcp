@@ -5,7 +5,7 @@ import type { McpResource, McpResourceTemplate, RelayStub } from "./mcp-handler"
 import { handleMcpRequest, ResourceReadError } from "./mcp-handler";
 import { hashToken, generateToken, extractBearerToken, validateBearerToken } from "./auth";
 import { collectIncidentEvidence } from "./incident-evidence";
-import { buildToolIndexResponse, TOOL_INDEX_META_TOOL, toolInputSchema, toolServerOrigin } from "./tool-info";
+import { buildToolIndexResponse, TOOL_INDEX_META_TOOL, toolInputSchema, toolServerOrigin, type ToolIndexEntry } from "./tool-info";
 import type {
   Env,
   OAuthAction,
@@ -51,7 +51,9 @@ import {
   describeConsoles,
   routingRegistry,
   takesArgument,
+  toolEffect,
   toolOperation,
+  type ToolEffect,
   upgradeFix,
   withConsoleArgument,
   type ConsoleSlot,
@@ -94,79 +96,91 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-const META_TOOL_EXECUTE: ToolInfo = {
-  name: "unifi_execute",
-  title: "UniFi Execute",
-  description:
-    "Execute a UniFi tool by name. Use unifi_tool_index to discover available tools first. " +
-    "Pass the tool name and its arguments. When the index reports console_mode multi, name the console in " +
-    'arguments.console: one console, a list, or "*" for a read; exactly one for a write.',
-  inputSchema: {
+const CALL_PROPERTIES = {
+  tool: { type: "string", description: "Name of the UniFi tool to run, from unifi_tool_index" },
+  arguments: {
     type: "object",
-    properties: {
-      tool: { type: "string", description: "Name of the tool to execute" },
-      arguments: {
-        type: "object",
-        description: "Arguments to pass to the tool, including console when the token reaches more than one",
-        additionalProperties: true,
-      },
-      __location: {
-        type: "string",
-        description:
-          "Location ID, accepted only while the token reaches a single console; otherwise name arguments.console",
-      },
-    },
-    required: ["tool"],
+    description: "Arguments for that tool, including console when the connection reaches more than one",
+    additionalProperties: true,
   },
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: false,
-    openWorldHint: false,
+  __location: {
+    type: "string",
+    description:
+      "Location ID, accepted only while the connection reaches a single console; otherwise name arguments.console",
   },
 };
 
-const META_TOOL_BATCH: ToolInfo = {
-  name: "unifi_batch",
-  title: "UniFi Batch",
+const PICK_BY_RUN_WITH = "Find the tool with unifi_tool_index first; its run_with says which of these tools runs it. ";
+
+/** Most calls one unifi_read may carry */
+const MAX_READ_CALLS = 25;
+
+// One tool per effect, so a client's own controls (always allow, ask, block)
+// can tell a lookup from a change and a change from something disruptive.
+const META_TOOL_READ: ToolInfo = {
+  name: "unifi_read",
+  title: "Look things up in UniFi",
   description:
-    "Execute multiple UniFi tools in a single request. Each call is an object with " +
-    "'tool' and 'arguments' (with arguments.console when the token reaches more than one console). " +
-    "Results are returned in order.",
+    "Run a UniFi tool that only reads. " + PICK_BY_RUN_WITH +
+    `To run several at once, pass calls (up to ${MAX_READ_CALLS}) instead of tool; results come back in order. ` +
+    'When the index reports console_mode multi, name the console in arguments.console: one, a list, or "*" for all.',
   inputSchema: {
     type: "object",
     properties: {
+      ...CALL_PROPERTIES,
       calls: {
         type: "array",
-        items: {
-          type: "object",
-          properties: {
-            tool: { type: "string" },
-            arguments: { type: "object", additionalProperties: true },
-            __location: { type: "string" },
-          },
-          required: ["tool"],
-        },
-        description: "Array of tool calls to execute",
+        maxItems: MAX_READ_CALLS,
+        items: { type: "object", properties: CALL_PROPERTIES, required: ["tool"] },
+        description: "Several reads to run together, instead of tool",
       },
     },
-    required: ["calls"],
   },
-  annotations: {
-    readOnlyHint: false,
-    destructiveHint: false,
-    idempotentHint: false,
-    openWorldHint: false,
-  },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
+
+const META_TOOL_CHANGE: ToolInfo = {
+  name: "unifi_change",
+  title: "Change UniFi settings",
+  description:
+    "Run one UniFi tool that creates or edits something. " + PICK_BY_RUN_WITH +
+    "Most changes return a preview first; show it to the person, then repeat with confirm=true. " +
+    "When the index reports console_mode multi, name exactly one console in arguments.console.",
+  inputSchema: { type: "object", properties: CALL_PROPERTIES, required: ["tool"] },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+};
+
+const META_TOOL_DISRUPT: ToolInfo = {
+  name: "unifi_disrupt",
+  title: "Disruptive or permanent UniFi actions",
+  description:
+    "Run one UniFi tool that deletes something or interrupts service or access: delete, reboot, power off, " +
+    "block a client, unlock a door. " + PICK_BY_RUN_WITH +
+    "Most return a preview first; show it to the person and run it only when they agree. " +
+    "When the index reports console_mode multi, name exactly one console in arguments.console.",
+  inputSchema: { type: "object", properties: CALL_PROPERTIES, required: ["tool"] },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+};
+
+const EFFECT_TOOLS: Record<ToolEffect, ToolInfo> = {
+  read: META_TOOL_READ,
+  change: META_TOOL_CHANGE,
+  disrupt: META_TOOL_DISRUPT,
+};
+
+// The dispatchers before the effect tools. No longer listed, since one name ran
+// anything; still answered for bearer-token clients set up with them.
+const LEGACY_EXECUTE = "unifi_execute";
+const LEGACY_BATCH = "unifi_batch";
 
 // Defined in JSON so repository checks read the schema the worker serves.
 const META_TOOL_LOCATION_TIMELINE: ToolInfo = LOCATION_TIMELINE_TOOL;
 
 const META_TOOLS: ToolInfo[] = [
   TOOL_INDEX_META_TOOL,
-  META_TOOL_EXECUTE,
-  META_TOOL_BATCH,
+  META_TOOL_READ,
+  META_TOOL_CHANGE,
+  META_TOOL_DISRUPT,
   META_TOOL_LOCATION_TIMELINE,
 ];
 
@@ -179,9 +193,20 @@ const META_TOOLS: ToolInfo[] = [
 // through it, so those go with the batch tool they belong to.
 const WORKER_OWNED_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...META_TOOLS.map((tool) => tool.name),
-  `${META_TOOL_BATCH.name}_status`,
-  `${META_TOOL_BATCH.name}_cancel`,
+  LEGACY_EXECUTE,
+  LEGACY_BATCH,
+  `${LEGACY_BATCH}_status`,
+  `${LEGACY_BATCH}_cancel`,
 ]);
+
+/**
+ * A server's own dispatcher, such as protect_execute. It runs whatever it is
+ * given, so its own annotations say nothing about what a call through it does.
+ * It is never listed and no effect tool runs it; the tools behind it are listed.
+ */
+function isServerDispatcher(toolName: string): boolean {
+  return /^[a-z]+_(execute|batch|batch_status|batch_cancel|tool_index)$/.test(toolName);
+}
 
 // ---------------------------------------------------------------------------
 // Agent scope helpers
@@ -409,6 +434,38 @@ function readOnlyDenied(toolName: string): Record<string, unknown> {
   return {
     success: false,
     error: `Tool ${toolName} is not read-only and this connection is read-only`,
+  };
+}
+
+const EFFECT_MEANING: Record<ToolEffect, string> = {
+  read: "only reads",
+  change: "changes settings",
+  disrupt: "deletes something or interrupts service or access",
+};
+
+function wrongEffectTool(toolName: string, through: ToolEffect, effect: ToolEffect): Record<string, unknown> {
+  return {
+    success: false,
+    refused: "wrong_tool",
+    run_with: EFFECT_TOOLS[effect].name,
+    error:
+      `${toolName} ${EFFECT_MEANING[effect]}, so ${EFFECT_TOOLS[through].name} does not run it. ` +
+      `Call it with ${EFFECT_TOOLS[effect].name}. Nothing was sent.`,
+  };
+}
+
+/** Whether the caller signed in with OAuth, rather than presenting a bearer token */
+function signedIn(scope: AgentScope): boolean {
+  return scope.principal?.startsWith("oauth:") === true;
+}
+
+function legacyDispatcherRetired(toolName: string): Record<string, unknown> {
+  return {
+    success: false,
+    refused: "retired_tool",
+    error:
+      `${toolName} is no longer available to signed-in connections. Refresh the connector's tools, then use ` +
+      `${Object.values(EFFECT_TOOLS).map((tool) => tool.name).join(", ")}.`,
   };
 }
 
@@ -1387,9 +1444,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   /** The worker's meta-tools; with more than one console in view the timeline names its consoles. */
   private metaTools(scope: AgentScope): ToolInfo[] {
     const view = this.consoleView(scope);
-    if (view.mode !== "multi") return META_TOOLS;
+    const tools = scope.readOnly ? META_TOOLS.filter((tool) => tool.annotations?.readOnlyHint === true) : META_TOOLS;
+    if (view.mode !== "multi") return tools;
     const handles = [...new Set(view.slots.filter(hasEvidenceTool).map((slot) => slot.console))];
-    return META_TOOLS.map((tool) =>
+    return tools.map((tool) =>
       tool === META_TOOL_LOCATION_TIMELINE ? withConsoleArgument(tool, handles, "read") : tool,
     );
   }
@@ -1403,11 +1461,20 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (toolName === "unifi_tool_index") {
       return this.handleToolIndex(args, scope);
     }
-    if (toolName === "unifi_execute") {
-      return this.handleExecute(args, scope);
+    if (toolName === META_TOOL_READ.name) {
+      return args.calls === undefined ? this.handleExecute(args, scope, "read") : this.handleReads(args, scope);
     }
-    if (toolName === "unifi_batch") {
-      return this.handleBatch(args, scope);
+    if (toolName === META_TOOL_CHANGE.name) {
+      return this.handleExecute(args, scope, "change");
+    }
+    if (toolName === META_TOOL_DISRUPT.name) {
+      return this.handleExecute(args, scope, "disrupt");
+    }
+    if (toolName === LEGACY_EXECUTE || toolName === LEGACY_BATCH) {
+      // A signed-in client that may write chose its permissions per listed
+      // tool, so nothing unlisted runs a write for it.
+      if (signedIn(scope) && !scope.readOnly) return legacyDispatcherRetired(toolName);
+      return toolName === LEGACY_EXECUTE ? this.handleExecute(args, scope) : this.handleBatch(args, scope);
     }
     if (toolName === "unifi_location_timeline") {
       return this.handleLocationTimeline(args, scope);
@@ -1590,6 +1657,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const view = this.consoleView(scope);
     const problems = [...new Set([...configurationProblems(view.slots, view.mode, view.locations).values()].flat())];
     const data = response.data as Record<string, unknown>;
+    // Which relay tool runs each one, by the same records routing goes by.
+    data.tools = (data.tools as ToolIndexEntry[]).map((tool) => {
+      const records = [...catalog.locationTools.values()].flatMap((tools) => tools.filter((t) => t.name === tool.name));
+      return { ...tool, run_with: EFFECT_TOOLS[toolEffect(records)].name };
+    });
     data.console_mode = view.mode;
     data.consoles = describeConsoles(view.slots);
     if (view.mode === "multi") {
@@ -1602,9 +1674,20 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return response;
   }
 
+  private async handleReads(args: Record<string, unknown>, scope: AgentScope): Promise<Record<string, unknown>> {
+    if (args.tool !== undefined || args.arguments !== undefined || hasLocation(args)) {
+      return { success: false, error: "Pass either tool or calls, not both" };
+    }
+    if (Array.isArray(args.calls) && args.calls.length > MAX_READ_CALLS) {
+      return { success: false, error: `calls takes at most ${MAX_READ_CALLS} reads; got ${args.calls.length}` };
+    }
+    return this.handleBatch(args, scope, "read");
+  }
+
   private async handleExecute(
     args: Record<string, unknown>,
     scope: AgentScope,
+    effect?: ToolEffect,
   ): Promise<Record<string, unknown> | AggregatedResponse> {
     const toolName = args.tool as string;
     if (!toolName) {
@@ -1618,10 +1701,14 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       toolArgs.__location = args.__location;
     }
 
-    return this.routeToolCall(toolName, toolArgs, scope);
+    return this.routeToolCall(toolName, toolArgs, scope, effect);
   }
 
-  private async handleBatch(args: Record<string, unknown>, scope: AgentScope): Promise<Record<string, unknown>> {
+  private async handleBatch(
+    args: Record<string, unknown>,
+    scope: AgentScope,
+    effect?: ToolEffect,
+  ): Promise<Record<string, unknown>> {
     const calls = args.calls as Array<{ tool: string; arguments?: Record<string, unknown>; __location?: string }>;
     if (!calls || !Array.isArray(calls)) {
       return { success: false, error: "Missing required argument: calls (array)" };
@@ -1633,7 +1720,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         if (hasLocation(call)) {
           callArgs.__location = call.__location;
         }
-        return this.routeToolCall(call.tool, callArgs, scope);
+        return this.routeToolCall(call.tool, callArgs, scope, effect);
       }),
     );
 
@@ -1832,11 +1919,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * "*"; a write names exactly one. Read vs write comes from the tool's declared
    * permission_action and risk; an undeclared tool is refused. Nothing is sent
    * until the whole request resolves, and every result says where it ran.
+   *
+   * `through` is the effect the calling relay tool may have: a tool with any
+   * other effect is refused, naming the relay tool that runs it.
    */
   private async routeToolCall(
     toolName: string,
     args: Record<string, unknown>,
     scope: AgentScope = FULL_AGENT_SCOPE,
+    through?: ToolEffect,
   ): Promise<Record<string, unknown> | AggregatedResponse> {
     // A tool that exists only at locations outside the scope reads as missing.
     const view = this.consoleView(scope);
@@ -1862,6 +1953,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     ) {
       return readOnlyDenied(toolName);
     }
+    if (isServerDispatcher(toolName) && (through !== undefined || (signedIn(scope) && !scope.readOnly))) {
+      return {
+        success: false,
+        refused: "wrong_tool",
+        error: `${toolName} runs other tools. Call the tool you want directly; unifi_tool_index lists it.`,
+      };
+    }
+    const effect = toolEffect(candidates.map((slot) => this.toolRecord(slot.locationId, toolName)!));
+    if (through !== undefined && effect !== through) return wrongEffectTool(toolName, through, effect);
     if (hasLocation(args)) {
       const targetLocation = args.__location;
       if (view.mode === "multi") {
@@ -2251,7 +2351,13 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * `console` argument the caller must name when it reaches more than one console.
    */
   private presentedCatalog(scope: AgentScope): ReturnType<RelayObject["visibleCatalog"]> {
-    const catalog = this.visibleCatalog(scope);
+    const visible = this.visibleCatalog(scope);
+    const catalog = {
+      ...visible,
+      locationTools: new Map(
+        [...visible.locationTools].map(([id, tools]) => [id, tools.filter((tool) => !isServerDispatcher(tool.name))]),
+      ),
+    };
     const view = this.consoleView(scope);
     if (view.mode === "single") return catalog;
     const presented = new Map<string, ToolInfo>();
