@@ -25,7 +25,7 @@ The relay sidecar:
 1. **Discovers** tools and MCP resources from your local MCP servers via the MCP protocol
 2. **Connects** to the Cloudflare Worker via WebSocket with token authentication
 3. **Registers** your location name, its tool catalog (including annotations and each tool's declared `permission_action` and `risk`), and each local server with the consoles and resources it serves. `*_get_support_bundle` tools stay direct-to-server and are not registered, and a lazy server's `*_load_tools` is not listed: the relay calls it itself to load tools on demand
-4. **Forwards** tool calls and resource reads from cloud agents to the correct local server, or to the one server the worker names. `*_batch_status` and `*_batch_cancel` are refused unless every job ID is one this relay started through that server's `*_batch`
+4. **Forwards** tool calls and resource reads from cloud agents to the correct local server, or to the one server the worker names. For the older `*_batch` tools, `*_batch_status` and `*_batch_cancel` are refused unless every job ID is one this relay started through that server's `*_batch`
 5. **Refreshes** the catalog periodically with change detection
 
 ## Quick Start

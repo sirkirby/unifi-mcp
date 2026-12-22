@@ -1,7 +1,7 @@
 # UniFi Network MCP Examples
 
-These examples show MCP clients using the UniFi Network server's tool index,
-batch execution, and async jobs. Code-based processing runs in the calling
+These examples show MCP clients using the UniFi Network server's tool index
+and `unifi_read`, including several reads in one call. Code-based processing runs in the calling
 client, not inside the MCP server.
 
 ## What's Here
@@ -11,7 +11,7 @@ client, not inside the MCP server.
 Practical, working examples showing how to:
 
 - **Query the tool index** - Discover available tools programmatically
-- **Use async jobs** - Start and monitor long-running operations
+- **Run several reads together** - Send up to 25 reads in one `unifi_read` call
 - **Build custom clients** - Create reusable Python clients for UniFi operations
 
 **Why Python?**
@@ -24,11 +24,11 @@ See: [Python Examples README](python/README.md)
 
 ### Claude Desktop Guide (`CLAUDE_DESKTOP.md`)
 
-How Claude Desktop uses the tool index and batch jobs:
+How Claude Desktop uses the tool index and `unifi_read`:
 
 - How Claude discovers and uses tools
 - Keeping tool results small with the tools' own filters
-- Batch job management in conversations
+- Running several reads in one call
 - Best practices and example prompts
 
 `claude_desktop_meta_only.json` is a matching Claude Desktop configuration in
@@ -69,7 +69,7 @@ Show me the top 10 clients by traffic over the last day
 ```
 
 Claude looks up the right tool with `unifi_tool_index`, then runs
-`unifi_get_top_clients` with `limit: 10` through `unifi_execute`.
+`unifi_get_top_clients` with `limit: 10` through `unifi_read`.
 
 ---
 
@@ -97,32 +97,33 @@ result = await session.call_tool("unifi_tool_index", {})
 
 ### 2. Tool Execution
 
-Execute discovered tools synchronously or in parallel batches:
+Run discovered tools with `unifi_read`, `unifi_change` or `unifi_disrupt`. The index's `run_with` field says which one runs a tool. See [MCP discovery and meta-tools](../docs/tool-index.md#read-change-and-disrupt).
+
+
 
 ```python
-# Single execution (returns result directly)
-result = await session.call_tool("unifi_execute", {"tool": "unifi_list_clients", "arguments": {"limit": 10}})
+# One read (returns the result directly)
+result = await session.call_tool("unifi_read", {"tool": "unifi_list_clients", "arguments": {"limit": 10}})
 
-# Batch execution (returns job IDs; reads run concurrently, writes one at a time in order)
-batch = await session.call_tool(
-    "unifi_batch",
+# Several reads together (up to 25; results come back in the order sent)
+several = await session.call_tool(
+    "unifi_read",
     {
-        "operations": [
+        "calls": [
             {"tool": "unifi_get_client_details", "arguments": {"mac_address": "..."}},
             {"tool": "unifi_get_device_details", "arguments": {"mac_address": "..."}},
         ]
     },
 )
 
-# Check batch status
-status = await session.call_tool("unifi_batch_status", {"jobIds": [job["jobId"] for job in batch["jobs"]]})
+# One change or one disruptive action, a call at a time
+# await session.call_tool("unifi_change", {"tool": "...", "arguments": {...}})
+# await session.call_tool("unifi_disrupt", {"tool": "...", "arguments": {...}})
 ```
 
 **Use cases:**
-- Bulk operations across multiple devices
 - Parallel data collection
-- Long-running tasks (upgrades, exports)
-- Network-wide changes
+- Looking up several devices or clients in one call
 
 ### 3. Code-Based Processing
 
@@ -131,7 +132,7 @@ A script can process results before anything reaches a model:
 ```python
 # Fetch wireless clients, only the fields needed
 result = await session.call_tool(
-    "unifi_execute",
+    "unifi_read",
     {"tool": "unifi_list_clients", "arguments": {"filter_type": "wireless", "fields": "mac,name,essid"}},
 )
 
@@ -151,8 +152,8 @@ result = await session.call_tool(
 ┌─────────────────────────────────────────┐
 │     UniFi Network MCP Server            │
 │  ┌──────────────┐  ┌──────────────┐    │
-│  │ Tool Index   │  │  Async Jobs  │    │
-│  │     API      │  │     API      │    │
+│  │ Tool Index   │  │  unifi_read  │    │
+│  │     API      │  │   (calls)    │    │
 │  └──────────────┘  └──────────────┘    │
 └────────────┬────────────────────────────┘
              │
@@ -184,7 +185,7 @@ code execution. They were removed for four reasons:
 - Python examples are simpler for existing MCP clients. Custom applications can
   use [`unifi-api-server`](../apps/api/) directly.
 
-The **server features** (tool index, async jobs) work with ANY MCP client - you don't need our TypeScript examples to use them.
+The **server features** (tool index, `unifi_read`) work with ANY MCP client - you don't need our TypeScript examples to use them.
 
 For a custom runtime, use GraphQL for field-selective reads or REST for typed
 resource reads. Process the results inside the application's own isolation

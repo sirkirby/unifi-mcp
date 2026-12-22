@@ -120,7 +120,7 @@ A confirmed write holds the console's write turn for at most `UNIFI_INNERSPACE_W
 
 ### "The innerspace controller is busy" on a confirmed write
 
-Another write still held the console's write turn after this call had waited `UNIFI_INNERSPACE_CALL_WAIT_SECONDS`, or had held it past its hold budget, so nothing was sent and the MCP result is `mutation_applied: false` (over the API, a `503`). Retry shortly, or send the change through `innerspace_batch`, which waits its turn.
+Another write still held the console's write turn after this call had waited `UNIFI_INNERSPACE_CALL_WAIT_SECONDS`, or had held it past its hold budget, so nothing was sent and the MCP result is `mutation_applied: false` (over the API, a `503`). Retry shortly, or send the change through `innerspace_change` or `innerspace_disrupt`, which wait their turn.
 
 ### `success: false` with `mutation_applied: null`
 
@@ -154,15 +154,15 @@ One request waits up to 30 seconds, and a login attempt 15. Check that the conso
 ### A tool is not in the client's tool list
 
 1. If only `innerspace_setup_status` is listed, no host is set (see above).
-2. In `meta_only` mode no domain tool is listed; reach them through `innerspace_execute`, or switch to the default `lazy` mode. In `lazy` mode the write tools are not listed directly: reach them through `innerspace_execute`, or list them with `innerspace_load_tools`.
+2. In `meta_only` mode no domain tool is listed; reach them through `innerspace_read`, `innerspace_change` or `innerspace_disrupt`, or switch to the default `lazy` mode. In `lazy` mode the write tools are not listed directly: reach them through `innerspace_change` or `innerspace_disrupt`, or list them with `innerspace_load_tools`.
 3. In `eager` mode, `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS` may be filtering them out.
 4. Some clients cache the tool list. Start a new session after changing the registration mode.
 
 `innerspace_tool_index` lists every tool the server has, with `category`, `search` and `include_schemas` filters. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 
-### The client asks for approval for `innerspace_execute`, or refuses it
+### The client asks for approval for `innerspace_change` or `innerspace_disrupt`, or refuses it
 
-`innerspace_execute` and `innerspace_batch` are not marked read-only, because a dispatcher cannot promise what it will run. To read, call the tool by name instead; the nine read tools are listed directly in the default lazy mode and are marked read-only. The write tools are reached through the dispatcher, so approving it is the approval for the write. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
+`innerspace_change` and `innerspace_disrupt` are not marked read-only, because they run writes. To read, call the tool by name or use `innerspace_read`; the nine read tools are listed directly in the default lazy mode and are marked read-only, and so is `innerspace_read`. The write tools are reached through `innerspace_change` and `innerspace_disrupt`, so approving one is the approval for the write. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
 
 ## Docker
 

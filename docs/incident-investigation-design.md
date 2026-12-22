@@ -108,7 +108,7 @@ is insufficient. No dates or staffing commitments are implied.
   timeline. The relay is transport only.
 - **Lazy mode:** the evidence tools and the camera mapping lookups
   (`protect_get_camera`, `unifi_get_client_details`) are listed directly, so the
-  skill reaches them without `*_execute`.
+  skill reaches them without `*_read`.
 - **Plugin:** the canonical skill ships in the skills-only `unifi-intelligence`
   plugin. In Claude Code it installs the Network and Protect plugins as
   dependencies. Codex and OpenClaw have no dependency support, so their docs give

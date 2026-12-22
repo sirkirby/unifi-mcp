@@ -57,12 +57,12 @@ Settings are read once at startup. Restart the server, or start a new client ses
 
 ## NAS operation gate
 
-Every tool call takes a slot at this server's operation gate for the NAS before it reaches the NAS. Reads run side by side up to a cap; confirmed writes run one at a time, in the order they arrive (direct calls, `drive_execute` and `drive_batch` alike). The guarantee is per server process: two servers, or two copies of one, pointed at the same NAS do not coordinate, and neither does the Drive web app. Unlike the connection settings, these fall back to the shared `UNIFI_*` value, because they tune this process rather than name a console.
+Every tool call takes a slot at this server's operation gate for the NAS before it reaches the NAS. Reads run side by side up to a cap; confirmed writes run one at a time, in the order they arrive (direct calls, `drive_change` and `drive_disrupt` alike). The guarantee is per server process: two servers, or two copies of one, pointed at the same NAS do not coordinate, and neither does the Drive web app. Unlike the connection settings, these fall back to the shared `UNIFI_*` value, because they tune this process rather than name a console.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_DRIVE_WRITE_HOLD_SECONDS` / `UNIFI_WRITE_HOLD_SECONDS` | `120` | How long one write may hold its turn (10 to 3600). Once it has held longer, calls queued behind it are refused as busy, with nothing sent; a write's own requests to the NAS stop at this budget. |
-| `UNIFI_DRIVE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). Batch jobs wait as long as the queue keeps moving. |
+| `UNIFI_DRIVE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). |
 | `UNIFI_DRIVE_READ_CONCURRENCY` / `UNIFI_READ_CONCURRENCY` | `8` | Reads that may run at once (1 to 64). |
 
 A value that is not a number in range stops the server at startup, naming the variable. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write; nothing is sent to the NAS. A confirmed write whose budget runs out before its change is sent also returns `mutation_applied: false`; one cut off after the change was sent, or never answered, returns `mutation_applied: null`, and the NAS should be read back before retrying.
@@ -88,7 +88,7 @@ The session client never follows redirects and ignores proxy environment variabl
 | `compat` | Always the full JSON in `content`. |
 | `compact` | Always the short text plus the full result in `structuredContent`. |
 
-The meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel` and `drive_load_tools`) return their result in `content` in every mode.
+The meta-tools (`drive_tool_index`, `drive_read`, `drive_change`, `drive_disrupt` and `drive_load_tools`) return their result in `content` in every mode.
 
 ## HTTP transport
 
@@ -188,9 +188,9 @@ These are the tool module names. The policy gate categories are different: `file
 
 | Mode | What the client sees |
 |---|---|
-| `lazy` (default) | The meta-tools; domain tools are reached through `drive_execute` or loaded with `drive_load_tools` |
+| `lazy` (default) | The meta-tools; domain tools are reached through `drive_read`, `drive_change` and `drive_disrupt` or loaded with `drive_load_tools` |
 | `eager` | The meta-tools except `drive_load_tools`, and all 23 tools (or the enabled subset) |
-| `meta_only` | The meta-tools only; reach tools through `drive_execute` |
+| `meta_only` | The meta-tools only; reach tools through `drive_read`, `drive_change` and `drive_disrupt` |
 
 See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 

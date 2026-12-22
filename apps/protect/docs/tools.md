@@ -1,18 +1,17 @@
 # Tool Catalog
 
-The UniFi Protect MCP server exposes 72 tools (including 7 meta-tools), all prefixed with `protect_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Protect MCP server exposes 71 tools (including 6 meta-tools), all prefixed with `protect_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
-Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `protect_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_protect_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; executing a known domain tool lazily registers its module, so later index results can include those loaded tools.
+Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `protect_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_protect_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; running a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
 ## Meta-Tools
 
 By default, all registration modes include these tools.
 
 - `protect_tool_index` -- Discover tools (names+descriptions by default; use `category`/`search`/`include_schemas` to filter)
-- `protect_execute` -- Execute a tool by name (for lazy/meta_only modes)
-- `protect_batch` -- Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap
-- `protect_batch_status` -- Check batch job status
-- `protect_batch_cancel` -- Cancel batch jobs that are still queued
+- `protect_read` -- Run read-only tools by name, one `tool` or up to 25 in `calls`, together (marked read-only)
+- `protect_change` -- Run one ordinary create or edit tool by name
+- `protect_disrupt` -- Run one delete, or a tool that interrupts service or changes who gets in or what is protected (marked destructive)
 - `protect_get_support_bundle` -- Generate a sanitized [support bundle](../../../docs/support-bundles.md) for review. The default summary uses only local and cached data.
 
 In lazy mode, an additional meta-tool is available:

@@ -1,18 +1,17 @@
 # Tool Catalog
 
-The UniFi Network MCP server exposes 225 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Network MCP server exposes 224 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
-Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `unifi_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_network_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; executing a known domain tool lazily registers its module, so later index results can include those loaded tools.
+Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `unifi_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_network_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; running a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
 ## Meta-Tools
 
 By default, all registration modes include these tools.
 
 - `unifi_tool_index` — Discover tools (names+descriptions by default; use `category`/`search`/`include_schemas` to filter)
-- `unifi_execute` — Execute a tool by name (for lazy/meta_only modes)
-- `unifi_batch` — Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap
-- `unifi_batch_status` — Check batch job status
-- `unifi_batch_cancel` — Cancel batch jobs that are still queued
+- `unifi_read` — Run read-only tools by name, one `tool` or up to 25 in `calls`, together (marked read-only)
+- `unifi_change` — Run one ordinary create or edit tool by name
+- `unifi_disrupt` — Run one delete, or a tool that interrupts service or changes who gets in or what is protected (marked destructive)
 - `unifi_get_support_bundle` -- Generate a sanitized [support bundle](../../../docs/support-bundles.md) for review. The default summary uses only local and cached data.
 
 In lazy mode, an additional meta-tool is available:
@@ -453,7 +452,7 @@ replacement entry. The switch may still reconfigure the link when the profile is
 |------|---------------|----------|
 | `lazy` (default) | ~2,000 | Meta-tools, `unifi_get_incident_evidence` and `unifi_get_client_details` registered; others load on first use |
 | `eager` | ~48,000 | All tools registered immediately |
-| `meta_only` | ~1,000 | Only meta-tools; use `unifi_execute` for everything |
+| `meta_only` | ~1,000 | Only meta-tools; use `unifi_read`, `unifi_change` and `unifi_disrupt` for everything |
 
 Set via `UNIFI_TOOL_REGISTRATION_MODE`. Lazy mode is recommended for LLM clients.
 

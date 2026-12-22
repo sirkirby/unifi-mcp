@@ -82,7 +82,7 @@ There are no operation-gate settings either. The other servers run confirmed wri
 | `compat` | Always the full JSON in `content`. Use it for a client that reads results only from `content`, whatever revision it advertises. |
 | `compact` | Always the short text plus the full result in `structuredContent`. |
 
-The meta-tools (`sitemanager_tool_index`, `sitemanager_execute`, `sitemanager_batch`, `sitemanager_batch_status`, `sitemanager_batch_cancel` and `sitemanager_load_tools`) return their result in `content` in every mode. For a tool run through `sitemanager_execute` or `sitemanager_batch_status`, `content` holds one JSON payload.
+The meta-tools (`sitemanager_tool_index`, `sitemanager_read` and `sitemanager_load_tools`) return their result in `content` in every mode. For a tool run through `sitemanager_read`, `content` holds one JSON payload.
 
 ## HTTP transport
 
@@ -131,7 +131,7 @@ The MCP SDK records a span for every MCP message and continues a W3C trace conte
 | `OTEL_SERVICE_NAME` | `unifi-sitemanager-mcp` | Service name on exported spans |
 | `OTEL_SDK_DISABLED` | `false` | `true` turns export off |
 
-A span records the MCP method, the tool name, the JSON-RPC request id and the timing, not tool arguments or results. A call through `sitemanager_execute` or `sitemanager_batch` carries the meta-tool's name, not the name of the tool it runs.
+A span records the MCP method, the tool name, the JSON-RPC request id and the timing, not tool arguments or results. A call through `sitemanager_read` carries the meta-tool's name, not the name of the tool it runs.
 
 ## Permissions
 
@@ -159,9 +159,9 @@ UNIFI_TOOL_REGISTRATION_MODE=eager UNIFI_ENABLED_CATEGORIES=hosts,sites
 |---|---|
 | `lazy` (default) | The meta-tools and all nine tools |
 | `eager` | The meta-tools except `sitemanager_load_tools`, and all nine tools (or the enabled subset) |
-| `meta_only` | The meta-tools only; reach tools through `sitemanager_execute` |
+| `meta_only` | The meta-tools only; reach tools through `sitemanager_read` |
 
-Lazy mode lists every tool directly because `sitemanager_execute` is not marked read-only, and a client that permits only read-only tools would otherwise reach nothing. Clients discover tools through the standard `tools/list`; `sitemanager_tool_index` is an extra, filterable view. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
+Lazy mode lists every tool directly, so a client can call each by name. `sitemanager_read` is marked read-only and runs them too. Clients discover tools through the standard `tools/list`; `sitemanager_tool_index` is an extra, filterable view. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 
 ## YAML config
 

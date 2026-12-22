@@ -2872,13 +2872,14 @@ describe("read, change and disrupt tools", () => {
     [tool("says_nothing"), "disrupt"],
     [tool("mislabelled_write", true, undefined, "update", "none"), "change"],
     [tool("protect_execute", false, false), "disrupt"],
+    [tool("protect_disrupt", false, true), "disrupt"],
   ];
   function relayWithCatalog(): any {
     const relay = createScopedRelay();
     addLocation(relay, "loc-a", "Home", CATALOG.map(([info]) => info));
     return relay;
   }
-  const domain = CATALOG.filter(([info]) => info.name !== "protect_execute");
+  const domain = CATALOG.filter(([info]) => !info.name.startsWith("protect_"));
 
   it.each(domain.map(([info, effect]) => [info.name, effect] as const))("runs %s only through its %s tool", async (name, effect) => {
     const relay = relayWithCatalog();
@@ -2910,7 +2911,10 @@ describe("read, change and disrupt tools", () => {
     const relay = relayWithCatalog();
     const inner = { tool: "protect_execute", arguments: { tool: "protect_reboot_camera" } };
     for (const through of Object.values(EFFECTS)) {
-      expect(await relay.handleToolCall(through, inner, FULL_AGENT_SCOPE)).toMatchObject({ success: false, refused: "wrong_tool" });
+      for (const tool of ["protect_execute", "protect_disrupt"]) {
+        const result = await relay.handleToolCall(through, { ...inner, tool }, FULL_AGENT_SCOPE);
+        expect(result).toMatchObject({ success: false, refused: "wrong_tool" });
+      }
     }
     expect(await relay.handleToolCall("protect_execute", inner.arguments, SIGNED_IN)).toMatchObject({ success: false });
     expect(relay.sendToolCall).not.toHaveBeenCalled();

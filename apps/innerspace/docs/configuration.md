@@ -58,15 +58,15 @@ Settings are read once at startup. Restart the server, or start a new client ses
 
 ## Console operation gate
 
-Every tool call takes its turn at this server's operation gate for the console before it reaches the console. Confirmed writes (the write tools called with `confirm=true`) run one at a time, in the order they arrive, whether they come from direct tool calls, `innerspace_execute` or `innerspace_batch`. Reads, previews and plan image resource reads run side by side, up to a cap, and never wait behind writes. The guarantee is per server process: two servers, or two copies of one, pointed at the same console do not coordinate.
+Every tool call takes its turn at this server's operation gate for the console before it reaches the console. Confirmed writes (the write tools called with `confirm=true`) run one at a time, in the order they arrive, whether they come from direct tool calls, `innerspace_change` or `innerspace_disrupt`. Reads, previews and plan image resource reads run side by side, up to a cap, and never wait behind writes. The guarantee is per server process: two servers, or two copies of one, pointed at the same console do not coordinate.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_INNERSPACE_WRITE_HOLD_SECONDS` / `UNIFI_WRITE_HOLD_SECONDS` | `120` | How long one write may hold its turn (10 to 3600). Once it has held longer, calls queued behind it are refused as busy, with nothing sent. |
-| `UNIFI_INNERSPACE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). Batch jobs wait as long as the queue keeps moving. |
+| `UNIFI_INNERSPACE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). |
 | `UNIFI_INNERSPACE_READ_CONCURRENCY` / `UNIFI_READ_CONCURRENCY` | `8` | Reads that may run at once (1 to 64). |
 
-A value that is not a number in range stops the server at startup, naming the variable. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write, and nothing is sent to the console. `innerspace_batch_cancel` withdraws batch jobs that are still queued.
+A value that is not a number in range stops the server at startup, naming the variable. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write, and nothing is sent to the console.
 
 ## TLS
 
@@ -89,7 +89,7 @@ The session client never follows redirects and ignores proxy environment variabl
 | `compat` | Always the full JSON in `content`. |
 | `compact` | Always the short text plus the full result in `structuredContent`. |
 
-The meta-tools (`innerspace_tool_index`, `innerspace_execute`, `innerspace_batch`, `innerspace_batch_status`, `innerspace_batch_cancel` and `innerspace_load_tools`) return their result in `content` in every mode.
+The meta-tools (`innerspace_tool_index`, `innerspace_read`, `innerspace_change`, `innerspace_disrupt` and `innerspace_load_tools`) return their result in `content` in every mode.
 
 ## HTTP transport
 
@@ -184,11 +184,11 @@ UNIFI_TOOL_REGISTRATION_MODE=eager UNIFI_ENABLED_CATEGORIES=status,floor_plans
 
 | Mode | What the client sees |
 |---|---|
-| `lazy` (default) | The meta-tools and the nine read tools; reach the writes through `innerspace_execute` or `innerspace_load_tools` |
+| `lazy` (default) | The meta-tools and the nine read tools; reach the writes through `innerspace_change`, `innerspace_disrupt` or `innerspace_load_tools` |
 | `eager` | The meta-tools except `innerspace_load_tools`, and all 24 tools (or the enabled subset) |
-| `meta_only` | The meta-tools only; reach tools through `innerspace_execute` |
+| `meta_only` | The meta-tools only; reach tools through `innerspace_read`, `innerspace_change` and `innerspace_disrupt` |
 
-Lazy mode lists the read tools directly because `innerspace_execute` is not marked read-only, and a client that permits only read-only tools would otherwise reach nothing. The writes stay behind the dispatcher, where a client asks before running them. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
+Lazy mode lists the read tools directly, so a client can call them by name. `innerspace_read` is marked read-only and runs them too. The writes stay behind `innerspace_change` and `innerspace_disrupt`, where a client asks before running them. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 
 ## YAML config
 

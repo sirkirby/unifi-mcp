@@ -225,7 +225,7 @@
     <p>The MCP servers can export the MCP SDK's trace spans over OTLP. They do so only when the operator sets an OTLP endpoint (<code>OTEL_EXPORTER_OTLP_ENDPOINT</code>), and only to that collector; without an endpoint, no spans leave the server process. Retention follows the collector's settings.</p>
     <ul>
       <li>A span records the MCP method, the tool name, the JSON-RPC request ID, and the timing, not tool arguments or results.</li>
-      <li>A call through the meta tools (<code>unifi_execute</code>, <code>unifi_batch</code>, and their Protect and Access counterparts), which the <code>lazy</code> and <code>meta_only</code> registration modes rely on, carries the meta tool's name, not the name of the tool it runs.</li>
+      <li>A call through the meta tools (<code>unifi_read</code>, <code>unifi_change</code>, <code>unifi_disrupt</code>, and their Protect and Access counterparts), which the <code>lazy</code> and <code>meta_only</code> registration modes rely on, carries the meta tool's name, not the name of the tool it runs.</li>
       <li>A failed request records its error message in the span status. For <code>resources/read</code>, the SDK's message contains the requested resource URI, so a failed Protect camera snapshot read records the camera ID (<code>Error creating resource from template protect://cameras/&lt;camera_id&gt;/snapshot</code>).</li>
       <li>Tools return their errors as results. If an exception escapes a request handler anyway, the SDK also records its type, message, and stack trace on the span.</li>
     </ul>

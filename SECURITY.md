@@ -104,7 +104,7 @@ The Drive server (`apps/drive/`) is local-first and talks only to the NAS you na
 - **Confirm-by-default** for all mutations (create, update, delete) — the client must explicitly request execution
 - **Policy gates** (`UNIFI_POLICY_*` env vars) provide hard boundaries to disable specific actions when needed
 - Read-only operations are always allowed
-- **Risk classes:** every create, update or delete tool declares one. `erases_data` tools are refused, preview included, until a destructive gate (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE` or `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`) is `true`; there is no global level. `reachability` tools, which can cut a device or this server off the network, confirm only with the preview token from their own preview, even in bypass mode, and `*_batch` refuses them ([Network risk classes](apps/network/docs/permissions.md#risk-classes))
+- **Risk classes:** every create, update or delete tool declares one. `erases_data` tools are refused, preview included, until a destructive gate (`UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE` or `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`) is `true`; there is no global level. `reachability` tools, which can cut a device or this server off the network, confirm only with the preview token from their own preview, even in bypass mode, and they run only through `*_disrupt`, one at a time ([Network risk classes](apps/network/docs/permissions.md#risk-classes))
 - All tools are always visible and discoverable in the tool index — authorization is enforced at call time
 - Tools denied by policy gates return a clear error with guidance on how to enable
 

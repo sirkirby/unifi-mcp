@@ -1,0 +1,12 @@
+[
+  {"name": "a declared read", "annotations": {"readOnlyHint": true}, "permission_action": "read", "risk": null, "effect": "read"},
+  {"name": "a read from a server that declares no action", "annotations": {"readOnlyHint": true}, "permission_action": null, "risk": null, "effect": "read"},
+  {"name": "an ordinary change", "annotations": {"readOnlyHint": false, "destructiveHint": false}, "permission_action": "update", "risk": "none", "effect": "change"},
+  {"name": "a write from a server that declares no action", "annotations": {"readOnlyHint": false, "destructiveHint": false}, "permission_action": null, "risk": null, "effect": "change"},
+  {"name": "a write without a destructive hint", "annotations": {"readOnlyHint": false}, "permission_action": "create", "risk": null, "effect": "change"},
+  {"name": "a write annotated destructive", "annotations": {"readOnlyHint": false, "destructiveHint": true}, "permission_action": "update", "risk": "none", "effect": "disrupt"},
+  {"name": "a delete, whatever it is annotated", "annotations": {"readOnlyHint": false, "destructiveHint": false}, "permission_action": "delete", "risk": "none", "effect": "disrupt"},
+  {"name": "a declared risk class", "annotations": {"readOnlyHint": false, "destructiveHint": false}, "permission_action": "update", "risk": "reachability", "effect": "disrupt"},
+  {"name": "a write mislabelled read-only", "annotations": {"readOnlyHint": true}, "permission_action": "update", "risk": "none", "effect": "change"},
+  {"name": "a tool that declares nothing", "annotations": null, "permission_action": null, "risk": null, "effect": "disrupt"}
+]

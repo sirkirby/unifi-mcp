@@ -31,7 +31,7 @@ use the Initialize handshake continue to negotiate the legacy protocol
 switch is required.
 
 Standard MCP discovery is still `tools/list` followed by `tools/call`. The
-UniFi `*_tool_index`, `*_execute`, `*_batch`, and `*_load_tools` surfaces are
+UniFi `*_tool_index`, `*_read`, `*_change`, `*_disrupt` and `*_load_tools` surfaces are
 optional lazy-loading extensions for filtered discovery and indirect execution, not replacements
 for the protocol path.
 
@@ -40,7 +40,7 @@ Every server supports the same three tool registration modes:
 | Mode | Description | Tokens (Network) | Use Case |
 |------|-------------|--------|----------|
 | **lazy** (default) | Meta-tools plus `*_load_tools`; domain tools load on demand | ~2,000 | Production LLMs |
-| **meta_only** | Meta-tools only; execute through `*_execute` | ~1,000 | Maximum control |
+| **meta_only** | Meta-tools only; run tools through `*_read`, `*_change` and `*_disrupt` | ~1,000 | Maximum control |
 | **eager** | All selected tools registered directly in `tools/list` | ~48,000 | Standard MCP clients and dev consoles |
 
 **Quick config:**
@@ -73,10 +73,10 @@ Measured `tools/list` sizes for eager, lazy and meta-only modes, and when to use
 Documentation for standard MCP discovery and the UniFi meta-tool extension path:
 - How `tools/list` maps to lazy, eager, and meta-only modes
 - How to query the compatibility tool index
-- When to use `*_execute` or `*_load_tools`
+- When to use `*_read`, `*_change`, `*_disrupt` or `*_load_tools`
 
 **TLDR:** Use `tools/list` when your client can handle the direct tool catalog. Use
-`*_tool_index` and `*_execute` when lazy loading or context limits make a compact
+`*_tool_index` and `*_read` when lazy loading or context limits make a compact
 manifest-backed catalog more practical.
 
 #### [Permissions](permissions.md) 🔐 **SECURITY**

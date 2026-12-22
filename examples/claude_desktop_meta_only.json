@@ -20,10 +20,10 @@
   },
   "_comment": "meta_only mode: the smallest initial tool list. See docs/context-optimization-comparison.md for measured sizes.",
   "_how_it_works": [
-    "tools/list starts with 6 tools: unifi_tool_index, unifi_execute, unifi_batch, unifi_batch_status, unifi_batch_cancel and unifi_get_support_bundle",
+    "tools/list starts with 5 tools: unifi_tool_index, unifi_read, unifi_change, unifi_disrupt and unifi_get_support_bundle",
     "unifi_tool_index starts with only the registered meta-tools in this mode, so use it when Claude already knows the tool names; the default lazy mode lists the full catalog of 225 tools",
-    "Claude runs a domain tool by name with unifi_execute, or several with unifi_batch and unifi_batch_status",
-    "A client that allows only read-only tools reaches no domain tool in this mode, because unifi_execute is not read-only; use the default lazy mode for such a client",
+    "Claude runs a domain tool by name with unifi_read, unifi_change or unifi_disrupt, and several reads together with calls on unifi_read",
+    "A client that allows only read-only tools can run reads through unifi_read, which is read-only; changes need unifi_change or unifi_disrupt",
     "Writes stay off until you set the policy gates to true, and preview first in confirm mode",
     "Pin the controller certificate with UNIFI_NETWORK_SSL_FINGERPRINT (see docs/tls-verification.md), or remove that line to run without the check"
   ],

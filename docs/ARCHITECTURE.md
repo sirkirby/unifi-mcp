@@ -65,7 +65,7 @@ per connection, so one process can serve clients at either migration state.
 | `preview_token.py` | Opt-in preview tokens that make `confirm=true` follow a preview |
 | `lazy_tools.py` | Lazy tool loading (on-demand registration) |
 | `tool_loader.py` | Tool module import and registration |
-| `meta_tools.py` | Meta-tools (tool_index, execute, batch, batch_status, batch_cancel) |
+| `meta_tools.py` | Meta-tools (tool_index, read, change, disrupt) |
 | `tool_gate.py` | Runs each domain tool call through its controller's operation gate |
 | `console_settings.py` | Extra consoles, one `<console>.env` file each in `~/.config/unifi-mcp/<product>.d/` |
 | `console_targeting.py` | The `console` argument a server with more than one console adds to every tool, resolved before the gate, connection wait and permission checks run |
@@ -80,7 +80,7 @@ Used by: `apps/network`, `apps/protect`, `apps/access`, `apps/sitemanager`, `app
 
 ### apps/network
 
-The UniFi Network MCP server. 225 tools covering firewall, clients, devices, networks, VPNs, routing, stats, Traffic Flows, and more.
+The UniFi Network MCP server. 224 tools covering firewall, clients, devices, networks, VPNs, routing, stats, Traffic Flows, and more.
 
 - `src/unifi_network_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -96,7 +96,7 @@ The UniFi Network MCP server. 225 tools covering firewall, clients, devices, net
 
 ### apps/protect
 
-The UniFi Protect MCP server. 72 tools across 10 tool modules covering cameras (including crossing line and smart-detect zone names, and recorded frames at a timestamp), events, Find Anything detection search, recordings, devices (lights/sensors/chimes), liveviews, system status, recognition (faces + license plates), the Alarm Manager (including AI-powered alarms, which require a SuperAdmin credential), AI devices, settings and policies, and incident evidence. Connects via `uiprotect` (pyunifiprotect) for websocket-based real-time event streaming.
+The UniFi Protect MCP server. 71 tools across 10 tool modules covering cameras (including crossing line and smart-detect zone names, and recorded frames at a timestamp), events, Find Anything detection search, recordings, devices (lights/sensors/chimes), liveviews, system status, recognition (faces + license plates), the Alarm Manager (including AI-powered alarms, which require a SuperAdmin credential), AI devices, settings and policies, and incident evidence. Connects via `uiprotect` (pyunifiprotect) for websocket-based real-time event streaming.
 
 - `src/unifi_protect_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -112,7 +112,7 @@ The UniFi Protect MCP server. 72 tools across 10 tool modules covering cameras (
 
 ### apps/access
 
-The UniFi Access MCP server. 38 tools across 7 categories covering doors, policies, credentials, visitors, events, devices, and system. Uses a **dual-path authentication** model: API key auth on the dedicated Access port (12445) via `py-unifi-access`, and a local proxy session on port 443 for mutations.
+The UniFi Access MCP server. 37 tools across 7 categories covering doors, policies, credentials, visitors, events, devices, and system. Uses a **dual-path authentication** model: API key auth on the dedicated Access port (12445) via `py-unifi-access`, and a local proxy session on port 443 for mutations.
 
 - `src/unifi_access_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -155,7 +155,7 @@ The UniFi InnerSpace MCP server. 24 domain tools over the InnerSpace application
 - `tests/` -- unit tests with a fake or loopback console; they never contact a real one
 - `Dockerfile` -- container build
 
-It reads through a console login session (`unifi_core.innerspace.managers.connection_manager`), never an API key, and never reads `UNIFI_API_KEY`. The session client does not follow redirects or use proxy environment variables, and builds its error text from fixed strings. Positions come back in the project's unit, in the plan's own frame; each plan carries its scale, image scale and offset so a position can be placed on the image. Its IDs belong to their own tool family. It connects in the background after answering the client, and whether InnerSpace is installed and running is decided at the first read from the console's system endpoint, not probed at startup. Without a host it registers only `innerspace_setup_status`. HTTP is opt-in on port 3005, and the Cloud Relay does not reach it unless an operator adds it. The read-only annotation covers the nine read tools; the meta-tools are not counted as read-only tools. Writes go through the shared write layer in `unifi_core.innerspace.managers._writes`: one `apply_*` per operation re-reads, sends one request without replay and reads back, so `success` follows the read-back; they are refused while InnerSpace is not installed or not running, by read-only mode and the policy gates, and when a shape they change moved or is gone, never by version or site layout. Lazy mode lists only the read tools directly; the writes are reached through `innerspace_execute`.
+It reads through a console login session (`unifi_core.innerspace.managers.connection_manager`), never an API key, and never reads `UNIFI_API_KEY`. The session client does not follow redirects or use proxy environment variables, and builds its error text from fixed strings. Positions come back in the project's unit, in the plan's own frame; each plan carries its scale, image scale and offset so a position can be placed on the image. Its IDs belong to their own tool family. It connects in the background after answering the client, and whether InnerSpace is installed and running is decided at the first read from the console's system endpoint, not probed at startup. Without a host it registers only `innerspace_setup_status`. HTTP is opt-in on port 3005, and the Cloud Relay does not reach it unless an operator adds it. The read-only annotation covers the nine read tools and `innerspace_read`; the other meta-tools are not read-only. Writes go through the shared write layer in `unifi_core.innerspace.managers._writes`: one `apply_*` per operation re-reads, sends one request without replay and reads back, so `success` follows the read-back; they are refused while InnerSpace is not installed or not running, by read-only mode and the policy gates, and when a shape they change moved or is gone, never by version or site layout. Lazy mode lists only the read tools directly; the writes are reached through `innerspace_change` and `innerspace_disrupt`.
 
 ### apps/drive
 
@@ -301,7 +301,7 @@ All servers share these patterns via `unifi-mcp-shared`:
 - **Confirmation:** Preview-then-confirm for all mutations, auto-confirm for automation
 - **Risk classes:** Every write tool declares `risk` at registration (`erases_data`, `reachability` or `none`), checked against the server's `RISK_CLASSES` map; `erases_data` tools need a destructive gate, and `reachability` tools always confirm with their own preview token
 - **Console targeting:** A server with more than one console adds a required `console` argument to every tool; reads may fan out to a list or `"*"`, and a change names one console
-- **Operation gate:** Confirmed writes to one controller application run one at a time in arrival order, from direct calls and batches alike; reads are capped. The guarantee is per server process
+- **Operation gate:** Confirmed writes to one controller application run one at a time in arrival order, from direct calls and the `*_change` and `*_disrupt` tools alike; reads are capped. The guarantee is per server process
 - **Lazy tool loading:** Meta-tools registered first, others loaded on demand (for Network, about 2,000 tokens against 48,000)
 - **Config:** OmegaConf YAML with `${oc.env:VAR,default}` interpolation
 - **Tool response contract:** `{"success": bool, "data": ...}` or `{"success": false, "error": "..."}`

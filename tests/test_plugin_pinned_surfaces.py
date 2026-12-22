@@ -174,6 +174,18 @@ def _sitemanager_pin_tag() -> str:
     return "sitemanager/v" + args[-1].removeprefix("unifi-sitemanager-mcp==")
 
 
+# A pinned release lists one of these: the dispatchers by effect, or the ones before them.
+META_SURFACES = (
+    {"tool_index", "read", "change", "disrupt", "load_tools"},
+    {"tool_index", "read", "load_tools"},
+    {"tool_index", "execute", "batch", "batch_status", "batch_cancel", "load_tools"},
+)
+
+
+def meta_surface(names: set[str], prefix: str) -> set[str]:
+    return {name.removeprefix(f"{prefix}_") for name in names}
+
+
 SITEMANAGER_TAG = _sitemanager_pin_tag()
 
 
@@ -203,16 +215,13 @@ def sitemanager_repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_sitemanager_pinned_surface_has_nine_domain_tools_and_six_meta_tools(sitemanager_repo: Path) -> None:
+def test_sitemanager_pinned_surface_has_nine_domain_tools_and_its_meta_tools(sitemanager_repo: Path) -> None:
     tag, pinned = refs.pinned_manifest(sitemanager_repo, "sitemanager")
     assert tag == SITEMANAGER_TAG
     domain = set(pinned["module_map"])
     names = {tool["name"] for tool in pinned["tools"]}
     assert len(domain) == 9
-    # batch_cancel is listed by the manifest of every release that serves it;
-    # META_TOOLS names only what every release serves.
-    assert names - domain == {f"sitemanager_{name}" for name in refs.META_TOOLS} | {"sitemanager_batch_cancel"}
-    assert len(names) == 15
+    assert meta_surface(names - domain, "sitemanager") in META_SURFACES
     assert "sitemanager_get_support_bundle" not in names
     assert "sitemanager_fixture_future" not in names
     for tool in pinned["tools"]:
@@ -227,7 +236,7 @@ def test_sitemanager_reference_generator_handles_multiword_title(sitemanager_rep
     # Whatever counts the committed header holds, make them wrong.
     drifted = re.sub(
         r"\(\d+ read-only domain tools, plus \d+ meta-tools\)",
-        "(0 read-only domain tools, plus 5 meta-tools)",
+        "(0 read-only domain tools, plus 6 meta-tools)",
         original,
     )
     assert drifted != original
@@ -235,7 +244,7 @@ def test_sitemanager_reference_generator_handles_multiword_title(sitemanager_rep
     assert generator.run(sitemanager_repo, check_mode=True) == 1
     assert generator.run(sitemanager_repo, check_mode=False) == 0
     text = (sitemanager_repo / reference).read_text()
-    assert "# Site Manager Server Tool Reference (9 read-only domain tools, plus 6 meta-tools)" in text
+    assert "# Site Manager Server Tool Reference (9 read-only domain tools, plus 3 meta-tools)" in text
     assert "sitemanager_fixture_future" not in text
     assert generator.run(sitemanager_repo, check_mode=True) == 0
 
@@ -285,7 +294,7 @@ def test_drive_counts_domain_tools_and_meta_tools_from_its_pin(drive_repo: Path)
     domain = set(pinned["module_map"])
     names = {tool["name"] for tool in pinned["tools"]}
     assert refs.tool_count(pinned, "drive") == len(domain) > 0
-    assert names - domain == {f"drive_{name}" for name in refs.META_TOOLS} | {"drive_batch_cancel"}
+    assert meta_surface(names - domain, "drive") in META_SURFACES
     assert "drive_fixture_future" not in names
     assert "drive_get_support_bundle" not in refs.pinned_release(drive_repo, "drive").tools
 
@@ -293,18 +302,20 @@ def test_drive_counts_domain_tools_and_meta_tools_from_its_pin(drive_repo: Path)
 def test_drive_reference_and_skill_counts_name_domain_tools_without_read_only(drive_repo: Path) -> None:
     for path in (DRIVE_REFERENCE, DRIVE_SKILL):
         original = (drive_repo / path).read_text()
-        drifted = re.sub(r"\d+ domain tools, plus \d+ meta-tools", "0 domain tools, plus 5 meta-tools", original)
+        drifted = re.sub(r"\d+ domain tools, plus \d+ meta-tools", "0 domain tools, plus 6 meta-tools", original)
         assert drifted != original
         write(drive_repo, path, drifted)
     assert generator.run(drive_repo, check_mode=True) == 1
     assert generator.run(drive_repo, check_mode=False) == 0
     # The counts come from the pinned release's manifest, not a number fixed here.
-    count = refs.tool_count(refs.pinned_manifest(drive_repo, "drive")[1], "drive")
+    pinned = refs.pinned_manifest(drive_repo, "drive")[1]
+    count = refs.tool_count(pinned, "drive")
+    meta = len(pinned["tools"]) - count
     reference = (drive_repo / DRIVE_REFERENCE).read_text()
-    assert f"# Drive Server Tool Reference ({count} domain tools, plus 6 meta-tools)" in reference
+    assert f"# Drive Server Tool Reference ({count} domain tools, plus {meta} meta-tools)" in reference
     assert "drive_fixture_future" not in reference
     assert "| `drive_set_file_service` | Mutate |" in reference
-    assert f"It provides {count} domain tools, plus 6 meta-tools." in (drive_repo / DRIVE_SKILL).read_text()
+    assert f"It provides {count} domain tools, plus {meta} meta-tools." in (drive_repo / DRIVE_SKILL).read_text()
     assert generator.run(drive_repo, check_mode=True) == 0
 
 
@@ -352,7 +363,7 @@ def test_innerspace_pinned_surface_counts_domain_and_meta_tools(innerspace_repo:
     domain = set(pinned["module_map"])
     names = {tool["name"] for tool in pinned["tools"]}
     meta = names - domain
-    assert meta == {f"innerspace_{name}" for name in refs.META_TOOLS} | {"innerspace_batch_cancel"}
+    assert meta_surface(meta, "innerspace") in META_SURFACES
     assert "innerspace_fixture_future" not in names
     assert refs.pinned_tool_count(innerspace_repo, "innerspace") == len(domain)
 

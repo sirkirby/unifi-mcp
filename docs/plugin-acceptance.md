@@ -87,9 +87,9 @@ Create a scratch directory `ACC` that is deleted afterwards and never committed.
   In the default lazy registration mode a candidate lists its incident evidence
   tools, `protect_get_camera` and `unifi_get_client_details` directly, and they
   are read-only. Other controller reads, such as the
-  harmless read in step 5, go through `*_execute`, which is not read-only, so
-  select eager registration through the setup skill's optional settings for
-  those steps.
+  harmless read in step 5, go through `*_read`, which is read-only. Select
+  eager registration through the setup skill's optional settings if the client
+  should list those reads directly.
 - **Claude Code plugin options:** with a `userConfig` ref, `set-env.sh --target
   claude` accepts only the variables the plugin maps to options, so pass the
   product-scoped forms: `UNIFI_POLICY_<PRODUCT>_CREATE`, `_UPDATE` and `_DELETE`

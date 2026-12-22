@@ -22,9 +22,9 @@ Leverage agents and agentic AI workflows to manage your UniFi deployment.
 
 | Server | Status | Tools | Package |
 |--------|--------|-------|---------|
-| [Network](apps/network/) | Stable | 225 | [`unifi-network-mcp`](https://pypi.org/project/unifi-network-mcp/) |
-| [Protect](apps/protect/) | Stable | 72 | [`unifi-protect-mcp`](https://pypi.org/project/unifi-protect-mcp/) |
-| [Access](apps/access/) | Stable | 38 | [`unifi-access-mcp`](https://pypi.org/project/unifi-access-mcp/) |
+| [Network](apps/network/) | Stable | 224 | [`unifi-network-mcp`](https://pypi.org/project/unifi-network-mcp/) |
+| [Protect](apps/protect/) | Stable | 71 | [`unifi-protect-mcp`](https://pypi.org/project/unifi-protect-mcp/) |
+| [Access](apps/access/) | Stable | 37 | [`unifi-access-mcp`](https://pypi.org/project/unifi-access-mcp/) |
 | [Site Manager](apps/sitemanager/) | Beta | 9 | [`unifi-sitemanager-mcp`](https://pypi.org/project/unifi-sitemanager-mcp/) |
 | [InnerSpace](apps/innerspace/) | Beta | 24 | [`unifi-innerspace-mcp`](https://pypi.org/project/unifi-innerspace-mcp/) |
 | [Drive](apps/drive/) | Beta | 23 | [`unifi-drive-mcp`](https://pypi.org/project/unifi-drive-mcp/) |
@@ -125,13 +125,13 @@ MCP HTTP is unauthenticated by default and intended for trusted local clients. S
 
 UniFi MCP keeps the standard MCP path primary: capable clients discover currently registered tools with `tools/list` and invoke them with `tools/call`. The default `lazy` mode keeps initial context small by exposing meta-tools first, while `eager` mode registers all selected domain tools directly for clients that prefer a full standard tool list.
 
-The lazy-loading meta-tools — `*_tool_index`, `*_execute`, `*_batch`, `*_batch_status`, `*_batch_cancel`, and lazy-only `*_load_tools` — support filtered discovery, indirect execution, batch orchestration, and optional direct registration. They are independent of the protocol-version response compatibility policy below. See [MCP Discovery and Lazy-Loading Meta-Tools](docs/tool-index.md) for mode-by-mode behavior.
+The lazy-loading meta-tools — `*_tool_index`, `*_read`, `*_change`, `*_disrupt`, and lazy-only `*_load_tools` — support filtered discovery, indirect execution split into reads, changes and disruptive actions, and optional direct registration. They are independent of the protocol-version response compatibility policy below. See [MCP Discovery and Lazy-Loading Meta-Tools](docs/tool-index.md) for mode-by-mode behavior.
 
 ## MCP response size
 
 For tool results that already provide structured output, `adaptive` response mode is the default. It classifies each request by the canonical date-based `protocolVersion` advertised during MCP initialization, not by the client's product name or application version. Requests advertising MCP `2025-06-18` or later receive concise text in `content` and the full result once in `structuredContent`; requests advertising an earlier revision (such as `2024-11-05` or `2025-03-26`), or whose revision metadata is missing or malformed, retain the full compatibility JSON in `content`. Set `UNIFI_MCP_CONTENT_MODE=compat` to force that duplicated compatibility form, or `UNIFI_MCP_CONTENT_MODE=compact` to force concise text plus the full structured result even outside a negotiated request. Use `compat` for any client that consumes the full result only from `content`, regardless of its advertised revision.
 
-The lazy-loading meta-tools remain content-only; they are not the pre-`2025-06-18` protocol category described above. For structured inner results, `*_execute` and `*_batch_status` expose one normalized JSON payload in `content` rather than a nested transport pair; content-only execute results remain unchanged. Response modes do not convert these meta-tools to `structuredContent`.
+The lazy-loading meta-tools remain content-only; they are not the pre-`2025-06-18` protocol category described above. For structured inner results, `*_read`, `*_change` and `*_disrupt` expose one normalized JSON payload in `content` rather than a nested transport pair; content-only results remain unchanged. Response modes do not convert these meta-tools to `structuredContent`.
 
 `UNIFI_NETWORK_MCP_CONTENT_MODE`, `UNIFI_PROTECT_MCP_CONTENT_MODE`, `UNIFI_ACCESS_MCP_CONTENT_MODE`, `UNIFI_SITEMANAGER_MCP_CONTENT_MODE`, `UNIFI_INNERSPACE_MCP_CONTENT_MODE`, and `UNIFI_DRIVE_MCP_CONTENT_MODE` override the global setting for their respective servers. Independently of transport compaction, Network's `unifi_get_dashboard` defaults to `summary=true`, while `unifi_list_rogue_aps` defaults to a summarized page of at most 100 records; pass `summary=false` when the full selected data is required.
 
@@ -440,7 +440,7 @@ Credentials follow the host. The shared username, password and API key (rows mar
 
 **One server, several consoles:** Network, Protect, Access, InnerSpace and Drive can each serve more than one console from one process. Each further console is a settings file, `<name>.env`, in `~/.config/unifi-mcp/<product>.d/`; the plugin setup's `--console-add` writes it and records the console's identity. With more than one console every tool call names its `console`: a read can take a list or `"*"`, and a change names one console and runs only after its own preview. Before every login the server checks that the console still reports the identity recorded for it. See More Than One Console in the [Network](apps/network/docs/configuration.md#more-than-one-console), [Protect](apps/protect/docs/configuration.md#more-than-one-console), [Access](apps/access/docs/configuration.md#more-than-one-console), [InnerSpace](apps/innerspace/docs/configuration.md#more-than-one-console) and [Drive](apps/drive/docs/configuration.md#more-than-one-nas) configuration pages.
 
-**Controller operation gate:** The Network, Protect, Access and InnerSpace servers run confirmed writes to their controller one at a time, in the order they arrive (direct calls, `*_execute` and `*_batch` alike), and cap concurrent reads. The Drive server does the same for its NAS. `UNIFI_WRITE_HOLD_SECONDS` (default 120), `UNIFI_CALL_WAIT_SECONDS` (25) and `UNIFI_READ_CONCURRENCY` (8) tune it, with per-server overrides such as `UNIFI_NETWORK_READ_CONCURRENCY`. A call refused as busy sends nothing to the controller and says so. The guarantee is per server process. See each server's configuration page.
+**Controller operation gate:** The Network, Protect, Access and InnerSpace servers run confirmed writes to their controller one at a time, in the order they arrive (direct calls, `*_change` and `*_disrupt` alike), and cap concurrent reads. The Drive server does the same for its NAS. `UNIFI_WRITE_HOLD_SECONDS` (default 120), `UNIFI_CALL_WAIT_SECONDS` (25) and `UNIFI_READ_CONCURRENCY` (8) tune it, with per-server overrides such as `UNIFI_NETWORK_READ_CONCURRENCY`. A call refused as busy sends nothing to the controller and says so. The guarantee is per server process. See each server's configuration page.
 
 **Tracing:** Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export the MCP SDK's spans over OTLP, one per MCP message, continuing a trace context passed in the request's `_meta`. The Docker images include the exporter; pip and uvx installs need the `otel` extra (for example `unifi-network-mcp[otel]`). Off by default.
 
@@ -479,9 +479,9 @@ This is a monorepo with shared packages:
 
 ```
 apps/
-  network/          # UniFi Network MCP server (stable, 225 tools)
-  protect/          # UniFi Protect MCP server (stable, 72 tools)
-  access/           # UniFi Access MCP server (stable, 38 tools)
+  network/          # UniFi Network MCP server (stable, 224 tools)
+  protect/          # UniFi Protect MCP server (stable, 71 tools)
+  access/           # UniFi Access MCP server (stable, 37 tools)
   sitemanager/      # UniFi Site Manager MCP server (beta, cloud, read-only, 9 tools)
   innerspace/       # UniFi InnerSpace MCP server (beta, console login, 24 tools: 9 reads, 15 writes)
   drive/            # UniFi Drive MCP server (beta, NAS login, 23 tools)

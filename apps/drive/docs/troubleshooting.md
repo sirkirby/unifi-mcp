@@ -115,15 +115,15 @@ One request waits up to `UNIFI_DRIVE_TIMEOUT_SECONDS` (30 by default). Check tha
 ### A tool is not in the client's tool list
 
 1. If only `drive_setup_status` is listed, no host is set (see above).
-2. In the default `lazy` mode and in `meta_only` mode the domain tools are not listed; reach them through `drive_execute`, load them with `drive_load_tools`, or switch to `eager` mode.
+2. In the default `lazy` mode and in `meta_only` mode the domain tools are not listed; reach them through `drive_read`, `drive_change` or `drive_disrupt`, load them with `drive_load_tools`, or switch to `eager` mode.
 3. In `eager` mode, `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS` may be filtering them out. The categories are the tool modules: `system`, `storage`, `shared_drives`, `file_services`, `nfs`, `logs`, `performance`, `snapshots`, `users`.
 4. Some clients cache the tool list. Start a new session after changing the registration mode.
 
 `drive_tool_index` lists every tool the server has, with `category`, `search` and `include_schemas` filters. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 
-### The client asks for approval for `drive_execute`, or refuses it
+### The client asks for approval for `drive_change` or `drive_disrupt`, or refuses it
 
-`drive_execute` and `drive_batch` are not marked read-only, because they can run a write. Approve them, or run in `eager` mode so the reads are listed directly and marked read-only. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
+`drive_change` and `drive_disrupt` are not marked read-only, because they run writes. Approve them when you want the change. Reads go through `drive_read`, which is marked read-only, so a client that allows read-only tools needs no approval for them. In `eager` mode the reads are also listed directly. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
 
 ## Docker
 

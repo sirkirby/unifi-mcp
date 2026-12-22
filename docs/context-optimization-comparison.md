@@ -18,6 +18,8 @@ four bytes per token, so treat them as a guide, not a bill.
 | `lazy` (default) | 9: `unifi_tool_index`, `unifi_execute`, `unifi_batch`, `unifi_batch_status`, `unifi_batch_cancel`, `unifi_load_tools`, `unifi_get_support_bundle`, and the read-only `unifi_get_incident_evidence` and `unifi_get_client_details` | 8 KB | 2,000 tokens |
 | `meta_only` | 6: the lazy meta-tools without `unifi_load_tools` and the direct reads | 4 KB | 1,000 tokens |
 
+The figures above were measured on that release. Newer releases list `unifi_read`, `unifi_change` and `unifi_disrupt` in place of `unifi_execute` and `unifi_batch`, and no longer list `unifi_batch_status` or `unifi_batch_cancel`.
+
 Clients that also keep output schemas pay more in `eager` mode: with output
 schemas the eager list is about 500 KB.
 
@@ -42,7 +44,7 @@ No discovery step, but every turn carries the full catalog.
    `category: "clients"` call returns 13 entries, about 7 KB.
 3. Optionally it calls `unifi_tool_index` with `name: "unifi_list_clients"`
    and `include_schemas: true` for that one tool's schemas, about 4.9 KB.
-4. It runs the tool with `unifi_execute`
+4. It runs the tool with `unifi_read`
    (`{"tool": "unifi_list_clients", "arguments": {...}}`), or calls
    `unifi_load_tools` and then `unifi_list_clients` directly once the client
    has refreshed its tool list.
@@ -52,7 +54,7 @@ The index results stay in the conversation history, so later turns reuse them.
 ### Meta-only
 
 The same as lazy, without `unifi_load_tools` and the direct reads: domain
-tools run only through `unifi_execute` and `unifi_batch`. A domain module is
+tools run only through `unifi_read`, `unifi_change` and `unifi_disrupt`. A domain module is
 registered once one of its tools has run, so later `tools/list` and index
 results include it.
 
@@ -65,8 +67,8 @@ results include it.
   parity checks. `UNIFI_ENABLED_CATEGORIES` and `UNIFI_ENABLED_TOOLS` narrow
   what eager mode registers.
 - **`meta_only`**: the smallest start, for clients that already know the tool
-  names they need. A client that allows only read-only tools reaches no domain
-  tool in this mode, because `unifi_execute` is not read-only.
+  names they need. A client that allows only read-only tools can still run
+  reads in this mode through `unifi_read`, which is read-only.
 
 The relay Worker has its own `TOOL_REGISTRATION_MODE` for the list it serves
 cloud agents; see the [Worker README](../apps/worker/README.md#environment-variables).

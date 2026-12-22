@@ -37,27 +37,24 @@ python examples/python/query_tool_index.py
 
 ---
 
-### 2. Async Jobs
+### 2. Several Reads Together
 
 **File:** `use_async_jobs.py`
 
-Demonstrates how to start background jobs and monitor their progress.
+Demonstrates how to run one read, then several reads together, with `unifi_read`. The file keeps its old name so existing links still work.
 
 ```bash
 python examples/python/use_async_jobs.py
 ```
 
 **What it shows:**
-- Single tool execution with `unifi_execute`
-- Parallel batch operations with `unifi_batch`
-- Polling batch status with `unifi_batch_status`
-- Handling completion and errors
+- One read with `unifi_read`
+- Up to 25 reads at once with `calls`, results in the order sent
+- What happens when a tool is sent to the wrong dispatcher (`refused: "wrong_tool"`)
 
 **Use cases:**
-- Bulk operations across multiple devices
-- Parallel data collection
-- Long-running tasks (upgrades, exports)
-- Network-wide configuration changes
+- Collecting several lookups in one call
+- Checking a device, its clients and the system in one round trip
 
 ---
 

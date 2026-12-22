@@ -4,7 +4,7 @@ Lazy mode lists only meta-tools and the read-only tools in ``LAZY_DIRECT_TOOLS``
 The server runs as a real stdio process against a loopback fake NVR that
 connects with an empty bootstrap: the client lists the tools, keeps those
 annotated ``readOnlyHint: true``, and calls ``protect_get_camera`` from that
-set, without ``protect_execute``. The fake has no cameras, so the connected
+set, without ``protect_change`` or ``protect_disrupt``. The fake has no cameras, so the connected
 lookup answers that the camera does not exist.
 """
 
@@ -19,10 +19,9 @@ pytestmark = pytest.mark.real_reconnect
 
 META_TOOLS = {
     "protect_tool_index",
-    "protect_execute",
-    "protect_batch",
-    "protect_batch_status",
-    "protect_batch_cancel",
+    "protect_read",
+    "protect_change",
+    "protect_disrupt",
     "protect_load_tools",
     "protect_get_support_bundle",
 }
@@ -51,7 +50,7 @@ async def test_lazy_mode_lists_the_camera_lookup_and_a_read_only_client_calls_it
     assert set(run["tools"]) == META_TOOLS | DIRECT_TOOLS
     read_only = {entry["name"] for entry in run["listed"] if (entry.get("annotations") or {}).get("readOnlyHint")}
     assert DIRECT_TOOLS <= read_only
-    assert "protect_execute" not in read_only
+    assert not {"protect_change", "protect_disrupt"} & read_only
 
     payload = tool_payload(run["call"])
     assert payload["success"] is False

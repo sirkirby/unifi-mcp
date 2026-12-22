@@ -204,7 +204,7 @@ Host, site and device ids returned here belong to the Site Manager tool family. 
 - [Tool catalog](docs/tools.md): the nine tools with argument examples and response shapes
 - [Troubleshooting](docs/troubleshooting.md): key, network, missing tools, Docker and logging problems
 - [Credential providers](../../docs/credential-providers.md): the `_FILE` and `_COMMAND` contract
-- [MCP discovery and meta-tools](../../docs/tool-index.md): `tools/list`, `sitemanager_tool_index` and `sitemanager_execute`
+- [MCP discovery and meta-tools](../../docs/tool-index.md): `tools/list`, `sitemanager_tool_index` and `sitemanager_read`
 
 The same nine reads are also available through [`unifi-api-server`](../api/).
 

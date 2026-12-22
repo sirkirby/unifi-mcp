@@ -4,11 +4,13 @@
 // consoles are checked before anything is routed.
 
 import { describe, expect, it } from "vitest";
+import cases from "../../../../packages/unifi-mcp-shared/src/unifi_mcp_shared/tool_effect_cases.json";
 import {
   configurationProblem,
   configurationProblems,
   consoleMode,
   consoleSlots,
+  toolEffect,
   toolOperation,
   withConsoleArgument,
   type LocationCatalog,
@@ -221,5 +223,17 @@ describe("withConsoleArgument", () => {
     const unclassified = tool("mystery", NETWORK, null);
 
     expect(withConsoleArgument(unclassified, ["lake", "home"], null)).toBe(unclassified);
+  });
+});
+
+// The MCP servers classify tools by the same rule; one case file holds both to it.
+describe("toolEffect", () => {
+  it.each(cases)("gives $name the $effect effect", ({ annotations, permission_action, risk, effect }) => {
+    const record = { name: "t", description: "", annotations: annotations ?? undefined, permission_action, risk } as ToolInfo;
+    expect(toolEffect([record])).toBe(effect);
+  });
+
+  it("treats a tool with no record as disruptive", () => {
+    expect(toolEffect([])).toBe("disrupt");
   });
 });

@@ -23,10 +23,7 @@ DOMAIN_TOOLS = {
 }
 META_TOOLS = {
     "sitemanager_tool_index",
-    "sitemanager_execute",
-    "sitemanager_batch",
-    "sitemanager_batch_status",
-    "sitemanager_batch_cancel",
+    "sitemanager_read",
 }
 SETUP_TOOLS = {"sitemanager_setup_status"}
 
@@ -119,12 +116,12 @@ def test_eager_category_filter_registers_only_that_category(tmp_path, category, 
 
 
 def test_read_only_client_reaches_every_tool_in_the_default_mode(tmp_path):
-    """sitemanager_execute is not read-only, so lazy mode lists the tools directly."""
+    """Lazy mode lists every domain tool directly, and offers no dispatcher for changes it cannot make."""
     run = run_server(tmp_path, {"UNIFI_SITEMANAGER_API_KEY": KEY})
 
     read_only = {tool["name"] for tool in run.tools if (tool.get("annotations") or {}).get("readOnlyHint")}
     assert DOMAIN_TOOLS <= read_only
-    assert "sitemanager_execute" not in read_only
+    assert not {"sitemanager_change", "sitemanager_disrupt"} & {tool["name"] for tool in run.tools}
 
 
 def test_a_tool_call_reports_an_unreachable_api_without_the_key(tmp_path):

@@ -279,7 +279,7 @@ def test_innerspace_domain_and_meta_tools_resolve_from_own_pin(innerspace_repo: 
     # InnerSpace counts its domain tools; the meta-tools, support bundle included, are the rest.
     assert refs.pinned_tool_count(innerspace_repo, "innerspace") == len(manifest["module_map"])
     meta = {name for name in names if name not in manifest["module_map"]}
-    assert {f"innerspace_{name}" for name in refs.META_TOOLS} <= meta
+    assert {f"innerspace_{name}" for name in ("tool_index", "read", "change", "disrupt", "load_tools")} <= meta
 
 
 @pytest.mark.parametrize("name", ["innerspace_list_wallz", "innerspace_list_clients", "innerspace_create_plan"])

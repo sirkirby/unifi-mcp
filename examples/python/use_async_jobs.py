@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Example: Using batch operations for parallel/async execution.
+"""Example: run several reads together with unifi_read.
 
-This demonstrates how to use unifi_batch for parallel operations and
-unifi_batch_status to check their progress.
+unifi_read runs one read with `tool` and `arguments`, or up to 25 reads at once
+with `calls`. The reads run together and the results come back in the order you
+sent them. There are no job ids to poll.
+
+unifi_change and unifi_disrupt run one change or one disruptive action at a
+time. This example only reads.
+
+The file keeps its old name so existing links to it still work.
 
 Usage:
     python examples/python/use_async_jobs.py
@@ -11,76 +17,39 @@ Usage:
 import asyncio
 import json
 import os
-import time
 from typing import Any, Dict, List
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-# A batch job ends as done, error or cancelled; queued and running are still pending.
-FINISHED_STATUSES = ("done", "error", "cancelled")
 
-
-async def execute_tool(session: ClientSession, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-    """Execute a single tool synchronously using unifi_execute."""
-    result = await session.call_tool("unifi_execute", arguments={"tool": tool_name, "arguments": arguments})
-
-    # Extract result from response
+def parse(result: Any) -> Dict[str, Any]:
+    """Return the JSON a tool call sent back."""
     content = result.content[0].text if hasattr(result, "content") else result
     if isinstance(content, str):
         content = json.loads(content)
-
     return content
 
 
-async def start_batch(session: ClientSession, operations: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Start multiple operations in parallel using unifi_batch."""
-    result = await session.call_tool("unifi_batch", arguments={"operations": operations})
-
-    # Extract response
-    content = result.content[0].text if hasattr(result, "content") else result
-    if isinstance(content, str):
-        content = json.loads(content)
-
-    return content
+async def read_one(session: ClientSession, tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    """Run one read with unifi_read."""
+    result = await session.call_tool("unifi_read", arguments={"tool": tool_name, "arguments": arguments})
+    return parse(result)
 
 
-async def check_batch_status(session: ClientSession, job_ids: List[str]) -> Dict[str, Any]:
-    """Check the status of multiple batch jobs."""
-    result = await session.call_tool("unifi_batch_status", arguments={"jobIds": job_ids})
-
-    # Extract status from result
-    content = result.content[0].text if hasattr(result, "content") else result
-    if isinstance(content, str):
-        content = json.loads(content)
-
-    return content
-
-
-async def wait_for_batch(
-    session: ClientSession, job_ids: List[str], timeout: int = 60, poll_interval: float = 1.0
-) -> Dict[str, Any]:
-    """Wait for all batch jobs to complete, polling periodically."""
-    start_time = time.time()
-
-    while time.time() - start_time < timeout:
-        status = await check_batch_status(session, job_ids)
-
-        # Check if all jobs are complete
-        all_done = all(job.get("status") in FINISHED_STATUSES for job in status.get("jobs", []))
-
-        if all_done:
-            return status
-
-        await asyncio.sleep(poll_interval)
-
-    raise TimeoutError(f"Batch jobs did not complete within {timeout}s")
+async def read_many(session: ClientSession, calls: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Run several reads together with unifi_read. Results come back in the order of `calls`."""
+    result = await session.call_tool("unifi_read", arguments={"calls": calls})
+    content = parse(result)
+    if not content.get("success"):
+        raise RuntimeError(content.get("error", "unifi_read failed"))
+    return content["data"]["results"]
 
 
 async def main():
-    """Main function demonstrating batch execution."""
+    """Run one read, then several together."""
     print("=" * 70)
-    print("UniFi Network MCP - Batch Operations Example")
+    print("UniFi Network MCP - Several Reads With unifi_read")
     print("=" * 70)
     print()
 
@@ -96,100 +65,54 @@ async def main():
         async with ClientSession(read, write) as session:
             await session.initialize()
 
-            # Example 1: Single synchronous execution
-            print("Example 1: Single tool execution with unifi_execute")
+            # Example 1: one read
+            print("Example 1: One read with unifi_read")
             print("-" * 70)
 
             try:
-                print("Calling unifi_execute with unifi_list_clients...")
-                result = await execute_tool(session, "unifi_list_clients", {"limit": 5})
-                print("Result received!")
+                result = await read_one(session, "unifi_list_clients", {"limit": 5})
                 print(f"  Preview: {str(result)[:100]}...")
             except Exception as e:
                 print(f"Error: {e}")
 
             print()
-            print()
 
-            # Example 2: Batch parallel execution
-            print("Example 2: Parallel execution with unifi_batch")
+            # Example 2: several reads together
+            print("Example 2: Several reads together with calls")
             print("-" * 70)
 
             try:
-                # Start multiple operations in parallel
-                operations = [
+                calls = [
                     {"tool": "unifi_list_clients", "arguments": {"limit": 3}},
                     {"tool": "unifi_list_devices", "arguments": {}},
                     {"tool": "unifi_get_system_info", "arguments": {}},
                 ]
-
-                print(f"Starting batch with {len(operations)} operations...")
-                batch_result = await start_batch(session, operations)
-
-                if batch_result.get("errors"):
-                    print(f"Some operations failed to start: {batch_result['errors']}")
-
-                job_ids = [job["jobId"] for job in batch_result.get("jobs", [])]
-                print(f"Started {len(job_ids)} jobs: {job_ids}")
-                print()
-
-                # Poll for completion
-                print("Polling batch status...")
-                for i in range(10):
-                    await asyncio.sleep(0.5)
-                    status = await check_batch_status(session, job_ids)
-
-                    completed = sum(1 for job in status.get("jobs", []) if job.get("status") in FINISHED_STATUSES)
-                    print(f"  [{i + 1}] Completed: {completed}/{len(job_ids)}")
-
-                    if completed == len(job_ids):
-                        print()
-                        print("All jobs completed!")
-                        for job in status.get("jobs", []):
-                            status_str = job.get("status")
-                            if status_str == "done":
-                                print(f"  {job['jobId']}: {str(job.get('result', {}))[:60]}...")
-                            else:
-                                print(f"  {job['jobId']}: ERROR - {job.get('error')}")
-                        break
-
+                print(f"Running {len(calls)} reads together...")
+                for item in await read_many(session, calls):
+                    outcome = item["result"]
+                    if outcome.get("success") is False or "error" in outcome:
+                        print(f"  {item['tool']}: ERROR - {outcome.get('error')}")
+                    else:
+                        print(f"  {item['tool']}: {str(outcome)[:60]}...")
             except Exception as e:
                 print(f"Error: {e}")
 
             print()
-            print()
 
-            # Example 3: Workflow explanation
-            print("Example 3: Complete batch workflow")
+            # Example 3: a tool sent to the wrong dispatcher
+            print("Example 3: A tool of another kind is refused")
             print("-" * 70)
             print("""
-This example shows how you would use batch operations for:
+unifi_read runs reads only. Send it a tool that changes something and nothing is
+sent to the console. The result says which tool to use instead:
 
-  - Bulk client operations (get details for multiple clients)
-  - Parallel device queries (check status of many devices)
-  - Bulk configuration changes (update multiple settings)
+  {"success": false, "refused": "wrong_tool", "run_with": "unifi_change", ...}
 
-Workflow:
-  1. Call unifi_tool_index to discover available tools
-  2. Use unifi_execute for single operations (returns result directly)
-  3. Use unifi_batch for parallel operations (returns job IDs)
-  4. Poll with unifi_batch_status until all jobs complete
-  5. Process results or handle errors
-
-Benefits:
-  - Parallel execution - run multiple operations simultaneously
-  - Non-blocking - check status anytime
-  - Error isolation - individual job failures don't affect others
-  - Efficient - reduces round-trips for bulk operations
+unifi_tool_index gives each tool a run_with field, so you can check first.
             """)
 
             print("=" * 70)
             print("Examples complete!")
-            print()
-            print("Next steps:")
-            print("  - Use unifi_execute for most single operations")
-            print("  - Use unifi_batch for bulk/parallel operations")
-            print("  - Build pipelines combining tool discovery and execution")
             print("=" * 70)
 
 

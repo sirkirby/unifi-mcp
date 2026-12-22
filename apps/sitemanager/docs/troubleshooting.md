@@ -96,15 +96,11 @@ Something between the server and `api.ui.com` answered with a redirect, such as 
 ### A tool is not in the client's tool list
 
 1. If only `sitemanager_setup_status` is listed, no key is set (see above).
-2. In `meta_only` mode the nine tools are not listed; reach them through `sitemanager_execute`, or switch to the default `lazy` mode.
+2. In `meta_only` mode the nine tools are not listed; reach them through `sitemanager_read`, or switch to the default `lazy` mode.
 3. In `eager` mode, `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS` may be filtering them out.
 4. Some clients cache the tool list. Start a new session after changing the registration mode.
 
 `sitemanager_tool_index` lists every tool the server has, with `category`, `search` and `include_schemas` filters. See [tools.md](tools.md#meta-tools).
-
-### The client asks for approval for `sitemanager_execute`, or refuses it
-
-`sitemanager_execute` and `sitemanager_batch` are not marked read-only, because a dispatcher cannot promise what it will run. Call the tool by name instead; all nine are listed directly in the default lazy mode and are marked read-only. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
 
 ### No tools visible at all
 
