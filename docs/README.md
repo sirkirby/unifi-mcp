@@ -7,6 +7,7 @@ Complete documentation for the UniFi MCP ecosystem.
 ## 📚 Quick Links
 
 - **[Main README](../README.md)** - Project overview and installation
+- **[Connect Your Bot](connect-your-bot.md)** - Give Grok Bot, Claude, ChatGPT or another always-on bot access to your UniFi home
 - **[Quick Start](../QUICKSTART.md)** - Get started in 5 minutes
 - **[Plugin Support Matrix](plugin-support.md)** - Plugin prerequisites, versions and client verification status
 - **[Plugin Upgrade Guide](plugin-upgrade.md)** - Updating existing plugin installs, including the 1.0.0 Claude Code settings migration

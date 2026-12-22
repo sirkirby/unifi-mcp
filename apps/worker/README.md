@@ -41,7 +41,7 @@ This is the easiest way to start, on any computer with a browser and Node.js 22 
 2. **Your home.** It gives you two commands for a device that stays on, such as a Raspberry Pi or NAS with Docker, and a one-time [home code](#home-codes) to paste there.
 3. **Your bot.** It shows the steps for Grok Bot, Claude or ChatGPT and a one-time code to sign in with. A bot can only look unless you choose otherwise.
 
-You can stop at any point and run it again to carry on, add another bot or replace your home device.
+You can stop at any point and run it again to carry on, add another bot or replace your home device. [Connect Your Bot](../../docs/connect-your-bot.md) shows every step.
 
 ## Quick Start
 
