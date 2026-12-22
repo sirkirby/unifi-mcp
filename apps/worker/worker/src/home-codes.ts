@@ -8,6 +8,10 @@ import { generateToken, hashToken, pairingCode } from "./auth";
  * that location's relay token. Only a hash is stored, a code works once and for
  * an hour, and its hash is computed apart from a pairing code's, so neither kind
  * can stand in for the other.
+ *
+ * Whoever sees a code first can use it, so a home that used one is held back:
+ * it connects, but bots cannot see or reach it until an administrator confirms
+ * that link. `locations.pending_link` names the link being held.
  */
 
 const PREFIX = "HOME";
@@ -48,7 +52,7 @@ export class HomeCodes {
     // location_id is the home the code replaces, then the home that used it.
     this.sql.exec(`CREATE TABLE IF NOT EXISTS home_links (
       id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, location_name TEXT NOT NULL, location_id TEXT,
-      state TEXT NOT NULL, expires_at INTEGER NOT NULL)`);
+      replaces INTEGER NOT NULL, state TEXT NOT NULL, expires_at INTEGER NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS home_code_limits (
       bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, expires_at INTEGER NOT NULL)`);
   }
@@ -63,9 +67,11 @@ export class HomeCodes {
     const hash = await hashToken(normalize(code)!);
     const expires_at = Date.now() + HOME_CODE_MS;
     this.storage.transactionSync(() => {
-      this.sql.exec("DELETE FROM home_links WHERE expires_at<=?", Date.now() - KEEP_MS);
+      this.sql.exec(`DELETE FROM home_links WHERE expires_at<=?
+        AND id NOT IN (SELECT pending_link FROM locations WHERE pending_link IS NOT NULL)`, Date.now() - KEEP_MS);
       this.void(locationName, locationId);
-      this.sql.exec("INSERT INTO home_links VALUES (?,?,?,?,'open',?)", id, hash, locationName, locationId, expires_at);
+      this.sql.exec("INSERT INTO home_links VALUES (?,?,?,?,?,'open',?)",
+        id, hash, locationName, locationId, Number(locationId !== null), expires_at);
     });
     return { id, code, expires_at };
   }
@@ -90,6 +96,41 @@ export class HomeCodes {
     this.sql.exec(
       "UPDATE home_links SET state='void' WHERE state='open' AND (location_name=? OR location_id=?)", locationName, locationId,
     );
+  }
+
+  /** Let bots reach the home that used this link. False when that home has been changed since. */
+  confirm(id: string): boolean {
+    return this.sql.exec("UPDATE locations SET pending_link=NULL WHERE pending_link=? RETURNING location_id", id)
+      .toArray().length > 0;
+  }
+
+  /**
+   * Refuse a link. An unused code stops working. A home that used it, and is still
+   * held for it, loses its token and what it said it offers; one the code added is
+   * removed. Returns that home, or null when there is none to cut off.
+   */
+  async reject(id: string): Promise<{ location_id: string; remove: boolean } | null> {
+    const dead = await hashToken(generateToken());
+    return this.storage.transactionSync(() => {
+      this.sql.exec("UPDATE home_links SET state='void' WHERE id=? AND state='open'", id);
+      const held = this.sql.exec("SELECT location_id FROM locations WHERE pending_link=?", id).toArray()[0];
+      if (!held) return null;
+      const link = this.sql.exec("SELECT replaces FROM home_links WHERE id=?", id).toArray()[0];
+      const location_id = String(held.location_id);
+      if (link && !link.replaces) return { location_id, remove: true };
+      this.sql.exec("DELETE FROM location_tools WHERE location_id=?", location_id);
+      this.sql.exec("UPDATE locations SET relay_token_hash=?, pending_link=NULL, servers=NULL WHERE location_id=?", dead, location_id);
+      return { location_id, remove: false };
+    });
+  }
+
+  /** An administrator gave this home a new token: it is no longer the held device's. */
+  release(locationId: string): void {
+    const held = this.sql.exec(
+      "UPDATE locations SET pending_link=NULL, servers=NULL WHERE location_id=? AND pending_link IS NOT NULL RETURNING location_id",
+      locationId,
+    ).toArray().length > 0;
+    if (held) this.sql.exec("DELETE FROM location_tools WHERE location_id=?", locationId);
   }
 
   /** Count one attempt; false once this address, or everyone together, has made too many. */
@@ -129,13 +170,13 @@ export class HomeCodes {
       // Someone may have added a location with this name since: never take over a home the code was not made for.
       const row = link.location_id !== null
         ? this.sql.exec(
-          "UPDATE locations SET relay_token_hash=? WHERE location_id=? RETURNING location_id, location_name",
-          tokenHash, link.location_id,
+          "UPDATE locations SET relay_token_hash=?, pending_link=? WHERE location_id=? RETURNING location_id, location_name",
+          tokenHash, link.id, link.location_id,
         ).toArray()[0]
         : this.sql.exec(
-          `INSERT INTO locations (location_id, location_name, relay_token_hash, created_at, last_seen)
-           VALUES (?,?,?,?,?) ON CONFLICT(location_name) DO NOTHING RETURNING location_id, location_name`,
-          crypto.randomUUID(), name, tokenHash, now, now,
+          `INSERT INTO locations (location_id, location_name, relay_token_hash, created_at, last_seen, pending_link)
+           VALUES (?,?,?,?,?,?) ON CONFLICT(location_name) DO NOTHING RETURNING location_id, location_name`,
+          crypto.randomUUID(), name, tokenHash, now, now, link.id,
         ).toArray()[0];
       if (!row) return null;
       const location_id = String(row.location_id);

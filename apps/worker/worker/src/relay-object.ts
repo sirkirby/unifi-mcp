@@ -492,6 +492,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   private toolToLocations = new Map<string, string[]>();
   /** location_id -> active WebSocket for O(1) lookup */
   private locationWebSockets = new Map<string, WebSocket>();
+  /** Homes linked with a code that nobody has confirmed yet */
+  private heldLocations = new Set<string>();
   /** call_id -> pending promise waiting for a tool_result */
   private pending = new Map<string, PendingRequest>();
   /** location_id -> its local servers and their consoles; null for a relay without console targeting */
@@ -573,6 +575,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     this.ensureColumn("location_tools", "permission_action");
     this.ensureColumn("location_tools", "risk");
     this.ensureColumn("locations", "servers");
+    this.ensureColumn("locations", "pending_link");
     this.ensureColumn("worker_preview_tokens", "server_token");
   }
 
@@ -595,10 +598,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     // getWebSockets() documents no iteration order, so a socket that was
     // replaced must be skipped rather than winning by enumeration order.
     this.locationWebSockets.clear();
+    // A home nobody has confirmed yet is left out of everything a bot's request is answered from.
+    this.heldLocations = new Set(
+      this.ctx.storage.sql.exec(`SELECT location_id FROM locations WHERE pending_link IS NOT NULL`).toArray()
+        .map((row) => row.location_id as string),
+    );
     for (const ws of this.ctx.getWebSockets()) {
       try {
         const attachment = ws.deserializeAttachment() as { locationId?: string; superseded?: boolean } | null;
-        if (attachment?.locationId && !attachment.superseded) {
+        if (attachment?.locationId && !attachment.superseded && !this.heldLocations.has(attachment.locationId)) {
           this.locationWebSockets.set(attachment.locationId, ws);
         }
       } catch {
@@ -607,7 +615,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     this.locationServers = new Map();
-    for (const row of this.ctx.storage.sql.exec(`SELECT location_id, servers FROM locations`).toArray()) {
+    for (const row of this.ctx.storage.sql.exec(`SELECT location_id, servers FROM locations WHERE pending_link IS NULL`).toArray()) {
       this.locationServers.set(row.location_id as string, parseStoredServers(row.servers));
     }
 
@@ -616,7 +624,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       `SELECT lt.location_id, lt.tool_name, lt.title, lt.description, lt.input_schema, lt.annotations, lt.server_origin,
               lt.permission_action, lt.risk
        FROM location_tools lt
-       JOIN locations l ON lt.location_id = l.location_id`,
+       JOIN locations l ON lt.location_id = l.location_id
+       WHERE l.pending_link IS NULL`,
     ).toArray();
 
     for (const row of rows) {
@@ -714,9 +723,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (path === "/api/home-codes" && request.method === "POST") {
       return this.handleCreateHomeCode(request);
     }
-    if (path.startsWith("/api/home-codes/") && request.method === "GET") {
-      const status = this.homeCodes.status(path.slice("/api/home-codes/".length));
-      return status ? Response.json(status) : Response.json({ error: "Home code not found" }, { status: 404 });
+    if (path.startsWith("/api/home-codes/")) {
+      return this.handleHomeCode(request.method, path.slice("/api/home-codes/".length));
     }
     if (path === "/enroll" && request.method === "POST") {
       return this.handleEnroll(request);
@@ -828,7 +836,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
 
   private handleGetLocations(): Response {
     const rows = this.ctx.storage.sql.exec(
-      `SELECT location_id, location_name, created_at, last_seen FROM locations ORDER BY location_name`,
+      `SELECT location_id, location_name, created_at, last_seen, pending_link FROM locations ORDER BY location_name`,
     ).toArray();
 
     const view = this.consoleView(FULL_AGENT_SCOPE);
@@ -853,6 +861,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       created_at: row.created_at as number,
       last_seen: row.last_seen as number,
       connected: connectedLocationIds.has(row.location_id as string),
+      // The home code link an administrator still has to confirm; bots cannot reach this home until then.
+      awaiting_confirmation: (row.pending_link as string | null) ?? null,
       // The consoles it serves and anything stopping a call reaching them, as
       // a token that sees every location finds them.
       consoles: describeConsoles(view.slots.filter((slot) => slot.locationId === row.location_id)),
@@ -925,6 +935,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     ).toArray();
     const actualLocationId = (rows[0]?.location_id as string) || locationId;
     this.homeCodes.void(locationName, actualLocationId);
+    this.homeCodes.release(actualLocationId);
     this.retireSockets(actualLocationId, null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
     return locationTokenResponse(actualLocationId, locationName, token);
   }
@@ -941,6 +952,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       : undefined;
     if (!row) return locationNotFound();
     this.homeCodes.void(String(row.location_name), String(row.location_id));
+    this.homeCodes.release(String(row.location_id));
     this.retireSockets(String(row.location_id), null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
     return locationTokenResponse(String(row.location_id), String(row.location_name), token);
   }
@@ -980,6 +992,31 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     );
   }
 
+  /** GET /:id says what became of a code; POST /:id/confirm and /:id/reject decide about the home that used it. */
+  private async handleHomeCode(method: string, path: string): Promise<Response> {
+    const [id, action, extra] = path.split("/");
+    const status = extra === undefined ? this.homeCodes.status(id) : null;
+    if (!status) return Response.json({ error: "Home code not found" }, { status: 404 });
+    if (method === "GET" && action === undefined) return Response.json(status);
+    if (method === "POST" && action === "confirm") {
+      if (!this.homeCodes.confirm(id)) {
+        return Response.json({ error: "No home is waiting to be confirmed for this code" }, { status: 409 });
+      }
+      this.rebuildInMemoryState();
+      return Response.json({ confirmed: true });
+    }
+    if (method === "POST" && action === "reject") {
+      const home = await this.homeCodes.reject(id);
+      if (home?.remove) return this.handleDeleteLocation(home.location_id);
+      if (home) {
+        this.retireSockets(home.location_id, null, TOKEN_REPLACED_CLOSE_CODE, "link refused");
+        this.rebuildInMemoryState();
+      }
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+
   private async handleEnroll(request: Request): Promise<Response> {
     if (!this.homeCodes.admit(request.headers.get("X-Client-Address") ?? "unknown")) {
       return Response.json({ error: "too_many_attempts" }, { status: 429, headers: { "Retry-After": "60" } });
@@ -991,6 +1028,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (home.replaced) {
       this.retireSockets(home.location_id, null, TOKEN_REPLACED_CLOSE_CODE, "relay token replaced");
     }
+    this.rebuildInMemoryState();
     const { location_id, location_name, token } = home;
     return Response.json({ location_id, location_name, token }, { status: 201, headers: { "Cache-Control": "no-store" } });
   }
@@ -1328,7 +1366,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     this.rebuildInMemoryState();
 
     // Cache the WebSocket for O(1) lookup
-    this.locationWebSockets.set(locationId, ws);
+    if (!this.heldLocations.has(locationId)) this.locationWebSockets.set(locationId, ws);
 
     // Send confirmation
     const response: RegisteredMessage = {
@@ -1825,7 +1863,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     args = rest;
     const targets: EvidenceTarget[] = [];
     const servers = new Map<string, string | null>();
-    const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations`).toArray();
+    const locations = this.ctx.storage.sql.exec(`SELECT location_id FROM locations WHERE pending_link IS NULL`).toArray();
     for (const row of locations) {
       const locationId = row.location_id as string;
       if (!canSeeLocation(scope, locationId)) {

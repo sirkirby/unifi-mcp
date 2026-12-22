@@ -1,6 +1,6 @@
 // src/commands/install.mjs
 import prompts from "prompts";
-import { loadConfig, saveConfig, publicOrigin } from "../lib/config.mjs";
+import { clearIntent, loadConfig, loadIntent, saveConfig, saveIntent, publicOrigin } from "../lib/config.mjs";
 import { generateToken } from "../lib/tokens.mjs";
 import { ensureWrangler, checkWranglerAuth } from "../lib/prerequisites.mjs";
 import { assertWorkerAbsent, deploy, deploymentOptions, putSecret, login } from "../lib/wrangler.mjs";
@@ -112,12 +112,17 @@ export async function run(flags) {
         const target = await checkRemoteOAuth(existing, flags, workerName);
         deployment.custom_domain = target.custom_domain;
       } else {
-        await assertWorkerAbsent(workerName).catch((err) => {
+        // Only an account that is known can tell this Worker from one of the same name elsewhere.
+        const intent = { worker_name: workerName, account_id: flags.accountId };
+        const before = loadIntent();
+        const ours = intent.account_id && before?.worker_name === workerName && before.account_id === intent.account_id;
+        if (!ours) await assertWorkerAbsent(workerName).catch((err) => {
           if (!forConnect) throw err;
           throw new Error(`Your Cloudflare account may already have a relay named "${workerName}", and this computer does not have ` +
             "its settings. Run connect on the computer that set it up, or copy the .unifi-mcp-worker folder from that computer's " +
             "home folder to this one. Nothing was changed.");
         });
+        if (intent.account_id) saveIntent(intent);
       }
       console.log(`\nDeploying worker "${workerName}"...`);
       const result = await deploy(workerName, deploymentOptions(deployment));
@@ -128,6 +133,7 @@ export async function run(flags) {
       deployment.worker_url = result.workerUrl;
       console.log(`Deployed to ${deployment.worker_url}`);
       checkpoint("secrets");
+      clearIntent();
     }
 
     if (resumeFrom === "deploy" || resumeFrom === "secrets") {

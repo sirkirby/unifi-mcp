@@ -15,7 +15,7 @@ const ONLY_LOOK = true;
 
 const ACCOUNTS = [{ id: "acc-1", name: "Mine" }, { id: "acc-2", name: "Work" }];
 
-function connect(t, scenario, { installed = true, signIn = true, saved = {} } = {}) {
+function connect(t, scenario, { installed = true, signIn = true, saved = {}, intent, command = "connect" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "worker-connect-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of ["bin", "src", "package.json", "worker/wrangler.toml"]) cpSync(join(root, name), join(dir, name), { recursive: true });
@@ -28,13 +28,14 @@ function connect(t, scenario, { installed = true, signIn = true, saved = {} } = 
       oauth: { enabled: signIn, public_origin: origin, kv_namespace_id: signIn ? "f".repeat(32) : null }, ...saved,
     }), { mode: 0o600 });
   }
+  if (intent) writeFileSync(join(dir, "deploying.json"), JSON.stringify(intent));
   writeFileSync(join(dir, "events"), "");
-  const result = spawnSync(process.execPath, ["--import", new URL("./mock-relay.mjs", import.meta.url).href, "bin/cli.mjs", "connect"], {
+  const result = spawnSync(process.execPath, ["--import", new URL("./mock-relay.mjs", import.meta.url).href, "bin/cli.mjs", ...command.split(" ")], {
     cwd: dir, encoding: "utf8", timeout: 20000, env: {
       HOME: dir, UNIFI_MCP_WORKER_CONFIG_DIR: dir, UNIFI_MCP_WORKER_POLL_MS: "1", UNIFI_MCP_WORKER_WAIT_MS: "400",
       TEST_SCENARIO: JSON.stringify({
         origin, homeCode, botCode, id: "e".repeat(32), admin: installed ? "SENTINEL-admin" : null,
-        accounts: ACCOUNTS.slice(0, 1), locations: [], grants: [], signIn, ...scenario,
+        accounts: ACCOUNTS.slice(0, 1), locations: [], signIn, ...scenario,
       }),
     },
   });
@@ -45,7 +46,7 @@ function connect(t, scenario, { installed = true, signIn = true, saved = {} } = 
     assert.ok(!(result.stdout + result.stderr).includes(secret), "a token was shown");
   }
   for (const code of [homeCode, botCode]) assert.ok(!JSON.stringify(config).includes(code), "a code was saved");
-  return { ...result, events, steps: events.map((e) => e.step), config, body: (step) => events.findLast((e) => e.step === step)?.body };
+  return { ...result, dir, events, steps: events.map((e) => e.step), config, body: (step) => events.findLast((e) => e.step === step)?.body };
 }
 const home = (connected, location_name = "Cabin") => ({ location_id: "old", location_name, connected });
 const YES = true, NO = false;
@@ -56,7 +57,7 @@ it("goes from nothing to a connected bot", (t) => {
   const run = connect(t, { answers: [YES, "Home", YES, ...BOT], ...linked }, { installed: false, signIn: false });
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.steps, ["deploy", "secret AGENT_TOKEN", "secret ADMIN_TOKEN", "GET /api/oauth/status", "deploy",
-    "POST /api/oauth/enable", "POST /api/home-codes", "POST /api/oauth/pairings"]);
+    "POST /api/oauth/enable", "POST /api/home-codes", "POST /api/home-codes/link-2/confirm", "POST /api/oauth/pairings"]);
   assert.ok(run.stdout.includes("docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp\n"));
   assert.ok(run.stdout.includes("docker exec -it unifi-mcp setup"));
   assert.ok(run.stdout.includes(`unifi-mcp-relay.example.workers.dev/#${homeCode}`));
@@ -88,8 +89,8 @@ it("does not pick up an ordinary install that stopped halfway", (t) => {
 
 it("adds a bot straight away when a home is connected", (t) => {
   const run = connect(t, { answers: [YES, CLAUDE, false, YES, ...BOT], locations: [home(true)], signsInAt: 2 });
-  assert.deepEqual(run.steps, ["POST /api/home-codes", "POST /api/oauth/pairings", "POST /api/oauth/pairings"]);
-  assert.deepEqual(run.events[1].body, { name: "Claude", read_only: false });
+  assert.deepEqual(run.steps, ["POST /api/oauth/pairings", "POST /api/oauth/pairings"]);
+  assert.deepEqual(run.events[0].body, { name: "Claude", read_only: false });
   assert.match(run.stdout, /Claude is connected\.\n[\s\S]*Grok Bot is connected and can only look/);
   assert.deepEqual(run.config.locations.map((l) => l.location_id), ["old"], "status and remove-location know the home");
 });
@@ -109,12 +110,24 @@ it("updates an older relay only when told to, and in the account it was told", (
 
   const elsewhere = connect(t, { ...old, answers: [] }, { saved: { account_id: "acc-9" } });
   assert.match(elsewhere.stderr, /account this sign-in cannot reach/);
-  assert.ok(!elsewhere.steps.includes("deploy"));
+  const unknown = connect(t, { ...old, accounts: null, answers: [] }, { saved: { account_id: "acc-2" } });
+  assert.match(unknown.stderr, /nothing was deployed/);
+  for (const run of [elsewhere, unknown]) assert.ok(!run.steps.includes("deploy"));
+
+  const slow = connect(t, { ...old, answers: [1, YES, YES, ...BOT], updating: 3 });
+  assert.match(slow.stdout, /Grok Bot is connected/, "a relay that is still restarting is waited for");
+});
+
+it("keeps every later command in the relay's own account", (t) => {
+  for (const command of ["upgrade --non-interactive", "oauth enable"]) {
+    const run = connect(t, { answers: [], accounts: ACCOUNTS }, { command, saved: { account_id: "acc-2" } });
+    assert.deepEqual(run.events.filter((e) => e.step === "deploy").map((e) => e.account), ["acc-2"], run.stderr);
+  }
 });
 
 it("asks before turning sign-in on for a relay that is already running", (t) => {
   const no = connect(t, { answers: [NO] }, { signIn: false });
-  assert.deepEqual(no.steps, ["POST /api/home-codes"]);
+  assert.deepEqual(no.steps, []);
   assert.equal(no.config.oauth.enabled, false);
   const yes = connect(t, { answers: [YES, YES, ...BOT], locations: [home(true)], signsInAt: 2 }, { signIn: false });
   assert.equal(yes.steps.filter((step) => step === "deploy").length, 1);
@@ -145,39 +158,55 @@ it("finds the home by the code it used, whatever the device calls itself", (t) =
   assert.equal(run.config.locations[0].location_name, "Garage");
 });
 
-it("cuts off a device that is not yours at once", (t) => {
-  const added = connect(t, { answers: ["Home", NO], ...linked });
-  assert.ok(added.steps.includes("DELETE /api/locations/new"));
-
-  const replaced = connect(t, { answers: ["Cabin", YES, NO], locations: [home(false)], ...linked });
-  assert.deepEqual(replaced.body("POST /api/locations/token"), { location_name: "Cabin", location_id: "old" }, "its token is replaced");
-  assert.ok(!replaced.steps.some((step) => step.startsWith("DELETE")), "bots limited to this home keep it");
-  for (const run of [added, replaced]) {
-    assert.match(run.stdout, /It has been disconnected/);
+it("refuses a device that is not yours", (t) => {
+  for (const [answers, locations] of [[["Home", NO], []], [["Cabin", YES, NO], [home(false)]]]) {
+    const run = connect(t, { answers, locations, ...linked });
+    assert.ok(run.steps.includes("POST /api/home-codes/link-2/reject"));
+    assert.ok(!run.steps.some((step) => step.endsWith("/confirm") || step.endsWith("/pairings")));
+    assert.match(run.stdout, /never reached your bots/);
     assert.equal(run.config.pending_home, undefined);
-    assert.ok(!run.steps.includes("POST /api/oauth/pairings"));
   }
 });
 
-const pending = { saved: { pending_home: { id: "link-1", location_name: "Home", replaces: null } } };
-it("still asks about your device when connect was stopped before it could", (t) => {
-  const link = { id: "link-1", used: "new" };
-  const found = { link, usedAt: 0, connectsAt: 0, locations: [{ location_id: "new", location_name: "Home", connected: true }] };
-  const run = connect(t, { ...found, answers: [NO] }, pending);
-  assert.ok(run.steps.includes("DELETE /api/locations/new"), "a home nobody vouched for is not trusted");
-  const mine = connect(t, { ...found, answers: [YES, ...BOT], signsInAt: 2 }, pending);
+it("asks about a held home first, even on a computer that never saw the code", (t) => {
+  const held = { ...home(true, "Home"), awaiting_confirmation: "link-1" };
+  const mine = connect(t, { locations: [held], answers: [YES, ...BOT], signsInAt: 2 });
+  assert.ok(mine.steps.includes("POST /api/home-codes/link-1/confirm"));
   assert.match(mine.stdout, /Grok Bot is connected/);
+  const theirs = connect(t, { locations: [held], answers: [NO] });
+  assert.deepEqual(theirs.steps, ["POST /api/home-codes/link-1/reject"]);
 });
 
-it("keeps waiting for a code that is still good, or makes a new one", (t) => {
+it("says so when the home was changed before it was confirmed", (t) => {
+  const run = connect(t, { answers: ["Home", YES], ...linked, changedMeanwhile: true });
+  assert.match(run.stdout, /changed another way in the meantime/);
+  assert.ok(!run.steps.includes("POST /api/oauth/pairings"));
+});
+
+const pending = { saved: { pending_home: { id: "link-1", location_name: "Home" } } };
+it("keeps waiting for a code that is still good, or ends it before making a new one", (t) => {
   const link = { id: "link-1" };
   const waits = connect(t, { link, answers: [YES, YES, ...BOT], ...linked }, pending);
-  assert.deepEqual(waits.events.filter((e) => e.step === "POST /api/home-codes").map((e) => e.body.location_name), [""]);
+  assert.ok(!waits.steps.includes("POST /api/home-codes"));
   assert.match(waits.stdout, /Grok Bot is connected/);
   const fresh = connect(t, { link, answers: [NO, "Home", YES, ...BOT], ...linked }, pending);
-  assert.equal(fresh.body("POST /api/home-codes").location_name, "Home");
+  assert.deepEqual(fresh.steps.slice(0, 2), ["POST /api/home-codes/link-1/reject", "POST /api/home-codes"]);
   const gone = connect(t, { answers: ["Home", YES, ...BOT], ...linked }, pending);
   assert.match(gone.stdout, /Grok Bot is connected/, "a code the relay no longer knows is dropped");
+});
+
+it("carries on when Cloudflare's answer to the first deployment was lost", (t) => {
+  const first = connect(t, { answers: [YES], answerLost: true }, { installed: false, signIn: false });
+  assert.equal(first.status, 1);
+  assert.equal(first.config, null);
+  const intent = JSON.parse(readFileSync(join(first.dir, "deploying.json")));
+  assert.deepEqual(intent, { worker_name: "unifi-mcp-relay", account_id: "acc-1" });
+  const again = { answers: [YES, "Home", YES, ...BOT], ...linked, taken: true };
+  const second = connect(t, again, { installed: false, signIn: false, intent });
+  assert.match(second.stdout, /Grok Bot is connected/);
+  assert.ok(!existsSync(join(second.dir, "deploying.json")));
+  const elsewhere = connect(t, again, { installed: false, signIn: false, intent: { ...intent, account_id: "acc-2" } });
+  assert.match(elsewhere.stderr, /Run connect on the computer that set it up/);
 });
 
 it("says why a code stopped working", (t) => {
@@ -199,8 +228,8 @@ it("rides out a lost connection, and reports anything lasting", (t) => {
   }
 });
 
-it("does not take another connection with the same name for this one", (t) => {
-  const run = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK, NO], locations: [home(true)], otherSignsIn: true, botExpires: -59_900 });
+it("says so when a bot never signs in", (t) => {
+  const run = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK, NO], locations: [home(true)], botExpires: -59_900 });
   assert.doesNotMatch(run.stdout, /Claude is connected/);
   assert.match(run.stdout, /has not signed in, and the code has expired/);
 });

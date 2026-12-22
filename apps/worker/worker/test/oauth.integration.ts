@@ -523,7 +523,12 @@ describe("grant lifecycle", () => {
     const waiting = await c.begin();
     await waiting.check(third.code);
     await waiting.submit("approve");
+    const status = () => json(admin("oauth/pairings/" + third.pairing_id));
     const added = (await grants()).filter((g: any) => g.pairing_id === third.pairing_id);
+    expect(await status()).toEqual({ state: "used", grant: { key: added[0].key, state: "pending", read_only: true } });
+    const open = await json(admin("oauth/pairings", "POST", {}), 201);
+    expect(await json(admin("oauth/pairings/" + open.pairing_id))).toEqual({ state: "open", grant: null });
+    expect((await admin("oauth/pairings/abc")).status).toBe(404);
     expect(added.map((g: any) => [g.name, g.read_only])).toEqual([["first", true]]);
     expect(JSON.stringify(added)).not.toContain(third.code);
     await admin("oauth/grants/" + added[0].key, "DELETE");

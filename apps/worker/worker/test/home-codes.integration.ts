@@ -36,11 +36,11 @@ async function connect(token: string) {
   return upgraded;
 }
 /** A relay that has registered, as a real one does: only then can the worker close it. */
-async function register(token: string, location_name: string) {
+async function register(token: string, location_name: string, tools: object[] = []) {
   const ws = (await connect(token)).webSocket!;
   const closed = new Promise<number>((resolve) => ws.addEventListener("close", (event) => resolve(event.code)));
   const registered = new Promise<void>((resolve) => ws.addEventListener("message", () => resolve(), { once: true }));
-  ws.send(JSON.stringify({ type: "register", protocol_version: PROTOCOL_VERSION, token, location_name, tools: [] }));
+  ws.send(JSON.stringify({ type: "register", protocol_version: PROTOCOL_VERSION, token, location_name, tools }));
   await registered;
   return { ws, closed };
 }
@@ -116,6 +116,95 @@ it("says what became of a code, by an id that is not the code", async () => {
   expect(await status(late.id)).toEqual({ state: "expired", location_id: null });
   expect((await admin("home-codes/none", undefined, "GET")).status).toBe(404);
   expect((await SELF.fetch(origin + "/api/home-codes/" + second.id)).status).toBe(401);
+});
+
+const tool = { name: "unifi_list_devices", description: "d", annotations: { readOnlyHint: true }, server_origin: "unifi-network-mcp" };
+/** What a bot sees and gets, over the same route bots use. */
+async function bot(name: string, args: object) {
+  const answer = await SELF.fetch(origin + "/mcp", {
+    method: "POST", headers: { Authorization: "Bearer " + env.AGENT_TOKEN, "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  return JSON.stringify(await answer.json());
+}
+async function serve(token: string, location_name = "Home") {
+  const { ws, closed } = await register(token, location_name, [tool]);
+  const calls: string[] = [];
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data as string);
+    if (message.type !== "tool_call") return;
+    calls.push(message.tool_name);
+    ws.send(JSON.stringify({ type: "tool_result", call_id: message.call_id, result: { success: true, from: "this device" } }));
+  });
+  return { ws, closed, calls };
+}
+const decide = (id: string, action: string) => admin(`home-codes/${id}/${action}`, {});
+const make = async (options = {}) => (await admin("home-codes", { location_name: "Home", ...options })).json<any>();
+
+it("keeps a new home from bots until it is confirmed", async () => {
+  const code = await make();
+  const home = await (await enroll(code.code)).json<any>();
+  const device = await serve(home.token);
+  expect((await locations()).map((l: any) => [l.connected, l.awaiting_confirmation])).toEqual([[true, code.id]]);
+  for (const asked of [bot("unifi_tool_index", {}), bot("unifi_read", { tool: "unifi_list_devices" }), bot("unifi_location_timeline", {})]) {
+    expect(await asked).not.toMatch(/unifi_list_devices\\?"\s*:|this device/);
+  }
+  expect(await bot("unifi_tool_index", {})).not.toContain("unifi_list_devices");
+  expect(device.calls).toEqual([]);
+
+  expect((await decide(code.id, "confirm")).status).toBe(200);
+  expect(await bot("unifi_tool_index", {})).toContain("unifi_list_devices");
+  expect(await bot("unifi_read", { tool: "unifi_list_devices" })).toContain("this device");
+  expect(device.calls).toEqual(["unifi_list_devices"]);
+  expect((await decide(code.id, "confirm")).status, "once").toBe(409);
+  device.ws.close();
+});
+
+it("removes a refused home that the code added", async () => {
+  const code = await make();
+  const home = await (await enroll(code.code)).json<any>();
+  const device = await serve(home.token);
+  expect((await decide(code.id, "reject")).status).toBe(204);
+  expect(await device.closed).toBe(4001);
+  expect(await locations()).toEqual([]);
+  expect((await connect(home.token)).status).toBe(401);
+});
+
+it("cuts off a refused device but keeps the home it tried to replace", async () => {
+  const first = await make();
+  const old = await (await enroll(first.code)).json<any>();
+  await decide(first.id, "confirm");
+  const running = await serve(old.token);
+  const second = await make({ replace: true });
+  const thief = await (await enroll(second.code)).json<any>();
+  expect(await running.closed).toBe(4001);
+  const device = await serve(thief.token);
+  expect(await bot("unifi_tool_index", {}), "held again, though the home was trusted before").not.toContain("unifi_list_devices");
+  await decide(second.id, "reject");
+  expect(await device.closed).toBe(4001);
+  expect((await connect(thief.token)).status).toBe(401);
+  expect((await locations()).map((l: any) => [l.location_id, l.connected, l.awaiting_confirmation])).toEqual([[old.location_id, false, null]]);
+  expect(await bot("unifi_tool_index", {}), "nothing the device said is kept").not.toContain("unifi_list_devices");
+});
+
+it("decides only about the device that used that code", async () => {
+  const code = await make();
+  const home = await (await enroll(code.code)).json<any>();
+  // Someone else puts another device in its place while this one waits.
+  const newer = await (await admin("locations/token", { location_id: home.location_id })).json<any>();
+  const device = await serve(newer.token);
+  expect((await decide(code.id, "confirm")).status).toBe(409);
+  expect((await decide(code.id, "reject")).status).toBe(204);
+  expect(await bot("unifi_read", { tool: "unifi_list_devices" })).toContain("this device");
+  device.ws.close();
+});
+
+it("voids an unused code that is refused", async () => {
+  const code = await make();
+  expect((await decide(code.id, "confirm")).status).toBe(409);
+  expect((await decide(code.id, "reject")).status).toBe(204);
+  expect((await enroll(code.code)).status).toBe(403);
+  expect((await decide("none", "confirm")).status).toBe(404);
 });
 
 it("lasts an hour", async () => {

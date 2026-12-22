@@ -73,12 +73,32 @@ export async function createHomeCode(config, locationName, replace = false) {
   return { status: "created", id, code, expires_at };
 }
 
-/** What became of a home code: `open`, `used` (with the home's `location_id`), `void`, `expired` or `unknown`. */
+/**
+ * What became of a home code: `open`, `used` (with the home's `location_id`), `void` or `expired`; `unknown`
+ * once the relay has let it go, and `unsupported` from a relay that cannot follow codes yet.
+ */
 export async function homeCodeStatus(config, id) {
   const res = await adminRequest(config, `home-codes/${encodeURIComponent(id)}`);
-  if (res.status === 404) return { state: "unknown", location_id: null };
+  if (res.status === 404) {
+    const known = (await res.text()).includes("Home code not found");
+    return { state: known ? "unknown" : "unsupported", location_id: null };
+  }
   if (!res.ok) throw failed(res);
   return res.json();
+}
+
+/** Let bots reach the home that used this code. False when that home was changed since. */
+export async function confirmHomeCode(config, id) {
+  const res = await adminRequest(config, `home-codes/${encodeURIComponent(id)}/confirm`, {});
+  if (res.status === 409 || res.status === 404) return false;
+  if (!res.ok) throw failed(res);
+  return true;
+}
+
+/** Void an unused code, or cut off the home that used it. Safe to repeat. */
+export async function rejectHomeCode(config, id) {
+  const res = await adminRequest(config, `home-codes/${encodeURIComponent(id)}/reject`, {});
+  if (!res.ok && res.status !== 404) throw failed(res);
 }
 
 /** Whether trying again can help: no answer at all, or a relay that is busy or restarting. */

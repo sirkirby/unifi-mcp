@@ -5,17 +5,25 @@ import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertWorkerName, resolveCommand } from "./command.mjs";
+import { loadConfig } from "./config.mjs";
 
 const execFileAsync = promisify(execFile);
 
+// Another Cloudflare account can hold a Worker with the same name. Once a
+// deployment's account is known, every Wrangler command runs in that one.
+function environment() {
+  const account = loadConfig()?.account_id;
+  return account ? { ...process.env, CLOUDFLARE_ACCOUNT_ID: account } : process.env;
+}
+
 function run(cmd, args, options) {
   const resolved = resolveCommand(cmd, args);
-  return execFileAsync(resolved.file, resolved.args, { ...options, ...resolved.options });
+  return execFileAsync(resolved.file, resolved.args, { env: environment(), ...options, ...resolved.options });
 }
 
 function start(cmd, args, options) {
   const resolved = resolveCommand(cmd, args);
-  return spawn(resolved.file, resolved.args, { ...options, ...resolved.options });
+  return spawn(resolved.file, resolved.args, { env: environment(), ...options, ...resolved.options });
 }
 
 function getWorkerDir() {

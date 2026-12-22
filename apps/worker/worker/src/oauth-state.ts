@@ -139,6 +139,18 @@ export class OAuthState {
       return Response.json({ code, pairing_id, expires_at, name, read_only, locations: targets.ids },
         { status: 201, headers: { "Cache-Control": "no-store" } });
     }
+    const pairingId = url.pathname.match(/^\/api\/oauth\/pairings\/([a-f0-9-]+)$/)?.[1];
+    if (request.method === "GET" && pairingId) {
+      // Local records only: this is asked every few seconds while someone adds a bot.
+      const pairing = this.sql.exec("SELECT state,expires_at FROM oauth_pairings WHERE id=?", pairingId).toArray()[0];
+      const grant = this.sql.exec("SELECT key,state,read_only FROM oauth_grants WHERE pairing_id=?", pairingId).toArray()[0];
+      if (!pairing && !grant) return missing();
+      const expired = !grant && pairing.state === "open" && Number(pairing.expires_at) <= Date.now();
+      return Response.json({
+        state: grant ? "used" : expired ? "expired" : pairing.state,
+        grant: grant ? { key: grant.key, state: grant.state, read_only: !!grant.read_only } : null,
+      });
+    }
     if (route === "GET /api/oauth/grants") {
       const limit = Number(url.searchParams.get("limit") ?? 50);
       const cursor = url.searchParams.get("cursor") ?? "";
