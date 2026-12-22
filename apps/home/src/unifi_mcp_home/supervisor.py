@@ -63,6 +63,8 @@ def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[
         # Both spellings, so neither can be set differently.
         "UNIFI_READ_ONLY": read_only,
         f"{item.product.prefix}READ_ONLY": read_only,
+        # Its own choice: letting someone in is not an ordinary change.
+        **({"UNIFI_POLICY_ACCESS_DOORS_UPDATE": str(item.doors).lower()} if item.product.name == "access" else {}),
         "UNIFI_MCP_HTTP_AUTH_TOKEN": token,
         "UNIFI_MCP_HTTP_ENABLED": "true",
         "UNIFI_MCP_HTTP_FORCE": "true",
@@ -179,7 +181,9 @@ class Supervisor:
             "state": state,
             "detail": detail,
             "location": saved.relay.location_name if saved else None,
-            "products": {item.product.name: {"changes": item.changes} for item in saved.products} if saved else {},
+            "products": {item.product.name: {"changes": item.changes, "doors": item.doors} for item in saved.products}
+            if saved
+            else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
             "updated": int(time.time()),
         }

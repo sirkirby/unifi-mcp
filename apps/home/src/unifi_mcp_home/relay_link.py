@@ -1,0 +1,59 @@
+"""Trade a home code for this home's relay token."""
+
+from __future__ import annotations
+
+import json
+import re
+
+import aiohttp
+
+TIMEOUT = 20
+_CODE = re.compile(r"HOME(?:[ -]*[A-Z2-7]){16}", re.IGNORECASE)
+
+
+class LinkProblem(Exception):
+    """Something the person can act on. Never holds the code or a token."""
+
+
+def parse_home_code(text: str) -> tuple[str | None, str]:
+    """The relay's address, when it was pasted along, and the code."""
+    found = _CODE.search(text)
+    if found is None:
+        raise LinkProblem("That does not look like a home code. It starts with HOME- and has four more groups.")
+    address = (text[: found.start()] + text[found.end() :]).strip(" /#")
+    return (parse_relay(address) if address else None), found[0]
+
+
+def parse_relay(text: str) -> str:
+    host = text.strip().removeprefix("https://").strip("/")
+    if not re.fullmatch(r"[A-Za-z0-9.-]+\.[A-Za-z0-9-]+(?::\d{1,5})?", host):
+        raise LinkProblem("The relay's address looks like unifi-mcp-relay.your-name.workers.dev")
+    return f"https://{host.lower()}"
+
+
+async def link(relay: str, code: str, session_factory=aiohttp.ClientSession) -> dict[str, str]:
+    """What ``relay.json`` holds. The relay's certificate is checked as usual, and redirects are refused."""
+    try:
+        async with session_factory(trust_env=False, timeout=aiohttp.ClientTimeout(total=TIMEOUT)) as session:
+            async with session.post(f"{relay}/enroll", json={"code": code}, allow_redirects=False) as answer:
+                status, raw = answer.status, await answer.content.read(16 * 1024)
+    except (aiohttp.ClientError, OSError, TimeoutError):
+        raise LinkProblem(
+            f"Could not reach {relay}. Check the address and this device's internet connection."
+        ) from None
+    if status == 403:
+        raise LinkProblem(
+            "The relay did not accept that code. A code works once, for an hour. Make a new one and try again."
+        )
+    if status == 429:
+        raise LinkProblem("Too many tries. Wait a minute, then try again.")
+    if status in (404, 401):
+        raise LinkProblem("That relay does not know home codes yet. Update it with: npx unifi-mcp-worker upgrade")
+    try:
+        home = json.loads(raw)
+        token, name = home["token"], home["location_name"]
+    except (ValueError, KeyError, TypeError):
+        token = name = None
+    if status != 201 or not isinstance(token, str) or not isinstance(name, str) or not token or not name:
+        raise LinkProblem(f"The relay gave an answer this container does not understand ({status}).")
+    return {"url": relay, "token": token, "location_name": name}

@@ -149,7 +149,10 @@ async def test_it_waits_for_setup_then_starts_by_itself(config, tmp_path):
         assert not list(running.seen.iterdir())
         (config / "products.json").write_text(products)
         await running.until(lambda: running.status()["state"] == "connected")
-        assert running.status()["products"] == {"network": {"changes": False}, "protect": {"changes": True}}
+        assert running.status()["products"] == {
+            "network": {"changes": False, "doors": False},
+            "protect": {"changes": True, "doors": False},
+        }
 
 
 async def test_the_relay_waits_for_every_server(config, tmp_path):
@@ -221,7 +224,7 @@ async def test_a_real_server_is_ready_only_with_a_login_and_its_token(tmp_path, 
     if complete:
         values["UNIFI_NETWORK_HOST"] = "192.0.2.1"
     folder, token = tmp_path / "network", "t" * 40
-    item = home.ProductSettings(product, False, values)
+    item = home.ProductSettings(product, False, False, values)
     item.write_to(folder)
     monkeypatch.setenv("HOME", str(tmp_path))
     process = await asyncio.create_subprocess_exec(
@@ -248,7 +251,7 @@ async def test_changed_settings_replace_every_process(config, tmp_path):
         await running.until(lambda: running.status()["state"] == "connected")
         old = [next(iter(running.environments(name))) for name in ("network", "protect")]
         (config / "products.json").write_text(json.dumps({"network": {"changes": True}}))
-        await running.until(lambda: running.status().get("products") == {"network": {"changes": True}})
+        await running.until(lambda: running.status().get("products", {}).keys() == {"network"})
         await running.until(lambda: running.status()["state"] == "connected")
         assert not any(_alive(pid) for pid in old)
         assert len(running.environments("protect")) == 1

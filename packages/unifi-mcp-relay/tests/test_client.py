@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import socket
 from http import HTTPStatus
 from unittest.mock import AsyncMock, patch
 
@@ -504,3 +505,18 @@ async def test_the_status_file_follows_the_connection(tmp_path, monkeypatch):
         server.close()
     assert seen[:4] == ["connecting", "connected", "offline", "refused"]
     assert json.loads(status.read_text()) == {"state": "refused", "pid": os.getpid()}
+
+
+@pytest.mark.asyncio
+async def test_no_internet_is_one_line_and_not_a_stack_trace(caplog):
+    client = RelayClient(RelayConfig(relay_url="https://relay.example", relay_token="t", location_name="Home"))
+    error = socket.gaierror(-2, "Name or service not known")
+    with patch("unifi_mcp_relay.client.websockets.connect", AsyncMock(side_effect=error)):
+        task = asyncio.create_task(client.run([], AsyncMock()))
+        async with asyncio.timeout(5):
+            while "Cannot reach the relay" not in caplog.text:
+                await asyncio.sleep(0.01)
+        await client.stop()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert "Traceback" not in caplog.text

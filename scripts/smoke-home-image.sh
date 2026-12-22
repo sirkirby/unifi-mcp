@@ -15,6 +15,8 @@ for _ in $(seq 1 30); do
 done
 [[ "$status" == Waiting* ]] || { echo "not waiting for setup: $status"; docker logs "$name"; exit 1; }
 docker exec "$name" unifi-mcp-home health
+if docker exec "$name" setup </dev/null 2>/dev/null; then echo "setup ran without a terminal"; exit 1; fi
+[[ "$(docker exec "$name" status)" == Waiting* ]] || { echo "the status command does not work"; exit 1; }
 [[ -z "$(docker port "$name")" ]] || { echo "publishes a port"; exit 1; }
 [[ "$(docker exec "$name" id -u)" == 1000 ]] || { echo "does not run as its own user"; exit 1; }
 docker exec "$name" python -c '

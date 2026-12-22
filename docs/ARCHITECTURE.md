@@ -213,7 +213,10 @@ One container for people who connect a bot to their home: the Network, Protect, 
 - `src/unifi_mcp_home/` -- supervisor code
   - `settings.py` -- reads what setup saved in `/config`; a login file may hold connection settings only
   - `supervisor.py` -- gives each chosen server an in-memory copy of its checked login, its own random token and its read-only mode, starts it on loopback, then starts the Relay once every server lists its tools; restarts what stops, and everything when a setting changes
-  - `__main__.py` -- `run`, `status` and `health`
+  - `setup.py` -- the guided setup, run with `docker exec -it`; saves everything, then the file the supervisor waits for
+  - `console.py` -- looks at a console, then signs in over the certificate the person confirmed, and lists its apps
+  - `relay_link.py` -- trades a home code for this home's relay token
+  - `__main__.py` -- `run`, `setup`, `status` and `health`
 - `tests/` -- run the supervisor against real child processes
 - `Dockerfile` -- image build; `scripts/smoke-home-image.sh` starts it and checks it
 

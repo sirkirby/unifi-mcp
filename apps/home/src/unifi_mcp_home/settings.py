@@ -3,7 +3,8 @@
 ``/config`` holds::
 
     relay.json            where the relay connects: url, token, location_name
-    products.json         {"network": {"changes": false}, ...}: the products that run
+    products.json         {"network": {"changes": false}, ...}: the products that run, and whether bots may
+                          change things. Access also has "doors": whether they may lock and unlock.
     <product>.env         that product's console login, in the plugins' settings format
     <product>.d/*.env     its other consoles, one file each
 """
@@ -83,6 +84,7 @@ class ProductSettings:
 
     product: Product
     changes: bool
+    doors: bool
     login: dict[str, str] = field(repr=False)
     consoles: dict[str, dict[str, str]] = field(repr=False, default_factory=dict)
 
@@ -196,9 +198,12 @@ def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
             raise SettingsError("products.json names a product this container does not have")
         if not isinstance(options, dict) or not isinstance(options.get("changes"), bool):
             raise SettingsError(f"products.json: {name} needs changes set to true or false")
+        doors = options.get("doors", False)
+        if not isinstance(doors, bool):
+            raise SettingsError(f"products.json: {name} needs doors set to true or false")
         login = _read_login(config_dir / f"{name}.env", product)
         consoles = _read_consoles(config_dir / f"{name}.d", login, product)
-        products.append(ProductSettings(product, options["changes"], login, consoles))
+        products.append(ProductSettings(product, options["changes"], doors, login, consoles))
     return HomeSettings(RelaySettings(relay["url"], relay["location_name"], relay["token"]), tuple(products))
 
 

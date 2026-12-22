@@ -59,6 +59,7 @@ UniFi MCP is designed with a **secure-by-default** posture:
 - When a console's identity is recorded (setup records it, and a server with more than one console requires it), the server reads the console's identity before every login, sending no credentials, and refuses to log in if the console no longer matches
 - The relay sidecar connects to a Cloudflare Worker via token-scoped WebSocket — no inbound ports are exposed. Remote clients authenticate to the Worker with an agent token or, when the operator enables OAuth, an OAuth grant tied to a one-time pairing code
 - A home code links a device to one location. It works once, for an hour, and only its hash is stored. Whoever has the code before it is used can register as that location, so give it only to the device you are setting up. Whoever controls the Cloudflare account or the Worker's admin token controls everything the linked homes expose to it.
+- The home container (`apps/home`) keeps the console password and its relay token in its `/config` volume, readable only by its own user; it refuses files others can open. It signs in only over the certificate the person confirmed in setup. Its servers share one user, so they are not isolated from each other.
 
 ### Site Manager Cloud Credential
 
