@@ -1,7 +1,7 @@
 // src/commands/remove-location.mjs
 import prompts from "prompts";
 import { loadConfig, saveConfig } from "../lib/config.mjs";
-import { deleteLocation } from "../lib/api.mjs";
+import { deleteLocation, patiently } from "../lib/api.mjs";
 import { showError } from "../lib/display.mjs";
 
 export async function run(flags) {
@@ -47,7 +47,7 @@ export async function run(flags) {
   }
 
   try {
-    const existed = await deleteLocation(config.worker_url, config.admin_token, location.location_id);
+    const existed = await patiently(() => deleteLocation(config.worker_url, config.admin_token, location.location_id));
     config.locations = config.locations.filter((l) => l !== location);
     saveConfig(config);
     console.log(existed ? `Removed "${location.location_name}".` : `"${location.location_name}" was already gone from the Worker.`);

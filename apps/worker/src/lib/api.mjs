@@ -29,10 +29,15 @@ export async function deleteLocation(workerUrl, adminToken, locationId) {
     signal: AbortSignal.timeout(15_000),
   });
   if (res.status === 204) return true;
-  // A Worker that has the route says which 404 this is.
-  if (res.status === 404 && (await res.text().catch(() => "")).includes("Location not found")) return false;
-  if (res.status === 404) throw new Error("This Worker cannot remove locations yet. Run 'unifi-mcp-worker upgrade' first.");
-  throw new Error(`Admin API returned ${res.status}`);
+  if (res.status === 404) {
+    // A Worker that has the route says which 404 this is, and one without it says only "Not found".
+    const body = (await res.text().catch(() => "")).trim();
+    if (body.includes("Location not found")) return false;
+    if (body === "Not found") throw new Error("This Worker cannot remove locations yet. Run 'unifi-mcp-worker upgrade' first.");
+    // Anything else is Cloudflare, which does not know a relay everywhere the moment it is deployed.
+    throw Object.assign(new Error("The relay is not reachable yet. Wait a minute, then run the same command again."), { status: 503 });
+  }
+  throw Object.assign(new Error(`Admin API returned ${res.status}`), { status: res.status });
 }
 
 async function adminRequest(config, path, body) {
@@ -101,6 +106,40 @@ export async function rejectHomeCode(config, id) {
   if (res.status === 409) return false;
   if (!res.ok && res.status !== 404) throw failed(res);
   return true;
+}
+
+/**
+ * Try again while the relay is restarting or this computer's connection is away.
+ * Only for requests that are safe to repeat. Confirming and rejecting a home code
+ * are not: asked twice, the relay reports the second as changed by someone else.
+ */
+export async function patiently(request, tries = 6) {
+  for (let left = tries; ; left--) {
+    try {
+      return await request();
+    } catch (err) {
+      if (!isTransient(err) || left <= 1) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+  }
+}
+
+/**
+ * Wait until the relay answers with what was just deployed. Cloudflare can keep
+ * an object on its old settings for up to five minutes, or until it rests, so the
+ * later looks are far enough apart to let it.
+ */
+export async function untilDeployed(isNew) {
+  for (const seconds of [0, 2, 4, 8, ...Array(18).fill(20)]) {
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1_000));
+    const ready = await isNew().catch((err) => {
+      if (isTransient(err)) return false;
+      throw err;
+    });
+    if (ready) return;
+    if (seconds === 8) console.log("Cloudflare is still switching to the new version. This can take up to five minutes...");
+  }
+  throw new Error("The relay is not answering with the new version yet. Wait a few minutes, then run the same command again.");
 }
 
 /** Whether trying again can help: no answer at all, or a relay that is busy or restarting. */
@@ -182,7 +221,7 @@ export async function checkRemoteOAuth(config, flags, workerName) {
       admin_token: flags["admin-token"],
     };
   }
-  const status = await oauthStatus(target).catch(err => {
+  const status = await patiently(() => oauthStatus(target)).catch(err => {
     if (config && err.status === 404) return { enabled: false };
     throw new Error("Cannot verify deployed OAuth state. Check the Worker URL and admin token or restore the deployment config.");
   });

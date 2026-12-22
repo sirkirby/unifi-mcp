@@ -3,7 +3,8 @@ import prompts from "prompts";
 import chalk from "chalk";
 import { loadConfig, publicOrigin, saveConfig } from "../lib/config.mjs";
 import {
-  checkRemoteOAuth, confirmHomeCode, createHomeCode, homeCodeStatus, isTransient, listLocations, oauthRequest, rejectHomeCode,
+  checkRemoteOAuth, confirmHomeCode, createHomeCode, homeCodeStatus, isTransient, listLocations, oauthRequest, patiently,
+  rejectHomeCode, untilDeployed,
 } from "../lib/api.mjs";
 import { BOTS } from "../lib/bots.mjs";
 import { showError } from "../lib/display.mjs";
@@ -69,7 +70,7 @@ async function relayReady() {
     return loadConfig();
   }
 
-  const updated = await followsCodes(config);
+  const updated = await patiently(() => followsCodes(config));
   if (updated && config.oauth.enabled) return config;
   console.log(updated
     ? "\nBots sign in to your relay with a code from you. That is turned off."
@@ -84,10 +85,7 @@ async function relayReady() {
   else await configureSignIn(config, true, { quiet: true });
   config = loadConfig();
   saveAccount(config, account);
-  for (let tries = 0; !await unlessBusy(() => followsCodes(config)); tries++) {
-    if (tries === 10) throw new Error("The updated relay is not answering yet. Wait a minute, then run connect again.");
-    await wait(POLL_MS);
-  }
+  await untilDeployed(() => followsCodes(config));
   return config;
 }
 
@@ -150,12 +148,12 @@ async function redeploy(config) {
 // -- 2. The home ----------------------------------------------------------------
 
 async function homeReady(config) {
-  let homes = await listLocations(config);
+  let homes = await patiently(() => listLocations(config));
   // The relay keeps a newly linked home from bots until someone has checked the device, so that comes first.
   const held = await whichHeld(homes.filter((home) => home.awaiting_confirmation), config.pending_home?.id);
   const code = held
     ? { id: held.awaiting_confirmation, location_name: held.location_name }
-    : config.pending_home && (await homeCodeStatus(config, config.pending_home.id)).state === "open" && config.pending_home;
+    : config.pending_home && (await patiently(() => homeCodeStatus(config, config.pending_home.id))).state === "open" && config.pending_home;
   if (code) {
     if (held?.connected) return confirmHome(config, code.id, held);
     if (await ask({
@@ -169,7 +167,7 @@ async function homeReady(config) {
     })) return waitForHome(config, code.id);
     // The old code must be dead before there is another, or a device could still turn up with it.
     if (!await rejectHomeCode(config, code.id)) return changedSince(config);
-    homes = await listLocations(config);
+    homes = await patiently(() => listLocations(config));
   }
   forgetCode(config);
   const connected = homes.filter((home) => home.connected && !home.awaiting_confirmation);
@@ -210,7 +208,8 @@ async function linkHome(config, homes) {
     : `"${clean(name)}" was set up before. Link a new device in its place? The old one stops working.`, !before.connected)) {
     throw new Stopped();
   }
-  const made = await createHomeCode(config, name, Boolean(before));
+  // Making another code ends the one before it, so a lost answer can be asked for again.
+  const made = await patiently(() => createHomeCode(config, name, Boolean(before)));
   if (made.status === "exists") throw new Error("That home was added a moment ago. Run connect again.");
   if (made.status !== "created") throw new Error("The relay did not accept that name. Run connect again with another one.");
   if (!made.id) throw new Error("The relay did not say how to follow that code. Run 'unifi-mcp-worker upgrade', then connect again.");
@@ -322,7 +321,7 @@ async function addBot(config, bot) {
     ],
   });
   const relay = publicOrigin(config);
-  const pairing = await oauthRequest(config, "pairings", "POST", { name, read_only: looks });
+  const pairing = await patiently(() => oauthRequest(config, "pairings", "POST", { name, read_only: looks }));
 
   console.log(chalk.bold(`\nAdd it to ${clean(name)}:\n`));
   bot.steps(chalk.cyan(`${relay}/oauth/mcp`)).forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
