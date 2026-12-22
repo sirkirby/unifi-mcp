@@ -1,4 +1,4 @@
-# Drive Server Tool Reference (23 domain tools, plus 6 meta-tools)
+# Drive Server Tool Reference (23 domain tools, plus 5 meta-tools)
 
 UniFi Drive tools for a UniFi NAS, pinned to `unifi-drive-mcp==0.1.0`.
 Writes preview by default and apply with `confirm=true`. These IDs are scoped

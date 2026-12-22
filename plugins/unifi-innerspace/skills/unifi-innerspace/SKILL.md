@@ -35,7 +35,7 @@ installed or not running.
 
 ## Discover and read
 
-It provides 24 domain tools, plus 6 meta-tools.
+It provides 24 domain tools, plus 5 meta-tools.
 In default lazy mode the read-only tools are listed directly. Start with
 `innerspace_list_floor_plans` or `innerspace_get_project` for plan IDs, then
 `innerspace_list_walls`, `innerspace_list_placed_devices`,

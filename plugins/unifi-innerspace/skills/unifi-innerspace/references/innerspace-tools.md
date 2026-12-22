@@ -1,4 +1,4 @@
-# InnerSpace Server Tool Reference (24 domain tools, plus 6 meta-tools)
+# InnerSpace Server Tool Reference (24 domain tools, plus 5 meta-tools)
 
 InnerSpace console tools, from the release the plugin pins. Reads return data;
 every Mutate tool previews first and changes the console only with
