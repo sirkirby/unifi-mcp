@@ -127,7 +127,8 @@ it("says what became of a code, by an id that is not the code", async () => {
   const home = await (await enroll(second.code)).json<any>();
   expect(await status(second.id)).toEqual({ state: "used", location_id: home.location_id });
 
-  // The home may call itself something else as soon as it connects: the code still leads to it.
+  // Once confirmed, the home may call itself something else: the code still leads to it.
+  await decide(second.id, "confirm");
   (await register(home.token, "Renamed")).ws.close();
   expect(await status(second.id)).toEqual({ state: "used", location_id: home.location_id });
 
@@ -198,12 +199,13 @@ it("cuts off a refused device but keeps the home it tried to replace", async () 
   const second = await make({ replace: true });
   const thief = await (await enroll(second.code)).json<any>();
   expect(await running.closed).toBe(4001);
-  const device = await serve(thief.token);
+  const device = await serve(thief.token, "Mine now");
   expect(await bot("unifi_tool_index", {}), "held again, though the home was trusted before").not.toContain("unifi_list_devices");
   await decide(second.id, "reject");
   expect(await device.closed).toBe(4001);
   expect((await connect(thief.token)).status).toBe(401);
-  expect((await locations()).map((l: any) => [l.location_id, l.connected, l.awaiting_confirmation])).toEqual([[old.location_id, false, null]]);
+  expect((await locations()).map((l: any) => [l.location_id, l.location_name, l.connected, l.awaiting_confirmation]))
+    .toEqual([[old.location_id, "Home", false, null]]);
   expect(await bot("unifi_tool_index", {}), "nothing the device said is kept").not.toContain("unifi_list_devices");
 });
 

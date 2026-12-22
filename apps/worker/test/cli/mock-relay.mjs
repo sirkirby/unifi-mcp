@@ -30,7 +30,6 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
     if (args[0] === "deploy") {
       event("deploy", { account });
       s.old = false;
-      if (s.answerLost) throw new Error("socket hang up");
       return output(s.origin);
     }
     if (args[0] === "kv") return output(args[2] === "list" ? "[]" : `[[kv_namespaces]]\nbinding = "relay"\nid = "${s.id}"`);
@@ -73,7 +72,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   const held = () => s.locations.find((l) => l.awaiting_confirmation);
   if (step.endsWith("/confirm") || step.endsWith("/reject")) {
-    const home = held();
+    const home = s.locations.find((l) => pathname.includes("/" + l.awaiting_confirmation + "/")) ?? held();
     if (s.changedMeanwhile && step.endsWith("/confirm")) return Response.json({}, { status: 409 });
     if (step.endsWith("/confirm")) {
       home.awaiting_confirmation = null;
@@ -114,6 +113,8 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (step.startsWith("GET /api/oauth/pairings/")) {
     if (!pathname.endsWith("/" + s.pairing?.pairing_id)) return new Response("Not Found", { status: 404 });
+    if (s.pairingEnds === "gone") return new Response("Not Found", { status: 404 });
+    if (s.pairingEnds) return Response.json({ state: s.pairingEnds, grant: null });
     const grant = due(s.signsInAt) ? { key: "a", state: "active", read_only: s.pairing.read_only } : null;
     return Response.json({ state: grant ? "used" : "open", grant });
   }

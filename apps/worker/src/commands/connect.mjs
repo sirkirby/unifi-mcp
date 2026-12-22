@@ -136,7 +136,7 @@ async function redeploy(config) {
 async function homeReady(config) {
   let homes = await listLocations(config);
   // The relay keeps a newly linked home from bots until someone has checked the device, so that comes first.
-  const held = homes.find((home) => home.awaiting_confirmation);
+  const held = await whichHeld(homes.filter((home) => home.awaiting_confirmation), config.pending_home?.id);
   const code = held
     ? { id: held.awaiting_confirmation, location_name: held.location_name }
     : config.pending_home && (await homeCodeStatus(config, config.pending_home.id)).state === "open" && config.pending_home;
@@ -163,6 +163,20 @@ async function homeReady(config) {
     if (await confirm("Go straight to adding a bot? (No links another device)")) return true;
   }
   return linkHome(config, homes);
+}
+
+/** The home this computer's own code led to. Any other is the person's to pick, never assumed. */
+async function whichHeld(waiting, ownId) {
+  const own = waiting.find((home) => home.awaiting_confirmation === ownId);
+  if (own || !waiting.length) return own;
+  console.log("\nThese homes used a code and are kept from your bots until you have checked the device.");
+  return ask({
+    type: "select", message: "Which one do you want to check?",
+    choices: [
+      ...waiting.map((home) => ({ title: clean(home.location_name), value: home })),
+      { title: "None of these now", value: undefined },
+    ],
+  });
 }
 
 async function linkHome(config, homes) {
@@ -301,12 +315,21 @@ async function addBot(config, bot) {
 
   while (Date.now() < pairing.expires_at + 60_000) {
     await wait(POLL_MS);
-    const { grant } = await unlessBusy(() => oauthRequest(config, `pairings/${pairing.pairing_id}`)) ?? {};
+    const { state, grant } = await pairingStatus(config, pairing) ?? {};
+    if (!grant && (state === "expired" || state === "void")) break;
     if (grant?.state === "active") {
       console.log(chalk.green(`\n${clean(name)} is connected${grant.read_only ? " and can only look" : ""}.`));
       console.log('Try asking it: "Using UniFi, are any of my devices offline?"\n');
       return;
     }
   }
-  console.log(`\n${clean(name)} has not signed in, and the code has expired. Choose it again for a new code.`);
+  console.log(`\n${clean(name)} has not signed in, and the code no longer works. Choose it again for a new code.`);
+}
+
+/** What became of a pairing code. The relay forgets an unused one some time after it expires. */
+async function pairingStatus(config, pairing) {
+  return unlessBusy(() => oauthRequest(config, `pairings/${pairing.pairing_id}`).catch((err) => {
+    if (err.status === 404 && Date.now() >= pairing.expires_at) return { state: "expired", grant: null };
+    throw err;
+  }));
 }

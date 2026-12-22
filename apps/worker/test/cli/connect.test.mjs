@@ -15,7 +15,7 @@ const ONLY_LOOK = true;
 
 const ACCOUNTS = [{ id: "acc-1", name: "Mine" }, { id: "acc-2", name: "Work" }];
 
-function connect(t, scenario, { installed = true, signIn = true, saved = {}, intent, command = "connect" } = {}) {
+function connect(t, scenario, { installed = true, signIn = true, saved = {}, command = "connect" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "worker-connect-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of ["bin", "src", "package.json", "worker/wrangler.toml"]) cpSync(join(root, name), join(dir, name), { recursive: true });
@@ -28,7 +28,6 @@ function connect(t, scenario, { installed = true, signIn = true, saved = {}, int
       oauth: { enabled: signIn, public_origin: origin, kv_namespace_id: signIn ? "f".repeat(32) : null }, ...saved,
     }), { mode: 0o600 });
   }
-  if (intent) writeFileSync(join(dir, "deploying.json"), JSON.stringify(intent));
   writeFileSync(join(dir, "events"), "");
   const result = spawnSync(process.execPath, ["--import", new URL("./mock-relay.mjs", import.meta.url).href, "bin/cli.mjs", ...command.split(" ")], {
     cwd: dir, encoding: "utf8", timeout: 20000, env: {
@@ -46,7 +45,7 @@ function connect(t, scenario, { installed = true, signIn = true, saved = {}, int
     assert.ok(!(result.stdout + result.stderr).includes(secret), "a token was shown");
   }
   for (const code of [homeCode, botCode]) assert.ok(!JSON.stringify(config).includes(code), "a code was saved");
-  return { ...result, dir, events, steps: events.map((e) => e.step), config, body: (step) => events.findLast((e) => e.step === step)?.body };
+  return { ...result, events, steps: events.map((e) => e.step), config, body: (step) => events.findLast((e) => e.step === step)?.body };
 }
 const home = (connected, location_name = "Cabin") => ({ location_id: "old", location_name, connected });
 const YES = true, NO = false;
@@ -169,12 +168,18 @@ it("refuses a device that is not yours", (t) => {
 });
 
 it("asks about a held home first, even on a computer that never saw the code", (t) => {
-  const held = { ...home(true, "Home"), awaiting_confirmation: "link-1" };
-  const mine = connect(t, { locations: [held], answers: [YES, ...BOT], signsInAt: 2 });
-  assert.ok(mine.steps.includes("POST /api/home-codes/link-1/confirm"));
-  assert.match(mine.stdout, /Grok Bot is connected/);
-  const theirs = connect(t, { locations: [held], answers: [NO] });
-  assert.deepEqual(theirs.steps, ["POST /api/home-codes/link-1/reject"]);
+  const held = (id, name) => ({ location_id: id, location_name: name, connected: true, awaiting_confirmation: "link-" + id });
+  const [a, b] = [held("a", "Cabin"), held("b", "Home")];
+  const picked = connect(t, { locations: [a, b], answers: [b, YES, ...BOT], signsInAt: 2 });
+  assert.deepEqual(picked.steps, ["POST /api/home-codes/link-b/confirm", "POST /api/oauth/pairings"]);
+  const refused = connect(t, { locations: [a], answers: [a, NO] });
+  assert.deepEqual(refused.steps, ["POST /api/home-codes/link-a/reject"]);
+  const later = connect(t, { locations: [a, home(true, "Home")], answers: [null, YES, ...BOT], signsInAt: 2 });
+  assert.deepEqual(later.steps, ["POST /api/oauth/pairings"], "left alone, and still held");
+  assert.doesNotMatch(later.stdout, /Connected: .*Cabin/);
+
+  const own = connect(t, { locations: [a, b], answers: [YES, ...BOT], signsInAt: 2 }, { saved: { pending_home: { id: "link-b", location_name: "Home" } } });
+  assert.equal(own.steps[0], "POST /api/home-codes/link-b/confirm", "its own code comes before another home's");
 });
 
 it("says so when the home was changed before it was confirmed", (t) => {
@@ -193,20 +198,6 @@ it("keeps waiting for a code that is still good, or ends it before making a new 
   assert.deepEqual(fresh.steps.slice(0, 2), ["POST /api/home-codes/link-1/reject", "POST /api/home-codes"]);
   const gone = connect(t, { answers: ["Home", YES, ...BOT], ...linked }, pending);
   assert.match(gone.stdout, /Grok Bot is connected/, "a code the relay no longer knows is dropped");
-});
-
-it("carries on when Cloudflare's answer to the first deployment was lost", (t) => {
-  const first = connect(t, { answers: [YES], answerLost: true }, { installed: false, signIn: false });
-  assert.equal(first.status, 1);
-  assert.equal(first.config, null);
-  const intent = JSON.parse(readFileSync(join(first.dir, "deploying.json")));
-  assert.deepEqual(intent, { worker_name: "unifi-mcp-relay", account_id: "acc-1" });
-  const again = { answers: [YES, "Home", YES, ...BOT], ...linked, taken: true };
-  const second = connect(t, again, { installed: false, signIn: false, intent });
-  assert.match(second.stdout, /Grok Bot is connected/);
-  assert.ok(!existsSync(join(second.dir, "deploying.json")));
-  const elsewhere = connect(t, again, { installed: false, signIn: false, intent: { ...intent, account_id: "acc-2" } });
-  assert.match(elsewhere.stderr, /Run connect on the computer that set it up/);
 });
 
 it("says why a code stopped working", (t) => {
@@ -229,9 +220,13 @@ it("rides out a lost connection, and reports anything lasting", (t) => {
 });
 
 it("says so when a bot never signs in", (t) => {
-  const run = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK, NO], locations: [home(true)], botExpires: -59_900 });
-  assert.doesNotMatch(run.stdout, /Claude is connected/);
-  assert.match(run.stdout, /has not signed in, and the code has expired/);
+  for (const ends of [{ botExpires: -59_900 }, { pairingEnds: "expired" }, { pairingEnds: "void" }, { pairingEnds: "gone", botExpires: -1 }]) {
+    const run = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK, NO], locations: [home(true)], ...ends });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /has not signed in, and the code no longer works/);
+  }
+  const early = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK], locations: [home(true)], pairingEnds: "gone" });
+  assert.equal(early.status, 1, "a code that vanishes before its time is a fault, not an expiry");
 });
 
 it("stops cleanly at any question", (t) => {

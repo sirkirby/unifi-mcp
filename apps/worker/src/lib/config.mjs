@@ -4,7 +4,6 @@ import { homedir } from "node:os";
 
 const CONFIG_DIR = process.env.UNIFI_MCP_WORKER_CONFIG_DIR || join(homedir(), ".unifi-mcp-worker");
 const CONFIG_FILE = join(CONFIG_DIR, "config.json");
-const INTENT_FILE = join(CONFIG_DIR, "deploying.json");
 const CURRENT_CONFIG_VERSION = 2;
 
 export function publicOrigin(config) {
@@ -39,27 +38,6 @@ export function saveConfig(data) {
   } finally {
     if (existsSync(temp)) unlinkSync(temp);
   }
-}
-
-/**
- * What is about to be deployed for the first time, saved before Cloudflare is
- * asked. If the answer is lost, the Worker found there next time is this one.
- */
-export function saveIntent(intent) {
-  mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  writeFileSync(INTENT_FILE, JSON.stringify(intent) + "\n", { mode: 0o600 });
-}
-
-export function loadIntent() {
-  try {
-    return JSON.parse(readFileSync(INTENT_FILE, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
-export function clearIntent() {
-  if (existsSync(INTENT_FILE)) unlinkSync(INTENT_FILE);
 }
 
 export function deleteConfig() {

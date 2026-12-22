@@ -1320,7 +1320,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const incomingHash = await hashToken(msg.token);
 
     const rows = this.ctx.storage.sql.exec(
-      `SELECT location_id, location_name, relay_token_hash FROM locations WHERE relay_token_hash = ?`,
+      `SELECT location_id, location_name, relay_token_hash, pending_link FROM locations WHERE relay_token_hash = ?`,
       incomingHash,
     ).toArray();
 
@@ -1340,7 +1340,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const nameTaken = Boolean(msg.location_name) && this.ctx.storage.sql.exec(
       `SELECT 1 FROM locations WHERE location_name = ? AND location_id <> ?`, msg.location_name, locationId,
     ).toArray().length > 0;
-    const locationName = nameTaken ? storedName : msg.location_name || storedName;
+    // Nor before someone has confirmed the device: refusing it must leave the home as it was.
+    const held = Boolean(rows[0].pending_link);
+    const locationName = nameTaken || held ? storedName : msg.location_name || storedName;
 
     // Update last_seen and location_name (relay client may update its name)
     this.ctx.storage.sql.exec(
