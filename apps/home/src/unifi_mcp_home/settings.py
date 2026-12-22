@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -102,11 +104,23 @@ class HomeSettings:
     products: tuple[ProductSettings, ...]
 
 
-def _load_json(path: Path) -> dict:
+def _read_private(path: Path) -> str:
+    """Read a saved file, once sure nobody else on the machine can read or change it."""
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), encoding="utf-8") as file:
+            info = os.fstat(file.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise SettingsError(f"{path.name} can be opened by others; run setup again, or chmod 600 it")
+            return file.read()
     except FileNotFoundError:
         raise NotSetUp(f"{path.name} is not there yet") from None
+    except (OSError, UnicodeDecodeError) as error:
+        raise SettingsError(f"{path.name} cannot be read ({type(error).__name__})") from None
+
+
+def _load_json(path: Path) -> dict:
+    try:
+        data = json.loads(_read_private(path))
     except (OSError, ValueError) as error:
         raise SettingsError(f"{path.name} cannot be read ({type(error).__name__})") from None
     if not isinstance(data, dict):
@@ -116,6 +130,7 @@ def _load_json(path: Path) -> dict:
 
 def _read_login(path: Path, product: Product) -> dict[str, str]:
     """Read one login file the way the servers do, and refuse anything but connection settings."""
+    _read_private(path)
     values = {SETTINGS_FILE_VAR: str(path)}
     report = apply_settings_file(values)
     if report.state == "missing":
@@ -145,6 +160,8 @@ def _check_login(file: str, values: dict[str, str], product: Product) -> dict[st
 def _read_consoles(folder: Path, login: dict[str, str], product: Product) -> dict[str, dict[str, str]]:
     """The other consoles, by the servers' own rules: a set they would refuse is refused here."""
     own = _check_login(f"{product.name}.env", login, product)
+    for path in folder.glob("*.env"):
+        _read_private(path)
     try:
         _, consoles = load_console_registry(
             product.name,

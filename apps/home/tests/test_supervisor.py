@@ -45,12 +45,14 @@ def config(tmp_path, monkeypatch):
     monkeypatch.setattr(home, "PRODUCTS", {k: replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()})
     folder = tmp_path / "config"
     folder.mkdir()
+    before = os.umask(0o077)
     relay = {"url": "https://relay.example", "token": "SENTINEL-relay", "location_name": "Home"}
     (folder / "relay.json").write_text(json.dumps(relay))
     (folder / "products.json").write_text(json.dumps({"network": {"changes": False}, "protect": {"changes": True}}))
     for name in ("network", "protect"):
         (folder / f"{name}.env").write_text(LOGIN.format(name=name, upper=name.upper()))
-    return folder
+    yield folder
+    os.umask(before)
 
 
 class Running:
@@ -311,7 +313,7 @@ def test_unusable_settings_are_refused_without_showing_them(config, name, text):
     [
         ("", 0o600, "has no host or username or password"),
         ("UNIFI_NETWORK_HOST=192.0.2.1\nUNIFI_NETWORK_USERNAME=bot\n", 0o600, "has no password"),
-        (LOGIN.format(name="network", upper="NETWORK"), 0o666, "cannot be used"),
+        (LOGIN.format(name="network", upper="NETWORK"), 0o644, "can be opened by others"),
     ],
 )
 def test_a_login_file_that_would_not_work_is_refused(config, text, mode, words):
@@ -347,6 +349,28 @@ def _second_console(config, text: str, named: bool = True) -> None:
 def test_the_extra_console_settings_match_the_servers(name):
     runtime = importlib.import_module(f"unifi_{name}_mcp.runtime")
     assert home.PRODUCTS[name].console_keys == runtime._CONSOLE_FILE_KEYS
+
+
+@pytest.mark.parametrize("name", ["relay.json", "products.json", "network.env"])
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o620])
+def test_a_file_others_can_open_is_not_used(config, name, mode):
+    (config / name).chmod(mode)
+    with pytest.raises(home.SettingsError, match=f"{name} can be opened by others"):
+        home.load(config)
+
+
+def test_another_consoles_file_must_be_private_too(config):
+    _second_console(config, CABIN)
+    (config / "network.d" / "cabin.env").chmod(0o644)
+    with pytest.raises(home.SettingsError, match="cabin.env can be opened by others"):
+        home.load(config)
+
+
+def test_a_link_to_a_file_elsewhere_is_not_used(config, tmp_path):
+    (config / "relay.json").rename(tmp_path / "relay.json")
+    (config / "relay.json").symlink_to(tmp_path / "relay.json")
+    with pytest.raises(home.SettingsError, match="relay.json cannot be read"):
+        home.load(config)
 
 
 def test_a_second_console_is_passed_on_as_the_server_reads_it(config, tmp_path):
