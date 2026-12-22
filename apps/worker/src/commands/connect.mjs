@@ -281,13 +281,13 @@ async function addBot(config, bot) {
       { title: "Look, and make the changes your home device allows", value: false },
     ],
   });
-  const connector = `${config.oauth.public_origin}/oauth/mcp`;
+  const relay = publicOrigin(config);
   const pairing = await oauthRequest(config, "pairings", "POST", { name, read_only: looks });
 
   console.log(chalk.bold(`\nAdd it to ${clean(name)}:\n`));
-  bot.steps(chalk.cyan(connector)).forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
+  bot.steps(chalk.cyan(`${relay}/oauth/mcp`)).forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
   const next = bot.steps("").length + 1;
-  console.log(`  ${next}. Your browser opens your relay's sign-in page. Check that its address starts with exactly ${config.oauth.public_origin}/`);
+  console.log(`  ${next}. Your browser opens your relay's sign-in page. Check that its address starts with exactly ${relay}/`);
   console.log(`  ${next + 1}. Paste this code there, choose Review access, check it, then Approve:\n`);
   console.log(chalk.yellow.bold(`       ${pairing.code}`));
   console.log("\nThe code works once, for 10 minutes. Paste it only on that page, never into a chat. Waiting...");
