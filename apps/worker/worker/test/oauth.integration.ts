@@ -567,7 +567,7 @@ async function attach(name: string, consoles = [name]) {
     })),
   }));
   await ready;
-  return { calls, location_id, ws };
+  return { calls, location_id, token, ws };
 }
 
 async function call(token: string, name: string, args: object) {
@@ -966,4 +966,65 @@ it("preserves pending and active records across a static bearer rotation", async
   } finally {
     await rotate(env.AGENT_TOKEN);
   }
+});
+
+describe("relay token replacement", () => {
+  const connect = async (token: string) => {
+    const res = await send("/ws", { headers: { Upgrade: "websocket", Authorization: "Bearer " + token } });
+    res.webSocket?.accept();
+    return res;
+  };
+  const closed = (ws: WebSocket) => new Promise<number>(resolve => ws.addEventListener("close", event => resolve(event.code)));
+  const listed = async () => (await json(admin("locations"))).locations as Array<Record<string, unknown>>;
+
+  it("disconnects whoever holds the old token, even after it renamed the location", async () => {
+    const old = await attach("rotate-home");
+    const { token: current } = await json(admin("locations/token", "POST", { location_name: "rotate-home" }), 201);
+    const takeover = await connect(current);
+    const registered = new Promise<void>(resolve => takeover.webSocket!.addEventListener("message", () => resolve()));
+    takeover.webSocket!.send(JSON.stringify({
+      type: "register", token: current, protocol_version: 1, location_name: "renamed", capabilities: [], servers: [], tools: [],
+    }));
+    await registered;
+    const gone = closed(takeover.webSocket!);
+
+    const rotated = await json(admin("locations/token", "POST", { location_name: "rotate-home", location_id: old.location_id }), 201);
+
+    expect(rotated.location_id).toBe(old.location_id);
+    expect(await gone).toBe(4001);
+    expect((await connect(current)).status).toBe(401);
+    expect((await listed()).filter(row => row.location_id === old.location_id)).toMatchObject([{ connected: false }]);
+    expect((await connect(rotated.token)).status).toBe(101);
+  });
+
+  it("closes the live connection when a token is replaced by name", async () => {
+    const live = await attach("rotate-by-name");
+    const gone = closed(live.ws);
+    await json(admin("locations/token", "POST", { location_name: "rotate-by-name" }), 201);
+    expect(await gone).toBe(4001);
+  });
+
+  it("refuses to rotate a location that does not exist", async () => {
+    expect((await admin("locations/token", "POST", { location_id: crypto.randomUUID() })).status).toBe(404);
+  });
+
+  it("removes a location with its connection, catalog and token", async () => {
+    const live = await attach("leaving");
+    const gone = closed(live.ws);
+    expect((await admin("locations/" + live.location_id, "DELETE")).status).toBe(204);
+    expect(await gone).toBe(4001);
+    expect((await connect(live.token)).status).toBe(401);
+    expect((await listed()).some(row => row.location_id === live.location_id)).toBe(false);
+    expect((await admin("locations/" + live.location_id, "DELETE")).status).toBe(404);
+    expect((await send("/api/locations/" + live.location_id, { method: "DELETE" })).status).toBe(401);
+  });
+
+  it("keeps a location's name when a relay asks for one another location has", async () => {
+    await attach("first-name");
+    const { token, location_id } = await json(admin("locations/token", "POST", { location_name: "second-name" }), 201);
+    const ws = (await connect(token)).webSocket!;
+    const reply = new Promise<Record<string, unknown>>(resolve => ws.addEventListener("message", event => resolve(JSON.parse(String(event.data)))));
+    ws.send(JSON.stringify({ type: "register", token, protocol_version: 1, location_name: "first-name", capabilities: [], servers: [], tools: [] }));
+    expect(await reply).toMatchObject({ type: "registered", location_id, location_name: "second-name" });
+  });
 });
