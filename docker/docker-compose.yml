@@ -1,3 +1,4 @@
+# Settings come from the .env file one folder above this one.
 # Runs the published images. `docker compose pull` fetches newer ones.
 # To run this checkout's code instead, add --build (or use `make docker-up`).
 services:
