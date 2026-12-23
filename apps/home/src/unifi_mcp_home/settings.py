@@ -164,12 +164,12 @@ def read_json(path: Path) -> dict:
     return data
 
 
-def _short_name(key: str, product: Product) -> str:
+def short_name(key: str, product: Product) -> str:
     return key.removeprefix(product.prefix) if key.startswith(product.prefix) else key.removeprefix("UNIFI_")
 
 
 def _short_names(login: dict[str, str], product: Product) -> dict[str, str]:
-    return {_short_name(key, product): value for key, value in login.items()}
+    return {short_name(key, product): value for key, value in login.items()}
 
 
 def _login(given: object, product: Product, where: str) -> dict[str, str]:
@@ -179,7 +179,7 @@ def _login(given: object, product: Product, where: str) -> dict[str, str]:
     ):
         raise SettingsError(f"{where} is not a login")
     for key in given:
-        if not key.startswith("UNIFI_") or not _CONNECTION.fullmatch(_short_name(key, product)):
+        if not key.startswith("UNIFI_") or not _CONNECTION.fullmatch(short_name(key, product)):
             raise SettingsError(f"{where} sets {key}, which is not a connection setting")
     names = _short_names(given, product)
     needed = ["HOST"] if product.key_alone and names.get("API_KEY") else ["HOST", "USERNAME", "PASSWORD"]

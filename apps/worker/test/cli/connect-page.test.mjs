@@ -17,7 +17,7 @@ it("the Connect Your Bot page gives the steps connect shows", () => {
 });
 
 it("the page gives the home device commands connect shows", () => {
-  const source = read("../../src/commands/connect.mjs");
+  const source = read("../../src/connect/home.mjs");
   const image = source.match(/IMAGE = "([^"]+)"/)[1];
   const run = source.match(/ {2}(docker run [^`]+)`/)[1].replace("${IMAGE}", image);
   for (const command of [run, source.match(/ {2}(docker exec -it [^"]+)"/)[1]]) assert.ok(page.includes(`\n${command}\n`), command);

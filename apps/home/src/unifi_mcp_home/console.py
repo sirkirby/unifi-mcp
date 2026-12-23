@@ -229,10 +229,10 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
     return applications
 
 
-async def check_key(console: Console, application: str, key: str, trusted: str = "") -> str:
-    """Try *key*. Returns the certificate of the port it is used on, when that is not the console's own.
+async def check_key(console: Console, application: str, key: str, trusted: str) -> str:
+    """Try *key*. Returns the certificate of the port it is used on, when an app has one of its own.
 
-    *trusted* is that certificate as the person agreed to it: nothing is sent to another one.
+    *trusted* is the certificate the person agreed to for that port: nothing is sent to another one.
     """
     base, pin = f"https://{_url(console.host)}:{console.port}", ssl_setting(False, console.fingerprint)
     try:
@@ -243,9 +243,9 @@ async def check_key(console: Console, application: str, key: str, trusted: str =
                     status, body = await _try_key(session, base + path, pin, {"X-API-Key": key})
                     _accept(status, isinstance(body.get("applicationVersion"), str), application)
                 return ""
-        # That port cannot say which console it is, so the person decides, unless its certificate is the console's.
+        # That port cannot say which console it is, so only its certificate counts.
         certificate = await _certificate(console.host, ACCESS_API_PORT)
-        if certificate not in (trusted, console.fingerprint):
+        if certificate != trusted:
             raise PortNotTrusted(certificate)
         base, pin = f"https://{_url(console.host)}:{ACCESS_API_PORT}", ssl_setting(False, certificate)
         async with _session() as session:

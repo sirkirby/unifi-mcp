@@ -2,7 +2,7 @@ import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
 import { ensureNamespace, deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
 import { checkRemoteOAuth, listGrants, oauthRequest, oauthStatus, setAccess, patiently, untilDeployed } from "../lib/api.mjs";
-import { accessNow, showError, showOAuthStatus } from "../lib/display.mjs";
+import { accessNow, clean, showError, showOAuthStatus } from "../lib/display.mjs";
 
 export async function configure(config, enable, { quiet = false } = {}) {
   const { oauth, worker_name: name } = config;
@@ -54,7 +54,6 @@ async function pair(config, flags) {
 }
 
 const KEY = /^[a-f0-9-]+$/;
-const clean = value => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
 
 async function grants(config) {
   let none = true;

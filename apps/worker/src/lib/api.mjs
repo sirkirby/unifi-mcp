@@ -34,8 +34,7 @@ export async function deleteLocation(workerUrl, adminToken, locationId) {
     const body = (await res.text().catch(() => "")).trim();
     if (body.includes("Location not found")) return false;
     if (body === "Not found") throw new Error("This Worker cannot remove locations yet. Run 'unifi-mcp-worker upgrade' first.");
-    // Anything else is Cloudflare, which does not know a relay everywhere the moment it is deployed.
-    throw Object.assign(new Error("The relay is not reachable yet. Wait a minute, then run the same command again."), { status: 503 });
+    throw notThereYet();
   }
   throw Object.assign(new Error(`Admin API returned ${res.status}`), { status: res.status });
 }
@@ -57,20 +56,32 @@ async function adminRequest(config, path, body) {
 // Never put an answer in an error: it can hold a code.
 const failed = (res) => Object.assign(new Error(`The relay answered HTTP ${res.status}.`), { status: res.status });
 
-/** Every location with whether its home is connected. */
-export async function listLocations(config) {
+// Cloudflare does not know a relay everywhere the moment it is deployed, and answers 404 for it itself.
+const notThereYet = () =>
+  Object.assign(new Error("The relay is not reachable yet. Wait a minute, then run the same command again."), { status: 503 });
+
+/** What this version needs the relay's admin API to be. Raise it together with ADMIN_API in the Worker. */
+export const NEEDS_ADMIN_API = 1;
+
+async function locationList(config) {
   const res = await adminRequest(config, "locations");
+  if (res.status === 404) throw notThereYet();
   if (!res.ok) throw failed(res);
-  return (await res.json()).locations;
+  return res.json();
 }
+
+/** Every location with whether its home is connected. */
+export const listLocations = async (config) => (await locationList(config)).locations;
+
+/** Whether the deployed relay can do everything this version asks of it. One from before it could say so cannot. */
+export const isCurrent = async (config) => (await locationList(config)).admin_api >= NEEDS_ADMIN_API;
 
 /**
  * Ask for a one-time home code. `status` is `created` (with `id`, `code` and `expires_at`), `exists` when
- * the name is taken and `replace` was not asked for, `unsupported` on an older Worker, or `invalid`.
+ * the name is taken and `replace` was not asked for, or `invalid`.
  */
 export async function createHomeCode(config, locationName, replace = false) {
   const res = await adminRequest(config, "home-codes", { location_name: locationName, replace });
-  if (res.status === 404) return { status: "unsupported" };
   if (res.status === 409) return { status: "exists" };
   if (res.status === 400) return { status: "invalid" };
   if (res.status !== 201) throw failed(res);
@@ -80,13 +91,13 @@ export async function createHomeCode(config, locationName, replace = false) {
 
 /**
  * What became of a home code: `open`, `used` (with the home's `location_id`), `void` or `expired`; `unknown`
- * once the relay has let it go, and `unsupported` from a relay that cannot follow codes yet.
+ * once the relay has let it go.
  */
 export async function homeCodeStatus(config, id) {
   const res = await adminRequest(config, `home-codes/${encodeURIComponent(id)}`);
   if (res.status === 404) {
-    const known = (await res.text()).includes("Home code not found");
-    return { state: known ? "unknown" : "unsupported", location_id: null };
+    if (!(await res.text()).includes("Home code not found")) throw notThereYet();
+    return { state: "unknown", location_id: null };
   }
   if (!res.ok) throw failed(res);
   return res.json();
@@ -140,6 +151,16 @@ export async function untilDeployed(isNew) {
     if (seconds === 8) console.log("Cloudflare is still switching to the new version. This can take up to five minutes...");
   }
   throw new Error("The relay is not answering with the new version yet. Wait a few minutes, then run the same command again.");
+}
+
+/** Nothing while the relay or this computer's connection is away for a moment. Anything lasting is an error. */
+export async function unlessBusy(request) {
+  try {
+    return await request();
+  } catch (err) {
+    if (isTransient(err)) return null;
+    throw err;
+  }
 }
 
 /** Whether trying again can help: no answer at all, or a relay that is busy or restarting. */
@@ -207,19 +228,11 @@ export async function* listGrants(config) {
   } while (cursor);
 }
 
-/** Whether the relay can change what a connected bot may do. An empty change is refused, unless the relay is too old to know of any. */
-export async function changesAccess(config, key) {
-  return oauthRequest(config, "grants/" + key, "PATCH", {}).then(() => true, (err) => {
-    if (err.status === 400 || err.status === 404) return err.status === 400;
-    throw err;
-  });
-}
-
 /** Change what a connected bot may do. It keeps its sign-in, and the relay applies this from its next call. */
 export async function setAccess(config, key, readOnly) {
   const now = await oauthRequest(config, "grants/" + key, "PATCH", { read_only: readOnly }).catch(async (err) => {
     if (err.status !== 404) throw err;
-    throw new Error(await changesAccess(config, key)
+    throw new Error(await isCurrent(config)
       ? "The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants'."
       : "Your relay is too old for this. Run 'unifi-mcp-worker upgrade', then try again.");
   });

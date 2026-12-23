@@ -2,6 +2,9 @@
 import chalk from "chalk";
 import { getConfigFile, maskToken } from "./config.mjs";
 
+/** A name can come from a home device or a bot: never let it move the cursor. */
+export const clean = (value) => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+
 export function showInstallSuccess({ workerUrl, agentToken, adminToken, relayToken, locationName }) {
   console.log("");
   console.log(chalk.green.bold("  Worker deployed successfully!"));
