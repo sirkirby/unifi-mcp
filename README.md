@@ -162,6 +162,10 @@ Setup asks for what it needs, so most people never edit a setting. When you want
 
 `npx unifi-mcp-worker connect` sets the relay up for you. To run its parts yourself, there are two: the [Worker gateway](https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker) in your Cloudflare account, and the [relay sidecar](https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay) on your network, which calls out to it and forwards requests to your local servers. Both are in beta.
 
+With more than one console in view, each call specifies `console`. Reads can
+target several consoles on request. A change targets one console and requires
+its own preview. See [Console Targeting](apps/worker/README.md#console-targeting).
+
 The relay does not include Site Manager unless you add it to `UNIFI_RELAY_SERVERS`. Think before you do: a relay token for that home could then read the whole UI account. InnerSpace and Drive are left out by default too.
 
 ### REST + GraphQL API
