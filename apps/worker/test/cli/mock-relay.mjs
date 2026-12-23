@@ -138,6 +138,10 @@ globalThis.fetch = async (url, init = {}) => {
     if (!grant) return new Response("Not Found", { status: 404 });
     return Response.json({ key: grant.key, name: grant.name, read_only: s.ignoresChange ? grant.read_only : body.read_only });
   }
+  if (step === "POST /api/oauth/disable") {
+    s.signIn = false;
+    return Response.json({ enabled: false });
+  }
   if (step === "POST /api/oauth/pairings") {
     ticks = 0;
     s.pairing = { pairing_id: "pairing-1", ...body };

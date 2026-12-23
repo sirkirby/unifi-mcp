@@ -383,6 +383,8 @@ it("never puts this version on a newer relay", (t) => {
     assert.match(run.stderr, /newer than this command/, command);
     assert.ok(!run.steps.includes("deploy"), command);
   }
+  const cutOff = connect(t, { ...newer, answers: [] }, { command: "oauth disable" });
+  assert.deepEqual(cutOff.steps.filter((step) => !step.startsWith("GET")), ["POST /api/oauth/disable"], "bots are cut off all the same");
   assert.match(connect(t, { ...newer, answers: [YES, ...BOT] }).stdout, /Grok Bot is connected/, "it can still be used");
 });
 

@@ -17,8 +17,8 @@ export async function configure(config, enable, { quiet = false } = {}) {
   }
   if (!await ensureWrangler()) throw new Error("Wrangler is required to deploy.");
   if (!await checkWranglerAuth()) await login();
+  await checkRemoteOAuth(config);
   if (enable) {
-    await checkRemoteOAuth(config);
     oauth.kv_namespace_id ??= await ensureNamespace(name);
     // Preserve bindings on any intervening redeploy, including a lost enable response.
     oauth.enabling = true;
