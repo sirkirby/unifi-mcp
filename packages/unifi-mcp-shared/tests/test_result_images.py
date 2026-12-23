@@ -8,10 +8,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from mcp.client import Client
-from mcp.types import Implementation, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, Implementation, TextContent, ToolAnnotations
 from unifi_mcp_shared.meta_tools import register_meta_tools
 from unifi_mcp_shared.protocol import RELAY_CLIENT_NAME
-from unifi_mcp_shared.response_serialization import normalize_call_tool_result
+from unifi_mcp_shared.response_serialization import normalize_call_tool_result, serialize_call_tool_result
 from unifi_mcp_shared.result_images import attach_images, restore_images
 from unifi_mcp_shared.server import UniFiMCPServer
 from unifi_mcp_shared.tool_index import TOOL_REGISTRY, register_tool
@@ -95,3 +95,22 @@ async def test_a_client_gets_pictures_as_images_and_the_relay_gets_them_as_data(
     assert max(text.count("attached_image") for text in seen) == len(images)
     # Whoever takes the answer apart again, as a dispatcher does, has the data back.
     assert json.dumps(normalize_call_tool_result(result)).count("image_base64") == len(images)
+
+
+@pytest.mark.parametrize("structured", [True, False])
+@pytest.mark.parametrize("mode", ["compat", "compact"])
+def test_what_a_tool_sent_beside_its_picture_is_kept(mode, structured):
+    data = _snapshot("front")
+    own_image = ImageContent(type="image", data="RVhU", mime_type="image/png")
+    note = [TextContent(type="text", text="The camera is dirty.")] if structured else []
+    sent = CallToolResult(
+        content=[*note, own_image, TextContent(type="text", text=json.dumps(data))],
+        structured_content=data if structured else None,
+    )
+
+    result = serialize_call_tool_result(sent, mode=mode, protocol_revision=None, tool_name="t")
+
+    # The numbered picture is the first image; the tool's own blocks follow in their order.
+    assert [block.data for block in result.content if block.type == "image"] == ["QUFB", "RVhU"]
+    assert result.content[2:] == [*note, own_image]
+    assert normalize_call_tool_result(result) == data

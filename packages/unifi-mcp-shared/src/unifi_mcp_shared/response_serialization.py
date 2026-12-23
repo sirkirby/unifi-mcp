@@ -14,6 +14,16 @@ from unifi_mcp_shared.result_images import attach_images, restore_images
 _MAX_COMPACT_TEXT_CHARS = 2_000
 
 
+def _is_json_text(block: Any) -> bool:
+    if not isinstance(block, TextContent):
+        return False
+    try:
+        json.loads(block.text)
+    except json.JSONDecodeError:
+        return False
+    return True
+
+
 _NO_DATA = object()
 
 
@@ -55,8 +65,10 @@ def _with_attached_images(result: Any) -> Any:
     # The SDK's text is the same JSON with the encoded pictures still in it, so it is written again.
     text = TextContent(type="text", text=json.dumps(data, ensure_ascii=False))
     images = [ImageContent(type="image", data=picture.data, mime_type=picture.content_type) for picture in pictures]
+    # Whatever else a tool sent comes after them, so the numbers still name the right images.
+    rest = [block for block in result.content if not _is_json_text(block)]
     structured = None if result.structured_content is None else data
-    return result.model_copy(update={"content": [text, *images], "structured_content": structured})
+    return result.model_copy(update={"content": [text, *images, *rest], "structured_content": structured})
 
 
 def compact_content_text(structured: Any, *, tool_name: str) -> str:
@@ -91,15 +103,7 @@ def _compact_content(content: list[Any], structured: Any, *, tool_name: str) -> 
     summary_added = False
 
     for block in content:
-        is_json = False
-        if isinstance(block, TextContent):
-            try:
-                json.loads(block.text)
-                is_json = True
-            except json.JSONDecodeError:
-                pass
-
-        if is_json:
+        if _is_json_text(block):
             if not summary_added:
                 compacted.append(summary)
                 summary_added = True
