@@ -17,7 +17,7 @@ from unifi_mcp_home.console import (
     Console,
     ConsoleProblem,
     KeyRefused,
-    PortChanged,
+    PortNotTrusted,
     SignInPaused,
     SignInRefused,
 )
@@ -174,6 +174,10 @@ def _consoles_of(products: dict[str, dict]) -> set[tuple[str, str]]:
     }
 
 
+def _two_lines(fingerprint: str) -> str:
+    return f"{fingerprint[:32]}\n                {fingerprint[32:]}"
+
+
 def _title(name: str) -> str:
     return APPLICATIONS[name][0].partition(" (")[0]
 
@@ -210,6 +214,8 @@ class Setup:
     # Kept for the whole run, so answering again never costs a key.
     keys: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict, repr=False)
     left_out: set[tuple[str, str]] = field(default_factory=set)
+    # Certificates agreed to in this run for the port where Access takes keys, by console identity.
+    agreed: dict[str, str] = field(default_factory=dict)
 
     async def run(self) -> int:
         self.terminal.say("Let's connect your UniFi home to your bots.\n")
@@ -350,7 +356,7 @@ class Setup:
                 continue
             ui.say(f"\nFound {console.label}{f' ({console.model})' if console.name and console.model else ''}")
             ui.say(f"  Identity:     {console.identity.partition(':')[2]}")
-            ui.say(f"  Certificate:  {console.fingerprint[:32]}\n                {console.fingerprint[32:]}")
+            ui.say(f"  Certificate:  {_two_lines(console.fingerprint)}")
             ui.say("From now on this container talks only to a console with this identity and certificate.")
             if not ui.yes("Is this your console?", True):
                 continue
@@ -405,7 +411,10 @@ class Setup:
             if not on or not ui.yes(f"  {what}", name in before if before else suggested):
                 continue
             if len(on) > 1:
-                on = [item for item in on if ui.yes(f"    on {item.console.label}", True)]
+                used = (
+                    _consoles_of({name: before[name]}) if name in before else {(name, i.console.identity) for i in on}
+                )
+                on = [i for i in on if ui.yes(f"    on {i.console.label}", (name, i.console.identity) in used)]
             if on:
                 chosen[name] = on
         return chosen
@@ -479,19 +488,26 @@ class Setup:
 
     async def _try_until_settled(self, name: str, console: Console, key: str, known: dict[str, str]) -> dict[str, str]:
         """The settings for *key* if it works, or nothing. *known* is what was saved for this console before."""
-        ui, port = self.terminal, known.get("API_SSL_FINGERPRINT", "")
+        ui, trusted = self.terminal, self.agreed.get(console.identity) or known.get("API_SSL_FINGERPRINT", "")
         while True:
             try:
-                certificate = await self.check_key(console, name, key, port)
+                certificate = await self.check_key(console, name, key, trusted)
             except KeyRefused as problem:
                 ui.say(str(problem))
                 return {}
-            except PortChanged as problem:
-                ui.say(f"{problem} Nothing was sent.")
-                ui.say("That is expected if you updated or replaced the console. If you did not, find out why first.")
-                if not ui.yes("Trust the new certificate?", False):
+            except PortNotTrusted as port:
+                ui.say(f"\nAccess takes its keys on a port of its own, {consoles.ACCESS_API_PORT}, which shows this:")
+                ui.say(f"  Certificate:  {_two_lines(port.certificate)}")
+                if trusted:
+                    ui.say(
+                        "That is not the one it showed before. It is expected if you updated or replaced the console."
+                    )
+                    ui.say("If you did not, find out why first. Your key has not been sent.")
+                else:
+                    ui.say("From now on this container sends your key only to a port with this certificate.")
+                if not ui.yes("Trust it?", not trusted):
                     return self._as_it_was(key, known)
-                port = ""
+                trusted = self.agreed[console.identity] = port.certificate
             except ConsoleProblem as problem:
                 ui.say(str(problem))
                 if ui.yes("Try the same key again?", True):

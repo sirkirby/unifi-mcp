@@ -352,8 +352,8 @@ it("changes what a connected bot may do without a new sign-in", (t) => {
   assert.ok(!run.stdout.includes("\u001b[2J Bot"), "a name cannot move the cursor");
 
   const same = change(["change", 0, ONLY_LOOK, NO]);
-  assert.match(same.stdout, /Nothing changed/);
-  assert.ok(!same.steps.some((step) => step.startsWith("PATCH")));
+  assert.deepEqual(same.body("PATCH /api/oauth/grants/bbbb"), { read_only: true }, "it may have changed elsewhere since it was listed");
+  assert.match(same.stdout, /can only look now/);
 
   const ignored = change(["change", 0, false], { ignoresChange: true });
   assert.equal(ignored.status, 1);

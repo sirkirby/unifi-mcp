@@ -49,8 +49,12 @@ class KeyRefused(ConsoleProblem):
     """The console answered and will not take this key, so trying it again would not help."""
 
 
-class PortChanged(ConsoleProblem):
-    """The port that takes the key shows another certificate than the one saved. Nothing was sent."""
+class PortNotTrusted(ConsoleProblem):
+    """The port that takes the key shows a certificate nobody has agreed to yet. Nothing was sent."""
+
+    def __init__(self, certificate: str) -> None:
+        super().__init__("Nobody has confirmed the certificate on the port where Access takes its keys.")
+        self.certificate = certificate
 
 
 @dataclass(frozen=True)
@@ -225,10 +229,10 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
     return applications
 
 
-async def check_key(console: Console, application: str, key: str, known: str = "") -> str:
+async def check_key(console: Console, application: str, key: str, trusted: str = "") -> str:
     """Try *key*. Returns the certificate of the port it is used on, when that is not the console's own.
 
-    *known* is that certificate as saved before: nothing is sent to another one.
+    *trusted* is that certificate as the person agreed to it: nothing is sent to another one.
     """
     base, pin = f"https://{_url(console.host)}:{console.port}", ssl_setting(False, console.fingerprint)
     try:
@@ -239,10 +243,10 @@ async def check_key(console: Console, application: str, key: str, known: str = "
                     status, body = await _try_key(session, base + path, pin, {"X-API-Key": key})
                     _accept(status, isinstance(body.get("applicationVersion"), str), application)
                 return ""
-        # That port cannot say which console it is, so its certificate is taken right after the console did.
+        # That port cannot say which console it is, so the person decides, unless its certificate is the console's.
         certificate = await _certificate(console.host, ACCESS_API_PORT)
-        if known and known != certificate:
-            raise PortChanged("Access shows another certificate on the port for its keys than when you added the key.")
+        if certificate not in (trusted, console.fingerprint):
+            raise PortNotTrusted(certificate)
         base, pin = f"https://{_url(console.host)}:{ACCESS_API_PORT}", ssl_setting(False, certificate)
         async with _session() as session:
             for path in KEY_PATHS[application]:

@@ -36,7 +36,7 @@ docker logs unifi-mcp
 - The `/config` volume holds your console's password, any API keys and this home's relay token, readable only by the container's user. Backups of that volume hold them too.
 - The container talks only to the console you confirmed, with the certificate it showed then. If you replace the console or its certificate, run setup again.
 - An API key is not limited by a View Only login. What limits your bots is what you allow in setup.
-- Access takes its keys on a port of its own, with another certificate. Setup records that one when it tries the key.
+- Access takes its keys on a port of its own, with another certificate. Setup shows it to you and sends the key only if you agree, then keeps to that certificate.
 - The servers share one user inside the container. That limits mistakes; it does not isolate a server that has been broken into from the others.
 - Names on your network, such as a guest's device or a visitor, are text a bot reads. Someone could put instructions in one. Leave changes off for apps where that would matter.
 - Whoever controls your Cloudflare account or the relay's admin token controls everything this container exposes.

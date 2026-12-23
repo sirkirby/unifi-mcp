@@ -367,7 +367,7 @@ async function changeBot(config, connected) {
     await updateRelay(config, () => changesAccess(config, grant.key));
   }
   const readOnly = await mayDo(nameOf(grant), grant.read_only);
-  if (readOnly === grant.read_only) return console.log(`\nNothing changed for ${nameOf(grant)}.\n`);
+  // Sent even when it matches what was listed: that may have changed on another computer since.
   await patiently(() => setAccess(config, grant.key, readOnly));
   console.log(`\n${accessNow(nameOf(grant), readOnly)}\n`);
 }

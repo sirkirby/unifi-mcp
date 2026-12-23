@@ -17,7 +17,7 @@ from aiohttp.test_utils import TestServer
 from unifi_core.policy_gate import PolicyGateChecker
 from unifi_mcp_home import console, relay_link, setup
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortChanged, SignInPaused, SignInRefused
+from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.supervisor import server_environment
 
@@ -507,19 +507,61 @@ async def test_a_kept_key_is_not_sent_to_a_new_certificate_unasked(tmp_path, tru
     await _with_an_access_key(tmp_path)
     sent = []
 
-    async def check_key(_console, _application, key, known):
-        if known:
-            assert known == "c" * 64
-            raise PortChanged("Access shows another certificate.")
+    async def check_key(_console, _application, key, agreed):
+        if agreed != "d" * 64:
+            assert agreed == "c" * 64
+            raise PortNotTrusted("d" * 64)
         sent.append(key)
-        return "d" * 64
+        return agreed
 
-    person = Person(*REDO, *([("Trust the new certificate?", "y")] if trusted else []))
+    person = Person(*REDO, *([("Trust it?", "y")] if trusted else []))
     await _setup(person, tmp_path, check_key=check_key).run()
+    assert "not the one it showed before" in person.screen and "d" * 32 in person.screen
     login = _products(tmp_path)["access"].login
     assert sent == (["one"] if trusted else [])
     assert login["UNIFI_ACCESS_API_KEY"] == "one", "being careful does not cost the key"
     assert login["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == ("d" if trusted else "c") * 64
+
+
+async def test_the_first_key_waits_for_the_port_to_be_trusted_and_asks_once(tmp_path):
+    asked = []
+
+    async def check_key(_console, _application, key, agreed):
+        asked.append((key, agreed))
+        if not agreed:
+            raise PortNotTrusted("e" * 64)
+        if key == "typo":
+            raise KeyRefused("Access did not let that key view doors.")
+        return agreed
+
+    person = _first(("Add an Access API key?", "y"), ("Access API key", "typo"), ("Access API key", "one"))
+    person.replies[1] = ("address", "192.0.2.2")
+    await _setup(person, tmp_path, check_key=check_key).run()
+    assert asked == [("typo", ""), ("typo", "e" * 64), ("one", "e" * 64)]
+    assert person.asked.count("Trust it? (y/n)") == 1
+    assert _products(tmp_path)["access"].login["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == "e" * 64
+
+    other = tmp_path / "other"
+    other.mkdir()
+    wary = _first(
+        ("Add an Access API key?", "y"), ("Access API key", "one"), ("Trust it?", "n"), ("Access API key", "")
+    )
+    wary.replies[1] = ("address", "192.0.2.2")
+    await _setup(wary, other, check_key=check_key).run()
+    assert not [key for key in _products(other)["access"].login if "API" in key]
+
+
+async def test_answering_again_keeps_the_consoles_that_were_left_out(tmp_path, monkeypatch):
+    monkeypatch.setitem(RUNS, GATEWAY, ["protect"])
+    monkeypatch.setitem(RUNS, RECORDER, ["protect"])
+    person = _first(
+        *[("another console", "y"), ("address", "192.0.2.2"), ("Password", "x")],
+        *[("    on Recorder", "n"), ("Is that right?", "n"), ("Allow changes in Protect", "n")],
+    )
+    await _setup(person, tmp_path).run()
+    assert person.asked.count("    on Recorder (y/n)") == 2
+    protect = _products(tmp_path)["protect"]
+    assert protect.login["UNIFI_PROTECT_HOST"] == "192.0.2.1" and protect.consoles == {}
 
 
 async def test_a_saved_key_that_is_refused_or_not_chosen_is_not_dropped_in_silence(tmp_path):
@@ -895,16 +937,19 @@ async def test_a_key_is_tried_where_its_app_takes_it(key_servers):
     found, seen, _ = key_servers
     assert await console.check_key(found, "network", "good") == ""
     assert await console.check_key(found, "protect", "good") == ""
-    certificate = await console.check_key(found, "access", "good")
+    with pytest.raises(PortNotTrusted) as port:
+        await console.check_key(found, "access", "good")
+    certificate = port.value.certificate
     assert len(certificate) == 64 and certificate != found.fingerprint
+    assert len(seen) == 2, "the key waits until someone agrees to that certificate"
+    assert await console.check_key(found, "access", "good", certificate) == certificate
     assert seen == [
         ("/proxy/network/integration/v1/info", "good"),
         ("/proxy/protect/integration/v1/meta/info", "good"),
         *[(f"/api/v1/developer/{what}", "Bearer good") for what in ("doors", "devices", "visitors")],
     ]
-    assert await console.check_key(found, "access", "good", certificate) == certificate
     seen.clear()
-    with pytest.raises(PortChanged):
+    with pytest.raises(PortNotTrusted):
         await console.check_key(found, "access", "good", "0" * 64)
     assert seen == [], "a key never goes to a certificate other than the one it was saved with"
 
@@ -924,8 +969,10 @@ async def test_a_key_is_tried_where_its_app_takes_it(key_servers):
     ],
 )
 async def test_a_refused_key_says_why(key_servers, application, key, words):
+    found, _, servers = key_servers
+    port = await console._certificate("127.0.0.1", servers[1].port)
     with pytest.raises(ConsoleProblem, match=words) as problem:
-        await console.check_key(key_servers[0], application, key)
+        await console.check_key(found, application, key, port)
     assert key not in str(problem.value).split()
     # Only a clear no is one: anything else can pass, and a saved key must survive it.
     assert isinstance(problem.value, KeyRefused) is ("bad" in key or key == "doors")
