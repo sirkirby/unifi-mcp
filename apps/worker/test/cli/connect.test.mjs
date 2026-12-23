@@ -336,3 +336,41 @@ it("explains a saved admin token the relay does not accept", (t) => {
   assert.equal(run.status, 1);
   assert.match(run.stderr, /did not accept the saved admin token/);
 });
+
+const bots = [
+  { key: "aaaa", name: "Old", state: "revoked", read_only: true, created_at: 1 },
+  { key: "bbbb", name: "Grok\u001b[2J Bot", state: "active", read_only: true, created_at: 1 },
+];
+
+it("changes what a connected bot may do without a new sign-in", (t) => {
+  const change = (answers, more = {}) => connect(t, { answers: [YES, ...answers], locations: [home(true)], grants: bots, ...more });
+  const run = change(["change", 0, false, NO]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.steps.filter((step) => step !== "GET /api/oauth/status"), ["PATCH /api/oauth/grants/bbbb"]);
+  assert.deepEqual(run.body("PATCH /api/oauth/grants/bbbb"), { read_only: false });
+  assert.match(run.stdout, /can now make the changes your home device allows/);
+  assert.ok(!run.stdout.includes("\u001b[2J Bot"), "a name cannot move the cursor");
+
+  const same = change(["change", 0, ONLY_LOOK, NO]);
+  assert.match(same.stdout, /Nothing changed/);
+  assert.ok(!same.steps.some((step) => step.startsWith("PATCH")));
+
+  const ignored = change(["change", 0, false], { ignoresChange: true });
+  assert.equal(ignored.status, 1);
+  assert.doesNotMatch(ignored.stdout, /can now make/);
+});
+
+it("changes a connection by its key from the command line", (t) => {
+  const run = (command, more = {}) => connect(t, { answers: [], grants: bots, ...more }, { command });
+  const look = run("oauth access bbbb look");
+  assert.equal(look.status, 0, look.stderr);
+  assert.deepEqual(look.body("PATCH /api/oauth/grants/bbbb"), { read_only: true });
+  assert.match(look.stdout, /can only look now/);
+  assert.deepEqual(run("oauth access bbbb change").body("PATCH /api/oauth/grants/bbbb"), { read_only: false });
+  for (const wrong of ["oauth access", "oauth access bbbb", "oauth access bbbb all", "oauth access ../x look", "oauth access bbbb look more", "oauth revoke bbbb look"]) {
+    const refused = run(wrong);
+    assert.equal(refused.status, 1, wrong);
+    assert.deepEqual(refused.steps, [], wrong);
+  }
+  assert.match(run("oauth access aaaa look").stderr, /no active connection with that key/);
+});

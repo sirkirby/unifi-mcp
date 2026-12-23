@@ -3,11 +3,11 @@ import prompts from "prompts";
 import chalk from "chalk";
 import { loadConfig, publicOrigin, saveConfig } from "../lib/config.mjs";
 import {
-  checkRemoteOAuth, confirmHomeCode, createHomeCode, homeCodeStatus, isTransient, listLocations, oauthRequest, patiently,
-  rejectHomeCode, untilDeployed,
+  checkRemoteOAuth, confirmHomeCode, createHomeCode, homeCodeStatus, isTransient, listGrants, listLocations, oauthRequest, patiently,
+  rejectHomeCode, setAccess, untilDeployed,
 } from "../lib/api.mjs";
 import { BOTS } from "../lib/bots.mjs";
-import { showError } from "../lib/display.mjs";
+import { accessNow, showError } from "../lib/display.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
 import { deploy, deploymentOptions, hasNamespace, hasWorker, listAccounts, login } from "../lib/wrangler.mjs";
 import { configure as configureSignIn } from "./oauth.mjs";
@@ -174,7 +174,7 @@ async function homeReady(config) {
   if (connected.length) {
     connected.forEach((home) => remember(config, home));
     console.log(`\nConnected: ${connected.map((home) => clean(home.location_name)).join(", ")}`);
-    if (await confirm("Go straight to adding a bot? (No links another device)")) return true;
+    if (await confirm("Go straight to your bots? (No links another device)")) return true;
   }
   return linkHome(config, homes);
 }
@@ -316,13 +316,51 @@ async function unlessBusy(request) {
 
 async function addBots(config) {
   do {
-    const bot = BOTS[await ask({
+    const connected = await activeBots(config);
+    const choice = await ask({
       type: "select", message: "Which bot do you want to add?",
-      choices: BOTS.map(({ title }, value) => ({ title, value })),
-    })];
-    await addBot(config, bot);
-  } while (await confirm("Add another bot?", false));
+      choices: [
+        ...BOTS.map(({ title }, value) => ({ title, value })),
+        ...(connected.length ? [{ title: "None: change what a connected bot may do", value: CHANGE }] : []),
+      ],
+    });
+    if (choice === CHANGE) await changeBot(config, connected);
+    else await addBot(config, BOTS[choice]);
+  } while (await confirm("Add or change another bot?", false));
   console.log("\nDone. See or remove connections any time with 'unifi-mcp-worker oauth grants' and 'oauth revoke <key>'.");
+}
+
+const CHANGE = "change";
+
+async function activeBots(config) {
+  return patiently(async () => {
+    const active = [];
+    for await (const grant of listGrants(config)) if (grant.state === "active") active.push(grant);
+    return active;
+  });
+}
+
+const mayDo = (name, readOnly) => ask({
+  type: "select", message: `What may ${clean(name)} do?`, initial: readOnly ? 0 : 1,
+  choices: [
+    { title: "Only look (you can change this later)", value: true },
+    { title: "Look, and make the changes your home device allows", value: false },
+  ],
+});
+
+/** The bot stays signed in: only what the relay lets that connection do is different. */
+async function changeBot(config, connected) {
+  const nameOf = (grant) => clean(grant.name ?? "Unnamed bot");
+  const grant = connected[await ask({
+    type: "select", message: "Which one?",
+    choices: connected.map((row, value) => ({
+      title: `${nameOf(row)} (${row.read_only ? "only looks" : "can make changes"}, added ${new Date(row.created_at).toLocaleDateString()})`, value,
+    })),
+  })];
+  const readOnly = await mayDo(nameOf(grant), grant.read_only);
+  if (readOnly === grant.read_only) return console.log(`\nNothing changed for ${nameOf(grant)}.\n`);
+  await patiently(() => setAccess(config, grant.key, readOnly));
+  console.log(`\n${accessNow(nameOf(grant), readOnly)}\n`);
 }
 
 async function addBot(config, bot) {
@@ -330,13 +368,7 @@ async function addBot(config, bot) {
     type: "text", message: "Its name", initial: "My bot",
     validate: (value) => (value.trim() && value.length <= 128 ? true : "Give it a name of up to 128 characters"),
   }) : bot.title.split(" (")[0];
-  const looks = await ask({
-    type: "select", message: `What may ${clean(name)} do?`,
-    choices: [
-      { title: "Only look (you can add a second connection later)", value: true },
-      { title: "Look, and make the changes your home device allows", value: false },
-    ],
-  });
+  const looks = await mayDo(name, true);
   const relay = publicOrigin(config);
   const pairing = await patiently(() => oauthRequest(config, "pairings", "POST", { name, read_only: looks }));
 

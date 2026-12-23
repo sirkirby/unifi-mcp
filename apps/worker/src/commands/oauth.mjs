@@ -1,8 +1,8 @@
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
 import { ensureNamespace, deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
-import { checkRemoteOAuth, oauthRequest, oauthStatus, patiently, untilDeployed } from "../lib/api.mjs";
-import { showError, showOAuthStatus } from "../lib/display.mjs";
+import { checkRemoteOAuth, listGrants, oauthRequest, oauthStatus, setAccess, patiently, untilDeployed } from "../lib/api.mjs";
+import { accessNow, showError, showOAuthStatus } from "../lib/display.mjs";
 
 export async function configure(config, enable, { quiet = false } = {}) {
   const { oauth, worker_name: name } = config;
@@ -53,33 +53,38 @@ async function pair(config, flags) {
   console.log("Check the client, redirect host and permissions before approving.");
 }
 
+const KEY = /^[a-f0-9-]+$/;
 const clean = value => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
 
 async function grants(config) {
-  let cursor;
-  do {
-    const path = cursor ? "grants?cursor=" + encodeURIComponent(cursor) : "grants";
-    const page = await oauthRequest(config, path);
-    for (const grant of page.grants) {
-      const scope = grant.read_only ? "read-only" : "writes allowed";
-      const locations = grant.locations?.map(clean).join(", ") ?? "all locations";
-      const used = grant.last_used_at == null ? "never" : new Date(grant.last_used_at).toISOString();
-      console.log(`${clean(grant.key)}  ${clean(grant.name ?? "(unlabelled)")}  ${clean(grant.state)}`);
-      console.log(`  Client: ${clean(grant.client_id)}  Scope: ${scope}, ${locations}`);
-      console.log(`  Created: ${new Date(grant.created_at).toISOString()}  Last used: ${used}`);
-    }
-    if (!cursor && !page.grants.length) console.log("No OAuth grants.");
-    if (page.cursor && page.cursor <= (cursor ?? "")) throw new Error("Invalid OAuth grant cursor.");
-    cursor = page.cursor;
-  } while (cursor);
+  let none = true;
+  for await (const grant of listGrants(config)) {
+    none = false;
+    const scope = grant.read_only ? "read-only" : "writes allowed";
+    const locations = grant.locations?.map(clean).join(", ") ?? "all locations";
+    const used = grant.last_used_at == null ? "never" : new Date(grant.last_used_at).toISOString();
+    console.log(`${clean(grant.key)}  ${clean(grant.name ?? "(unlabelled)")}  ${clean(grant.state)}`);
+    console.log(`  Client: ${clean(grant.client_id)}  Scope: ${scope}, ${locations}`);
+    console.log(`  Created: ${new Date(grant.created_at).toISOString()}  Last used: ${used}`);
+  }
+  if (none) console.log("No OAuth grants.");
+}
+
+async function access(config, key, choice) {
+  if (!key || !KEY.test(key) || !["look", "change"].includes(choice)) {
+    throw new Error("Use 'oauth access <key> look' or 'oauth access <key> change', with a key from 'oauth grants'.");
+  }
+  const { name, read_only } = await setAccess(config, key, choice === "look");
+  console.log(accessNow(clean(name ?? "That connection"), read_only));
 }
 
 export async function run(flags) {
-  const [action, key, extra] = flags.positionals;
+  const [action, key, choice, extra] = flags.positionals;
   try {
     const config = loadConfig();
     if (!config) throw new Error("No deployment config. Restore it or run 'unifi-mcp-worker install'.");
-    if (extra !== undefined || (key !== undefined && action !== "revoke")) throw new Error("Unexpected argument.");
+    if (extra !== undefined || (choice !== undefined && action !== "access") ||
+      (key !== undefined && !["revoke", "access"].includes(action))) throw new Error("Unexpected argument.");
     switch (action) {
       case "enable":
       case "disable":
@@ -88,8 +93,10 @@ export async function run(flags) {
         return await pair(config, flags);
       case "grants":
         return await grants(config);
+      case "access":
+        return await access(config, key, choice);
       case "revoke":
-        if (!key || !/^[a-f0-9-]+$/.test(key)) throw new Error("Use 'oauth revoke <key>' with a key from 'oauth grants'.");
+        if (!key || !KEY.test(key)) throw new Error("Use 'oauth revoke <key>' with a key from 'oauth grants'.");
         await oauthRequest(config, "grants/" + key, "DELETE");
         console.log("Grant revoked.");
         return;
@@ -105,7 +112,7 @@ export async function run(flags) {
         return;
       }
       default:
-        throw new Error("Use 'oauth enable|disable|status|pair|grants|revoke <key>'.");
+        throw new Error("Use 'oauth enable|disable|status|pair|grants|access <key> look|change|revoke <key>'.");
     }
   } catch (err) {
     showError(err.message);

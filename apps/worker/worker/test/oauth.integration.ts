@@ -443,6 +443,43 @@ describe("grant lifecycle", () => {
     expect((await grants())[0].state).toBe("revoked");
   });
 
+  it("changes what an active connection may do from its next call, and nothing else", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login({ name: "bot" });
+    const [{ key }] = await grants();
+    const tools = async () => (await json(mcp(session.access_token, "tools/list"))).result.tools.map((t: any) => t.name);
+    const change = (body: unknown, id = key) => admin("oauth/grants/" + id, "PATCH", body);
+    expect(await tools()).not.toContain("unifi_change");
+
+    expect(await json(change({ read_only: false }))).toEqual({ key, name: "bot", read_only: false });
+    expect(await tools()).toContain("unifi_change");
+    const refreshed = await json(c.refresh(session.refresh_token));
+    expect((await json(mcp(refreshed.access_token, "tools/list"))).result.tools.map((t: any) => t.name)).toContain("unifi_change");
+    await json(change({ read_only: true }));
+    expect(await tools()).not.toContain("unifi_change");
+
+    for (const body of [{}, { read_only: 1 }, { read_only: false, locations: null }, { state: "active" }, [], "x", null]) {
+      expect((await change(body)).status).toBe(400);
+    }
+    expect((await send("/api/oauth/grants/" + key, { method: "PATCH", body: '{"read_only":false}',
+      headers: { Authorization: "Bearer " + session.access_token } })).status).toBe(401);
+    expect((await change({ read_only: false }, crypto.randomUUID())).status).toBe(404);
+    expect((await grants())[0]).toMatchObject({ read_only: true, state: "active" });
+
+    await admin("oauth/grants/" + key, "DELETE");
+    expect((await change({ read_only: false })).status).toBe(404);
+    expect((await grants())[0]).toMatchObject({ read_only: true, state: "revoked" });
+  });
+
+  it("leaves a connection that is still being approved as its owner reviewed it", async () => {
+    await enable();
+    await (await client()).approve();
+    const [{ key }] = await grants();
+    expect((await admin("oauth/grants/" + key, "PATCH", { read_only: false })).status).toBe(404);
+    expect((await grants())[0]).toMatchObject({ state: "pending", read_only: true });
+  });
+
   it("keeps revocation authoritative even when KV still serves the grant and its tokens", async () => {
     await enable();
     const c = await client();

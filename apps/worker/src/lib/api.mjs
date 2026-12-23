@@ -196,6 +196,27 @@ export async function oauthRequest(config, path, method = "GET", body) {
   return res.json().catch(() => { throw new Error("Invalid OAuth admin response."); });
 }
 
+/** Every bot connection the relay remembers, ended ones too. */
+export async function* listGrants(config) {
+  let cursor;
+  do {
+    const page = await oauthRequest(config, cursor ? "grants?cursor=" + encodeURIComponent(cursor) : "grants");
+    yield* page.grants;
+    if (page.cursor && page.cursor <= (cursor ?? "")) throw new Error("Invalid OAuth grant cursor.");
+    cursor = page.cursor;
+  } while (cursor);
+}
+
+/** Change what a connected bot may do. It keeps its sign-in, and the relay applies this from its next call. */
+export async function setAccess(config, key, readOnly) {
+  const now = await oauthRequest(config, "grants/" + key, "PATCH", { read_only: readOnly }).catch((err) => {
+    if (err.status !== 404) throw err;
+    throw new Error("The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants', and run 'unifi-mcp-worker upgrade' if the relay is older than this command.");
+  });
+  if (now?.read_only !== readOnly) throw new Error("The relay did not confirm the change.");
+  return now;
+}
+
 export async function oauthStatus(config) {
   const status = await oauthRequest(config, "status");
   if (typeof status?.enabled !== "boolean") throw new Error("Invalid OAuth status response.");

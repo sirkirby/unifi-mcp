@@ -181,7 +181,10 @@ class Supervisor:
             "state": state,
             "detail": detail,
             "location": saved.relay.location_name if saved else None,
-            "products": {item.product.name: {"changes": item.changes, "doors": item.doors} for item in saved.products}
+            "products": {
+                item.product.name: {"changes": item.changes, "doors": item.doors, "key": item.key}
+                for item in saved.products
+            }
             if saved
             else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},

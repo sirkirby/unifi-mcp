@@ -214,6 +214,7 @@ the API allowlist.
 | `/api/oauth/disable` | POST | `ADMIN_TOKEN` | Disable OAuth, void pairings and revoke grants |
 | `/api/oauth/pairings` | POST | `ADMIN_TOKEN` | Issue a one-time pairing code |
 | `/api/oauth/grants` | GET | `ADMIN_TOKEN` | List grants, with optional `cursor` and `limit` |
+| `/api/oauth/grants/<key>` | PATCH | `ADMIN_TOKEN` | Change what an active grant may do: `{"read_only": true}` or `false` |
 | `/api/oauth/grants/<key>` | DELETE | `ADMIN_TOKEN` | Revoke a single grant |
 
 OAuth is off by default. Its public routes and `/oauth/mcp` return 404 until enabled.
@@ -468,13 +469,17 @@ Add `--allow-writes` only for a client that needs to change settings.
 ```bash
 unifi-mcp-worker oauth status
 unifi-mcp-worker oauth grants
+unifi-mcp-worker oauth access <key> look      # or: change
 unifi-mcp-worker oauth revoke <key>
 unifi-mcp-worker oauth disable
 ```
 
-Use the grant key from `oauth grants` to stop one connection on its next
-request. Rotating agent tokens leaves OAuth grants intact. Access tokens
-last an hour and grants last at most 30 days. Pair again when needed.
+`oauth access` changes what one connection may do from its next request,
+without signing in again. A client may need its connector refreshed before it
+shows the tools for making changes. Use the grant key from `oauth grants` to
+stop one connection on its next request. Rotating agent tokens leaves OAuth
+grants intact. Access tokens last an hour and grants last at most 30 days.
+Pair again when needed.
 
 `oauth disable` revokes all grants and voids unused codes before redeploying
 without the binding. It keeps the namespace for reuse. Enabling again does

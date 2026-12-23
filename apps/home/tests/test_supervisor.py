@@ -173,8 +173,8 @@ async def test_it_waits_for_setup_then_starts_by_itself(config, tmp_path):
         config.save()
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.status()["products"] == {
-            "network": {"changes": False, "doors": False},
-            "protect": {"changes": True, "doors": False},
+            "network": {"changes": False, "doors": False, "key": False},
+            "protect": {"changes": True, "doors": False, "key": False},
         }
 
 
@@ -406,7 +406,7 @@ def test_the_status_command_works_before_anything_has_started(tmp_path, monkeypa
         "state": "error",
         "detail": "x",
         "location": "Home\x1b[2J",
-        "products": {"network": {"changes": False, "doors": False}},
+        "products": {"network": {"changes": False, "doors": False, "key": True}},
         "processes": processes,
         "updated": time.time(),
     }
@@ -414,6 +414,7 @@ def test_the_status_command_works_before_anything_has_started(tmp_path, monkeypa
     assert cli.main(["status"]) == 0
     shown = capsys.readouterr().out
     assert ("running" if processes else "not started") in shown and "\x1b" not in shown
+    assert "can only look, with an API key" in shown
 
 
 def test_a_save_that_fails_leaves_the_one_before_it(config, monkeypatch):

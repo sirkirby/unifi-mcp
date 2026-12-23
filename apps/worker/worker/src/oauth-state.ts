@@ -157,6 +157,16 @@ export class OAuthState {
       return Response.json({ grants, cursor: rows.length > limit ? rows[limit - 1].key : null });
     }
     const key = url.pathname.match(/^\/api\/oauth\/grants\/([a-f0-9-]+)$/)?.[1];
+    if (request.method === "PATCH" && key) {
+      const body = await request.json<Record<string, unknown>>().catch(() => null);
+      if (!body || typeof body !== "object" || Object.keys(body).join() !== "read_only" || typeof body.read_only !== "boolean") {
+        return error("Send only read_only, true or false");
+      }
+      // Every call reads this row, so it holds from the bot's next one. A pending grant keeps what its owner reviewed.
+      const [row] = this.sql.exec("UPDATE oauth_grants SET read_only=? WHERE key=? AND state='active' RETURNING key,name,read_only",
+        Number(body.read_only), key).toArray();
+      return row ? Response.json({ ...row, read_only: !!row.read_only }) : missing();
+    }
     if (request.method === "DELETE" && key) {
       if (!this.record(key)) return missing();
       this.finish(key, "revoked");

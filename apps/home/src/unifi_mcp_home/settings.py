@@ -94,6 +94,11 @@ class ProductSettings:
     login: dict[str, str] = field(repr=False)
     consoles: dict[str, dict[str, str]] = field(repr=False, default_factory=dict)
 
+    @property
+    def key(self) -> bool:
+        """Whether every console it is used on has an API key."""
+        return all(_short_names(login, self.product).get("API_KEY") for login in (self.login, *self.consoles.values()))
+
     def write_to(self, folder: Path) -> None:
         """Save the login as the server reads it, and refuse whatever it would not read back the same."""
         (folder / "consoles").mkdir(mode=0o700, parents=True)
@@ -229,6 +234,14 @@ def write_private(path: Path, data: dict) -> None:
         staged.replace(path)
     finally:
         staged.unlink(missing_ok=True)
+
+
+def allowed(name: str, *, changes: bool, doors: bool, key: bool) -> str:
+    """What bots may do in one app, in the words setup and ``status`` share."""
+    text = "can look and change" if changes else "can only look"
+    if name == "access" and changes:
+        text += ", and unlock doors" if doors else ", but not unlock doors"
+    return text + (", with an API key" if key else "")
 
 
 def fingerprint(config_dir: Path = CONFIG_DIR) -> tuple:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import os
 import pty
 import ssl
@@ -65,7 +66,10 @@ def _setup(person: Person, folder, **parts) -> setup.Setup:
     async def link(_relay, _code, _token):
         return dict(LINKED)
 
-    parts = {"look_at": look_at, "sign_in": sign_in, "link": link, "pause": 0, **parts}
+    async def check_key(_console, application, _key):
+        return "c" * 64 if application == "access" else ""
+
+    parts = {"look_at": look_at, "sign_in": sign_in, "link": link, "check_key": check_key, "pause": 0, **parts}
     return setup.Setup(person, folder, **parts)
 
 
@@ -337,6 +341,175 @@ async def test_the_old_settings_being_connected_does_not_count(tmp_path):
     assert len(looks) == 21
 
 
+# -- API keys and the summary --------------------------------------------------
+
+
+def _products(folder) -> dict:
+    return {item.product.name: item for item in home.load(folder).products}
+
+
+async def _never(*_):
+    raise AssertionError("nothing should be asked of the relay or a console")
+
+
+async def test_a_key_is_optional_and_belongs_to_its_app_and_console(tmp_path):
+    asked = []
+
+    async def check_key(found, application, key):
+        asked.append((found.host, found.fingerprint, found.identity, application, key))
+        return "c" * 64 if application == "access" else ""
+
+    person = _first(
+        *[("another console", "y"), ("address", "192.0.2.2"), ("Password", "x"), ("InnerSpace", "y")],
+        *[("Add a Network API key?", "y"), ("Network API key", " SENTINEL-n ")],
+        *[("Add an Access API key?", "y"), ("Access API key", "SENTINEL-a")],
+    )
+    assert await _setup(person, tmp_path, check_key=check_key).run() == 0
+    products = _products(tmp_path)
+    assert products["network"].login["UNIFI_NETWORK_API_KEY"] == "SENTINEL-n"
+    assert products["access"].login["UNIFI_ACCESS_API_KEY"] == "SENTINEL-a"
+    assert products["access"].login["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == "c" * 64
+    assert [name for name, item in products.items() if item.key] == ["network", "access"]
+    assert not [key for name in ("protect", "innerspace") for key in products[name].login if "API" in key]
+    assert asked == [
+        ("192.0.2.1", GATEWAY.fingerprint, GATEWAY.identity, "network", "SENTINEL-n"),
+        ("192.0.2.2", RECORDER.fingerprint, RECORDER.identity, "access", "SENTINEL-a"),
+    ]
+    assert "SENTINEL" not in person.screen
+    assert "InnerSpace API key" not in person.screen, "it takes none"
+
+
+async def test_the_servers_can_read_what_was_saved_with_keys(tmp_path, monkeypatch):
+    """An app on two consoles keeps a key for each, in the names its server reads."""
+    monkeypatch.setitem(RUNS, GATEWAY, ["protect", "access"])
+    monkeypatch.setitem(RUNS, RECORDER, ["protect", "access"])
+    person = _first(
+        *[("another console", "y"), ("address", "192.0.2.2"), ("Password", "x")],
+        *[("Protect API key for main-house?", "y"), ("Protect API key for main-house", "one")],
+        *[("Protect API key for recorder?", "y"), ("Protect API key for recorder", "two")],
+        *[("Access API key for recorder?", "y"), ("Access API key for recorder", "three")],
+    )
+    await _setup(person, tmp_path).run()
+    products = _products(tmp_path)
+    assert products["protect"].login["UNIFI_PROTECT_API_KEY"] == "one"
+    assert products["protect"].consoles["recorder"]["UNIFI_API_KEY"] == "two"
+    assert products["access"].consoles["recorder"]["UNIFI_API_SSL_FINGERPRINT"] == "c" * 64
+    assert (products["protect"].key, products["access"].key) == (True, False), "only when every console has one"
+    for item in products.values():
+        item.write_to(tmp_path / "run" / item.product.name)
+
+
+async def test_a_key_that_does_not_work_can_be_tried_again_or_left_out(tmp_path):
+    tried = []
+
+    async def check_key(_console, _application, key):
+        tried.append(key)
+        raise ConsoleProblem("The console did not accept that key.")
+
+    person = _first(
+        ("Add a Network API key?", "y"),
+        *[("Network API key", key) for key in ("wrong", "two words", 'quo"te', "wrong-too", "")],
+    )
+    assert await _setup(person, tmp_path, check_key=check_key).run() == 0
+    assert tried == ["wrong", "wrong-too"], "what cannot be a key is not sent"
+    assert "UNIFI_NETWORK_API_KEY" not in _products(tmp_path)["network"].login
+
+
+async def test_a_key_can_be_added_changed_and_removed_without_the_password(tmp_path):
+    await _setup(_first(), tmp_path).run()
+    before = _products(tmp_path)["network"].login
+
+    async def again(*replies, **parts):
+        person = Person(*replies)
+        assert await _setup(person, tmp_path, look_at=_never, sign_in=_never, link=_never, **parts).run() == 0
+        return _products(tmp_path)["network"].login
+
+    added = {**before, "UNIFI_NETWORK_API_KEY": "one"}
+    assert await again(("Add a Network API key?", "y"), ("Network API key", "one")) == added
+    assert await again(check_key=_never) == added, "a key that stays is not asked about again"
+    changed = await again(
+        *[("Keep your Network API key?", "n"), ("Add a Network API key?", "y"), ("Network API key", "two")]
+    )
+    assert changed == {**before, "UNIFI_NETWORK_API_KEY": "two"}
+    assert await again(("Keep your Network API key?", "n")) == before
+
+
+async def test_new_logins_keep_a_key_only_for_the_same_console_and_try_it_again(tmp_path):
+    first = _first(("Add a Network API key?", "y"), ("Network API key", "one"))
+    await _setup(first, tmp_path).run()
+    tried = []
+
+    async def check_key(found, _application, key):
+        tried.append((found, key))
+        return ""
+
+    login = [("Username", "bot"), ("Password", "new")]
+    again = Person(("logins again", "y"), ("address", "192.0.2.1"), *login)
+    await _setup(again, tmp_path, check_key=check_key).run()
+    assert [key for _, key in tried] == ["one"]
+    assert _products(tmp_path)["network"].login["UNIFI_NETWORK_API_KEY"] == "one"
+
+    elsewhere = Console("192.0.2.1", 443, "d" * 64, "mac:02:00:00:00:00:0c", "Other", "UDM")
+
+    async def look_at(_address):
+        return elsewhere
+
+    async def sign_in(*_):
+        return ["network"]
+
+    third = Person(("logins again", "y"), ("address", "192.0.2.1"), *login)
+    await _setup(third, tmp_path, look_at=look_at, sign_in=sign_in, check_key=_never).run()
+    assert "UNIFI_NETWORK_API_KEY" not in _products(tmp_path)["network"].login
+
+
+async def test_a_self_hosted_controller_is_not_offered_a_key(tmp_path):
+    async def look_at(_address):
+        return Console("192.0.2.1", 8443, "a" * 64, "controller:0a1b2c3d", "", "")
+
+    person = _first()
+    await _setup(person, tmp_path, look_at=look_at, sign_in=lambda *_: _apps("network")).run()
+    assert "API key" not in person.screen
+
+
+async def _apps(*names):
+    return list(names)
+
+
+async def test_the_summary_comes_before_the_code_is_used_and_can_be_put_right(tmp_path):
+    events = []
+
+    class Watched(Person):
+        def say(self, text=""):
+            events.append(text)
+            super().say(text)
+
+    async def link(*_):
+        events.append("LINK")
+        return dict(LINKED)
+
+    person = Watched(
+        *_first().replies,
+        *[("Allow changes in Network", "y"), ("Add a Network API key?", "y"), ("Network API key", "one")],
+        *[("  InnerSpace", "n"), ("Is that right?", "n"), ("  InnerSpace", "y"), ("Allow changes in Network", "n")],
+    )
+    assert await _setup(person, tmp_path, link=link).run() == 0
+    shown = [line for line in events if line == "LINK" or " on main-house: " in line]
+    assert shown == [
+        "  Network on main-house: can look and change, with an API key",
+        "  Network on main-house: can only look, with an API key",
+        "  InnerSpace on main-house: can only look",
+        "LINK",
+    ]
+    products = _products(tmp_path)
+    assert products["network"].changes is False and products["network"].key
+
+
+async def test_it_says_which_relay_the_pasted_line_named(tmp_path):
+    person = _first()
+    await _setup(person, tmp_path).run()
+    assert "Your relay is relay.example. The code is used after your last answer." in person.heard
+
+
 # -- the home code and the relay ----------------------------------------------
 
 
@@ -602,6 +775,79 @@ async def test_an_identity_that_could_change_the_screen_or_the_settings_is_refus
             await console.look_at(f"127.0.0.1:{server.port}")
     finally:
         await server.close()
+
+
+@pytest.fixture
+async def key_servers(certificates, monkeypatch):
+    """A console, and beside it the port of its own where Access takes keys, with another certificate."""
+    seen: list = []
+
+    async def answer(request):
+        given = request.headers.get("X-API-Key") or request.headers.get("Authorization")
+        seen.append((request.path, given))
+        if given in ("good", "Bearer good"):
+            return web.json_response({"code": "SUCCESS", "data": []})
+        if given == "Bearer odd":
+            return web.json_response({"code": "CODE_NOT_ALLOWED"})
+        return web.json_response({"code": "CODE_UNAUTHORIZED"}, status=int(given[-3:]) if given[-3:].isdigit() else 401)
+
+    main, beside = _console_app([]), web.Application()
+    for path in ("/proxy/network/integration/v1/info", "/proxy/protect/integration/v1/meta/info"):
+        main.router.add_get(path, answer)
+    beside.router.add_get("/api/v1/developer/doors", answer)
+    servers = [TestServer(app, scheme="https") for app in (main, beside)]
+    for server, certificate in zip(servers, certificates, strict=True):
+        await server.start_server(ssl=certificate)
+    monkeypatch.setattr(console, "ACCESS_API_PORT", servers[1].port)
+    yield await console.look_at(f"127.0.0.1:{servers[0].port}"), seen, servers
+    for server in servers:
+        await server.close()
+
+
+async def test_a_key_is_tried_where_its_app_takes_it(key_servers):
+    found, seen, _ = key_servers
+    assert await console.check_key(found, "network", "good") == ""
+    assert await console.check_key(found, "protect", "good") == ""
+    certificate = await console.check_key(found, "access", "good")
+    assert len(certificate) == 64 and certificate != found.fingerprint
+    assert seen == [
+        ("/proxy/network/integration/v1/info", "good"),
+        ("/proxy/protect/integration/v1/meta/info", "good"),
+        ("/api/v1/developer/doors", "Bearer good"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("application", "key", "words"),
+    [
+        ("network", "bad", "made in Network on this console"),
+        ("protect", "bad-403", "made in Protect"),
+        ("network", "old-404", "does not take API keys yet"),
+        ("network", "busy-429", "Wait a minute"),
+        ("network", "ill-500", "an error .500."),
+        ("access", "bad", "must be made in Access"),
+        ("access", "odd", "must be made in Access"),
+    ],
+)
+async def test_a_refused_key_says_why(key_servers, application, key, words):
+    with pytest.raises(ConsoleProblem, match=words) as problem:
+        await console.check_key(key_servers[0], application, key)
+    assert key not in str(problem.value).split()
+
+
+async def test_a_key_is_only_sent_to_the_console_that_was_confirmed(key_servers, certificates):
+    found, seen, servers = key_servers
+    other = dataclasses.replace(found, identity="mac:02:00:00:00:00:99")
+    changed = dataclasses.replace(found, fingerprint="0" * 64)
+    for application in ("network", "access"):
+        with pytest.raises(ConsoleProblem, match="Another console answers"):
+            await console.check_key(other, application, "good")
+        with pytest.raises(ConsoleProblem, match="not the one this container knows"):
+            await console.check_key(changed, application, "good")
+    await servers[1].close()
+    with pytest.raises(ConsoleProblem, match="where Access takes its keys"):
+        await console.check_key(found, "access", "good")
+    assert seen == []
 
 
 REFUSED = [

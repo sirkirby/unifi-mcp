@@ -80,6 +80,8 @@ Commands:
   oauth pair [--name <label>] [--allow-writes] [--locations a,b]
                   Issue a single-use code (read-only by default)
   oauth grants    List grants and their keys
+  oauth access <key> look|change
+                  Change what a connected bot may do, without signing in again
   oauth revoke <key>  Revoke one grant
   observability   Show or toggle Workers Logs observability
 

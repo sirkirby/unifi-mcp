@@ -30,9 +30,12 @@ docker exec -it unifi-mcp setup
 
 Setup asks for:
 
-1. **Your home code.** Paste the whole line from your computer.
+1. **Your home code.** Paste the whole line from your computer. It holds your relay's address and the code.
 2. **Your console's address and the login you made.** Setup shows which console answered before it asks for the password. If your cameras or files are on a separate recorder or NAS, add that too.
 3. **What your bots should see,** and whether they may make changes. That's one question per app, and the answer is no unless you say yes. Unlocking doors is a separate question.
+4. **An API key for Network, Protect or Access,** if you want what it adds. You can skip it and add one later. See [API keys](#api-keys).
+
+Before anything is saved, setup shows what your bots will get and lets you answer again.
 
 When the device says **Connected**, go back to your computer. It asks whether your device says Connected before any bot can reach it, in case someone else used your code.
 
@@ -78,14 +81,33 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 | To | Run |
 |---|---|
 | Add another bot, or move to a new home device | `npx unifi-mcp-worker connect` on your computer |
-| Change what bots may do, or your consoles | `docker exec -it unifi-mcp setup` on the home device |
+| Change what one connected bot may do | `npx unifi-mcp-worker connect` on your computer |
+| Change what any bot may do, your consoles or API keys | `docker exec -it unifi-mcp setup` on the home device |
 | See which bots are connected | `npx unifi-mcp-worker oauth grants` |
 | Cut off one bot | `npx unifi-mcp-worker oauth revoke <key>` |
 | Check the home device | `docker exec unifi-mcp status` |
 
-A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot that can only look make changes, add it again with `connect` and choose that.
+A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot that can only look make changes, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
+
+The bot has controls of its own too. Most let you choose, for each tool, whether it may run without asking you.
 
 Keep the `.unifi-mcp-worker` folder in your computer's home folder. It holds your relay's settings and keys, and `connect` needs it.
+
+## API keys
+
+Most things work with only the console login. UniFi keeps a few behind an API key:
+
+| App | A key adds | Make it as an administrator in |
+|---|---|---|
+| Network | App names in traffic reports, the order of firewall rules, changing firewall zones | UniFi Network: Settings > Control Plane > Integrations |
+| Protect | Full-quality snapshots, some sensor, viewer, light and chime settings, alarms that start a webhook | UniFi Protect: Settings > Control Plane > Integrations |
+| Access | Visitors and live door events | UniFi Access: Settings > General > API Token |
+
+Make a key in each app you want one for. Access refuses a key from the console's Integrations page.
+
+To add, replace or remove a key later, run `docker exec -it unifi-mcp setup` on the home device. You don't need the console's password for that. Setup tries the key before it saves it.
+
+A View Only login doesn't limit an API key. Bots still can't make changes unless you allow them.
 
 ## If something doesn't work
 
@@ -95,12 +117,13 @@ Keep the `.unifi-mcp-worker` folder in your computer's home folder. It holds you
 - **Status says your relay no longer accepts this home**: another device was linked in its place, or the home was removed. Run setup again with a new home code.
 - **Bots stopped working after you added a second home**: the first one was set up without names for its consoles. See [Homes Without Console Names](../apps/worker/README.md#homes-without-console-names).
 - **The bot says to name a console**: you have more than one. Tell it which one you mean, or ask it to look at all of them.
+- **The bot says something needs an API key**: run setup again on the home device and add one. See [API keys](#api-keys).
 - **An app reports a rejected login right after a restart**: UniFi limits how often an account can sign in. Wait a minute and ask again.
 
 ## Before you allow changes
 
 - Names on your network, such as a guest's device or a visitor, are text your bot reads. Someone could put instructions in one. Leave changes off for any app where that would matter to you.
-- The home device keeps your console's password in its Docker volume, so backups of that volume hold it too.
+- The home device keeps your console's password and any API keys in its Docker volume, so backups of that volume hold them too.
 - Whoever controls your Cloudflare account controls everything your home device allows. Turn on two-factor sign-in there.
 
 More detail: [home container](../apps/home/README.md), [relay](../apps/worker/README.md), [security](../SECURITY.md).
