@@ -345,9 +345,13 @@ export class OAuthState {
       this.sql.exec(`DELETE FROM ${table} WHERE expires_at<=?`, now);
     }
     await this.reconcile();
-    // Retention exceeds the provider's absolute grant lifetime. Do not keep
+    // Retention exceeds how long the provider keeps an unused grant. Do not keep
     // identifiers forever after a deployment has removed its KV binding.
     const cutoff = now - OAUTH_RETENTION_MS;
+    // A connection in use never ends by itself, so what it exchanged long ago has to. The provider
+    // refuses a token this old by itself, and the one the bot holds now was not exchanged yet.
+    this.sql.exec("DELETE FROM oauth_issued WHERE hash IN (SELECT hash FROM oauth_refresh WHERE accepted_at<=?)", cutoff);
+    this.sql.exec("DELETE FROM oauth_refresh WHERE accepted_at<=?", cutoff);
     this.sql.exec("DELETE FROM oauth_cleanup WHERE key IN (SELECT key FROM oauth_grants WHERE terminal_at<=?)", cutoff);
     this.sql.exec("DELETE FROM oauth_grants WHERE terminal_at<=?", cutoff);
     const work = this.sql.exec("SELECT 1 FROM oauth_grants UNION ALL SELECT 1 FROM oauth_cleanup LIMIT 1");

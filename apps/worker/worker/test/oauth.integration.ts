@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { OAuthState } from "../src/oauth-state";
 import { generateToken, hashToken } from "../src/auth";
-import { OAUTH_TRANSACTION_MS, type Env } from "../src/types";
+import { OAUTH_IDLE_SECONDS, OAUTH_RETENTION_MS, OAUTH_TRANSACTION_MS, type Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
@@ -441,6 +441,42 @@ describe("grant lifecycle", () => {
     await sql("UPDATE oauth_refresh SET accepted_at = accepted_at - 61000");
     expect((await c.refresh(first.refresh_token)).status).toBe(400);
     expect((await grants())[0].state).toBe("revoked");
+  });
+
+  it("renews a connection each time it is used, one made before that too, and ends one left unused", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login();
+    const kv = env.OAUTH_KV;
+    const [{ name }] = (await kv.list({ prefix: "grant:" })).keys;
+    const now = () => Math.floor(Date.now() / 1000);
+    const endsAt = async (value?: number) => {
+      const record = JSON.parse((await kv.get(name))!);
+      if (value !== undefined) await kv.put(name, JSON.stringify({ ...record, expiresAt: value }));
+      return record.expiresAt as number;
+    };
+    // Five days left of a fixed 30, as a connection from before has.
+    await endsAt(now() + 5 * 86400);
+    const next = await json(c.refresh(session.refresh_token));
+    expect(await endsAt() - now()).toBeGreaterThan(OAUTH_IDLE_SECONDS - 60);
+    expect((await mcp(next.access_token)).status).toBe(200);
+    await endsAt(now() - 1);
+    expect((await c.refresh(next.refresh_token)).status).toBe(400);
+  });
+
+  it("forgets what a long-lived connection exchanged long ago, and keeps it working", async () => {
+    await enable();
+    const c = await client();
+    const first = await c.login();
+    const second = await json(c.refresh(first.refresh_token));
+    await sql("UPDATE oauth_refresh SET accepted_at=accepted_at-?", OAUTH_RETENTION_MS + 1);
+    await runDurableObjectAlarm(stub());
+    expect(await sql("SELECT count(*) n FROM oauth_refresh")).toEqual([{ n: 0 }]);
+    expect(await sql("SELECT hash FROM oauth_issued")).toEqual([{ hash: await hashToken(second.refresh_token) }]);
+    const third = await json(c.refresh(second.refresh_token));
+    expect((await c.refresh(first.refresh_token)).status).toBe(400);
+    expect((await mcp(third.access_token)).status).toBe(200);
+    await json(c.refresh(third.refresh_token));
   });
 
   it("changes what an active connection may do from its next call, and nothing else", async () => {

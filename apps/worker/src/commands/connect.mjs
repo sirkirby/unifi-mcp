@@ -3,7 +3,7 @@ import prompts from "prompts";
 import chalk from "chalk";
 import { loadConfig, publicOrigin, saveConfig } from "../lib/config.mjs";
 import {
-  checkRemoteOAuth, confirmHomeCode, createHomeCode, homeCodeStatus, isTransient, listGrants, listLocations, oauthRequest, patiently,
+  checkRemoteOAuth, confirmHomeCode, createHomeCode, changesAccess, homeCodeStatus, isTransient, listGrants, listLocations, oauthRequest, patiently,
   rejectHomeCode, setAccess, untilDeployed,
 } from "../lib/api.mjs";
 import { BOTS } from "../lib/bots.mjs";
@@ -76,6 +76,11 @@ async function relayReady() {
     ? "\nBots sign in to your relay with a code from you. That is turned off."
     : "\nYour relay needs an update for this. Your connections keep working.");
   if (!config.oauth.enabled && !updated) console.log("The update also turns on sign-in, so each bot needs a code from you.");
+  return updateRelay(config, () => followsCodes(config));
+}
+
+/** Put this version on the relay, in the account it is already in, and wait until *answers* says it is there. */
+async function updateRelay(config, answers) {
   await signedIn();
   const account = await chooseAccount(config, "Which Cloudflare account is your relay in?");
   // Without that storage only the name says so, and the person has to be the one who knows.
@@ -85,7 +90,7 @@ async function relayReady() {
   else await configureSignIn(config, true, { quiet: true });
   config = loadConfig();
   saveAccount(config, account);
-  await untilDeployed(() => followsCodes(config));
+  await untilDeployed(answers);
   return config;
 }
 
@@ -357,6 +362,10 @@ async function changeBot(config, connected) {
       title: `${nameOf(row)} (${row.read_only ? "only looks" : "can make changes"}, added ${new Date(row.created_at).toLocaleDateString()})`, value,
     })),
   })];
+  if (!await patiently(() => changesAccess(config, grant.key))) {
+    console.log("\nYour relay needs an update for this. Your connections keep working.");
+    await updateRelay(config, () => changesAccess(config, grant.key));
+  }
   const readOnly = await mayDo(nameOf(grant), grant.read_only);
   if (readOnly === grant.read_only) return console.log(`\nNothing changed for ${nameOf(grant)}.\n`);
   await patiently(() => setAccess(config, grant.key, readOnly));

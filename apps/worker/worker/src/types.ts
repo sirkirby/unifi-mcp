@@ -319,6 +319,7 @@ export const OAUTH_RESOURCE = "/oauth/mcp";
 export const OAUTH_METADATA = "/.well-known/oauth-protected-resource" + OAUTH_RESOURCE;
 export const OAUTH_TRANSACTION_MS = 10 * 60_000;
 export const OAUTH_RETRY_MS = 60_000;
+export const OAUTH_IDLE_SECONDS = 30 * 86400;
 export const OAUTH_RETENTION_MS = 90 * 86400_000;
 export const OAUTH_RATE_LIMITS = {
   authorize: { ip: 60, global: 600 },

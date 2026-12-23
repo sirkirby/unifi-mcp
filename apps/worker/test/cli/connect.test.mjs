@@ -360,6 +360,19 @@ it("changes what a connected bot may do without a new sign-in", (t) => {
   assert.doesNotMatch(ignored.stdout, /can now make/);
 });
 
+it("updates a relay from before a bot's access could change, and only when that is asked for", (t) => {
+  const before = { locations: [home(true)], grants: bots, before: true, lag: 2 };
+  const run = connect(t, { ...before, answers: [YES, "change", 0, YES, false, NO] });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Your relay needs an update for this/);
+  assert.deepEqual(run.steps.filter((step) => !step.startsWith("GET")), ["deploy", "PATCH /api/oauth/grants/bbbb"]);
+  const declined = connect(t, { ...before, answers: [YES, "change", 0, NO] });
+  assert.deepEqual(declined.steps.filter((step) => !step.startsWith("GET")), []);
+  const key = connect(t, { ...before, answers: [] }, { command: "oauth access bbbb look" });
+  assert.equal(key.status, 1);
+  assert.match(key.stderr, /too old for this.*upgrade/s);
+});
+
 it("changes a connection by its key from the command line", (t) => {
   const run = (command, more = {}) => connect(t, { answers: [], grants: bots, ...more }, { command });
   const look = run("oauth access bbbb look");

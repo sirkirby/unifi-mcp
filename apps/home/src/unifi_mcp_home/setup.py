@@ -13,7 +13,14 @@ from pathlib import Path
 from unifi_mcp_home import console as consoles
 from unifi_mcp_home import relay_link
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
+from unifi_mcp_home.console import (
+    Console,
+    ConsoleProblem,
+    KeyRefused,
+    PortChanged,
+    SignInPaused,
+    SignInRefused,
+)
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.web import plain
 
@@ -45,19 +52,19 @@ class Key:
 
 KEYS = {
     "network": Key(
-        "the names of apps in traffic reports and the order of firewall rules",
-        "firewall zones",
+        "app names in traffic reports and the order of firewall rules",
+        "changing firewall zones",
         "In UniFi Network, as an administrator: Settings > Control Plane > Integrations.",
     ),
     "protect": Key(
         "full-quality camera snapshots",
-        "sensor, viewer, light and chime settings, and alarms that start a webhook",
+        "more sensor, viewer, light and chime settings, and alarms that start a webhook",
         "In UniFi Protect, as an administrator: Settings > Control Plane > Integrations.",
     ),
     "access": Key(
         "visitors and live door events",
         "making visitor passes",
-        "In UniFi Access, as an administrator: Settings > General > API Token. Let it at least view doors.\n"
+        "In UniFi Access, as an administrator: Settings > General > API Token.\n"
         "A key from the console's own Integrations page does not work for Access.",
     ),
 }
@@ -125,7 +132,7 @@ def _logins(name: str, options: dict) -> list[tuple[str, str, dict[str, str]]]:
     """Each console an app is used on, its main one first: its name, the start of its settings, and the settings."""
     prefix = home.PRODUCTS[name].prefix
     main = options["login"]
-    others = [(handle, "UNIFI_", login) for handle, login in options["consoles"].items()]
+    others = [(handle, "UNIFI_", login) for handle, login in options.get("consoles", {}).items()]
     return [(main.get(f"{prefix}CONSOLE_NAME", "your console"), prefix, main), *others]
 
 
@@ -137,7 +144,7 @@ def _keys_in(products: dict[str, dict]) -> dict[tuple[str, str], dict[str, str]]
     """The API keys in *products*, by app and by the identity of their console."""
     return {
         (name, login.get(f"{prefix}CONSOLE_IDENTITY", "")): {
-            setting: login[prefix + setting] for setting in KEY_SETTINGS if prefix + setting in login
+            part: login[prefix + part] for part in KEY_SETTINGS if prefix + part in login
         }
         for name, options in products.items()
         for _, prefix, login in _logins(name, options)
@@ -145,31 +152,37 @@ def _keys_in(products: dict[str, dict]) -> dict[tuple[str, str], dict[str, str]]
     }
 
 
-def _products(chosen: dict[str, list[SignedIn]], before: dict[str, dict], keys: dict) -> dict[str, dict]:
-    """The settings for *chosen*, with the answers given *before* and the API keys that belong to its consoles."""
-
-    def login(name: str, prefix: str, item: SignedIn) -> dict[str, str]:
-        key = keys.get((name, item.console.identity), {})
-        return {**_login(prefix, item), **{prefix + setting: value for setting, value in key.items()}}
-
+def _products(chosen: dict[str, list[SignedIn]], before: dict[str, dict]) -> dict[str, dict]:
+    """The settings for *chosen*, with the answers given *before*. API keys are asked about after this."""
     products = {}
     for name, (main, *others) in chosen.items():
         prefix, answers = home.PRODUCTS[name].prefix, before.get(name, {})
         products[name] = {
             "changes": answers.get("changes", False),
             "doors": answers.get("doors", False),
-            "login": {**login(name, prefix, main), f"{prefix}CONSOLE_NAME": main.handle},
-            "consoles": {other.handle: login(name, "UNIFI_", other) for other in others},
+            "login": {**_login(prefix, main), f"{prefix}CONSOLE_NAME": main.handle},
+            "consoles": {other.handle: _login("UNIFI_", other) for other in others},
         }
     return products
+
+
+def _consoles_of(products: dict[str, dict]) -> set[tuple[str, str]]:
+    return {
+        (name, login.get(f"{prefix}CONSOLE_IDENTITY", ""))
+        for name, options in products.items()
+        for _, prefix, login in _logins(name, options)
+    }
 
 
 def _title(name: str) -> str:
     return APPLICATIONS[name][0].partition(" (")[0]
 
 
-def _has_keys(name: str, options: dict) -> bool:
-    return all(f"{prefix}API_KEY" in login for _, prefix, login in _logins(name, options))
+def _what_they_get(name: str, options: dict) -> str:
+    logins = _logins(name, options)
+    key = home.key_words([f"{prefix}API_KEY" in login for _, prefix, login in logins])
+    may = home.allowed(name, changes=options["changes"], doors=options["doors"], key=key)
+    return f"{_title(name)} on {' and '.join(handle for handle, *_ in logins)}: {may}"
 
 
 def _console(handle: str, prefix: str, login: dict[str, str]) -> Console | None:
@@ -189,10 +202,14 @@ class Setup:
     status: Callable[[], dict | None] = lambda: None
     look_at: Callable[[str], Awaitable[Console]] = consoles.look_at
     sign_in: Callable[[Console, str, str], Awaitable[list[str]]] = consoles.sign_in
-    check_key: Callable[[Console, str, str], Awaitable[str]] = consoles.check_key
+    check_key: Callable[[Console, str, str, str], Awaitable[str]] = consoles.check_key
     link: Callable[[str, str, str], Awaitable[dict[str, str]]] = relay_link.link
     pause: float = 2
     refusals: dict[str, int] = field(default_factory=dict)
+    # The API keys saved before or given now, by app and console identity, and which of them the last answer left out.
+    # Kept for the whole run, so answering again never costs a key.
+    keys: dict[tuple[str, str], dict[str, str]] = field(default_factory=dict, repr=False)
+    left_out: set[tuple[str, str]] = field(default_factory=set)
 
     async def run(self) -> int:
         self.terminal.say("Let's connect your UniFi home to your bots.\n")
@@ -281,25 +298,23 @@ class Setup:
     async def _what_and_how(self, saved: dict[str, dict]) -> dict[str, dict]:
         """Which apps, on which consoles, and what bots may do there, once the person agrees with the whole."""
         ui, signed_in = self.terminal, []
-        if not saved or ui.yes("\nSet up your consoles and logins again?", False):
+        if not saved or ui.yes("\nSet up your consoles and logins again? (No keeps them)", False):
             await self._sign_in_to_consoles(signed_in)
-        products, keys = ({}, _keys_in(saved)) if signed_in else (saved, {})
+        products, self.keys = {} if signed_in else saved, _keys_in(saved)
         while True:
             if signed_in:
-                products = _products(await self._choose(signed_in, products), products, keys)
+                products = _products(await self._choose(signed_in, products), products)
             for name, options in products.items():
                 self._what_bots_may_do(name, options)
                 await self._api_keys(name, options, again=bool(signed_in))
+            for name, _ in sorted(self.keys.keys() - _consoles_of(products)):
+                if name in products:
+                    ui.say(f"\nYour earlier {_title(name)} API key was for another console, so it is left out.")
             ui.say("\nThis is what your bots will get:")
             for name, options in products.items():
-                consoles = " and ".join(handle for handle, *_ in _logins(name, options))
-                may = home.allowed(
-                    name, changes=options["changes"], doors=options["doors"], key=_has_keys(name, options)
-                )
-                ui.say(f"  {_title(name)} on {consoles}: {may}")
+                ui.say(f"  {_what_they_get(name, options)}")
             if ui.yes("Is that right? (No asks again)", True):
                 return products
-            keys = _keys_in(products)
 
     async def _sign_in_to_consoles(self, signed_in: list[SignedIn]) -> None:
         ui = self.terminal
@@ -408,7 +423,7 @@ class Setup:
         options["doors"] = doors
 
     async def _api_keys(self, name: str, options: dict, *, again: bool) -> None:
-        """Offer an API key for each console the app is used on. One given before is tried *again* if its login was."""
+        """Offer an API key for each console the app is used on. A kept one is tried *again* if its login was."""
         if name not in KEYS:
             return
         logins = _logins(name, options)
@@ -416,43 +431,75 @@ class Setup:
             console = _console(handle, prefix, login)
             if console is None or not console.runs_unifi_os:
                 continue
-            what = f"{_title(name)} API key" + (f" for {handle}" if len(logins) > 1 else "")
-            kept = {prefix + part: login.pop(prefix + part) for part in KEY_SETTINGS if prefix + part in login}
-            key = ""
-            if kept and self.terminal.yes(f"Keep your {what}?", True):
-                if not again:
-                    login.update(kept)
-                    continue
-                key = kept[f"{prefix}API_KEY"]
-            login.update(await self._one_key(name, options, what, prefix, console, key))
-
-    async def _one_key(
-        self, name: str, options: dict, what: str, prefix: str, console: Console, key: str
-    ) -> dict[str, str]:
-        ui, about = self.terminal, KEYS[name]
-        if not key:
-            ui.say(
-                f"An API key is optional. It adds {about.looks}"
-                + (f", and {about.changes}." if options["changes"] else ".")
+            what, own = (
+                f"{_title(name)} API key" + (f" for {handle}" if len(logins) > 1 else ""),
+                (name, console.identity),
             )
-            if not ui.yes(f"Add {'an' if name == 'access' else 'a'} {what}?", False):
-                return {}
-            ui.say(about.where)
-            ui.say("A View Only login does not limit a key. Your answers here do.")
+            for part in KEY_SETTINGS:
+                login.pop(prefix + part, None)
+            key, known = {}, self.keys.get(own)
+            if known and self.terminal.yes(f"Keep your {what}?", own not in self.left_out):
+                key = await self._try_until_settled(name, console, known["API_KEY"], known) if again else known
+            key = key or await self._new_key(name, options, what, console, known or {})
+            self.left_out.discard(own)
+            if key:
+                self.keys[own] = key
+                login.update({prefix + part: value for part, value in key.items()})
+                if options["doors"]:
+                    self.terminal.say(
+                        "Setup cannot try unlocking without opening a door. If a bot is refused, let the key"
+                    )
+                    self.terminal.say("unlock doors in Access: with a key, the login is no longer used for that.")
+            else:
+                self.left_out.add(own)
+
+    async def _new_key(self, name: str, options: dict, what: str, console: Console, known: dict[str, str]) -> dict:
+        """A key the person types, once it works, or nothing."""
+        ui, about = self.terminal, KEYS[name]
+        adds = f"It adds {about.looks}" + (f", and {about.changes}" if options["changes"] else "")
+        ui.say(f"An API key is optional. {adds}.")
+        if not ui.yes(f"Add {'an' if name == 'access' else 'a'} {what}?", False):
+            return {}
+        ui.say(about.where)
+        if name == "access":
+            more = (", edit visitors" if options["changes"] else "") + (", unlock doors" if options["doors"] else "")
+            ui.say(f"Allow it to view doors, devices and visitors{more}. Bots use it in place of the login for those.")
+        ui.say("A View Only login does not limit a key. Your answers here do.")
+        while key := ui.secret(what).strip():
+            # Anything else could not be sent as it is, or read back the same.
+            if not re.fullmatch(r"[\x21\x23-\x26\x28-\x7e]+", key):
+                ui.say("That does not look like an API key. Paste only the key.")
+            elif works := await self._try_until_settled(name, console, key, known):
+                return works
+            ui.say("Try another one, or press Enter to go on without a key.")
+        return {}
+
+    async def _try_until_settled(self, name: str, console: Console, key: str, known: dict[str, str]) -> dict[str, str]:
+        """The settings for *key* if it works, or nothing. *known* is what was saved for this console before."""
+        ui, port = self.terminal, known.get("API_SSL_FINGERPRINT", "")
         while True:
-            if not (key := key or ui.secret(what).strip()):
-                return {}
             try:
-                # Anything else could not be sent as it is, or read back the same.
-                if not re.fullmatch(r"[\x21\x23-\x26\x28-\x7e]+", key):
-                    raise ConsoleProblem("That does not look like an API key. Paste only the key.")
-                certificate = await self.check_key(console, name, key)
+                certificate = await self.check_key(console, name, key, port)
+            except KeyRefused as problem:
+                ui.say(str(problem))
+                return {}
+            except PortChanged as problem:
+                ui.say(f"{problem} Nothing was sent.")
+                ui.say("That is expected if you updated or replaced the console. If you did not, find out why first.")
+                if not ui.yes("Trust the new certificate?", False):
+                    return {}
+                port = ""
             except ConsoleProblem as problem:
-                ui.say(f"{problem}\nTry another one, or press Enter to go on without a key.")
-                key = ""
-                continue
-            ui.say("The key works.")
-            return {f"{prefix}API_KEY": key, **({f"{prefix}API_SSL_FINGERPRINT": certificate} if certificate else {})}
+                ui.say(str(problem))
+                if ui.yes("Try the same key again?", True):
+                    continue
+                if key != known.get("API_KEY"):
+                    return {}
+                ui.say("Then it stays as it was.")
+                return known
+            else:
+                ui.say("The key works.")
+                return {"API_KEY": key, **({"API_SSL_FINGERPRINT": certificate} if certificate else {})}
 
     # -- 4. the result --------------------------------------------------------
 

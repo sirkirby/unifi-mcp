@@ -23,11 +23,12 @@ from unifi_mcp_home.web import plain, read_object
 TIMEOUT = 15
 SYSTEM_PATH, STATUS_PATH = "/api/system", "/status"
 MAX_BODY = 4 * 1024 * 1024
-# A small read that only a working key gets. Access answers it on a port of its own.
+# Small reads that only a working key gets. Access answers on a port of its own, and its keys can be allowed some
+# things and not others. Its server uses a key that can view doors in place of the login, so it must do the rest too.
 KEY_PATHS = {
-    "network": "/proxy/network/integration/v1/info",
-    "protect": "/proxy/protect/integration/v1/meta/info",
-    "access": "/api/v1/developer/doors",
+    "network": ("/proxy/network/integration/v1/info",),
+    "protect": ("/proxy/protect/integration/v1/meta/info",),
+    "access": tuple(f"/api/v1/developer/{what}" for what in ("doors", "devices", "visitors?page_num=1&page_size=1")),
 }
 ACCESS_API_PORT = 12445
 
@@ -42,6 +43,14 @@ class SignInRefused(ConsoleProblem):
 
 class SignInPaused(ConsoleProblem):
     """The console is refusing every sign-in for now, so asking for another password would only make it worse."""
+
+
+class KeyRefused(ConsoleProblem):
+    """The console answered and will not take this key, so trying it again would not help."""
+
+
+class PortChanged(ConsoleProblem):
+    """The port that takes the key shows another certificate than the one saved. Nothing was sent."""
 
 
 @dataclass(frozen=True)
@@ -216,48 +225,59 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
     return applications
 
 
-async def check_key(console: Console, application: str, key: str) -> str:
-    """Try *key*. Returns the certificate of the port it is used on, when that is not the console's own."""
-    own_port = application == "access"
-    headers = {"Authorization": f"Bearer {key}"} if own_port else {"X-API-Key": key}
+async def check_key(console: Console, application: str, key: str, known: str = "") -> str:
+    """Try *key*. Returns the certificate of the port it is used on, when that is not the console's own.
+
+    *known* is that certificate as saved before: nothing is sent to another one.
+    """
     base, pin = f"https://{_url(console.host)}:{console.port}", ssl_setting(False, console.fingerprint)
-    certificate = ""
     try:
         async with _session(one_connection=True) as session:
             await _still_the_same(session, base, pin, console)
-            if own_port:
-                # That port cannot say which console it is, so its certificate is taken right after the console did.
-                certificate = await _certificate(console.host, ACCESS_API_PORT)
-                async with _session() as other:
-                    base = f"https://{_url(console.host)}:{ACCESS_API_PORT}"
-                    status, body = await _try_key(other, base, ssl_setting(False, certificate), application, headers)
-            else:
-                status, body = await _try_key(session, base, pin, application, headers)
+            if application != "access":
+                for path in KEY_PATHS[application]:
+                    status, body = await _try_key(session, base + path, pin, {"X-API-Key": key})
+                    _accept(status, isinstance(body.get("applicationVersion"), str), application)
+                return ""
+        # That port cannot say which console it is, so its certificate is taken right after the console did.
+        certificate = await _certificate(console.host, ACCESS_API_PORT)
+        if known and known != certificate:
+            raise PortChanged("Access shows another certificate on the port for its keys than when you added the key.")
+        base, pin = f"https://{_url(console.host)}:{ACCESS_API_PORT}", ssl_setting(False, certificate)
+        async with _session() as session:
+            for path in KEY_PATHS[application]:
+                status, body = await _try_key(session, base + path, pin, {"Authorization": f"Bearer {key}"})
+                _accept(status, body.get("code") == "SUCCESS", application, path.split("/")[-1].partition("?")[0])
+        return certificate
     except aiohttp.ServerFingerprintMismatch:
         raise ConsoleProblem(
             "The certificate at that address is not the one this container knows. Nothing was sent. If you just "
             "updated or replaced the console, run setup again and enter its login again."
         ) from None
     except (aiohttp.ClientError, OSError, TimeoutError):
-        port = f" on port {ACCESS_API_PORT}, where Access takes its keys" if own_port else ""
+        port = f" on port {ACCESS_API_PORT}, where Access takes its keys" if application == "access" else ""
         raise ConsoleProblem(f"The console did not answer{port}.") from None
-    if status == 200 and (not own_port or body.get("code") == "SUCCESS"):
-        return certificate
-    if status in (200, 401, 403):
-        raise ConsoleProblem(
-            "Access did not accept that key. It must be made in Access, still be valid, and be allowed to view doors."
-            if own_port
-            else f"The console did not accept that key. It must be made in {application.capitalize()} on this console."
+
+
+def _accept(status: int, expected: bool, application: str, what: str = "") -> None:
+    """Return if the answer is what a working key gets, and otherwise say what is wrong."""
+    if status == 200 and expected:
+        return
+    if application == "access" and status in (200, 401, 403):
+        raise KeyRefused(
+            f"Access did not let that key view {what}. It must be made in Access, still be valid, and be allowed to."
+        )
+    if status in (401, 403):
+        raise KeyRefused(
+            f"The console did not accept that key. It must be made in {application.capitalize()} on this console."
         )
     if status == 404:
-        raise ConsoleProblem("This console does not take API keys yet. Update it in UniFi first.")
+        raise KeyRefused("This console does not take API keys yet. Update it in UniFi first.")
     if status == 429:
         raise ConsoleProblem("The console is refusing requests for now. Wait a minute.")
-    raise ConsoleProblem(f"The console answered with an error ({status}).")
+    raise ConsoleProblem(f"The console gave an answer setup does not understand ({status}).")
 
 
-async def _try_key(
-    session: aiohttp.ClientSession, base: str, pin: object, application: str, headers: dict[str, str]
-) -> tuple[int, dict]:
-    async with session.get(base + KEY_PATHS[application], ssl=pin, allow_redirects=False, headers=headers) as answer:
+async def _try_key(session: aiohttp.ClientSession, url: str, pin: object, headers: dict[str, str]) -> tuple[int, dict]:
+    async with session.get(url, ssl=pin, allow_redirects=False, headers=headers) as answer:
         return answer.status, await read_object(answer, MAX_BODY)

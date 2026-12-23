@@ -95,9 +95,10 @@ class ProductSettings:
     consoles: dict[str, dict[str, str]] = field(repr=False, default_factory=dict)
 
     @property
-    def key(self) -> bool:
-        """Whether every console it is used on has an API key."""
-        return all(_short_names(login, self.product).get("API_KEY") for login in (self.login, *self.consoles.values()))
+    def key(self) -> str:
+        """Whether its consoles have an API key, in words."""
+        logins = (self.login, *self.consoles.values())
+        return key_words([bool(_short_names(login, self.product).get("API_KEY")) for login in logins])
 
     def write_to(self, folder: Path) -> None:
         """Save the login as the server reads it, and refuse whatever it would not read back the same."""
@@ -236,12 +237,17 @@ def write_private(path: Path, data: dict) -> None:
         staged.unlink(missing_ok=True)
 
 
-def allowed(name: str, *, changes: bool, doors: bool, key: bool) -> str:
+def allowed(name: str, *, changes: bool, doors: bool, key: str) -> str:
     """What bots may do in one app, in the words setup and ``status`` share."""
     text = "can look and change" if changes else "can only look"
     if name == "access" and changes:
         text += ", and unlock doors" if doors else ", but not unlock doors"
-    return text + (", with an API key" if key else "")
+    return text + (f", with {key}" if key else "")
+
+
+def key_words(having: list[bool]) -> str:
+    """Which of an app's consoles have an API key, one entry each."""
+    return "an API key" if all(having) else "an API key on some consoles" if any(having) else ""
 
 
 def fingerprint(config_dir: Path = CONFIG_DIR) -> tuple:

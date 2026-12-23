@@ -173,8 +173,8 @@ async def test_it_waits_for_setup_then_starts_by_itself(config, tmp_path):
         config.save()
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.status()["products"] == {
-            "network": {"changes": False, "doors": False, "key": False},
-            "protect": {"changes": True, "doors": False, "key": False},
+            "network": {"changes": False, "doors": False, "key": ""},
+            "protect": {"changes": True, "doors": False, "key": ""},
         }
 
 
@@ -406,7 +406,7 @@ def test_the_status_command_works_before_anything_has_started(tmp_path, monkeypa
         "state": "error",
         "detail": "x",
         "location": "Home\x1b[2J",
-        "products": {"network": {"changes": False, "doors": False, "key": True}},
+        "products": {"network": {"changes": False, "doors": False, "key": "an API key"}},
         "processes": processes,
         "updated": time.time(),
     }

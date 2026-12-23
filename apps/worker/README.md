@@ -478,8 +478,8 @@ unifi-mcp-worker oauth disable
 without signing in again. A client may need its connector refreshed before it
 shows the tools for making changes. Use the grant key from `oauth grants` to
 stop one connection on its next request. Rotating agent tokens leaves OAuth
-grants intact. Access tokens last an hour and grants last at most 30 days.
-Pair again when needed.
+grants intact. Access tokens last an hour. A grant renews itself while its
+client uses it and ends after 30 days without use. Pair again when needed.
 
 `oauth disable` revokes all grants and voids unused codes before redeploying
 without the binding. It keeps the namespace for reuse. Enabling again does

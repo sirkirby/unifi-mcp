@@ -17,7 +17,7 @@ from aiohttp.test_utils import TestServer
 from unifi_core.policy_gate import PolicyGateChecker
 from unifi_mcp_home import console, relay_link, setup
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
+from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortChanged, SignInPaused, SignInRefused
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.supervisor import server_environment
 
@@ -66,7 +66,7 @@ def _setup(person: Person, folder, **parts) -> setup.Setup:
     async def link(_relay, _code, _token):
         return dict(LINKED)
 
-    async def check_key(_console, application, _key):
+    async def check_key(_console, application, _key, _known):
         return "c" * 64 if application == "access" else ""
 
     parts = {"look_at": look_at, "sign_in": sign_in, "link": link, "check_key": check_key, "pause": 0, **parts}
@@ -355,7 +355,7 @@ async def _never(*_):
 async def test_a_key_is_optional_and_belongs_to_its_app_and_console(tmp_path):
     asked = []
 
-    async def check_key(found, application, key):
+    async def check_key(found, application, key, _known):
         asked.append((found.host, found.fingerprint, found.identity, application, key))
         return "c" * 64 if application == "access" else ""
 
@@ -394,7 +394,8 @@ async def test_the_servers_can_read_what_was_saved_with_keys(tmp_path, monkeypat
     assert products["protect"].login["UNIFI_PROTECT_API_KEY"] == "one"
     assert products["protect"].consoles["recorder"]["UNIFI_API_KEY"] == "two"
     assert products["access"].consoles["recorder"]["UNIFI_API_SSL_FINGERPRINT"] == "c" * 64
-    assert (products["protect"].key, products["access"].key) == (True, False), "only when every console has one"
+    assert (products["protect"].key, products["access"].key) == ("an API key", "an API key on some consoles")
+    assert "  Access on main-house and recorder: can only look, with an API key on some consoles" in person.heard
     for item in products.values():
         item.write_to(tmp_path / "run" / item.product.name)
 
@@ -402,9 +403,9 @@ async def test_the_servers_can_read_what_was_saved_with_keys(tmp_path, monkeypat
 async def test_a_key_that_does_not_work_can_be_tried_again_or_left_out(tmp_path):
     tried = []
 
-    async def check_key(_console, _application, key):
+    async def check_key(_console, _application, key, _known):
         tried.append(key)
-        raise ConsoleProblem("The console did not accept that key.")
+        raise KeyRefused("The console did not accept that key.")
 
     person = _first(
         ("Add a Network API key?", "y"),
@@ -439,7 +440,7 @@ async def test_new_logins_keep_a_key_only_for_the_same_console_and_try_it_again(
     await _setup(first, tmp_path).run()
     tried = []
 
-    async def check_key(found, _application, key):
+    async def check_key(found, _application, key, _known):
         tried.append((found, key))
         return ""
 
@@ -457,9 +458,76 @@ async def test_new_logins_keep_a_key_only_for_the_same_console_and_try_it_again(
     async def sign_in(*_):
         return ["network"]
 
-    third = Person(("logins again", "y"), ("address", "192.0.2.1"), *login)
+    third = Person(("logins again", "y"), ("address", "192.0.2.1"), *login)  # its key is not offered, and it is told
     await _setup(third, tmp_path, look_at=look_at, sign_in=sign_in, check_key=_never).run()
     assert "UNIFI_NETWORK_API_KEY" not in _products(tmp_path)["network"].login
+    assert "earlier Network API key was for another console" in third.screen
+
+
+async def _with_an_access_key(folder, *more) -> None:
+    person = _first(("Add an Access API key?", "y"), ("Access API key", "one"), *more)
+    person.replies[1] = ("address", "192.0.2.2")
+    await _setup(person, folder).run()
+    assert _products(folder)["access"].login["UNIFI_ACCESS_API_KEY"] == "one"
+
+
+REDO = [("logins again", "y"), ("address", "192.0.2.2"), ("Username", "bot"), ("Password", "new")]
+
+
+async def test_answering_again_never_costs_a_key(tmp_path):
+    await _with_an_access_key(tmp_path)
+    mistakes = [("  Access", "n"), ("Is that right?", "n"), ("  Access", "y"), ("Keep your Access API key?", "n")]
+    again = Person(*REDO, *mistakes, ("Is that right?", "n"), ("Keep your Access API key?", "y"))
+    await _setup(again, tmp_path).run()
+    assert _products(tmp_path)["access"].login["UNIFI_ACCESS_API_KEY"] == "one"
+
+
+async def test_a_console_that_is_away_for_a_moment_does_not_cost_a_key(tmp_path):
+    await _with_an_access_key(tmp_path)
+    before = _products(tmp_path)["access"].login
+    answers = ["away", "works"]
+
+    async def check_key(*_):
+        if not answers or answers.pop(0) == "away":
+            raise ConsoleProblem("The console did not answer.")
+        return "c" * 64
+
+    await _setup(Person(*REDO), tmp_path, check_key=check_key).run()
+    assert answers == [] and _products(tmp_path)["access"].login["UNIFI_ACCESS_API_KEY"] == "one"
+
+    stays = Person(*REDO, ("same key again?", "n"))
+    await _setup(stays, tmp_path, check_key=check_key).run()
+    assert "stays as it was" in stays.screen
+    saved = _products(tmp_path)["access"].login
+    assert {key: saved[key] for key in saved if "API" in key} == {key: before[key] for key in before if "API" in key}
+
+
+@pytest.mark.parametrize("trusted", [False, True])
+async def test_a_kept_key_is_not_sent_to_a_new_certificate_unasked(tmp_path, trusted):
+    await _with_an_access_key(tmp_path)
+    sent = []
+
+    async def check_key(_console, _application, key, known):
+        if known:
+            assert known == "c" * 64
+            raise PortChanged("Access shows another certificate.")
+        sent.append(key)
+        return "d" * 64
+
+    person = Person(*REDO, *([("Trust the new certificate?", "y")] if trusted else []))
+    await _setup(person, tmp_path, check_key=check_key).run()
+    login = _products(tmp_path)["access"].login
+    assert sent == (["one"] if trusted else [])
+    assert login.get("UNIFI_ACCESS_API_SSL_FINGERPRINT") == ("d" * 64 if trusted else None)
+
+
+async def test_it_says_what_an_access_key_must_be_allowed(tmp_path):
+    changes = [("Allow changes in Access", "y"), ("unlocking doors", "y")]
+    person = _first(*changes, ("Add an Access API key?", "y"), ("Access API key", "one"))
+    person.replies[1] = ("address", "192.0.2.2")
+    await _setup(person, tmp_path).run()
+    assert "view doors, devices and visitors, edit visitors, unlock doors." in person.screen
+    assert "Setup cannot try unlocking" in person.screen
 
 
 async def test_a_self_hosted_controller_is_not_offered_a_key(tmp_path):
@@ -785,8 +853,10 @@ async def key_servers(certificates, monkeypatch):
     async def answer(request):
         given = request.headers.get("X-API-Key") or request.headers.get("Authorization")
         seen.append((request.path, given))
-        if given in ("good", "Bearer good"):
-            return web.json_response({"code": "SUCCESS", "data": []})
+        if given in ("good", "Bearer good") or (given == "Bearer doors" and request.path.endswith("/doors")):
+            return web.json_response({"code": "SUCCESS", "data": [], "applicationVersion": "1"})
+        if given == "page":
+            return web.Response(text="<html>", content_type="text/html")
         if given == "Bearer odd":
             return web.json_response({"code": "CODE_NOT_ALLOWED"})
         return web.json_response({"code": "CODE_UNAUTHORIZED"}, status=int(given[-3:]) if given[-3:].isdigit() else 401)
@@ -794,7 +864,7 @@ async def key_servers(certificates, monkeypatch):
     main, beside = _console_app([]), web.Application()
     for path in ("/proxy/network/integration/v1/info", "/proxy/protect/integration/v1/meta/info"):
         main.router.add_get(path, answer)
-    beside.router.add_get("/api/v1/developer/doors", answer)
+    beside.router.add_get("/api/v1/developer/{what}", answer)
     servers = [TestServer(app, scheme="https") for app in (main, beside)]
     for server, certificate in zip(servers, certificates, strict=True):
         await server.start_server(ssl=certificate)
@@ -813,8 +883,13 @@ async def test_a_key_is_tried_where_its_app_takes_it(key_servers):
     assert seen == [
         ("/proxy/network/integration/v1/info", "good"),
         ("/proxy/protect/integration/v1/meta/info", "good"),
-        ("/api/v1/developer/doors", "Bearer good"),
+        *[(f"/api/v1/developer/{what}", "Bearer good") for what in ("doors", "devices", "visitors")],
     ]
+    assert await console.check_key(found, "access", "good", certificate) == certificate
+    seen.clear()
+    with pytest.raises(PortChanged):
+        await console.check_key(found, "access", "good", "0" * 64)
+    assert seen == [], "a key never goes to a certificate other than the one it was saved with"
 
 
 @pytest.mark.parametrize(
@@ -824,7 +899,9 @@ async def test_a_key_is_tried_where_its_app_takes_it(key_servers):
         ("protect", "bad-403", "made in Protect"),
         ("network", "old-404", "does not take API keys yet"),
         ("network", "busy-429", "Wait a minute"),
-        ("network", "ill-500", "an error .500."),
+        ("network", "ill-500", "does not understand .500."),
+        ("network", "page", "does not understand .200."),
+        ("access", "doors", "did not let that key view devices"),
         ("access", "bad", "must be made in Access"),
         ("access", "odd", "must be made in Access"),
     ],

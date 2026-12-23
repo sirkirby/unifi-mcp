@@ -34,7 +34,7 @@ childProcess.execFile = Object.assign(() => { throw new Error("unexpected comman
       // Cloudflare can go on answering with the version before for a while.
       s.lagging = s.lag ?? 0;
       s.attached = (options.cwd && readFileSync(join(options.cwd, args[args.indexOf("--config") + 1]), "utf8").includes("OAUTH_KV"));
-      if (!s.lagging) s.old = false;
+      if (!s.lagging) s.old = s.before = false;
       return output(s.origin);
     }
     if (args[0] === "kv") return output(args[2] === "list" ? JSON.stringify((s.storageIn ?? []).includes(account) ? [{ title: "relay", id: "f".repeat(32) }] : []) : `[[kv_namespaces]]\nbinding = "relay"\nid = "${s.id}"`);
@@ -70,7 +70,8 @@ globalThis.fetch = async (url, init = {}) => {
     return new Response("", { status: 500 });
   }
   if (looking && s.breaksAt === ticks) return Response.json({ secret: s.homeCode }, { status: 403 });
-  if (!looking && !["GET /api/locations", "GET /api/oauth/grants"].includes(step) && !step.endsWith("/none")) event(step, { body });
+  const asks = step.startsWith("PATCH ") && !Object.keys(body).length;
+  if (!looking && !asks && !["GET /api/locations", "GET /api/oauth/grants"].includes(step) && !step.endsWith("/none")) event(step, { body });
 
   if (step === "POST /api/home-codes") {
     if (!body.location_name) return Response.json({}, { status: 400 });
@@ -130,7 +131,10 @@ globalThis.fetch = async (url, init = {}) => {
   if (step === "GET /api/oauth/grants") return Response.json({ grants: s.grants ?? [], cursor: null });
   if (step.startsWith("PATCH /api/oauth/grants/")) {
     const grant = (s.grants ?? []).find((g) => pathname.endsWith("/" + g.key) && g.state === "active");
-    if (!grant || s.old) return new Response("Not Found", { status: 404 });
+    if (s.lagging && !--s.lagging) s.before = false;
+    if (s.before) return new Response("Not Found", { status: 404 });
+    if (typeof body.read_only !== "boolean") return Response.json({}, { status: 400 });
+    if (!grant) return new Response("Not Found", { status: 404 });
     return Response.json({ key: grant.key, name: grant.name, read_only: s.ignoresChange ? grant.read_only : body.read_only });
   }
   if (step === "POST /api/oauth/pairings") {

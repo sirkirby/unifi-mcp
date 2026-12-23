@@ -89,6 +89,8 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 
 A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot that can only look make changes, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
 
+A bot stays connected while it's used. After 30 days without use, add it again.
+
 The bot has controls of its own too. Most let you choose, for each tool, whether it may run without asking you.
 
 Keep the `.unifi-mcp-worker` folder in your computer's home folder. It holds your relay's settings and keys, and `connect` needs it.
@@ -99,11 +101,13 @@ Most things work with only the console login. UniFi keeps a few behind an API ke
 
 | App | A key adds | Make it as an administrator in |
 |---|---|---|
-| Network | App names in traffic reports, the order of firewall rules, changing firewall zones | UniFi Network: Settings > Control Plane > Integrations |
+| Network | App names in traffic reports, the order of firewall rules and changing firewall zones | UniFi Network: Settings > Control Plane > Integrations |
 | Protect | Full-quality snapshots, some sensor, viewer, light and chime settings, alarms that start a webhook | UniFi Protect: Settings > Control Plane > Integrations |
 | Access | Visitors and live door events | UniFi Access: Settings > General > API Token |
 
 Make a key in each app you want one for. Access refuses a key from the console's Integrations page.
+
+An Access key takes the place of the login for doors, devices and visitors, so give it permission to view all three. If you let bots unlock doors or make visitor passes, the key needs permission for those as well.
 
 To add, replace or remove a key later, run `docker exec -it unifi-mcp setup` on the home device. You don't need the console's password for that. Setup tries the key before it saves it.
 

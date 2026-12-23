@@ -207,11 +207,21 @@ export async function* listGrants(config) {
   } while (cursor);
 }
 
+/** Whether the relay can change what a connected bot may do. An empty change is refused, unless the relay is too old to know of any. */
+export async function changesAccess(config, key) {
+  return oauthRequest(config, "grants/" + key, "PATCH", {}).then(() => true, (err) => {
+    if (err.status === 400 || err.status === 404) return err.status === 400;
+    throw err;
+  });
+}
+
 /** Change what a connected bot may do. It keeps its sign-in, and the relay applies this from its next call. */
 export async function setAccess(config, key, readOnly) {
-  const now = await oauthRequest(config, "grants/" + key, "PATCH", { read_only: readOnly }).catch((err) => {
+  const now = await oauthRequest(config, "grants/" + key, "PATCH", { read_only: readOnly }).catch(async (err) => {
     if (err.status !== 404) throw err;
-    throw new Error("The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants', and run 'unifi-mcp-worker upgrade' if the relay is older than this command.");
+    throw new Error(await changesAccess(config, key)
+      ? "The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants'."
+      : "Your relay is too old for this. Run 'unifi-mcp-worker upgrade', then try again.");
   });
   if (now?.read_only !== readOnly) throw new Error("The relay did not confirm the change.");
   return now;
