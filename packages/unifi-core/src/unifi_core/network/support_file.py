@@ -35,6 +35,7 @@ _LOG = re.compile(
     r"var/log/kern\.log(?:\.(?P<rotation>[0-9]{1,4}))?(?:\.(?:gz|zst))?)"
 )
 _BOOT = re.compile(rb"-- (?:Boot [0-9a-fA-F]{32}|Reboot) --")
+_KERNEL_BOOT = re.compile(rb"kernel:\s+(?:\[\s*\d+\.\d+\]\s+)?Linux version ")
 _TIMESTAMP = re.compile(rb"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:?\d\d)) ")
 Boot = Literal["all", "latest", "previous"]
 
@@ -118,7 +119,7 @@ def _scan(
         if not journal:
             # kern.log includes the hostname. journalctl-all omits it.
             message = message.partition(b" ")[2]
-            if message.startswith(b"kernel: Linux version "):
+            if _KERNEL_BOOT.match(message):
                 spans.append(_Span(boundary=True))
         span = spans[-1]
         span.observe(at)

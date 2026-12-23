@@ -1,10 +1,44 @@
 """Only the operator can select a local support file."""
 
 import inspect
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("http", "enabled"),
+    [
+        ({"enabled": 1, "force": True}, True),
+        ({"enabled": " true ", "force": True}, True),
+        ({"enabled": "  On ", "force": True}, True),
+        ({"enabled": " false ", "force": True}, False),
+        ({}, False),
+    ],
+)
+async def test_support_file_respects_http_configuration(monkeypatch, http, enabled):
+    from unifi_mcp_shared.transport import resolve_http_config
+    from unifi_network_mcp import runtime
+    from unifi_network_mcp.tools import system
+
+    config = {"support_file": "/private-name.tgz", "http": http}
+    assert resolve_http_config(config, logger=logging.getLogger(__name__))[0] is enabled
+    monkeypatch.setattr(runtime, "get_config", lambda: SimpleNamespace(server=config))
+    monkeypatch.setattr(runtime, "console_handles", lambda: (None,))
+    manager = AsyncMock()
+    manager.summarize_support_file.return_value = {"interface": "eth2"}
+    monkeypatch.setattr(system, "system_manager", manager)
+
+    result = await system.summarize_support_file("eth2")
+    if enabled:
+        assert result["success"] is False and "stdio-only" in result["error"]
+        manager.summarize_support_file.assert_not_awaited()
+    else:
+        assert result == {"success": True, "data": {"interface": "eth2"}}
+        manager.summarize_support_file.assert_awaited_once()
 
 
 @pytest.mark.asyncio

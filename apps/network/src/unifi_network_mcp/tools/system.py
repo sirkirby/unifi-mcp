@@ -11,6 +11,7 @@ from typing import Annotated, Any, Dict, Literal, Optional
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, WithJsonSchema
 
+from unifi_core.config_helpers import parse_config_bool
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
 from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError, http_status
 from unifi_core.network.models.ips_suppression import (
@@ -63,19 +64,20 @@ async def summarize_support_file(
     start: str | None = None,
     end: str | None = None,
 ) -> Dict[str, Any]:
-    from unifi_mcp_shared.support_bundle import configured_transports
     from unifi_network_mcp import runtime
 
     try:
         config = runtime.get_config().server
+        # Match resolve_http_config before its process-specific port binding decision.
+        http_enabled = parse_config_bool(config.get("http", {}).get("enabled", False))
+        if http_enabled or len(runtime.console_handles()) != 1:
+            return {"success": False, "error": "Local support files require a single-console stdio-only server."}
         path = config.get("support_file")
         if not path:
             return {
                 "success": False,
                 "error": "Set UNIFI_NETWORK_SUPPORT_FILE to opt in to local support file analysis.",
             }
-        if configured_transports(config) != ("stdio",) or len(runtime.console_handles()) != 1:
-            return {"success": False, "error": "Local support files require a single-console stdio-only server."}
         summary = await system_manager.summarize_support_file(path, interface, boot, start, end)
         return {"success": True, "data": summary}
     except UniFiValidationError as exc:

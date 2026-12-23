@@ -98,6 +98,31 @@ def test_previous_boot_spans_rotations_without_counting_other_sources_twice(tmp_
     assert support.summarize_support_file(path, "eth2")["sources"]["kernel"]["counts"]["driver_resets"] == 3
 
 
+def test_kernel_boot_selection_with_uptime_prefixes(tmp_path):
+    log = (
+        b"2026-01-01T00:00:00Z host kernel: [    0.000000] Linux version test\n"
+        b"2026-01-01T00:00:01Z host kernel: [    1.000000] "
+        + WATCHDOG
+        + b"2026-01-01T00:00:02Z host kernel: [    2.000000] reported Linux version test\n"
+        + b"2026-01-01T00:02:00Z host kernel: [0.000000] Linux version test\n"
+        + b"2026-01-01T00:02:01Z host kernel: [    1.000000] "
+        + RESET
+    )
+    path = archive(tmp_path, [(KERNEL, log)])
+    previous = support.summarize_support_file(path, "eth2", "previous")["sources"]["kernel"]
+    latest = support.summarize_support_file(path, "eth2", "latest")["sources"]["kernel"]
+    assert previous["boot_boundary_observed"] is True
+    assert previous["selected_from"] == "2026-01-01T00:00:00+00:00"
+    assert previous["selected_to"] == "2026-01-01T00:00:02+00:00"
+    assert previous["retained_to"] == "2026-01-01T00:02:01+00:00"
+    assert previous["counts"]["transmit_timeouts"] == 1
+    assert previous["counts"]["driver_resets"] == 0
+    assert latest["retained_from"] == "2026-01-01T00:00:00+00:00"
+    assert latest["selected_from"] == "2026-01-01T00:02:00+00:00"
+    assert latest["counts"]["transmit_timeouts"] == 0
+    assert latest["counts"]["driver_resets"] == 1
+
+
 def test_exact_interface_half_open_window_and_missing_boot(tmp_path):
     prefix = b"2026-01-01T00:00:01Z kernel: "
     path = archive(
