@@ -199,10 +199,17 @@ def relay_from(given: object) -> RelaySettings:
 
 def parse(data: dict) -> HomeSettings:
     """Check everything setup saved, or say what is wrong."""
-    if not isinstance(data.get("id"), str) or not isinstance(data.get("products"), dict) or not data["products"]:
+    if not isinstance(data.get("id"), str):
+        raise SettingsError(f"{HOME_FILE} is not complete")
+    return HomeSettings(data["id"], relay_from(data.get("relay")), parse_products(data.get("products")))
+
+
+def parse_products(given: object) -> tuple[ProductSettings, ...]:
+    """The apps alone, for setup to check before it uses a home code."""
+    if not isinstance(given, dict) or not given:
         raise SettingsError(f"{HOME_FILE} is not complete")
     products = []
-    for name, options in data["products"].items():
+    for name, options in given.items():
         product = PRODUCTS.get(name)
         if product is None:
             raise SettingsError(f"{HOME_FILE} names a product this container does not have")
@@ -215,7 +222,7 @@ def parse(data: dict) -> HomeSettings:
         login = _login(options.get("login"), product, f"the {name} login")
         consoles = {handle: _login(values, product, f"{name} console {handle}") for handle, values in others.items()}
         products.append(ProductSettings(product, *flags, login, consoles))
-    return HomeSettings(data["id"], relay_from(data.get("relay")), tuple(products))
+    return tuple(products)
 
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:

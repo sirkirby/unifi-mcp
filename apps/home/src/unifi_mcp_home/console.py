@@ -194,7 +194,9 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
             if status == 499:
                 raise SignInRefused("That account asks for a second step at sign-in, which this container cannot do.")
             if status == 429:
-                raise SignInPaused("The console is refusing sign-ins for now. Wait 15 minutes, then run setup again.")
+                raise SignInPaused(
+                    "The console is refusing sign-ins for now. Wait 15 minutes, then run setup again for it."
+                )
             if status in (400, 401, 403):
                 raise SignInRefused("The console did not accept that username and password.")
             if status != 200:

@@ -371,6 +371,21 @@ it("asks for one number to know whether the relay can do what it needs", (t) => 
   assert.match(old.stderr, /too old for this.*upgrade/s);
 });
 
+it("never puts this version on a newer relay", (t) => {
+  const newer = { adminApi: 9, locations: [home(true)], signsInAt: 2 };
+  const off = connect(t, { ...newer, answers: [YES, YES, ...BOT] }, { signIn: false });
+  assert.equal(off.status, 1);
+  assert.match(off.stderr, /newer than this command.*@latest/s);
+  assert.ok(!off.steps.includes("deploy"));
+  assert.match(connect(t, { ...newer, answers: [YES, ...BOT] }).stdout, /Grok Bot is connected/, "it can still be used");
+});
+
+it("waits for a relay Cloudflare does not know everywhere yet", (t) => {
+  const run = connect(t, { answers: ["Home", YES, ...BOT], ...linked, unknown: 2, edgeAnswers: 2 });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Grok Bot is connected/);
+});
+
 it("changes a connection by its key from the command line", (t) => {
   const run = (command, more = {}) => connect(t, { answers: [], grants: bots, ...more }, { command });
   const look = run("oauth access bbbb look");

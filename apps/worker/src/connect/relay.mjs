@@ -1,5 +1,5 @@
 // The relay in the person's own Cloudflare account.
-import { checkRemoteOAuth, isCurrent, patiently, untilDeployed } from "../lib/api.mjs";
+import { NEEDS_ADMIN_API, adminApi, checkRemoteOAuth, isCurrent, patiently, untilDeployed } from "../lib/api.mjs";
 import { Stopped, ask, confirm } from "../lib/ask.mjs";
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { clean } from "../lib/display.mjs";
@@ -30,8 +30,13 @@ export async function relayReady() {
     return loadConfig();
   }
 
-  const updated = await patiently(() => isCurrent(config));
+  const relay = await patiently(() => adminApi(config));
+  const updated = relay >= NEEDS_ADMIN_API;
   if (updated && config.oauth.enabled) return config;
+  // From here on this version would be deployed, and it must never replace a later one.
+  if (relay > NEEDS_ADMIN_API) {
+    throw new Error("Your relay is newer than this command. Run 'npx unifi-mcp-worker@latest connect' instead.");
+  }
   console.log(updated
     ? "\nBots sign in to your relay with a code from you. That is turned off."
     : "\nYour relay needs an update for this. Your connections keep working.");

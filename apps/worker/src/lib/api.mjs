@@ -73,8 +73,11 @@ async function locationList(config) {
 /** Every location with whether its home is connected. */
 export const listLocations = async (config) => (await locationList(config)).locations;
 
-/** Whether the deployed relay can do everything this version asks of it. One from before it could say so cannot. */
-export const isCurrent = async (config) => (await locationList(config)).admin_api >= NEEDS_ADMIN_API;
+/** What the deployed relay's admin API is. One from before it could say so is 0. */
+export const adminApi = async (config) => (await locationList(config)).admin_api ?? 0;
+
+/** Whether the deployed relay can do everything this version asks of it. */
+export const isCurrent = async (config) => await adminApi(config) >= NEEDS_ADMIN_API;
 
 /**
  * Ask for a one-time home code. `status` is `created` (with `id`, `code` and `expires_at`), `exists` when
@@ -82,6 +85,7 @@ export const isCurrent = async (config) => (await locationList(config)).admin_ap
  */
 export async function createHomeCode(config, locationName, replace = false) {
   const res = await adminRequest(config, "home-codes", { location_name: locationName, replace });
+  if (res.status === 404) throw notThereYet();
   if (res.status === 409) return { status: "exists" };
   if (res.status === 400) return { status: "invalid" };
   if (res.status !== 201) throw failed(res);

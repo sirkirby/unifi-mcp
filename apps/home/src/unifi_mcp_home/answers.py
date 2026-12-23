@@ -6,6 +6,7 @@ while asking can lose one, and answering again starts from the answers before.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from unifi_mcp_home import settings as home
@@ -77,8 +78,8 @@ def read(products: dict[str, dict]) -> Answers:
 
     def place(name: str, handle: str, given: dict[str, str]) -> Place:
         product = home.PRODUCTS[name]
-        # An app's own name for a setting counts over the shared one, as it does for its server.
-        login = {home.short_name(key, product): given[key] for key in sorted(given, key=len)}
+        # As for its server: an app's own name for a setting counts over the shared one, and a blank one not at all.
+        login = {home.short_name(key, product): given[key] for key in sorted(given, key=len) if given[key]}
         handle = login.pop("CONSOLE_NAME", handle)
         return Place(handle, login, key=login.pop("API_KEY", ""), key_port=login.pop("API_SSL_FINGERPRINT", ""))
 
@@ -101,7 +102,7 @@ def write(answers: Answers) -> dict[str, dict]:
 
     def login(prefix: str, place: Place) -> dict[str, str]:
         key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_port} if place.has_key else {}
-        return {prefix + name: value for name, value in {**place.login, **key}.items() if value or name in place.login}
+        return {prefix + name: value for name, value in {**place.login, **key}.items() if value}
 
     products = {}
     for name, app in answers.items():
@@ -118,16 +119,62 @@ def write(answers: Answers) -> dict[str, dict]:
     return products
 
 
-def keys_not_used(before: Answers, now: Answers) -> list[tuple[str, str]]:
-    """The app and console of every key in *before* that *now* leaves without one, for whatever reason."""
+def start(saved: Answers, suggested: dict[str, bool]) -> Answers:
+    """Answers for a new set of consoles. What was chosen before is the suggestion."""
+    return {name: App(name, used=name in saved if saved else suggested[name]) for name in TITLES}
 
-    def having(answers: Answers) -> dict[tuple[str, str], str]:
-        return {
-            (name, place.login.get("CONSOLE_IDENTITY", "")): place.handle
-            for name, app in answers.items()
-            for place in app.chosen
-            if place.has_key
-        }
 
-    kept = having(now)
-    return [(name, handle) for (name, identity), handle in having(before).items() if (name, identity) not in kept]
+def consoles_in(answers: Answers) -> dict[str, str]:
+    """The short name of every console, by its identity."""
+    return {place.login.get("CONSOLE_IDENTITY", ""): place.handle for app in answers.values() for place in app.places}
+
+
+def add_console(
+    answers: Answers, saved: Answers, console: Console, username: str, password: str, applications: list[str]
+) -> None:
+    """Put a console the person signed in to on every app it runs, with what was saved for that very console."""
+    handle, known = _handle(console, set(consoles_in(answers).values())), consoles_in(saved)
+    login = {
+        "HOST": console.host,
+        "PORT": str(console.port),
+        "USERNAME": username,
+        "PASSWORD": password,
+        "SSL_FINGERPRINT": console.fingerprint,
+        "CONSOLE_IDENTITY": console.identity,
+    }
+    for name in applications:
+        place, before = Place(handle, login, label=console.label), saved.get(name)
+        old = [old for old in before.places if old.login.get("CONSOLE_IDENTITY") == console.identity] if before else []
+        if old:
+            place.login = {**old[0].login, **login}
+            place.key, place.key_port = old[0].key, old[0].key_port
+            answers[name].changes, answers[name].doors = before.changes, before.doors
+        # A console that was there before and not used for this app was left out.
+        place.used = bool(old) or not before or console.identity not in known
+        answers[name].places.append(place)
+
+
+def _handle(console: Console, taken: set[str]) -> str:
+    """A short name for a console: its own name where that works, and never one in use."""
+    plain = re.sub(r"[^a-z0-9]+", "-", console.name.lower()).strip("-")[:28].strip("-")
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", plain) or plain in ("all", "any", "default", "none"):
+        plain = "home"
+    handle, number = plain, 2
+    while handle in taken:
+        handle, number = f"{plain}-{number}", number + 1
+    return handle
+
+
+def removed(saved: Answers, products: dict[str, dict]) -> list[str]:
+    """Everything in *saved* that the settings in *products* no longer have, whatever the reason."""
+    now, gone = read(products), []
+    for name, app in saved.items():
+        left = {place.login.get("CONSOLE_IDENTITY"): place for place in now[name].places} if name in now else {}
+        for place in app.places:
+            on = f" on {place.handle}" if place.handle else ""
+            kept = left.get(place.login.get("CONSOLE_IDENTITY"))
+            if kept is None:
+                gone.append(f"{app.title}{on}" + (" and its API key" if place.key else ""))
+            elif place.key and not kept.key:
+                gone.append(f"The {app.title} API key{on}")
+    return gone

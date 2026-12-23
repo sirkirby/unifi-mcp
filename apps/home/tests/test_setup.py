@@ -306,7 +306,11 @@ async def test_a_new_set_of_consoles_replaces_the_old_one(tmp_path):
     assert len(home.load(tmp_path).products) == 4
     again = Person(("logins again", "y"), ("address", "192.0.2.1"), ("Username", "bot"), ("Password", "x"))
     await _setup(again, tmp_path).run()
-    assert [item.product.name for item in home.load(tmp_path).products] == ["network"]
+    products = _products(tmp_path)
+    assert list(products) == ["network", "innerspace"], "what was chosen before is the suggestion"
+    assert products["innerspace"].consoles == {}
+    gone = [line.strip() for line in again.heard if "will be removed" in line]
+    assert gone == [f"{app} on recorder will be removed." for app in ("Protect", "Access", "InnerSpace")]
 
 
 @pytest.mark.parametrize(
@@ -464,7 +468,7 @@ async def test_new_logins_keep_a_key_only_for_the_same_console_and_try_it_again(
     third = Person(("logins again", "y"), ("address", "192.0.2.1"), *login)  # its key is not offered, and it is told
     await _setup(third, tmp_path, look_at=look_at, sign_in=sign_in, check_key=_never).run()
     assert "UNIFI_NETWORK_API_KEY" not in _products(tmp_path)["network"].login
-    assert "Your saved Network API key for main-house will be removed." in third.screen
+    assert "Network on main-house and its API key will be removed." in third.screen
 
 
 async def _with_an_access_key(folder, *more) -> None:
@@ -575,12 +579,12 @@ async def test_a_saved_key_that_is_refused_or_not_chosen_is_not_dropped_in_silen
 
     refused = Person(*REDO)
     await _setup(refused, tmp_path, check_key=check_key).run()
-    assert "  Your saved Access API key for recorder will be removed." in refused.heard
+    assert "  The Access API key on recorder will be removed." in refused.heard
     (tmp_path / "home.json").unlink()
     await _with_an_access_key(tmp_path)
     unchosen = Person(*REDO, ("  Access", "n"))
     await _setup(unchosen, tmp_path).run()
-    assert "  Your saved Access API key for recorder will be removed." in unchosen.heard
+    assert "  Access on recorder and its API key will be removed." in unchosen.heard
 
 
 async def test_it_says_what_an_access_key_must_be_allowed(tmp_path):
@@ -662,69 +666,220 @@ async def test_it_says_which_relay_the_pasted_line_named(tmp_path):
 
 
 class Anyone(Terminal):
-    """Answers at random, and in time agrees."""
+    """Answers at random, and in time agrees. Every key it types is another one."""
 
     def __init__(self, chance: random.Random) -> None:
-        self.chance, self.heard, self.rounds, self.trusted = chance, [], 0, False
+        self.chance, self.heard, self.rounds, self.typed = chance, [], 0, 0
+        self.trusts: list[bool] = []
 
     def say(self, text: str = "") -> None:
         self.heard.append(text)
 
     def ask(self, question: str, default: str = "") -> str:
-        if "Home code" in question:
-            return f"relay.example/{CODE}"
-        if "address" in question:
-            return self.chance.choice(["192.0.2.1", "192.0.2.2"])
+        if "address" in question or "Home code" in question:
+            return self.chance.choice(["", "192.0.2.1", "192.0.2.2", f"relay.example/{CODE}"])
         if "Is that right?" in question:
             self.rounds += 1
             return "y" if self.rounds > 3 else self.chance.choice("yn")
-        answer = self.chance.choice("yn") if "(y/n)" in question else "bot"
-        self.trusted = self.trusted or ("Trust it?" in question and answer == "y")
+        if "(y/n)" not in question:
+            return "bot"
+        answer = self.chance.choice(["y", "n", default])
+        if "Trust it?" in question:
+            self.trusts.append(answer == "y")
         return answer
 
     def secret(self, question: str) -> str:
-        return "x" if question == "Password" else self.chance.choice(["", "new", "two words"])
+        self.typed += 1
+        return self.chance.choice(["", "x"] if question == "Password" else ["", "two words", f"new-{self.typed}"])
 
 
-@pytest.mark.parametrize("seed", range(300))
-async def test_whatever_happens_no_saved_key_goes_without_a_word(tmp_path, monkeypatch, seed):
-    """The rule itself, not one way to break it: a saved key is still used, was replaced by one that works, or its
-    removal was on the screen the person agreed to. And Access gets one only at a certificate that was agreed to."""
+@pytest.mark.parametrize("seed", range(400))
+async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(tmp_path, monkeypatch, seed):
+    """The rules themselves, not one way to break them. A key is used only for the app and console it was saved for
+    or worked for, with a certificate that was agreed to; and what is no longer there was on the last summary."""
     chance = random.Random(seed)
     for found in (GATEWAY, RECORDER):
-        monkeypatch.setitem(RUNS, found, ["network", "protect", "access"])
-    first = _first(*[("another console", "y"), ("address", "192.0.2.2"), ("Password", "x")])
-    first.replies += [reply for _ in range(6) for reply in ((" API key for", "y"), (" API key for", "old"))]
+        monkeypatch.setitem(RUNS, found, ["network", "protect", "access", "drive"])
+    first = _first(*[("another console", "y"), ("address", "192.0.2.2"), ("Password", "x"), ("  Drive", "y")])
     await _setup(first, tmp_path).run()
-    assert [item.key for item in _products(tmp_path).values()] == ["an API key"] * 3
+    data, saved = home.read_json(tmp_path / "home.json"), {}
+    for name in ("network", "protect", "access"):
+        prefix = home.PRODUCTS[name].prefix
+        options = data["products"][name]
+        for start, login in ((prefix, options["login"]), ("UNIFI_", options["consoles"]["recorder"])):
+            identity, pin = login[f"{start}CONSOLE_IDENTITY"], ""
+            login[f"{start}API_KEY"] = f"old-{name}-{identity[-1]}"
+            if name == "access" and chance.random() < 0.7:
+                pin = login[f"{start}API_SSL_FINGERPRINT"] = identity[-1] * 64
+            saved[name, identity] = (login[f"{start}API_KEY"], pin)
+    home.write_private(tmp_path / "home.json", data)
+    recorder = RECORDER
+    if chance.random() < 0.3:  # Another device answers at the recorder's address since.
+        recorder = dataclasses.replace(RECORDER, identity="mac:02:00:00:00:00:0e")
+        monkeypatch.setitem(RUNS, recorder, RUNS[RECORDER])
 
-    async def check_key(_console, application, key, trusted):
+    person, last, worked, agreed = (
+        Anyone(chance),
+        {},
+        set(),
+        {(name, who): {pin} for (name, who), (_, pin) in saved.items()},
+    )
+
+    async def look_at(address):
+        return {"192.0.2.1": GATEWAY, "192.0.2.2": recorder}.get(address) or GATEWAY
+
+    async def check_key(found, application, key, trusted):
+        where, asked = (application, found.identity), len(person.trusts)
+        own = {found.fingerprint} | agreed.setdefault(where, set())
+        assert trusted in own, "only a certificate someone agreed to is passed on"
         what = chance.choice(["works", "works", "refused", "away", "moved"])
-        if application == "access" and what == "moved" and trusted != "d" * 64:
-            raise PortNotTrusted("d" * 64)
-        assert trusted != "d" * 64 or person.trusted
+        if application == "access" and what == "moved":
+            moved = chance.choice("de") * 64
+            if moved != trusted:
+                pending.append((where, moved, asked))
+                last[*where, key] = what  # Kept again after a refusal, and not tried this time: the person's choice.
+                raise PortNotTrusted(moved)
+        what = "works" if what == "moved" else what
+        last[*where, key] = what
+        if what == "works":
+            worked.add((*where, key))
         if what == "refused":
             raise KeyRefused("No.")
         if what == "away":
             raise ConsoleProblem("The console did not answer.")
         return trusted if application == "access" else ""
 
-    person = Anyone(chance)
-    assert await _setup(person, tmp_path, check_key=check_key).run() == 0
-    agreed_to = person.heard[max(i for i, line in enumerate(person.heard) if "This is what your bots" in line) :]
-    settings = home.read_json(tmp_path / "home.json")["products"]
-    for name in ("network", "protect", "access"):
-        prefix, options = home.PRODUCTS[name].prefix, settings.get(name, {"login": {}, "consoles": {}})
-        logins = [(prefix, options["login"]), *(("UNIFI_", login) for login in options["consoles"].values())]
-        logins = [(p, login) for p, login in logins if login]
-        for found in (GATEWAY, RECORDER):
-            key = [
-                login.get(f"{p}API_KEY") for p, login in logins if login.get(f"{p}CONSOLE_IDENTITY") == found.identity
-            ]
-            told = [line for line in agreed_to if f"saved {answers.TITLES[name]} API key for" in line]
-            handle = setup._handle(found, set())
-            assert key and key[0] in ("old", "new") or any(f"for {handle} will be removed" in line for line in told)
+    class Agreements(list):
+        """A certificate counts as agreed to only once the question after it was answered with yes."""
+
+        def settle(self):
+            for where, certificate, asked in self:
+                if person.trusts[asked]:
+                    agreed.setdefault(where, set()).add(certificate)
+            self.clear()
+
+    pending = Agreements()
+
+    async def watched(*given):
+        pending.settle()
+        return await check_key(*given)
+
+    result = await _setup(person, tmp_path, look_at=look_at, check_key=watched).run()
+    pending.settle()
+    after = home.read_json(tmp_path / "home.json")
+    if result == 1:
+        assert after == data, "stopping changes nothing"
+        return
     home.load(tmp_path)
+    summary = person.heard[max(i for i, line in enumerate(person.heard) if "This is what your bots" in line) :]
+    now = {}
+    for name, options in after["products"].items():
+        for start, login in [(home.PRODUCTS[name].prefix, options["login"])] + [
+            ("UNIFI_", login) for login in options["consoles"].values()
+        ]:
+            now[name, login[f"{start}CONSOLE_IDENTITY"]] = (
+                login.get(f"{start}API_KEY", ""),
+                login.get(f"{start}API_SSL_FINGERPRINT", ""),
+            )
+    for (name, identity), (key, pin) in now.items():
+        old, old_pin = saved.get((name, identity), ("", ""))
+        if not key:
+            assert not pin
+            continue
+        assert key == old or (name, identity, key) in worked, "saved for exactly this, or it worked there"
+        assert last.get((name, identity, key)) != "refused"
+        console_own = {found.identity: found.fingerprint for found in (GATEWAY, RECORDER, recorder)}[identity]
+        assert pin in agreed[name, identity] | {console_own} if name == "access" else not pin
+        assert pin or name != "access" or (key == old and not old_pin), "a key that worked keeps its certificate"
+    for (name, identity), (key, _) in saved.items():
+        handle, title = {GATEWAY.identity: "main-house"}.get(identity, "recorder"), answers.TITLES[name]
+        if (name, identity) not in now:
+            assert f"  {title} on {handle} and its API key will be removed." in summary
+        elif not now[name, identity][0]:
+            assert f"  The {title} API key on {handle} will be removed." in summary
+    for identity, handle in ((GATEWAY.identity, "main-house"), (RECORDER.identity, "recorder")):
+        assert ("drive", identity) in now or f"  Drive on {handle} will be removed." in summary
+
+
+async def test_settings_are_checked_before_the_code_is_used(tmp_path):
+    """The code cuts off the running home, so nothing may fail after it."""
+    await _setup(_first(), tmp_path).run()
+    data = home.read_json(tmp_path / "home.json")
+    login = data["products"]["network"]["login"]
+    login["UNIFI_PASSWORD"], login["UNIFI_NETWORK_PASSWORD"] = login["UNIFI_NETWORK_PASSWORD"], ""
+    home.write_private(tmp_path / "home.json", data)
+    again = Person(("Link it again", "y"), ("Home code", f"relay.example/{CODE}"))
+    assert await _setup(again, tmp_path).run() == 0, "a blank setting counts as none, as it does for the server"
+    assert _products(tmp_path)["network"].login["UNIFI_NETWORK_PASSWORD"] == 'p "a" #1\' ='
+
+
+async def test_a_setting_that_cannot_be_used_stops_setup_with_the_code_unused(tmp_path, monkeypatch):
+    def refuse(_products):
+        raise home.SettingsError("the network login has no password")
+
+    monkeypatch.setattr(home, "parse_products", refuse)
+    person = _first()
+    assert await _setup(person, tmp_path, link=_never).run() == 1
+    assert "cannot be used: the network login has no password" in person.screen and not list(tmp_path.iterdir())
+
+
+async def test_every_mistaken_yes_has_a_way_back(tmp_path):
+    await _setup(_first(), tmp_path).run()
+    before = home.read_json(tmp_path / "home.json")
+    wrong = Person(("Link it again", "y"), ("Home code", "oops"), ("logins again", "y"), ("address", ""))
+    assert await _setup(wrong, tmp_path, link=_never).run() == 0
+    assert "the link stays" in wrong.screen and "consoles stay" in wrong.screen
+    after = home.read_json(tmp_path / "home.json")
+    assert (after["relay"], after["products"]) == (before["relay"], before["products"])
+
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    for replies in ([], [("Home code", f"relay.example/{CODE}")]):
+        assert await _setup(Person(*replies), fresh, link=_never).run() == 1
+    assert not list(fresh.iterdir())
+    alone = _first(("another console", "y"))
+    assert await _setup(alone, fresh).run() == 0, "there was no other console after all"
+    assert list(_products(fresh)) == ["network"]
+
+
+async def test_trouble_with_a_second_console_keeps_the_first(tmp_path):
+    async def sign_in(found, *_):
+        if found is RECORDER:
+            raise SignInRefused("The console did not accept that username and password.")
+        return ["network"]
+
+    second = [("another console", "y"), *[("address", "192.0.2.2")] * 2, *[("Password", "wrong")] * 3]
+    person = _first(*second)
+    assert await _setup(person, tmp_path, sign_in=sign_in).run() == 0
+    assert "wait 15 minutes" in person.screen and list(_products(tmp_path)) == ["network"]
+    assert person.asked.count("Password") == 4, "the third refusal is the last, even if its address is typed again"
+
+    async def says_nothing(found, *_):
+        return [] if found is RECORDER else ["network"]
+
+    other = tmp_path / "other"
+    other.mkdir()
+    person = _first(*second[:2], ("Password", "x"))
+    assert await _setup(person, other, sign_in=says_nothing).run() == 0
+    assert "nothing on it for your bots to see" in person.screen
+
+
+async def test_new_logins_keep_the_rest_of_what_was_saved(tmp_path):
+    person = _first(("another console", "y"), ("address", "192.0.2.2"), ("Password", "x"), ("InnerSpace", "y"))
+    await _setup(person, tmp_path).run()
+    data = home.read_json(tmp_path / "home.json")
+    data["products"]["network"]["login"]["UNIFI_NETWORK_SITE"] = "lake"
+    data["products"]["protect"]["changes"] = True
+    home.write_private(tmp_path / "home.json", data)
+    both = [("address", "192.0.2.1"), ("Password", "new"), ("another console", "y"), ("address", "192.0.2.2")]
+    again = Person(("logins again", "y"), ("Username", "bot"), *both, ("Password", "new"))
+    await _setup(again, tmp_path).run()
+    after = home.read_json(tmp_path / "home.json")["products"]
+    for options in data["products"].values():
+        for login in (options["login"], *options["consoles"].values()):
+            login.update({key: "new" for key in login if key.endswith("PASSWORD")})
+    assert after == data["products"]
+    assert not [line for line in again.heard if "will be removed" in line]
 
 
 def test_answers_keep_what_they_were_read_from():
@@ -733,11 +888,18 @@ def test_answers_keep_what_they_were_read_from():
     network = {f"UNIFI_NETWORK_{key}": value for key, value in {**login, "API_KEY": "k", "SITE": "lake"}.items()}
     other = {f"UNIFI_{key}": value for key, value in {**login, "API_KEY": "l", "API_SSL_FINGERPRINT": "f"}.items()}
     access = {f"UNIFI_ACCESS_{key}": value for key, value in {**login, "CONSOLE_NAME": "main"}.items()}
+    network["UNIFI_NETWORK_CONSOLE_IDENTITY"] = "a"
     products = {
-        "network": {"changes": True, "doors": False, "login": network, "consoles": {}},
+        "network": {
+            "changes": True,
+            "doors": False,
+            "login": network,
+            "consoles": {},
+        },
         "access": {"changes": True, "doors": True, "login": access, "consoles": {"recorder": other}},
     }
     assert answers.write(answers.read(products)) == products
+    assert answers.removed(answers.read(products), products) == []
 
 
 # -- the home code and the relay ----------------------------------------------

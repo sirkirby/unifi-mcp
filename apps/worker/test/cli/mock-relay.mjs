@@ -73,6 +73,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (!looking && !["GET /api/locations", "GET /api/oauth/grants"].includes(step) && !step.endsWith("/none")) event(step, { body });
 
   if (step === "POST /api/home-codes") {
+    if (s.edgeAnswers > 0 && s.edgeAnswers--) return new Response("error code: 1042\n", { status: 404 });
     if (!body.location_name) return Response.json({}, { status: 400 });
     const known = s.locations.find((l) => l.location_name === body.location_name);
     if (known && !body.replace) return Response.json({}, { status: 409 });
@@ -112,7 +113,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (s.updating && s.updating--) return new Response("", { status: 503 });
     if (s.unknown > 0 && s.unknown--) return new Response("error code: 1042\n", { status: 404 });
     if (s.lagging && !--s.lagging) s.old = false;
-    return Response.json({ locations: s.locations, ...(s.old ? {} : { admin_api: 1 }) });
+    return Response.json({ locations: s.locations, ...(s.old ? {} : { admin_api: s.adminApi ?? 1 }) });
   }
   if (step.startsWith("DELETE /api/locations/")) {
     if (s.unknown > 0) {
