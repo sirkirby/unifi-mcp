@@ -117,9 +117,11 @@ def serialize_call_tool_result(
     mode: MCPContentMode,
     protocol_revision: str | None,
     tool_name: str,
+    attach_pictures: bool = True,
 ) -> Any:
     """Attach pictures as images, then compact structured results according to MCP response policy."""
-    result = _with_attached_images(result)
+    if attach_pictures:
+        result = _with_attached_images(result)
     should_compact = mode == "compact" or (mode == "adaptive" and structured_content_supported(protocol_revision))
     if not should_compact:
         return result

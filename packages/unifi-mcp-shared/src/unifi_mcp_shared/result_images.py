@@ -3,15 +3,16 @@
 A model sees a picture only when it arrives as an MCP image block. Encoded in a
 result's JSON it is unreadable text, and a long one. So a picture has two forms:
 
-- **Inside our code** it is data: a record holding ``image_base64`` and an
-  image ``content_type``. Tools, batches and the relay pass it on like any other.
-- **To an MCP client** it is an image block. The record keeps everything else and
-  says which block is its own in ``attached_image``, counting from 1.
+- **On its way** it is data: a record holding ``image_base64`` and an image
+  ``content_type``. Tools, batches and the relay pass it on like any other.
+- **To the client a model reads through** it is an image block. The record keeps
+  everything else and says which block is its own in ``attached_image``, counting
+  from 1. Only the last one before that client attaches: this package when the
+  client is connected to a server itself, the cloud worker when it is not.
 
 ``attach_images`` and ``restore_images`` are the only way between the two, and
 undo each other. ``result_image_cases.json`` holds the rule's cases. The cloud
-worker attaches by the same rule and is tested against the same file: change
-them together.
+worker is tested against the same file: change them together.
 """
 
 from __future__ import annotations

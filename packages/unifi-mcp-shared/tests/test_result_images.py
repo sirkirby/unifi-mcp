@@ -8,8 +8,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 from mcp.client import Client
-from mcp.types import ToolAnnotations
+from mcp.types import Implementation, ToolAnnotations
 from unifi_mcp_shared.meta_tools import register_meta_tools
+from unifi_mcp_shared.protocol import RELAY_CLIENT_NAME
 from unifi_mcp_shared.response_serialization import normalize_call_tool_result
 from unifi_mcp_shared.result_images import attach_images, restore_images
 from unifi_mcp_shared.server import UniFiMCPServer
@@ -76,10 +77,15 @@ FRONT, BACK = ({"tool": "unifi_snapshot", "arguments": {"camera_id": camera}} fo
     ],
     ids=["direct", "through-read", "several-reads"],
 )
-async def test_a_client_gets_pictures_as_images_and_never_as_text(server, tool, arguments, images):
+async def test_a_client_gets_pictures_as_images_and_the_relay_gets_them_as_data(server, tool, arguments, images):
     async with Client(server) as client:
         result = await client.call_tool(tool, arguments)
+    async with Client(server, client_info=Implementation(name=RELAY_CLIENT_NAME, version="1")) as relay:
+        passed_on = await relay.call_tool(tool, arguments)
 
+    # The relay's worker makes them images, so on the way there they are still data.
+    assert [block.type for block in passed_on.content] == ["text"]
+    assert normalize_call_tool_result(passed_on) == normalize_call_tool_result(result)
     assert [(block.data, block.mime_type) for block in result.content if block.type == "image"] == [
         (data, "image/jpeg") for data in images
     ]
