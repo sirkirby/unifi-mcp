@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 
 from unifi_mcp_shared.meta_tools import is_meta_tool
 
-RELAY_EXCLUDED_TOOL_SUFFIXES: tuple[str, ...] = ("_get_support_bundle",)
+RELAY_EXCLUDED_TOOL_SUFFIXES: tuple[str, ...] = ("_get_support_bundle", "_summarize_support_file")
 # The forwarder loads a lazy server's tools on demand with the loader the
 # server advertises, so the loader is relay plumbing, not a capability for the
 # worker to list or route. It stays out of the catalog; the forwarder calls it

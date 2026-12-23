@@ -11007,6 +11007,11 @@
       "name": "unifi_subscribe_events",
       "product": "network",
       "reason": "returns MCP resource and polling instructions; API SSE and event resources are the authoritative streaming surface"
+    },
+    {
+      "name": "unifi_summarize_support_file",
+      "product": "network",
+      "reason": "a local operator-selected support file is only available over direct MCP stdio"
     }
   ]
 }

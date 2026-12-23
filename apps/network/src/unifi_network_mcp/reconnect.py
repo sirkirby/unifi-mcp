@@ -33,6 +33,9 @@ def reconnecting_tool_decorator(tool_decorator: Callable, connection_manager: An
 
             @wraps(func)
             async def connected_tool(*args: Any, **kwargs: Any) -> Any:
+                # The local archive tool must work during a controller outage.
+                if name == "unifi_summarize_support_file":
+                    return await func(*args, **kwargs)
                 if not connection_manager.host:
                     # Setup mode: no controller is configured, so there is nothing to wait for.
                     return await func(*args, **kwargs)

@@ -484,8 +484,10 @@ def test_repository_catalog_is_complete_with_documented_exclusions() -> None:
         "unifi_get_incident_evidence",
         "unifi_save_firewall_snapshot",
         "unifi_subscribe_events",
+        "unifi_summarize_support_file",
     ]
     excluded_by_name = {item["name"]: item["reason"] for item in payload["excluded"]}
+    assert "direct MCP stdio" in excluded_by_name["unifi_summarize_support_file"]
     assert "controller-payload" in excluded_by_name["unifi_create_traffic_route"]
     assert "incident-evidence routes" in excluded_by_name["unifi_get_incident_evidence"]
     assert "incident-evidence routes" in excluded_by_name["protect_get_incident_evidence"]

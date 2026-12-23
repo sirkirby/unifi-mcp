@@ -17,7 +17,7 @@ from unifi_mcp_relay.policy import (
 
 
 def test_exclusion_contract_is_narrow_and_prefix_independent():
-    assert RELAY_EXCLUDED_TOOL_SUFFIXES == ("_get_support_bundle",)
+    assert RELAY_EXCLUDED_TOOL_SUFFIXES == ("_get_support_bundle", "_summarize_support_file")
     assert is_relay_excluded_tool("unifi_get_support_bundle")
     assert is_relay_excluded_tool("protect_get_support_bundle")
     assert is_relay_excluded_tool("access_get_support_bundle")
@@ -91,6 +91,8 @@ def test_catalog_and_tool_index_filters_remove_only_support_tools():
 
 def test_direct_execute_and_every_batch_item_are_rejected():
     assert relay_call_rejection("access_get_support_bundle", {}) == RELAY_EXCLUDED_ERROR
+    assert relay_call_rejection("unifi_summarize_support_file", {}) == RELAY_EXCLUDED_ERROR
+    assert relay_call_rejection("unifi_read", {"tool": "unifi_summarize_support_file"}) == RELAY_EXCLUDED_ERROR
     assert (
         relay_call_rejection(
             "unifi_execute",

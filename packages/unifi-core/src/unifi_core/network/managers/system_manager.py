@@ -119,6 +119,19 @@ class SystemManager:
         """
         self._connection = connection_manager
 
+    async def summarize_support_file(
+        self,
+        path: str,
+        interface: str,
+        boot: str = "all",
+        start: str | None = None,
+        end: str | None = None,
+    ) -> dict[str, Any]:
+        """Read the operator-selected archive off the event loop without using the controller."""
+        from unifi_core.network.support_file import summarize_support_file
+
+        return await asyncio.to_thread(summarize_support_file, path, interface, boot, start, end)
+
     async def get_system_info(self) -> Dict[str, Any]:
         """Get system information including version, uptime, etc."""
         cache_key = f"{CACHE_PREFIX_SYSINFO}_{self._connection.site}"

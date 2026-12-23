@@ -5,7 +5,7 @@
   <img src="../../assets/hero-network.svg" alt="UniFi Network MCP Server" width="720">
 </p>
 
-MCP server exposing 224 UniFi Network Controller tools for AI assistants and
+MCP server exposing 225 UniFi Network Controller tools for AI assistants and
 other MCP-capable clients. Query clients, devices, firewall rules, VLANs, VPNs,
 Traffic Flows, stats, and more with safe-by-default permissions and
 preview-before-confirm for all mutations.
@@ -192,6 +192,36 @@ Confirmed Network/WLAN and VPN-state writes are re-read from the controller and 
 
 This operation requires Network session credentials and the `VPN_SERVERS` UPDATE policy gate. MCP previews show fresh before/after values; API action previews show only submitted arguments, with effective-state validation at execution. The confirmed update fetches the full record again, preserves unrelated fields, and verifies the requested fields after writing. Full-record PUTs can still race with concurrent edits. An uncertain transport or readback outcome returns `mutation_applied: null`; inspect the server before trying again. Previews and results contain only the two public alternate-address fields. Other VPN server types are outside this verified write scope.
 
+### Local support file analysis
+
+To inspect a UniFi OS support file you downloaded yourself, set
+`UNIFI_NETWORK_SUPPORT_FILE` to its absolute `.tgz` or `.tar.gz` path and restart
+the single-console Network server with HTTP disabled. Clear the variable and
+restart when finished. This is opt-in and available over direct stdio only.
+The caller cannot supply a path. The tool reads locally without SSH, extraction
+to disk or uploads. Only the summary is returned to the MCP client.
+
+Call `unifi_summarize_support_file` with, for example,
+
+```json
+{"interface": "eth2", "boot": "previous", "start": "2026-01-01T00:00:00Z", "end": "2026-01-01T02:00:00Z"}
+```
+
+Times require offsets. Start is inclusive, end exclusive. Both are optional.
+Each source reports its observed UTC range, the selected boot's range before
+time filtering, and matching line counts. Boot defaults to `all`. The `latest`
+and `previous` selections are relative to the last retained boot, using journal
+boot separators or kernel startup lines. Null counts mean no observed coverage
+for the requested boot or window. A zero only describes the retained lines.
+The journal and rotated kernel logs overlap, so keep their counts separate.
+
+The parser reads `system/systemd/journalctl-all` and `system/var/log/kern.log`
+plus numbered rotations (plain, gzip or Zstandard), optionally under a
+`support-*` directory. It recognizes timestamped kernel watchdog timeouts,
+al_eth restarts, uncompleted transmit buffers, link loss and networkd carrier
+changes. It limits input to 256 MiB compressed, 1 GiB unpacked, 20,000 members,
+256 MiB of decoded logs and 64 KiB per line.
+
 ## Run
 
 ```bash
@@ -318,7 +348,7 @@ Each device record now includes additional fields alongside the existing MAC, na
 
 - [Configuration](docs/configuration.md) — Full env var reference, YAML config, controller type detection
 - [Permissions](docs/permissions.md) — Permission system, category defaults, how to enable high-risk tools
-- [Tool Catalog](docs/tools.md) — All 224 tools organized by category
+- [Tool Catalog](docs/tools.md) — All 225 tools organized by category
 - [Transports](docs/transports.md) — stdio, Streamable HTTP, and SSE setup
 - [Troubleshooting and support bundles](docs/troubleshooting.md) — Reviewed support evidence, connection issues, SSL, missing tools
 

@@ -15,6 +15,7 @@ server:
   host: ${oc.env:UNIFI_MCP_HOST,127.0.0.1}
   port: ${oc.env:UNIFI_MCP_PORT,3000}
   log_level: INFO
+  support_file: ${oc.env:UNIFI_NETWORK_SUPPORT_FILE,""}
 
   # Tool registration mode
   # Options: eager, lazy, meta_only

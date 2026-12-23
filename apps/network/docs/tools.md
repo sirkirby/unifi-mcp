@@ -1,6 +1,6 @@
 # Tool Catalog
 
-The UniFi Network MCP server exposes 224 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Network MCP server exposes 225 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
 Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `unifi_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_network_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; running a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
@@ -432,8 +432,9 @@ replacement entry. The switch may still reconfigure the link when the profile is
 - `unifi_update_dynamic_dns` -- Change selected fields on an existing entry (confirm required)
 - `unifi_delete_dynamic_dns` -- Remove a provider entry by ID (confirm required)
 
-## System (11 tools)
+## System (12 tools)
 
+- `unifi_summarize_support_file` — Count interface faults by boot and time window in a [local UniFi OS support file](../README.md#local-support-file-analysis)
 - `unifi_get_system_info` — Controller version, uptime, resource usage
 - `unifi_get_network_health` — Per-subsystem health (WAN, WWW, LAN, WLAN, VPN), including WAN connectivity-monitor availability and latency
 - `unifi_get_site_settings` — Site identity, country, timezone, connectivity monitor and NTP servers

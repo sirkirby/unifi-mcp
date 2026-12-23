@@ -47,6 +47,44 @@ logger.info("System tools module loaded, server instance: %s", server)
 
 
 @server.tool(
+    name="unifi_summarize_support_file",
+    permission_action="read",
+    auth="either",
+    description=(
+        "Summarize a selected interface in the operator-configured local UniFi OS support archive. "
+        "Single-console stdio only. Returns retained ranges and separate kernel and journal counts, never raw logs. "
+        "Use boot=latest or previous relative to the last retained boot. Start inclusive, end exclusive, with UTC offsets."
+    ),
+    annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
+)
+async def summarize_support_file(
+    interface: Annotated[str, Field(description="Exact Linux interface name, for example eth2")],
+    boot: Literal["all", "latest", "previous"] = "all",
+    start: str | None = None,
+    end: str | None = None,
+) -> Dict[str, Any]:
+    from unifi_mcp_shared.support_bundle import configured_transports
+    from unifi_network_mcp import runtime
+
+    try:
+        config = runtime.get_config().server
+        path = config.get("support_file")
+        if not path:
+            return {
+                "success": False,
+                "error": "Set UNIFI_NETWORK_SUPPORT_FILE to opt in to local support file analysis.",
+            }
+        if configured_transports(config) != ("stdio",) or len(runtime.console_handles()) != 1:
+            return {"success": False, "error": "Local support files require a single-console stdio-only server."}
+        summary = await system_manager.summarize_support_file(path, interface, boot, start, end)
+        return {"success": True, "data": summary}
+    except UniFiValidationError as exc:
+        return {"success": False, "error": str(exc)}
+    except Exception:
+        return {"success": False, "error": "Cannot summarize the selected support file."}
+
+
+@server.tool(
     name="unifi_get_mdns_settings",
     permission_action="read",
     auth="either",

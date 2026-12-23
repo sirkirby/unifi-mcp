@@ -295,6 +295,9 @@ _FIREWALL_SNAPSHOT_EXCLUSION_REASON = (
     "the API serves firewall snapshots through dedicated routes"
 )
 API_ACTION_EXCLUSIONS: dict[str, ActionExclusion] = {
+    "unifi_summarize_support_file": ActionExclusion(
+        "network", "a local operator-selected support file is only available over direct MCP stdio"
+    ),
     "unifi_save_firewall_snapshot": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
     "unifi_compare_firewall_snapshots": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
     "access_subscribe_events": ActionExclusion("access", _MCP_SUBSCRIPTION_EXCLUSION_REASON),
