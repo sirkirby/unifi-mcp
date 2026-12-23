@@ -89,7 +89,7 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 
 A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot that can only look make changes, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
 
-A bot stays connected while it's used. After 30 days without use, add it again.
+A bot stays connected while it's used. After 30 days without use, add it again. Relays older than 1.15.0 end every connection after 30 days, so update yours with `npx unifi-mcp-worker@latest upgrade`.
 
 The bot has controls of its own too. Most let you choose, for each tool, whether it may run without asking you.
 

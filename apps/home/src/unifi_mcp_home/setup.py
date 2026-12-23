@@ -307,9 +307,10 @@ class Setup:
             for name, options in products.items():
                 self._what_bots_may_do(name, options)
                 await self._api_keys(name, options, again=bool(signed_in))
-            for name, _ in sorted(self.keys.keys() - _consoles_of(products)):
-                if name in products:
-                    ui.say(f"\nYour earlier {_title(name)} API key was for another console, so it is left out.")
+            for name in sorted({name for name, _ in self.keys.keys() - _consoles_of(products)}):
+                ui.say(
+                    f"\nA saved {_title(name)} API key is left out: you did not choose {_title(name)} on its console."
+                )
             ui.say("\nThis is what your bots will get:")
             for name, options in products.items():
                 ui.say(f"  {_what_they_get(name, options)}")
@@ -452,6 +453,8 @@ class Setup:
                     self.terminal.say("unlock doors in Access: with a key, the login is no longer used for that.")
             else:
                 self.left_out.add(own)
+                if known:
+                    self.terminal.say(f"Your saved {what} is left out.")
 
     async def _new_key(self, name: str, options: dict, what: str, console: Console, known: dict[str, str]) -> dict:
         """A key the person types, once it works, or nothing."""
@@ -487,19 +490,23 @@ class Setup:
                 ui.say(f"{problem} Nothing was sent.")
                 ui.say("That is expected if you updated or replaced the console. If you did not, find out why first.")
                 if not ui.yes("Trust the new certificate?", False):
-                    return {}
+                    return self._as_it_was(key, known)
                 port = ""
             except ConsoleProblem as problem:
                 ui.say(str(problem))
                 if ui.yes("Try the same key again?", True):
                     continue
-                if key != known.get("API_KEY"):
-                    return {}
-                ui.say("Then it stays as it was.")
-                return known
+                return self._as_it_was(key, known)
             else:
                 ui.say("The key works.")
                 return {"API_KEY": key, **({"API_SSL_FINGERPRINT": certificate} if certificate else {})}
+
+    def _as_it_was(self, key: str, known: dict[str, str]) -> dict[str, str]:
+        """A saved key stays, bound to the certificate it was saved with. One just typed was never shown to work."""
+        if key != known.get("API_KEY"):
+            return {}
+        self.terminal.say("Your saved key stays as it was.")
+        return known
 
     # -- 4. the result --------------------------------------------------------
 

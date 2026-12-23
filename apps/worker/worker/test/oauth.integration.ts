@@ -464,19 +464,16 @@ describe("grant lifecycle", () => {
     expect((await c.refresh(next.refresh_token)).status).toBe(400);
   });
 
-  it("forgets what a long-lived connection exchanged long ago, and keeps it working", async () => {
+  it("notices a token exchanged long ago, however long the connection has lived", async () => {
     await enable();
     const c = await client();
     const first = await c.login();
-    const second = await json(c.refresh(first.refresh_token));
+    const stolen = await json(c.refresh(first.refresh_token));
     await sql("UPDATE oauth_refresh SET accepted_at=accepted_at-?", OAUTH_RETENTION_MS + 1);
     await runDurableObjectAlarm(stub());
-    expect(await sql("SELECT count(*) n FROM oauth_refresh")).toEqual([{ n: 0 }]);
-    expect(await sql("SELECT hash FROM oauth_issued")).toEqual([{ hash: await hashToken(second.refresh_token) }]);
-    const third = await json(c.refresh(second.refresh_token));
     expect((await c.refresh(first.refresh_token)).status).toBe(400);
-    expect((await mcp(third.access_token)).status).toBe(200);
-    await json(c.refresh(third.refresh_token));
+    expect((await mcp(stolen.access_token)).status).toBe(401);
+    expect((await grants())[0].state).toBe("revoked");
   });
 
   it("changes what an active connection may do from its next call, and nothing else", async () => {

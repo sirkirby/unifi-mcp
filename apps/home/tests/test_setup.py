@@ -461,7 +461,7 @@ async def test_new_logins_keep_a_key_only_for_the_same_console_and_try_it_again(
     third = Person(("logins again", "y"), ("address", "192.0.2.1"), *login)  # its key is not offered, and it is told
     await _setup(third, tmp_path, look_at=look_at, sign_in=sign_in, check_key=_never).run()
     assert "UNIFI_NETWORK_API_KEY" not in _products(tmp_path)["network"].login
-    assert "earlier Network API key was for another console" in third.screen
+    assert "A saved Network API key is left out" in third.screen
 
 
 async def _with_an_access_key(folder, *more) -> None:
@@ -497,7 +497,7 @@ async def test_a_console_that_is_away_for_a_moment_does_not_cost_a_key(tmp_path)
 
     stays = Person(*REDO, ("same key again?", "n"))
     await _setup(stays, tmp_path, check_key=check_key).run()
-    assert "stays as it was" in stays.screen
+    assert "Your saved key stays as it was." in stays.screen
     saved = _products(tmp_path)["access"].login
     assert {key: saved[key] for key in saved if "API" in key} == {key: before[key] for key in before if "API" in key}
 
@@ -518,7 +518,24 @@ async def test_a_kept_key_is_not_sent_to_a_new_certificate_unasked(tmp_path, tru
     await _setup(person, tmp_path, check_key=check_key).run()
     login = _products(tmp_path)["access"].login
     assert sent == (["one"] if trusted else [])
-    assert login.get("UNIFI_ACCESS_API_SSL_FINGERPRINT") == ("d" * 64 if trusted else None)
+    assert login["UNIFI_ACCESS_API_KEY"] == "one", "being careful does not cost the key"
+    assert login["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == ("d" if trusted else "c") * 64
+
+
+async def test_a_saved_key_that_is_refused_or_not_chosen_is_not_dropped_in_silence(tmp_path):
+    await _with_an_access_key(tmp_path)
+
+    async def check_key(*_):
+        raise KeyRefused("Access did not let that key view doors.")
+
+    refused = Person(*REDO)
+    await _setup(refused, tmp_path, check_key=check_key).run()
+    assert "Your saved Access API key is left out." in refused.heard
+    (tmp_path / "home.json").unlink()
+    await _with_an_access_key(tmp_path)
+    unchosen = Person(*REDO, ("  Access", "n"))
+    await _setup(unchosen, tmp_path).run()
+    assert "A saved Access API key is left out" in unchosen.screen
 
 
 async def test_it_says_what_an_access_key_must_be_allowed(tmp_path):
@@ -897,19 +914,21 @@ async def test_a_key_is_tried_where_its_app_takes_it(key_servers):
     [
         ("network", "bad", "made in Network on this console"),
         ("protect", "bad-403", "made in Protect"),
-        ("network", "old-404", "does not take API keys yet"),
+        ("network", "old-404", "does not take API keys right now"),
         ("network", "busy-429", "Wait a minute"),
         ("network", "ill-500", "does not understand .500."),
         ("network", "page", "does not understand .200."),
         ("access", "doors", "did not let that key view devices"),
         ("access", "bad", "must be made in Access"),
-        ("access", "odd", "must be made in Access"),
+        ("access", "odd", "does not understand .200."),
     ],
 )
 async def test_a_refused_key_says_why(key_servers, application, key, words):
     with pytest.raises(ConsoleProblem, match=words) as problem:
         await console.check_key(key_servers[0], application, key)
     assert key not in str(problem.value).split()
+    # Only a clear no is one: anything else can pass, and a saved key must survive it.
+    assert isinstance(problem.value, KeyRefused) is ("bad" in key or key == "doors")
 
 
 async def test_a_key_is_only_sent_to_the_console_that_was_confirmed(key_servers, certificates):

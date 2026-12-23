@@ -28,7 +28,7 @@ MAX_BODY = 4 * 1024 * 1024
 KEY_PATHS = {
     "network": ("/proxy/network/integration/v1/info",),
     "protect": ("/proxy/protect/integration/v1/meta/info",),
-    "access": tuple(f"/api/v1/developer/{what}" for what in ("doors", "devices", "visitors?page_num=1&page_size=1")),
+    "access": tuple(f"/api/v1/developer/{what}" for what in ("doors", "devices", "visitors?page_num=1&page_size=100")),
 }
 ACCESS_API_PORT = 12445
 
@@ -263,7 +263,7 @@ def _accept(status: int, expected: bool, application: str, what: str = "") -> No
     """Return if the answer is what a working key gets, and otherwise say what is wrong."""
     if status == 200 and expected:
         return
-    if application == "access" and status in (200, 401, 403):
+    if application == "access" and status in (401, 403):
         raise KeyRefused(
             f"Access did not let that key view {what}. It must be made in Access, still be valid, and be allowed to."
         )
@@ -272,7 +272,10 @@ def _accept(status: int, expected: bool, application: str, what: str = "") -> No
             f"The console did not accept that key. It must be made in {application.capitalize()} on this console."
         )
     if status == 404:
-        raise KeyRefused("This console does not take API keys yet. Update it in UniFi first.")
+        raise ConsoleProblem(
+            "The console does not take API keys right now. If it just restarted, wait a minute. "
+            "If not, update it in UniFi."
+        )
     if status == 429:
         raise ConsoleProblem("The console is refusing requests for now. Wait a minute.")
     raise ConsoleProblem(f"The console gave an answer setup does not understand ({status}).")
