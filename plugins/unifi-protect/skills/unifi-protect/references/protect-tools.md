@@ -76,7 +76,7 @@ Always available, regardless of registration mode.
 |------|------|-------------|
 | `protect_detection_search_labels` | Read | List the detection-search filter vocabulary supported by this controller. |
 | `protect_get_event` | Read | Get detailed information for a single event by ID. |
-| `protect_get_event_thumbnail` | Read | Get the thumbnail image for an event. |
+| `protect_get_event_thumbnail` | Read | Get the thumbnail picture for an event, returned as an image. |
 | `protect_list_events` | Read | Query events from the NVR with optional filters. |
 | `protect_list_smart_detections` | Read | List smart detection events (person, vehicle, animal, package, etc.) with optional filters. |
 | `protect_recent_events` | Read | Get recent events from the in-memory websocket buffer. |
