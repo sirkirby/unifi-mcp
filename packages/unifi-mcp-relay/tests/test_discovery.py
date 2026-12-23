@@ -16,7 +16,7 @@ from unifi_mcp_relay.discovery import (
     _build_tools_from_list,
     _relay_client_info,
 )
-from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
+from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION, RELAY_CLIENT_NAME
 
 
 @pytest.fixture
@@ -71,6 +71,8 @@ class FakeSession:
 
 def test_relay_client_info_matches_current_initialize_metadata():
     info = _relay_client_info()
+    # Servers know the relay by this name, and pass it pictures as data.
+    assert info["name"] == RELAY_CLIENT_NAME
 
     assert info["name"] == "unifi-mcp-relay"
     assert info["title"] == "UniFi MCP Relay"
