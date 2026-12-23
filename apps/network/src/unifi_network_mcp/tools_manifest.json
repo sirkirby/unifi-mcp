@@ -14322,12 +14322,16 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Returns active alarms (security alerts, connectivity issues, firmware warnings). Each alarm includes id, key (event type), message, timestamp and archived state. By default shows only unresolved alarms; set include_archived=true for history. For general event logs (non-critical), use unifi_list_events.",
+      "description": "Returns active alarms (security alerts, connectivity issues, firmware warnings). Each alarm includes id, key, message, timestamp, archived state, source_view and, when available, severity, actor MAC and IP. The same ID in unifi_list_events can describe a different device. By default shows only unresolved alarms; set include_archived=true for history. For general event logs (non-critical), use unifi_list_events.",
       "name": "unifi_list_alarms",
       "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
+            "include_affected_devices": {
+              "description": "Include up to 25 distinct affected devices per grouped row and affected_devices_truncated. By default only the count and its partial flag are added.",
+              "type": "boolean"
+            },
             "include_archived": {
               "description": "When true, includes previously resolved/archived alarms. Default false (active only)",
               "type": "boolean"
@@ -15725,7 +15729,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Returns timestamped event log entries (client connects/disconnects, device state changes, firmware updates, config changes) sorted newest-first. Filter by within_hours (default 24), an exact event_type key (use unifi_get_event_types for recently observed keys), categories (for example ['SECURITY']) and severities (for example ['HIGH', 'VERY_HIGH']) on v2 controllers, and paginate with start/limit. For critical alerts specifically, use unifi_list_alarms instead.",
+      "description": "Returns timestamped event log entries (client connects/disconnects, device state changes, firmware updates, config changes) sorted newest-first. Filter by within_hours (default 24), an exact event_type key (use unifi_get_event_types for recently observed keys), categories (for example ['SECURITY']) and severities (for example ['HIGH', 'VERY_HIGH']) on v2 controllers, and paginate with start/limit. Grouped events include affected_device_count. For critical alerts use unifi_list_alarms. Keep source_view with each ID because the same ID can describe different devices in each view.",
       "name": "unifi_list_events",
       "permission_action": "read",
       "schema": {
@@ -15738,6 +15742,10 @@
             "event_type": {
               "description": "Filter by an exact event key (for example 'CLIENT_DISCONNECTED_WIRELESS_2'). Use unifi_get_event_types to see recently observed keys",
               "type": "string"
+            },
+            "include_affected_devices": {
+              "description": "Include up to 25 distinct affected devices per grouped row and affected_devices_truncated. By default only the count and its partial flag are added.",
+              "type": "boolean"
             },
             "limit": {
               "description": "Maximum number of events to return; must be zero or greater (default 100)",

@@ -220,6 +220,7 @@ def network_events_context(
     event_type: str | None = None,
     categories: Sequence[str] | None = None,
     severities: Sequence[str] | None = None,
+    include_affected_devices: bool | None = None,
     device_macs: Sequence[str] | None = None,
     window_ms: tuple[int, int] | None = None,
     api_path: ApiPath | None = None,
@@ -259,6 +260,9 @@ def network_events_context(
     else:
         lookback = {"within_hours": within_hours}
         queried = _guaranteed_window(timedelta(hours=within_hours), request_started_at, collected_at)
+    # Projection options describe a tool call only when explicitly supplied.
+    # Direct manager reads keep the same provenance and evidence IDs.
+    projection = {} if include_affected_devices is None else {"include_affected_devices": include_affected_devices}
     context = SourceContext(
         source_id=source_id,
         product=Product.NETWORK,
@@ -268,6 +272,7 @@ def network_events_context(
         scope=_scope(site, controller_id, location_id),
         query={
             **lookback,
+            **projection,
             "limit": limit,
             "start": start,
             "event_type": event_type,
@@ -300,6 +305,7 @@ def network_alarms_context(
     requested_window: TimeWindow,
     collected_at: datetime,
     include_archived: bool = False,
+    include_affected_devices: bool | None = None,
     limit: int = 100,
     api_path: ApiPath | None = None,
     page: SourcePage | None = None,
@@ -323,6 +329,7 @@ def network_alarms_context(
     api_path = _page_api_path(page, api_path)
     if queried_window is None and api_path == "v2" and request_started_at is not None:
         queried_window = _guaranteed_window(ALARM_V2_LOOKBACK, request_started_at, collected_at)
+    projection = {} if include_affected_devices is None else {"include_affected_devices": include_affected_devices}
     context = SourceContext(
         source_id=source_id,
         product=Product.NETWORK,
@@ -330,7 +337,7 @@ def network_alarms_context(
         source_tool=LIST_ALARMS_TOOL,
         endpoint=endpoint or (_ALARM_ENDPOINTS[api_path] if api_path else None),
         scope=_scope(site, controller_id, location_id),
-        query={"include_archived": include_archived, "limit": limit},
+        query={"include_archived": include_archived, "limit": limit, **projection},
         filters={"include_archived": include_archived},
         collected_at=format_utc(collected_at),
         requested_window=requested_window,

@@ -371,6 +371,26 @@ replacement entry. The switch may still reconfigure the link when the profile is
 - `unifi_recent_events` — Events from the in-memory websocket buffer, with listener state (`listening`, `attached`, `buffer_capacity`)
 - `unifi_subscribe_events` — The event resource URIs (`network://events/stream` and `network://events/stream/summary`) plus listener state. The resources return the websocket buffer, newest first, and counts by event key; poll them every 5-10 seconds
 
+### Grouped outages
+
+`unifi_list_events` labels rows with `source_view="events"` and `unifi_list_alarms`
+uses `source_view="alarms"`. On v2 controllers these correspond to
+`/system-log/all` and `/system-log/critical`. Keep the view with the ID. The
+same ID and timestamp can describe a group in one view and a different
+primary device in the other. Each row carries its own message, severity and
+actor MAC and IP when available.
+
+For grouped rows, `affected_device_count` counts distinct MACs, including the
+primary device once. The count is a lower bound when
+`affected_device_count_partial=true`, which indicates an unreadable member
+or more than 1,000 group entries. An absent count means the controller did
+not provide a usable group.
+
+Pass `include_affected_devices=true` to either tool for up to 25 devices per
+group, primary first. Each entry in `affected_devices` has a MAC and, when
+available, a name, IP and model. Check `affected_devices_truncated` before
+treating that list as complete.
+
 ## Incident Evidence (1 tool)
 
 - `unifi_get_incident_evidence` — Bounded, read-only event evidence for one incident window with per-source coverage and budget usage: a bounded `unifi-incident-evidence-view` by default, or the whole `unifi-incident-evidence` document with `detail="full"` (see [incident evidence](../../../docs/incident-evidence.md)). Listed directly in lazy mode so read-only clients can call it.

@@ -70,6 +70,76 @@ _V2_RECORD = {
 
 
 @pytest.mark.asyncio
+async def test_shared_id_keeps_grouped_event_and_critical_alarm_separate(monkeypatch):
+    from unifi_network_mcp.tools import events as events_module
+
+    shared = {"id": "evt-shared", "timestamp": 1786225096952}
+    grouped = {
+        **shared,
+        "key": "DEVICE_UNREACHABLE_WITH_DOWNLINKS_V2",
+        "severity": "VERY_HIGH",
+        "message_raw": "Multiple devices went offline.",
+        "parameters": {
+            "DEVICE": {"id": "aa:bb:cc:00:00:01", "ip": "192.0.2.1", "name": "Switch"},
+            "DEVICES": {
+                "devices": [
+                    {"mac": f"AA:BB:CC:00:00:{i:02X}", "name": f"Node {i}", "model": "AP", "version": "private"}
+                    for i in range(1, 12)
+                ]
+            },
+        },
+    }
+    critical = {
+        **shared,
+        "key": "DEVICE_UNREACHABLE",
+        "severity": "HIGH",
+        "message_raw": "{DEVICE} went offline.",
+        "parameters": {"DEVICE": {"id": "aa:bb:cc:00:00:02", "ip": "192.0.2.2", "name": "AP"}},
+    }
+
+    class Manager(_StubEventManager):
+        async def get_alarms(self, *, archived, limit):
+            return [critical]
+
+    monkeypatch.setattr(events_module, "_get_event_manager", lambda: Manager([grouped]))
+    events = await events_module.list_events(categories=["UNIFI_DEVICES"])
+    alarms = await events_module.list_alarms(include_affected_devices=True)
+    assert events["success"] is alarms["success"] is True
+    assert events["events"] == [
+        {
+            "id": "evt-shared",
+            "time": 1786225096952,
+            "source_view": "events",
+            "key": "DEVICE_UNREACHABLE_WITH_DOWNLINKS_V2",
+            "severity": "VERY_HIGH",
+            "msg": "Multiple devices went offline.",
+            "mac": "aa:bb:cc:00:00:01",
+            "ip": "192.0.2.1",
+            "affected_device_count": 11,
+            "affected_device_count_partial": False,
+        }
+    ]
+    assert alarms["alarms"] == [
+        {
+            "id": "evt-shared",
+            "time": 1786225096952,
+            "source_view": "alarms",
+            "key": "DEVICE_UNREACHABLE",
+            "severity": "HIGH",
+            "msg": "AP went offline.",
+            "mac": "aa:bb:cc:00:00:02",
+            "ip": "192.0.2.2",
+            "archived": False,
+        }
+    ]
+    detail = (await events_module.list_events(include_affected_devices=True))["events"][0]
+    assert detail["affected_devices_truncated"] is False
+    assert len(detail["affected_devices"]) == 11
+    assert detail["affected_devices"][0] == {"mac": "aa:bb:cc:00:00:01", "ip": "192.0.2.1", "name": "Switch"}
+    assert detail["affected_devices"][1] == {"mac": "AA:BB:CC:00:00:02", "name": "Node 2", "model": "AP"}
+
+
+@pytest.mark.asyncio
 async def test_list_events_surfaces_mac_ip_and_msg_for_v2_records(monkeypatch):
     """End-to-end through the tool: v2 records must not come back anonymous.
 
