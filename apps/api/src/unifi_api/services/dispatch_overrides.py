@@ -944,6 +944,13 @@ def _window_kwargs(out: dict[str, Any]) -> None:
             out[target] = parse_window_bound(out.pop(source))
 
 
+def _translate_port_stats(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    out = dict(args)
+    out["device_mac"] = out.pop("mac_address")
+    _window_kwargs(out)
+    return (), out
+
+
 def _translate_get_top_clients(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Convert ``duration`` string → ``duration_hours`` int for stats_manager.get_top_clients."""
     out = dict(args)
@@ -1666,6 +1673,13 @@ def _client_details_result(result: Any, args: dict[str, Any], manager: Any) -> S
     return ShapedReadResult(payload, "client")
 
 
+def _port_stats_result(result: Any, args: dict[str, Any], _manager: Any) -> Any:
+    """Keep historical samples out of the live port-table serializer."""
+    if args.get("port_indices") is None:
+        return result
+    return ShapedReadResult({"success": True, "data": result}, "data")
+
+
 def _dashboard_result(result: Any, args: dict[str, Any], manager: Any) -> ShapedReadResult:
     payload = shape_dashboard(
         result,
@@ -1893,6 +1907,7 @@ DISPATCH_RESULT_ADAPTERS: dict[str, ResultAdapter] = {
     "unifi_get_alerts": _alerts_result,
     "unifi_get_client_details": _client_details_result,
     "unifi_get_dashboard": _dashboard_result,
+    "unifi_get_port_stats": _port_stats_result,
     "unifi_get_device_details": _device_details_result,
     "unifi_get_network_details": _network_details_result,
     "unifi_list_devices": _list_devices_result,
@@ -2299,7 +2314,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "unifi_force_provision_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
     "unifi_toggle_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac", "disabled"),
     "unifi_get_switch_ports": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
-    "unifi_get_port_stats": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
+    "unifi_get_port_stats": _spec(_translate_port_stats, "device_mac", "port_indices", "start_ms", "end_ms"),
     "unifi_get_lldp_neighbors": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
     "unifi_get_switch_capabilities": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
     "unifi_set_switch_port_profile": _spec(
