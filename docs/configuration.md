@@ -86,6 +86,10 @@ The lazy-loading meta-tools remain content-only; they are not the pre-`2025-06-1
 
 `UNIFI_NETWORK_MCP_CONTENT_MODE`, `UNIFI_PROTECT_MCP_CONTENT_MODE`, `UNIFI_ACCESS_MCP_CONTENT_MODE`, `UNIFI_SITEMANAGER_MCP_CONTENT_MODE`, `UNIFI_INNERSPACE_MCP_CONTENT_MODE`, and `UNIFI_DRIVE_MCP_CONTENT_MODE` override the global setting for their respective servers. Independently of transport compaction, Network's `unifi_get_dashboard` defaults to `summary=true`, while `unifi_list_rogue_aps` defaults to a summarized page of at most 100 records; pass `summary=false` when the full selected data is required.
 
+### Pictures
+
+A camera snapshot or event thumbnail arrives as an MCP image block, so a model can see it, in every response mode and through every meta-tool. The record it belongs to keeps its other fields and names its block in `attached_image`, counting from 1, so an answer with several pictures says which is which. A program that read `image_base64` from the result reads the block's `data` instead. The REST and GraphQL API still returns `image_base64`.
+
 ## Secret redaction
 
 Tool and API responses redact known controller secret fields by default — Wi-Fi passphrases, VPN private/preshared keys, whole VPN config blobs (imported WireGuard/OpenVPN `.conf`/`.ovpn` files), API tokens, SNMP community strings, SNMPv3 passwords, device-SSH credentials and the management key, and Access credential token/PIN values come back as `***REDACTED***`. This keeps secrets out of agent context and logs.
