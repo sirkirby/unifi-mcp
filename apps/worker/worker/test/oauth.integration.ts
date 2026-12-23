@@ -2,6 +2,7 @@
 import { SELF, createExecutionContext, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { version } from "../../package.json";
 import worker from "../src/index";
 import { OAuthState } from "../src/oauth-state";
 import { generateToken, hashToken } from "../src/auth";
@@ -474,6 +475,11 @@ describe("grant lifecycle", () => {
     expect((await c.refresh(first.refresh_token)).status).toBe(400);
     expect((await mcp(stolen.access_token)).status).toBe(401);
     expect((await grants())[0].state).toBe("revoked");
+  });
+
+  it("says which release it is, so an older one never replaces it", async () => {
+    expect((await json(admin("oauth/status"))).version).toBe(version);
+    expect(version).toMatch(/^\d+\.\d+\.\d+/);
   });
 
   it("changes what an active connection may do from its next call, and nothing else", async () => {

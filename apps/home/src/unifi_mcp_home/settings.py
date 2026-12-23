@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from unifi_core.targeting import is_console_handle
+from unifi_core.tls import parse_fingerprint
 from unifi_mcp_shared.console_settings import ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.settings_file import SETTINGS_FILE_VAR, apply_settings_file
 
@@ -183,6 +184,11 @@ def _login(given: object, product: Product, where: str) -> dict[str, str]:
         if not key.startswith("UNIFI_") or not _CONNECTION.fullmatch(short_name(key, product)):
             raise SettingsError(f"{where} sets {key}, which is not a connection setting")
     names = _short_names(given, product)
+    for pin in ("SSL_FINGERPRINT", "API_SSL_FINGERPRINT"):
+        try:
+            parse_fingerprint(names.get(pin))
+        except ValueError:
+            raise SettingsError(f"{where} has a certificate fingerprint its server cannot use") from None
     needed = ["HOST"] if product.key_alone and names.get("API_KEY") else ["HOST", "USERNAME", "PASSWORD"]
     if missing := [name.lower() for name in needed if not names.get(name)]:
         raise SettingsError(f"{where} has no {' or '.join(missing)}")

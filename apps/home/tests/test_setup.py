@@ -835,6 +835,17 @@ async def test_a_setting_that_cannot_be_used_stops_setup_with_the_code_unused(tm
     assert "cannot be used: the network login has no password" in person.screen and not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize("name", ["SSL_FINGERPRINT", "API_SSL_FINGERPRINT"])
+def test_a_certificate_the_server_cannot_use_is_refused(name):
+    login = {"HOST": "192.0.2.1", "USERNAME": "bot", "PASSWORD": "x", name: "a" * 64}
+    app = {"changes": False, "doors": False, "login": {f"UNIFI_ACCESS_{key}": login[key] for key in login}}
+    home.check_products({"access": app})
+    app["login"][f"UNIFI_ACCESS_{name}"] = "SENTINEL"
+    with pytest.raises(home.SettingsError, match="fingerprint its server cannot use") as problem:
+        home.check_products({"access": app})
+    assert "SENTINEL" not in str(problem.value)
+
+
 async def test_every_mistaken_yes_has_a_way_back(tmp_path):
     await _setup(_first(), tmp_path).run()
     before = home.read_json(tmp_path / "home.json")

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+const { isLater } = await import("../../src/lib/version.mjs");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const origin = "https://unifi-mcp-relay.example.workers.dev";
 const homeCode = "HOME-ABCD-EFGH-IJKL-MNOP";
@@ -377,20 +378,27 @@ it("asks for one number to know whether the relay can do what it needs", (t) => 
 });
 
 it("never puts this version on a newer relay", (t) => {
-  const newer = { adminApi: 9, locations: [home(true)], signsInAt: 2 };
+  const newer = { version: "999.0.0", locations: [home(true)], signsInAt: 2 };
   const off = connect(t, { ...newer, answers: [YES, YES, ...BOT] }, { signIn: false });
   assert.equal(off.status, 1);
-  assert.match(off.stderr, /newer than this command.*@latest/s);
+  assert.match(off.stderr, /newer version \(999\.0\.0\) than this command.*@latest/s);
   assert.ok(!off.steps.includes("deploy"));
   for (const command of ["upgrade --non-interactive", "oauth enable", "observability --enable --yes"]) {
     const run = connect(t, { ...newer, answers: [] }, { command });
     assert.equal(run.status, 1, command);
-    assert.match(run.stderr, /newer than this command/, command);
+    assert.match(run.stderr, /newer version/, command);
     assert.ok(!run.steps.includes("deploy"), command);
   }
   const cutOff = connect(t, { ...newer, answers: [] }, { command: "oauth disable" });
   assert.deepEqual(cutOff.steps.filter((step) => !step.startsWith("GET")), ["POST /api/oauth/disable"], "bots are cut off all the same");
   assert.match(connect(t, { ...newer, answers: [YES, ...BOT] }).stdout, /Grok Bot is connected/, "it can still be used");
+});
+
+it("tells which of two releases came later", () => {
+  for (const [a, b] of [["1.15.0", "1.14.9"], ["2.0.0", "1.99.99"], ["1.15.10", "1.15.9"]]) {
+    assert.ok(isLater(a, b) && !isLater(b, a), `${a} after ${b}`);
+  }
+  for (const [a, b] of [["1.15.0", "1.15.0"], [undefined, "1.15.0"], ["x", "1.15.0"]]) assert.ok(!isLater(a, b));
 });
 
 it("waits for a relay Cloudflare does not know everywhere yet", (t) => {

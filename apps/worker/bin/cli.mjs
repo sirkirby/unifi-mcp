@@ -50,12 +50,8 @@ const { values, positionals } = parseArgs({
 });
 
 if (values.version) {
-  const { readFileSync } = await import("node:fs");
-  const { fileURLToPath } = await import("node:url");
-  const { join, dirname } = await import("node:path");
-  const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "..", "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-  console.log(pkg.version);
+  const { VERSION } = await import("../src/lib/version.mjs");
+  console.log(VERSION);
   process.exit(0);
 }
 

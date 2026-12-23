@@ -113,7 +113,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (s.updating && s.updating--) return new Response("", { status: 503 });
     if (s.unknown > 0 && s.unknown--) return new Response("error code: 1042\n", { status: 404 });
     if (s.lagging && !--s.lagging) s.old = false;
-    return Response.json({ locations: s.locations, ...(s.old ? {} : { admin_api: s.adminApi ?? 1 }) });
+    return Response.json({ locations: s.locations, ...(s.old ? {} : { admin_api: 1 }) });
   }
   if (step.startsWith("DELETE /api/locations/")) {
     if (s.unknown > 0) {
@@ -124,7 +124,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (step === "GET /api/oauth/status") {
     if (s.lagging && !--s.lagging) s.old = false;
-    return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging), admin_api: s.old ? undefined : s.adminApi ?? 1 });
+    return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging), version: s.old ? undefined : s.version });
   }
   if (step === "POST /api/oauth/enable") {
     if (!s.attached || s.lagging) return Response.json({ error: "Configure OAUTH_KV first." }, { status: 400 });
