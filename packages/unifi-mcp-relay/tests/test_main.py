@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from unifi_mcp_relay.config import RelayConfig
 from unifi_mcp_relay.main import DiscoveryNotReadyError, RelaySidecar, _catalog_snapshot
 from unifi_mcp_relay.policy import RELAY_EXCLUDED_ERROR
@@ -106,6 +109,93 @@ async def test_batch_provenance_survives_refresh_only_for_same_backend(config, r
         _, error = await fresh_sidecar._handle_tool_call("unifi_batch_status", {"jobId": "relay-created-job"})
         assert "only for jobs started" in error
         status_call.assert_not_awaited()
+
+
+@asynccontextmanager
+async def _sidecar_with_slow_server(started: asyncio.Event, finish: asyncio.Event):
+    """A sidecar on a real local HTTP server that answers calls and reads only once *finish* is set."""
+
+    async def handle(request: web.Request) -> web.Response:
+        message = await request.json()
+        method = message["method"]
+        if "id" not in message:
+            return web.Response(status=202)
+        if method == "initialize":
+            result = {"protocolVersion": "2025-11-25", "serverInfo": {"name": "unifi-network-mcp"}}
+        elif method == "tools/list":
+            result = {"tools": [{"name": "unifi_update_wlan", "inputSchema": {"type": "object"}}]}
+        elif method == "resources/list":
+            result = {"resources": [{"uri": "unifi://clients", "name": "clients"}]}
+        elif method in ("tools/call", "resources/read"):
+            started.set()
+            await finish.wait()
+            result = {"structuredContent": {"success": True}, "contents": []}
+        else:
+            result = {}
+        return web.json_response({"jsonrpc": "2.0", "id": message["id"], "result": result})
+
+    app = web.Application()
+    app.router.add_post("/mcp", handle)
+    async with TestServer(app) as server:
+        sidecar = RelaySidecar(
+            RelayConfig(
+                relay_url="https://my-worker.workers.dev",
+                relay_token="test-token",
+                location_name="Test Lab",
+                servers=[str(server.make_url("")).rstrip("/")],
+            )
+        )
+        await sidecar._discover_catalog()
+        try:
+            yield sidecar
+        finally:
+            finish.set()
+            await sidecar._forwarder.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["tool call", "resource read"])
+async def test_a_refresh_lets_a_running_request_finish(kind):
+    started, finish = asyncio.Event(), asyncio.Event()
+    async with _sidecar_with_slow_server(started, finish) as sidecar:
+        old_forwarder = sidecar._forwarder
+        pending = asyncio.create_task(
+            sidecar._handle_tool_call("unifi_update_wlan", {"confirm": True})
+            if kind == "tool call"
+            else sidecar._handle_resource_read("unifi://clients", "unifi-network-mcp")
+        )
+        await started.wait()
+
+        await sidecar._discover_catalog()
+
+        assert sidecar._forwarder is not old_forwarder
+        finish.set()
+        result, error = await pending
+        assert error is None
+        assert result in ({"success": True}, {"structuredContent": {"success": True}, "contents": []})
+        # The replaced forwarder's sessions are closed once it has nothing left to do.
+        await asyncio.gather(*sidecar._retiring)
+        assert all(client._session is None for client in old_forwarder._clients.values())
+
+
+@pytest.mark.asyncio
+async def test_shutdown_does_not_wait_for_a_replaced_forwarder(config):
+    sidecar = RelaySidecar(config)
+    old_forwarder, forwarder = AsyncMock(), AsyncMock()
+    old_forwarder.wait_idle.side_effect = asyncio.Event().wait
+
+    async def refresh_during_run(**kwargs):
+        sidecar._retiring.add(asyncio.create_task(sidecar._retire(old_forwarder)))
+        await asyncio.sleep(0)
+        old_forwarder.close.assert_not_awaited()
+
+    sidecar._forwarder = forwarder
+    sidecar._client.run = refresh_during_run
+    with patch.object(sidecar, "_wait_for_startup_catalog", AsyncMock(return_value=[])):
+        await asyncio.wait_for(sidecar.run(), timeout=5)
+
+    old_forwarder.close.assert_awaited_once()
+    forwarder.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
