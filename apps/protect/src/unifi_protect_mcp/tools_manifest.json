@@ -2824,7 +2824,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Get the thumbnail image for an event. Returns a base64-encoded JPEG. Thumbnails are generated after an event ends; in-progress events may not have thumbnails yet. Optionally specify width/height to resize.",
+      "description": "Get the thumbnail picture for an event, returned as an image. Thumbnails are generated after an event ends; in-progress events may not have thumbnails yet. Optionally specify width/height to resize.",
       "name": "protect_get_event_thumbnail",
       "permission_action": "read",
       "schema": {
@@ -3402,7 +3402,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Fetches a JPEG snapshot from a camera. When include_image is True, returns the image as a base64-encoded string. When False (default), returns a reference URL. Pass a timestamp for a recorded frame.",
+      "description": "Fetches a JPEG snapshot from a camera. Set include_image=true to see the picture. When false (default), returns a resource URI instead. Pass a timestamp for a recorded frame.",
       "name": "protect_get_snapshot",
       "permission_action": "read",
       "schema": {
@@ -3421,7 +3421,7 @@
               "type": "boolean"
             },
             "include_image": {
-              "description": "When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI.",
+              "description": "When true, the answer includes the picture. When false (default), returns a resource URI.",
               "type": "boolean"
             },
             "timestamp": {

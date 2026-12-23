@@ -75,6 +75,7 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 - "Is anything on my network offline?"
 - "Which access points are the busiest right now?"
 - "Are all my cameras connected and recording?"
+- "Show me the driveway camera."
 
 ## Change your mind later
 
