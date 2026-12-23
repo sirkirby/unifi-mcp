@@ -122,6 +122,7 @@ globalThis.fetch = async (url, init = {}) => {
     }
     return s.cannotRemove ? new Response("Not found", { status: 404 }) : new Response(null, { status: 204 });
   }
+  if (s.statusAway) return new Response("error code: 1042\n", { status: 404 });
   if (step === "GET /api/oauth/status") {
     if (s.lagging && !--s.lagging) s.old = false;
     return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging), version: s.old ? undefined : s.version });

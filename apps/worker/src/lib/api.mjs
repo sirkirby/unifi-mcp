@@ -52,22 +52,26 @@ async function adminRequest(config, path, body) {
   if (res.status === 401) {
     throw Object.assign(new Error("The relay did not accept the saved admin token."), { status: 401 });
   }
+  return fromRelay(res);
+}
+
+const notThereYet = () =>
+  Object.assign(new Error("The relay is not reachable yet. Wait a minute, then run the same command again."), { status: 503 });
+
+/** *res*, if the relay itself gave it. Cloudflare does not know one everywhere the moment it is deployed, and says 404 for it. */
+async function fromRelay(res) {
+  if (res.status === 404 && (await res.clone().text()).startsWith("error code:")) throw notThereYet();
   return res;
 }
 
 // Never put an answer in an error: it can hold a code.
 const failed = (res) => Object.assign(new Error(`The relay answered HTTP ${res.status}.`), { status: res.status });
 
-// Cloudflare does not know a relay everywhere the moment it is deployed, and answers 404 for it itself.
-const notThereYet = () =>
-  Object.assign(new Error("The relay is not reachable yet. Wait a minute, then run the same command again."), { status: 503 });
-
 /** What this version needs the relay's admin API to be. Raise it together with ADMIN_API in the Worker. */
 export const NEEDS_ADMIN_API = 1;
 
 async function locationList(config) {
   const res = await adminRequest(config, "locations");
-  if (res.status === 404) throw notThereYet();
   if (!res.ok) throw failed(res);
   return res.json();
 }
@@ -84,7 +88,6 @@ export const isCurrent = async (config) => (await locationList(config)).admin_ap
  */
 export async function createHomeCode(config, locationName, replace = false) {
   const res = await adminRequest(config, "home-codes", { location_name: locationName, replace });
-  if (res.status === 404) throw notThereYet();
   if (res.status === 409) return { status: "exists" };
   if (res.status === 400) return { status: "invalid" };
   if (res.status !== 201) throw failed(res);
@@ -203,11 +206,11 @@ export async function createLocationToken(workerUrl, adminToken, locationName, l
 export async function oauthRequest(config, path, method = "GET", body) {
   const origin = config.oauth.public_origin;
   if (!config.admin_token) throw new Error("OAuth administration requires the deployment's admin token.");
-  const res = await fetch(origin + "/api/oauth/" + path, {
+  const res = await fromRelay(await fetch(origin + "/api/oauth/" + path, {
     method, redirect: "error", signal: AbortSignal.timeout(15_000),
     headers: { Authorization: "Bearer " + config.admin_token, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }));
   if (!res.ok) {
     const hint = res.status === 409 ? " Run 'unifi-mcp-worker oauth enable' first."
       : res.status === 401 ? " Check the admin token."

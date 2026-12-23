@@ -389,13 +389,17 @@ it("never puts this version on a newer relay", (t) => {
     assert.match(run.stderr, /newer version/, command);
     assert.ok(!run.steps.includes("deploy"), command);
   }
+  const away = connect(t, { ...newer, statusAway: true, answers: [] }, { command: "upgrade --non-interactive" });
+  assert.equal(away.status, 1, "a relay that cannot be asked is not replaced");
+  assert.ok(!away.steps.includes("deploy"));
   const cutOff = connect(t, { ...newer, answers: [] }, { command: "oauth disable" });
   assert.deepEqual(cutOff.steps.filter((step) => !step.startsWith("GET")), ["POST /api/oauth/disable"], "bots are cut off all the same");
   assert.match(connect(t, { ...newer, answers: [YES, ...BOT] }).stdout, /Grok Bot is connected/, "it can still be used");
 });
 
 it("tells which of two releases came later", () => {
-  for (const [a, b] of [["1.15.0", "1.14.9"], ["2.0.0", "1.99.99"], ["1.15.10", "1.15.9"]]) {
+  for (const [a, b] of [["1.15.0", "1.14.9"], ["2.0.0", "1.99.99"], ["1.15.10", "1.15.9"], ["1.15.0", "1.15.0-rc.2"], ["1.15.0-rc.10", "1.15.0-rc.2"],
+    ["1.15.0-rc.1", "1.14.9"]]) {
     assert.ok(isLater(a, b) && !isLater(b, a), `${a} after ${b}`);
   }
   for (const [a, b] of [["1.15.0", "1.15.0"], [undefined, "1.15.0"], ["x", "1.15.0"]]) assert.ok(!isLater(a, b));
