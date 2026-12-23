@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import type { ToolInfo, AggregatedResponse, RelayServer } from "../src/types";
-import { FULL_AGENT_SCOPE } from "../src/types";
+import { ADMIN_API, FULL_AGENT_SCOPE } from "../src/types";
 
 // ---------------------------------------------------------------------------
 // Since RelayObject depends on Cloudflare Durable Object runtime, we extract
@@ -1770,6 +1770,7 @@ describe("console targeting", () => {
       expect(relay.serversOf("loc-l")).toBeNull();
       const listed: any = await (await relay.fetch(adminRequest("GET", "/api/locations"))).json();
       expect(listed.console_mode).toBe("single");
+      expect(listed.admin_api).toBe(ADMIN_API);
       expect(listed.locations[0].consoles.map((c: any) => c.console)).toEqual(["lake-house", "lake-house"]);
     });
 

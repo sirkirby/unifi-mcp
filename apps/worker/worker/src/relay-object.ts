@@ -31,6 +31,7 @@ import type {
   ResourceReadRequest,
 } from "./types";
 import {
+  ADMIN_API,
   CONSOLE_ARGUMENT,
   CONSOLE_TARGETING_CAPABILITY,
   FULL_AGENT_SCOPE,
@@ -871,7 +872,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       configuration_problems: problems.get(row.location_id as string) ?? [],
     }));
 
-    return new Response(JSON.stringify({ locations, console_mode: view.mode }), {
+    return new Response(JSON.stringify({ locations, console_mode: view.mode, admin_api: ADMIN_API }), {
       headers: { "Content-Type": "application/json" },
     });
   }

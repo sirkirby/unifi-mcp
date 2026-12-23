@@ -31,6 +31,7 @@ from unifi_core.redaction import redact_sensitive_fields
 
 # Import the global FastMCP server instance, config, and managers
 from unifi_network_mcp.runtime import device_manager, server, should_redact_sensitive_fields
+from unifi_network_mcp.utils.arguments import COMMA_SEPARATED
 
 logger = logging.getLogger(__name__)
 
@@ -112,6 +113,7 @@ async def list_devices(
             "Projection applies after include_details and summary; fields absent from a device's shaped response "
             "are omitted. Omit or pass an empty string to keep all fields."
         ),
+        COMMA_SEPARATED,
     ] = None,
 ) -> Dict[str, Any]:
     """Implementation for listing devices."""
@@ -164,6 +166,7 @@ async def get_device_details(
                 "Sections: basic, ports, radios, stats, uplink, lldp, all."
             )
         ),
+        COMMA_SEPARATED,
     ] = "basic,ports",
     summary: Annotated[
         bool,

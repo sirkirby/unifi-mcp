@@ -2,10 +2,11 @@
 import { SELF, createExecutionContext, reset, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { version } from "../../package.json";
 import worker from "../src/index";
 import { OAuthState } from "../src/oauth-state";
 import { generateToken, hashToken } from "../src/auth";
-import { OAUTH_TRANSACTION_MS, type Env } from "../src/types";
+import { OAUTH_IDLE_SECONDS, OAUTH_RETENTION_MS, OAUTH_TRANSACTION_MS, type Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
@@ -441,6 +442,81 @@ describe("grant lifecycle", () => {
     await sql("UPDATE oauth_refresh SET accepted_at = accepted_at - 61000");
     expect((await c.refresh(first.refresh_token)).status).toBe(400);
     expect((await grants())[0].state).toBe("revoked");
+  });
+
+  it("renews a connection each time it is used, one made before that too, and ends one left unused", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login();
+    const kv = env.OAUTH_KV;
+    const [{ name }] = (await kv.list({ prefix: "grant:" })).keys;
+    const now = () => Math.floor(Date.now() / 1000);
+    const endsAt = async (value?: number) => {
+      const record = JSON.parse((await kv.get(name))!);
+      if (value !== undefined) await kv.put(name, JSON.stringify({ ...record, expiresAt: value }));
+      return record.expiresAt as number;
+    };
+    // Five days left of a fixed 30, as a connection from before has.
+    await endsAt(now() + 5 * 86400);
+    const next = await json(c.refresh(session.refresh_token));
+    expect(await endsAt() - now()).toBeGreaterThan(OAUTH_IDLE_SECONDS - 60);
+    expect((await mcp(next.access_token)).status).toBe(200);
+    await endsAt(now() - 1);
+    expect((await c.refresh(next.refresh_token)).status).toBe(400);
+  });
+
+  it("notices a token exchanged long ago, however long the connection has lived", async () => {
+    await enable();
+    const c = await client();
+    const first = await c.login();
+    const stolen = await json(c.refresh(first.refresh_token));
+    await sql("UPDATE oauth_refresh SET accepted_at=accepted_at-?", OAUTH_RETENTION_MS + 1);
+    await runDurableObjectAlarm(stub());
+    expect((await c.refresh(first.refresh_token)).status).toBe(400);
+    expect((await mcp(stolen.access_token)).status).toBe(401);
+    expect((await grants())[0].state).toBe("revoked");
+  });
+
+  it("says which release it is, so an older one never replaces it", async () => {
+    expect((await json(admin("oauth/status"))).version).toBe(version);
+    expect(version).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it("changes what an active connection may do from its next call, and nothing else", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login({ name: "bot" });
+    const [{ key }] = await grants();
+    const tools = async () => (await json(mcp(session.access_token, "tools/list"))).result.tools.map((t: any) => t.name);
+    const change = (body: unknown, id = key) => admin("oauth/grants/" + id, "PATCH", body);
+    expect(await tools()).not.toContain("unifi_change");
+
+    expect(await json(change({ read_only: false }))).toEqual({ key, name: "bot", read_only: false });
+    expect(await tools()).toContain("unifi_change");
+    const refreshed = await json(c.refresh(session.refresh_token));
+    expect((await json(mcp(refreshed.access_token, "tools/list"))).result.tools.map((t: any) => t.name)).toContain("unifi_change");
+    await json(change({ read_only: true }));
+    expect(await tools()).not.toContain("unifi_change");
+
+    for (const body of [{}, { read_only: 1 }, { read_only: false, locations: null }, { state: "active" }, [], "x", null]) {
+      expect((await change(body)).status).toBe(400);
+    }
+    expect((await send("/api/oauth/grants/" + key, { method: "PATCH", body: '{"read_only":false}',
+      headers: { Authorization: "Bearer " + session.access_token } })).status).toBe(401);
+    expect((await change({ read_only: false }, crypto.randomUUID())).status).toBe(404);
+    expect((await grants())[0]).toMatchObject({ read_only: true, state: "active" });
+
+    await admin("oauth/grants/" + key, "DELETE");
+    expect((await change({ read_only: false })).status).toBe(404);
+    expect((await grants())[0]).toMatchObject({ read_only: true, state: "revoked" });
+  });
+
+  it("leaves a connection that is still being approved as its owner reviewed it", async () => {
+    await enable();
+    await (await client()).approve();
+    const [{ key }] = await grants();
+    expect((await admin("oauth/grants/" + key, "PATCH", { read_only: false })).status).toBe(404);
+    expect((await grants())[0]).toMatchObject({ state: "pending", read_only: true });
   });
 
   it("keeps revocation authoritative even when KV still serves the grant and its tokens", async () => {
