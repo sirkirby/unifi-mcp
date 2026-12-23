@@ -129,9 +129,7 @@ async def protect_get_snapshot(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],
     include_image: Annotated[
         bool,
-        Field(
-            description="When true, the answer includes the picture. When false (default), returns a resource URI."
-        ),
+        Field(description="When true, the answer includes the picture. When false (default), returns a resource URI."),
     ] = False,
     width: Annotated[
         Optional[int],
