@@ -93,7 +93,7 @@ class Setup:
             # A code cuts off the device it replaces, so it is used only now that the rest is ready to save.
             relay = code if "location_name" in code else await self._use(code)
         except SetupStopped as stopped:
-            self.terminal.say(f"{stopped}\nNothing was changed.")
+            self.terminal.say(f"{stopped}\nThe settings on this device were not changed.")
             return 1
         saved = {"id": uuid.uuid4().hex, "relay": relay, "products": products}
         home.parse(saved)
@@ -170,8 +170,10 @@ class Setup:
             except LinkProblem as problem:
                 self.terminal.say(f"\n{problem}\n")
                 if not self.terminal.yes("Try the same code again? (No asks for another one)", True):
-                    # Going back means the same code: it may have been used, with only the answer lost.
-                    attempt = self._ask_code() or attempt
+                    if (new := self._ask_code()) is None:
+                        # The code is kept: it may have been used, with only the answer lost.
+                        raise SetupStopped("Run setup again to carry on with the same code.") from None
+                    attempt = new
         home.write_private(waiting, made)
         self.terminal.say(f'\nLinked. Your relay knows this home as "{plain(made["location_name"])}".')
         return made
@@ -201,7 +203,7 @@ class Setup:
                     await keys.ask(app, place)
             products = write(answers)
             try:
-                home.parse_products(products)
+                home.check_products(products)
             except home.SettingsError as problem:
                 raise SetupStopped(f"These settings cannot be used: {problem}") from None
             ui.say("\nThis is what your bots will get:")

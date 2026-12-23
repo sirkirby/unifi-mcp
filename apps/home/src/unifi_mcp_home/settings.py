@@ -27,6 +27,7 @@ from unifi_mcp_shared.console_settings import ConsoleSettingsError, load_console
 from unifi_mcp_shared.settings_file import SETTINGS_FILE_VAR, apply_settings_file
 
 CONFIG_DIR = Path("/config")
+MEMORY = Path("/dev/shm")
 HOME_FILE = "home.json"
 LINK_FILE = "link.json"
 
@@ -223,6 +224,14 @@ def parse_products(given: object) -> tuple[ProductSettings, ...]:
         consoles = {handle: _login(values, product, f"{name} console {handle}") for handle, values in others.items()}
         products.append(ProductSettings(product, *flags, login, consoles))
     return tuple(products)
+
+
+def check_products(given: object) -> None:
+    """Refuse whatever a server would not take, before anything is done that cannot be undone."""
+    # Logins only touch the disk where the container keeps them anyway.
+    with tempfile.TemporaryDirectory(dir=MEMORY if MEMORY.is_dir() else None) as folder:
+        for item in parse_products(given):
+            item.write_to(Path(folder) / item.product.name)
 
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:

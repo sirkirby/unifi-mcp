@@ -124,7 +124,7 @@ globalThis.fetch = async (url, init = {}) => {
   }
   if (step === "GET /api/oauth/status") {
     if (s.lagging && !--s.lagging) s.old = false;
-    return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging) });
+    return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging), admin_api: s.old ? undefined : s.adminApi ?? 1 });
   }
   if (step === "POST /api/oauth/enable") {
     if (!s.attached || s.lagging) return Response.json({ error: "Configure OAUTH_KV first." }, { status: 400 });

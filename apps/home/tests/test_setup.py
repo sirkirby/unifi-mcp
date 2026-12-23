@@ -670,6 +670,8 @@ class Anyone(Terminal):
 
     def __init__(self, chance: random.Random) -> None:
         self.chance, self.heard, self.rounds, self.typed = chance, [], 0, 0
+        self.wanted: dict[str, bool] = {}
+        self.app, self.placed = "", False
         self.trusts: list[bool] = []
 
     def say(self, text: str = "") -> None:
@@ -684,6 +686,12 @@ class Anyone(Terminal):
         if "(y/n)" not in question:
             return "bot"
         answer = self.chance.choice(["y", "n", default])
+        if question.startswith("  ") and " (y/n)" in question and not question.startswith("    "):
+            self.app, self.placed = question.split()[0].lower(), False
+            self.wanted[self.app] = answer == "y"
+        if question.startswith("    on "):
+            self.placed = self.placed or answer == "y"
+            self.wanted[self.app] = self.placed  # Yes to an app and no to each of its consoles is a no.
         if "Trust it?" in question:
             self.trusts.append(answer == "y")
         return answer
@@ -712,6 +720,8 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
             if name == "access" and chance.random() < 0.7:
                 pin = login[f"{start}API_SSL_FINGERPRINT"] = identity[-1] * 64
             saved[name, identity] = (login[f"{start}API_KEY"], pin)
+    if chance.random() < 0.3:  # Left out of an app before.
+        del data["products"]["protect"]["consoles"]["recorder"], saved["protect", RECORDER.identity]
     home.write_private(tmp_path / "home.json", data)
     recorder = RECORDER
     if chance.random() < 0.3:  # Another device answers at the recorder's address since.
@@ -781,6 +791,8 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
                 login.get(f"{start}API_KEY", ""),
                 login.get(f"{start}API_SSL_FINGERPRINT", ""),
             )
+    for name, wanted in person.wanted.items():
+        assert (name in after["products"]) is bool(wanted), "yes to an app is a yes, and no is a no"
     for (name, identity), (key, pin) in now.items():
         old, old_pin = saved.get((name, identity), ("", ""))
         if not key:
@@ -817,7 +829,7 @@ async def test_a_setting_that_cannot_be_used_stops_setup_with_the_code_unused(tm
     def refuse(_products):
         raise home.SettingsError("the network login has no password")
 
-    monkeypatch.setattr(home, "parse_products", refuse)
+    monkeypatch.setattr(home, "check_products", refuse)
     person = _first()
     assert await _setup(person, tmp_path, link=_never).run() == 1
     assert "cannot be used: the network login has no password" in person.screen and not list(tmp_path.iterdir())
@@ -840,6 +852,57 @@ async def test_every_mistaken_yes_has_a_way_back(tmp_path):
     alone = _first(("another console", "y"))
     assert await _setup(alone, fresh).run() == 0, "there was no other console after all"
     assert list(_products(fresh)) == ["network"]
+
+
+async def test_a_console_that_takes_over_an_app_can_be_chosen(tmp_path, monkeypatch):
+    """Protect ran on both, was used on the recorder only, and the recorder is gone."""
+    for found in (GATEWAY, RECORDER):
+        monkeypatch.setitem(RUNS, found, ["network", "protect"])
+    both = [("another console", "y"), ("address", "192.0.2.2"), ("Password", "x")]
+    await _setup(_first(*both, *[("on Main House", "y"), ("on Recorder", "n"), ("on Main House", "n")]), tmp_path).run()
+    assert _products(tmp_path)["protect"].login["UNIFI_PROTECT_HOST"] == "192.0.2.2"
+    again = Person(("logins again", "y"), ("address", "192.0.2.1"), ("Username", "bot"), ("Password", "x"))
+    await _setup(again, tmp_path).run()
+    assert _products(tmp_path)["protect"].login["UNIFI_PROTECT_HOST"] == "192.0.2.1"
+
+
+async def test_consoles_with_one_name_keep_their_short_names(tmp_path, monkeypatch):
+    twin = dataclasses.replace(RECORDER, name=GATEWAY.name)
+    monkeypatch.setitem(RUNS, twin, ["protect"])
+    monkeypatch.setitem(RUNS, GATEWAY, ["protect"])
+
+    async def look_at(address):
+        return {"192.0.2.1": GATEWAY, "192.0.2.2": twin}[address]
+
+    async def renamed(address):
+        lodge = dataclasses.replace(await look_at(address), name="Lodge")
+        monkeypatch.setitem(RUNS, lodge, ["protect"])
+        return lodge
+
+    def names(folder):
+        protect = _products(folder)["protect"]
+        main = {protect.login["UNIFI_PROTECT_CONSOLE_IDENTITY"]: protect.login["UNIFI_PROTECT_CONSOLE_NAME"]}
+        return main | {login["UNIFI_CONSOLE_IDENTITY"]: name for name, login in protect.consoles.items()}
+
+    first = _first(("another console", "y"), ("address", "192.0.2.2"), ("Password", "x"))
+    await _setup(first, tmp_path, look_at=look_at).run()
+    before = names(tmp_path)
+    assert before == {GATEWAY.identity: "main-house", twin.identity: "main-house-2"}
+    login = [("Username", "bot"), ("Password", "x")]
+    turned = [("address", "192.0.2.2"), *login, ("another console", "y"), ("address", "192.0.2.1"), ("Password", "x")]
+    for looks in (look_at, renamed):
+        await _setup(Person(("logins again", "y"), *turned), tmp_path, look_at=looks).run()
+        assert names(tmp_path) == before
+
+
+async def test_a_relay_that_stays_away_keeps_the_code_for_next_time(tmp_path):
+    async def away(*_):
+        raise LinkProblem("Could not reach the relay.")
+
+    person = _first(("same code again?", "n"), ("Home code", ""))
+    assert await _setup(person, tmp_path, link=away).run() == 1
+    assert "carry on with the same code" in person.screen
+    assert [path.name for path in tmp_path.iterdir()] == ["link.json"]
 
 
 async def test_trouble_with_a_second_console_keeps_the_first(tmp_path):

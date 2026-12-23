@@ -1,6 +1,7 @@
 import { oauthOrigin, pairingCode, pairingHash, timingSafeEqual } from "./auth";
 import type { AgentScope, Env, OAuthAction, OAuthReview } from "./types";
 import {
+  ADMIN_API,
   MAX_AGENT_TOKEN_NAME_LENGTH, OAUTH_RATE_LIMITS, OAUTH_RETENTION_MS, OAUTH_RETRY_MS, OAUTH_TRANSACTION_MS,
 } from "./types";
 
@@ -77,7 +78,7 @@ export class OAuthState {
     const counts = this.sql.exec(`SELECT state, COUNT(*) n FROM oauth_grants GROUP BY state`).toArray();
     const pairings = this.sql.exec(`SELECT COUNT(*) n FROM oauth_pairings WHERE state='open' AND expires_at>?`, Date.now()).one().n;
     return Response.json({
-      ...this.config(), configured: !!oauthOrigin(this.env),
+      ...this.config(), configured: !!oauthOrigin(this.env), admin_api: ADMIN_API,
       counts: {
         pairings, pending: 0, active: 0, revoked: 0, ended: 0, expired: 0,
         ...Object.fromEntries(counts.map(r => [r.state, r.n])),

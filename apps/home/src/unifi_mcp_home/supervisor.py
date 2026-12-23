@@ -24,7 +24,7 @@ from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSett
 logger = logging.getLogger("unifi-mcp-home")
 
 # Memory only: the servers' copies of the logins never reach the disk.
-RUN_DIR = Path("/dev/shm/unifi-mcp-home")
+RUN_DIR = home.MEMORY / "unifi-mcp-home"
 STATUS_FILE = RUN_DIR / "status.json"
 # Docker allows a container 10 seconds to stop; leave it time to finish after the last child.
 STOP_GRACE = 5

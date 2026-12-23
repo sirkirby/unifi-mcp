@@ -59,7 +59,10 @@ class App:
 
     @property
     def chosen(self) -> list[Place]:
-        return [place for place in self.places if place.used] if self.used else []
+        """Where it is used. An app on one console has no other place to be used, so yes to it means there."""
+        if not self.used or len(self.places) == 1:
+            return self.places if self.used else []
+        return [place for place in self.places if place.used]
 
 
 Answers = dict[str, App]
@@ -133,7 +136,10 @@ def add_console(
     answers: Answers, saved: Answers, console: Console, username: str, password: str, applications: list[str]
 ) -> None:
     """Put a console the person signed in to on every app it runs, with what was saved for that very console."""
-    handle, known = _handle(console, set(consoles_in(answers).values())), consoles_in(saved)
+    known = consoles_in(saved)
+    # Bots know a console by its short name, so it keeps the one it had, and no other console gets it.
+    others = {name for identity, name in {**known, **consoles_in(answers)}.items() if identity != console.identity}
+    handle = known.get(console.identity) or _handle(console, others)
     login = {
         "HOST": console.host,
         "PORT": str(console.port),

@@ -73,11 +73,8 @@ async function locationList(config) {
 /** Every location with whether its home is connected. */
 export const listLocations = async (config) => (await locationList(config)).locations;
 
-/** What the deployed relay's admin API is. One from before it could say so is 0. */
-export const adminApi = async (config) => (await locationList(config)).admin_api ?? 0;
-
-/** Whether the deployed relay can do everything this version asks of it. */
-export const isCurrent = async (config) => await adminApi(config) >= NEEDS_ADMIN_API;
+/** Whether the deployed relay can do everything this version asks of it. One from before it could say so cannot. */
+export const isCurrent = async (config) => (await locationList(config)).admin_api >= NEEDS_ADMIN_API;
 
 /**
  * Ask for a one-time home code. `status` is `created` (with `id`, `code` and `expires_at`), `exists` when
@@ -252,6 +249,7 @@ export async function oauthStatus(config) {
 
 // Only an installation's saved origin can identify a pre-OAuth deployment
 // by a missing status route. Config-free replacements require a positive answer.
+/** Asked before every deployment: it must not lose the sign-in that is there, or replace a later version. */
 export async function checkRemoteOAuth(config, flags, workerName) {
   let target = config;
   if (!target) {
@@ -273,6 +271,9 @@ export async function checkRemoteOAuth(config, flags, workerName) {
     if (config && err.status === 404) return { enabled: false };
     throw new Error("Cannot verify deployed OAuth state. Check the Worker URL and admin token or restore the deployment config.");
   });
+  if (status.admin_api > NEEDS_ADMIN_API) {
+    throw new Error("Your relay is newer than this command. Use the latest one: 'npx unifi-mcp-worker@latest'.");
+  }
   if (status.enabled && !(config?.oauth.kv_namespace_id && (config.oauth.enabled || config.oauth.enabling))) {
     throw new Error("Deployed OAuth is enabled. Restore the original config with its OAuth KV namespace before redeploying.");
   }

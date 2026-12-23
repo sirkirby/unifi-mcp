@@ -377,6 +377,12 @@ it("never puts this version on a newer relay", (t) => {
   assert.equal(off.status, 1);
   assert.match(off.stderr, /newer than this command.*@latest/s);
   assert.ok(!off.steps.includes("deploy"));
+  for (const command of ["upgrade --non-interactive", "oauth enable", "observability --enable --yes"]) {
+    const run = connect(t, { ...newer, answers: [] }, { command });
+    assert.equal(run.status, 1, command);
+    assert.match(run.stderr, /newer than this command/, command);
+    assert.ok(!run.steps.includes("deploy"), command);
+  }
   assert.match(connect(t, { ...newer, answers: [YES, ...BOT] }).stdout, /Grok Bot is connected/, "it can still be used");
 });
 
