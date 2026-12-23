@@ -26,7 +26,23 @@ def _options():
                         yield pytest.param(hint, id=f"{name}.{option}")
 
 
-@pytest.mark.parametrize("hint", list(_options()))
+OPTIONS = list(_options())
+
+
+def test_the_options_are_found():
+    """Without this, a search that finds nothing would pass."""
+    assert {option.id for option in OPTIONS} == {
+        "get_client_details.include",
+        "get_device_details.include",
+        "get_network_details.include",
+        "list_clients.fields",
+        "list_devices.fields",
+        "list_networks.fields",
+        "list_vouchers.fields",
+    }
+
+
+@pytest.mark.parametrize("hint", OPTIONS)
 def test_every_comma_separated_option_takes_a_list(hint):
     option = TypeAdapter(hint)
     assert option.validate_python(["mac", "name"]) == option.validate_python("mac,name") == "mac,name"

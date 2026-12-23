@@ -65,6 +65,8 @@ class Console:
     identity: str
     name: str
     model: str
+    # Where Access takes its keys. A saved setting can name another port, and its server uses that one.
+    access_port: int = ACCESS_API_PORT
 
     @property
     def runs_unifi_os(self) -> bool:
@@ -246,10 +248,10 @@ async def check_key(console: Console, application: str, key: str, trusted: str) 
                     _accept(status, isinstance(body.get("applicationVersion"), str), application)
                 return ""
         # That port cannot say which console it is, so only its certificate counts.
-        certificate = await _certificate(console.host, ACCESS_API_PORT)
+        certificate = await _certificate(console.host, console.access_port)
         if certificate != trusted:
             raise PortNotTrusted(certificate)
-        base, pin = f"https://{_url(console.host)}:{ACCESS_API_PORT}", ssl_setting(False, certificate)
+        base, pin = f"https://{_url(console.host)}:{console.access_port}", ssl_setting(False, certificate)
         async with _session() as session:
             for path in KEY_PATHS[application]:
                 status, body = await _try_key(session, base + path, pin, {"Authorization": f"Bearer {key}"})
@@ -261,7 +263,7 @@ async def check_key(console: Console, application: str, key: str, trusted: str) 
             "updated or replaced the console, run setup again and enter its login again."
         ) from None
     except (aiohttp.ClientError, OSError, TimeoutError):
-        port = f" on port {ACCESS_API_PORT}, where Access takes its keys" if application == "access" else ""
+        port = f" on port {console.access_port}, where Access takes its keys" if application == "access" else ""
         raise ConsoleProblem(f"The console did not answer{port}.") from None
 
 

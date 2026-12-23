@@ -504,7 +504,7 @@ async def test_a_console_that_is_away_for_a_moment_does_not_cost_a_key(tmp_path)
 
     stays = Person(*REDO, ("same key again?", "n"))
     await _setup(stays, tmp_path, check_key=check_key).run()
-    assert "Your saved key stays as it was." in stays.screen
+    assert "Your saved key stays in use." in stays.screen
     saved = _products(tmp_path)["access"].login
     assert {key: saved[key] for key in saved if "API" in key} == {key: before[key] for key in before if "API" in key}
 
@@ -945,6 +945,12 @@ async def test_new_logins_keep_the_rest_of_what_was_saved(tmp_path):
     assert not [line for line in again.heard if "will be removed" in line]
 
 
+def test_a_key_is_tried_on_the_port_the_server_uses():
+    login = {"HOST": "192.0.2.2", "SSL_FINGERPRINT": "b" * 64, "CONSOLE_IDENTITY": "mac:1"}
+    assert answers.Place("recorder", login).console.access_port == 12445
+    assert answers.Place("recorder", {**login, "API_PORT": "12500"}).console.access_port == 12500
+
+
 def test_answers_keep_what_they_were_read_from():
     """Settings made by the version before, with things in them that setup never asks about."""
     login = {"HOST": "192.0.2.1", "PORT": "443", "USERNAME": "bot", "PASSWORD": "x", "VERIFY_SSL": "true"}
@@ -1233,7 +1239,7 @@ async def test_an_identity_that_could_change_the_screen_or_the_settings_is_refus
 
 
 @pytest.fixture
-async def key_servers(certificates, monkeypatch):
+async def key_servers(certificates):
     """A console, and beside it the port of its own where Access takes keys, with another certificate."""
     seen: list = []
 
@@ -1255,8 +1261,8 @@ async def key_servers(certificates, monkeypatch):
     servers = [TestServer(app, scheme="https") for app in (main, beside)]
     for server, certificate in zip(servers, certificates, strict=True):
         await server.start_server(ssl=certificate)
-    monkeypatch.setattr(console, "ACCESS_API_PORT", servers[1].port)
-    yield await console.look_at(f"127.0.0.1:{servers[0].port}"), seen, servers
+    found = await console.look_at(f"127.0.0.1:{servers[0].port}")
+    yield dataclasses.replace(found, access_port=servers[1].port), seen, servers
     for server in servers:
         await server.close()
 

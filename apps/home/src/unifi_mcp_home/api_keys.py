@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from unifi_mcp_home.answers import App, Place
-from unifi_mcp_home.console import ACCESS_API_PORT, Console, ConsoleProblem, KeyRefused, PortNotTrusted
+from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted
 from unifi_mcp_home.terminal import Terminal, two_lines
 
 
@@ -63,7 +63,7 @@ class KeyQuestions:
             # Only a clear no from the console sets a saved key aside.
             place.use_key = works is not False
             if works is None:
-                ui.say("Your saved key stays as it was.")
+                ui.say("Your saved key stays in use.")
         if not place.has_key:
             await self._new_key(app, place, what)
 
@@ -99,16 +99,16 @@ class KeyQuestions:
         ui, console = self.terminal, place.console
         while True:
             # Until another one is agreed to, only the console's own certificate is trusted there too.
-            trusted = place.key_port or console.fingerprint
+            trusted = place.key_certificate or console.fingerprint
             try:
-                place.key_port = await self.check_key(console, app.name, key, trusted)
+                place.key_certificate = await self.check_key(console, app.name, key, trusted)
             except KeyRefused as problem:
                 ui.say(str(problem))
                 return False
             except PortNotTrusted as port:
-                if not self._trusts(port.certificate, place.key_port):
+                if not self._trusts(console.access_port, port.certificate, place.key_certificate):
                     return None
-                place.key_port = port.certificate
+                place.key_certificate = port.certificate
             except ConsoleProblem as problem:
                 ui.say(str(problem))
                 if not ui.yes("Try the same key again?", True):
@@ -117,9 +117,9 @@ class KeyQuestions:
                 ui.say("The key works.")
                 return True
 
-    def _trusts(self, certificate: str, before: str) -> bool:
+    def _trusts(self, number: int, certificate: str, before: str) -> bool:
         ui = self.terminal
-        ui.say(f"\nAccess takes its keys on a port of its own, {ACCESS_API_PORT}, which shows this:")
+        ui.say(f"\nAccess takes its keys on a port of its own, {number}, which shows this:")
         ui.say(f"  Certificate:  {two_lines(certificate)}")
         if before:
             ui.say("That is not the one it showed before. It is expected if you updated or replaced the console.")

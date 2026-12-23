@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console
+from unifi_mcp_home.console import ACCESS_API_PORT, Console
 
 
 @dataclass
@@ -26,7 +26,7 @@ class Place:
     key: str = field(default="", repr=False)
     use_key: bool = True
     # The certificate the person trusts on the port that takes the key, for an app that has such a port.
-    key_port: str = ""
+    key_certificate: str = ""
 
     @property
     def console(self) -> Console | None:
@@ -34,9 +34,10 @@ class Place:
         host, port, fingerprint, identity = (
             self.login.get(name, "") for name in ("HOST", "PORT", "SSL_FINGERPRINT", "CONSOLE_IDENTITY")
         )
-        if not (host and fingerprint and identity and (port or "443").isdecimal()):
+        access_port = self.login.get("API_PORT", "") or str(ACCESS_API_PORT)
+        if not (host and fingerprint and identity and (port or "443").isdecimal() and access_port.isdecimal()):
             return None
-        return Console(host, int(port or 443), fingerprint, identity, self.handle, "")
+        return Console(host, int(port or 443), fingerprint, identity, self.handle, "", int(access_port))
 
     @property
     def has_key(self) -> bool:
@@ -84,7 +85,7 @@ def read(products: dict[str, dict]) -> Answers:
         # As for its server: an app's own name for a setting counts over the shared one, and a blank one not at all.
         login = {home.short_name(key, product): given[key] for key in sorted(given, key=len) if given[key]}
         handle = login.pop("CONSOLE_NAME", handle)
-        return Place(handle, login, key=login.pop("API_KEY", ""), key_port=login.pop("API_SSL_FINGERPRINT", ""))
+        return Place(handle, login, key=login.pop("API_KEY", ""), key_certificate=login.pop("API_SSL_FINGERPRINT", ""))
 
     return {
         name: App(
@@ -104,7 +105,7 @@ def write(answers: Answers) -> dict[str, dict]:
     """The settings for what was chosen, each app's main console first."""
 
     def login(prefix: str, place: Place) -> dict[str, str]:
-        key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_port} if place.has_key else {}
+        key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.has_key else {}
         return {prefix + name: value for name, value in {**place.login, **key}.items() if value}
 
     products = {}
@@ -153,7 +154,7 @@ def add_console(
         old = [old for old in before.places if old.login.get("CONSOLE_IDENTITY") == console.identity] if before else []
         if old:
             place.login = {**old[0].login, **login}
-            place.key, place.key_port = old[0].key, old[0].key_port
+            place.key, place.key_certificate = old[0].key, old[0].key_certificate
             answers[name].changes, answers[name].doors = before.changes, before.doors
         # A console that was there before and not used for this app was left out.
         place.used = bool(old) or not before or console.identity not in known

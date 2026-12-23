@@ -204,10 +204,9 @@ it("says when a second home would cut bots off from the first", (t) => {
 
 it("replaces a home only when told to, connected or not", (t) => {
   for (const connected of [true, false]) {
-    const start = connected ? [NO] : [];
-    const no = connect(t, { answers: [...start, "Cabin", NO], locations: [home(connected)] });
+    const no = connect(t, { answers: [NO, "Cabin", NO], locations: [home(connected)] });
     assert.ok(!no.events.some((e) => e.body?.replace), "nothing was replaced");
-    const yes = connect(t, { answers: [...start, "Cabin", YES, YES, ...BOT], locations: [home(connected)], ...linked });
+    const yes = connect(t, { answers: [NO, "Cabin", YES, YES, ...BOT], locations: [home(connected)], ...linked });
     assert.equal(yes.body("POST /api/home-codes").replace, true);
     assert.match(yes.stdout, /Grok Bot is connected/);
   }
@@ -227,7 +226,7 @@ it("finds the home by the code it used, whatever the device calls itself", (t) =
 });
 
 it("refuses a device that is not yours", (t) => {
-  for (const [answers, locations] of [[["Home", NO], []], [["Cabin", YES, NO], [home(false)]]]) {
+  for (const [answers, locations] of [[["Home", NO], []], [[NO, "Cabin", YES, NO], [home(false)]]]) {
     const run = connect(t, { answers, locations, ...linked });
     assert.ok(run.steps.includes("POST /api/home-codes/link-2/reject"));
     assert.ok(!run.steps.some((step) => step.endsWith("/confirm") || step.endsWith("/pairings")));
@@ -358,6 +357,12 @@ it("changes what a connected bot may do without a new sign-in", (t) => {
   const ignored = change(["change", 0, false], { ignoresChange: true });
   assert.equal(ignored.status, 1);
   assert.doesNotMatch(ignored.stdout, /can now make/);
+});
+
+it("reaches the bots while no home is connected", (t) => {
+  const run = connect(t, { answers: [YES, "change", 0, true, NO], locations: [home(false)], grants: bots });
+  assert.match(run.stdout, /Not connected now: Cabin/);
+  assert.deepEqual(run.body("PATCH /api/oauth/grants/bbbb"), { read_only: true });
 });
 
 it("asks for one number to know whether the relay can do what it needs", (t) => {

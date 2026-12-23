@@ -34,11 +34,13 @@ export async function homeReady(config) {
     homes = await patiently(() => listLocations(config));
   }
   forgetCode(config);
-  const connected = homes.filter((home) => home.connected && !home.awaiting_confirmation);
-  if (connected.length) {
+  const known = homes.filter((home) => !home.awaiting_confirmation);
+  if (known.length) {
+    const connected = known.filter((home) => home.connected);
     connected.forEach((home) => remember(config, home));
-    console.log(`\nConnected: ${connected.map((home) => clean(home.location_name)).join(", ")}`);
-    if (await confirm("Go straight to your bots? (No links another device)")) return true;
+    const list = (rows) => rows.map((home) => clean(home.location_name)).join(", ");
+    console.log(connected.length ? `\nConnected: ${list(connected)}` : `\nNot connected now: ${list(known)}`);
+    if (await confirm("Go straight to your bots? (No links another device)", connected.length > 0)) return true;
   }
   return linkHome(config, homes);
 }
