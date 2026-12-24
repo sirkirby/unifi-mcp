@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
@@ -616,3 +617,44 @@ async def test_a_failed_resource_read_is_an_error_string(server_infos):
         request.side_effect = None
         request.return_value = {"nothing": True}
         assert "without contents" in await fwd.read_resource("protect://events/stream", "unifi-protect-mcp")
+
+
+@pytest.mark.parametrize("kind", ["tool call", "resource read"])
+async def test_wait_idle_ends_once_every_running_request_has_ended(server_infos, kind):
+    """Finished, failed or cancelled: each request is counted out, and the last one ends the wait."""
+    fwd = _with_resources(server_infos)
+
+    async def start() -> asyncio.Task:
+        reached = asyncio.Event()
+        reached_by.append(reached)
+        coroutine = (
+            fwd.forward_with_error("protect_list_cameras", {})
+            if kind == "tool call"
+            else fwd.read_resource("protect://events/stream", "unifi-protect-mcp")
+        )
+        task = asyncio.create_task(coroutine)
+        await reached.wait()
+        return task
+
+    reached_by: list[asyncio.Event] = []
+    answers = [asyncio.get_running_loop().create_future() for _ in range(3)]
+
+    async def request(*_args):
+        index = len(reached_by) - 1
+        reached_by[index].set()
+        return await answers[index]
+
+    with patch.object(fwd._clients["http://localhost:3001"], "request", request):
+        finished, failed, cancelled = [await start() for _ in range(3)]
+        idle = asyncio.create_task(fwd.wait_idle())
+
+        answers[0].set_result({"contents": [], "structuredContent": {}})
+        await finished
+        answers[1].set_exception(RuntimeError("Server disconnected"))
+        assert await failed == "Server disconnected"
+        await asyncio.sleep(0)
+        assert not idle.done()
+
+        cancelled.cancel()
+        await asyncio.gather(cancelled, return_exceptions=True)
+        await asyncio.wait_for(idle, timeout=1)

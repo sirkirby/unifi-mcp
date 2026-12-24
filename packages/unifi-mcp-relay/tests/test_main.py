@@ -172,29 +172,42 @@ async def test_a_refresh_lets_a_running_request_finish(kind):
         finish.set()
         result, error = await pending
         assert error is None
-        assert result in ({"success": True}, {"structuredContent": {"success": True}, "contents": []})
+        answer = {"structuredContent": {"success": True}, "contents": []}
+        assert result == (answer["structuredContent"] if kind == "tool call" else answer)
         # The replaced forwarder's sessions are closed once it has nothing left to do.
         await asyncio.gather(*sidecar._retiring)
-        assert all(client._session is None for client in old_forwarder._clients.values())
+        assert [client._session for client in old_forwarder._clients.values()] == [None]
 
 
 @pytest.mark.asyncio
-async def test_shutdown_does_not_wait_for_a_replaced_forwarder(config):
+@pytest.mark.parametrize("stopped", ["before it started", "while a call runs", "while it closes"])
+async def test_shutdown_closes_a_replaced_forwarder_without_waiting(config, stopped):
     sidecar = RelaySidecar(config)
     old_forwarder, forwarder = AsyncMock(), AsyncMock()
-    old_forwarder.wait_idle.side_effect = asyncio.Event().wait
+    closed = []
+
+    async def close():
+        if stopped == "while it closes" and old_forwarder.close.await_count == 1:
+            await asyncio.Event().wait()
+        closed.append(True)
+
+    old_forwarder.close.side_effect = close
+    if stopped != "while it closes":
+        old_forwarder.wait_idle.side_effect = asyncio.Event().wait
 
     async def refresh_during_run(**kwargs):
-        sidecar._retiring.add(asyncio.create_task(sidecar._retire(old_forwarder)))
-        await asyncio.sleep(0)
-        old_forwarder.close.assert_not_awaited()
+        sidecar._retiring[asyncio.create_task(sidecar._retire(old_forwarder))] = old_forwarder
+        if stopped != "before it started":
+            await asyncio.sleep(0)
+        assert not closed
 
     sidecar._forwarder = forwarder
     sidecar._client.run = refresh_during_run
     with patch.object(sidecar, "_wait_for_startup_catalog", AsyncMock(return_value=[])):
         await asyncio.wait_for(sidecar.run(), timeout=5)
 
-    old_forwarder.close.assert_awaited_once()
+    assert closed == [True]
+    assert not sidecar._retiring
     forwarder.close.assert_awaited_once()
 
 

@@ -47,8 +47,8 @@ class RelaySidecar:
         self._servers: list[ServerConsoles] = []
         self._advertised_catalog: tuple[tuple[ToolInfo, ...], tuple[ServerConsoles, ...]] = ((), ())
         self._refresh_task: asyncio.Task | None = None
-        # Replaced forwarders still finishing calls.
-        self._retiring: set[asyncio.Task[None]] = set()
+        # Replaced forwarders still finishing calls, by the task that closes each.
+        self._retiring: dict[asyncio.Task[None], ToolForwarder] = {}
         self._running: bool = False
 
     # ------------------------------------------------------------------
@@ -81,8 +81,8 @@ class RelaySidecar:
         replaced, self._forwarder = self._forwarder, forwarder
         if replaced is not None:
             task = asyncio.create_task(self._retire(replaced))
-            self._retiring.add(task)
-            task.add_done_callback(self._retiring.discard)
+            self._retiring[task] = replaced
+            task.add_done_callback(self._retired)
 
         self._catalog = catalog
         self._servers = [info.registration() for info in servers]
@@ -96,13 +96,29 @@ class RelaySidecar:
         Closing it under a running call would report a failure for a change
         the server goes on to make.
         """
+        await forwarder.wait_idle()
         try:
-            await forwarder.wait_idle()
-        finally:
+            await forwarder.close()
+        except Exception as exc:
+            logger.warning("[main] Error closing old forwarder: %s", exc)
+
+    def _retired(self, task: asyncio.Task[None]) -> None:
+        """Forget a forwarder that was closed; shutdown closes one whose task was cancelled."""
+        if not task.cancelled():
+            self._retiring.pop(task, None)
+
+    async def _close_retiring(self) -> None:
+        """Close every replaced forwarder now, without waiting for its calls."""
+        retiring, self._retiring = self._retiring, {}
+        for task in retiring:
+            task.cancel()
+        await asyncio.gather(*retiring, return_exceptions=True)
+        # A cancelled task may not have started, or may have been stopped while closing.
+        for forwarder in retiring.values():
             try:
                 await forwarder.close()
             except Exception as exc:
-                logger.warning("[main] Error closing old forwarder: %s", exc)
+                logger.debug("[main] Error closing old forwarder during shutdown: %s", exc)
 
     async def _wait_for_startup_catalog(self) -> list[ToolInfo]:
         """Wait until all configured local servers are ready before registering with the relay."""
@@ -240,10 +256,7 @@ class RelaySidecar:
                     pass
                 self._refresh_task = None
 
-            retiring = list(self._retiring)
-            for task in retiring:
-                task.cancel()
-            await asyncio.gather(*retiring, return_exceptions=True)
+            await self._close_retiring()
 
             if self._forwarder is not None:
                 try:
