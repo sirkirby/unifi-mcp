@@ -199,3 +199,15 @@ async def test_a_time_no_event_can_have_is_refused(last_ts, versioned) -> None:
 
     with pytest.raises(InvalidAccessEventCursor, match="does not name a position"):
         await read_access_events_page(_manager([]), limit=5, cursor=_encode_cursor_payload(payload))
+
+
+@pytest.mark.asyncio
+async def test_an_old_cursor_without_a_time_is_found_among_as_many_events_as_requested() -> None:
+    rows = [{"id": f"evt-{n:03}", "published": 1787054400000 - n} for n in range(200)]
+    manager = _manager(rows)
+    manager.list_events = AsyncMock(side_effect=lambda *, topic, limit: rows[:limit])
+    cursor = _encode_cursor_payload({"last_id": "evt-150", "last_ts": 0})
+
+    page, _ = await read_access_events_page(manager, limit=200, cursor=cursor)
+
+    assert [row["id"] for row in page] == [f"evt-{n:03}" for n in range(151, 200)]

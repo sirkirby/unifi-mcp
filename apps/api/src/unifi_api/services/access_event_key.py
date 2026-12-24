@@ -29,7 +29,7 @@ _CURSOR_RESOURCE = "access_events"
 _CURSOR_VERSION = 2
 _UNTOPICED_CURSOR_VERSION = 1
 _DEFAULT_TOPIC = "admin"
-# How many of the newest events are searched for the one a pre-versioned cursor names.
+# At least this many of the newest events are searched for the one a pre-versioned cursor names.
 _LEGACY_LOOKUP = 100
 
 
@@ -133,9 +133,9 @@ def _position(start_ms: Any, event_id: Any) -> EventPosition:
         raise InvalidAccessEventCursor(f"invalid Access event cursor: {exc}") from exc
 
 
-async def _migrate_legacy_cursor(cursor: Cursor, mgr: Any, topic: str) -> EventPosition:
+async def _migrate_legacy_cursor(cursor: Cursor, mgr: Any, topic: str, limit: int) -> EventPosition:
     """Recover the position from the event the cursor names, then fall back to its timestamp."""
-    newest = await mgr.list_events(topic=topic, limit=_LEGACY_LOOKUP)
+    newest = await mgr.list_events(topic=topic, limit=max(limit, _LEGACY_LOOKUP))
     matching = {position for position in map(event_position, newest) if position.event_id == cursor.last_id}
     if len(matching) == 1:
         return matching.pop()
@@ -174,7 +174,7 @@ async def read_access_events_page(
     if cursor:
         decoded, is_legacy = _decode_access_event_cursor(cursor, topic=topic)
         if is_legacy:
-            before = await _migrate_legacy_cursor(decoded, mgr, topic)
+            before = await _migrate_legacy_cursor(decoded, mgr, topic, limit)
         else:
             before = _position(decoded.last_ts, decoded.last_id)
     rows, following = await mgr.events_history(limit=limit, before=before, topic=topic)
