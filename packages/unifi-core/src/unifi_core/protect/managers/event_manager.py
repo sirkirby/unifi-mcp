@@ -11,10 +11,11 @@ import logging
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import Any, Awaitable, Callable, NamedTuple
+from typing import Any, Awaitable, Callable
 
 from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction, WSSubscriptionMessage
 
+from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, read_event_history
 from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError, UniFiNotFoundError
 from unifi_core.protect.errors import nvr_status, safe_protect_error
 from unifi_core.protect.event_types import library_type
@@ -52,14 +53,6 @@ _VALID_DETECTION_ORDERS = frozenset({"asc", "desc"})
 _RANGELESS_LIMIT_MAX = 100
 _EPOCH = datetime.fromtimestamp(0, tz=timezone.utc)
 
-# One history page reads batches that start small and double up to the largest,
-# so an ordinary page is one cheap request. A filter that matches little stops
-# after this many batches, or starts no more once this many seconds have passed.
-_HISTORY_BATCH_MIN = 100
-_HISTORY_BATCH_MAX = 1000
-_HISTORY_BATCHES = 6
-_HISTORY_SECONDS = 5.0
-
 _SMART_DETECTION_EVENT_TYPES = [EventType.SMART_DETECT.value, EventType.SMART_DETECT_LINE.value]
 
 # Inclusive bounds for the detection-search result limit.
@@ -69,28 +62,6 @@ _DETECTION_LIMIT_MAX = 1000
 # Inclusive bounds for the detection-search minimum-confidence filter (percent).
 _DETECTION_CONFIDENCE_MIN = 0
 _DETECTION_CONFIDENCE_MAX = 100
-
-
-class EventPosition(NamedTuple):
-    """A place in the event history, which runs newest first by start time and then id.
-
-    An empty id is the place just past every event that starts at ``start_ms``.
-    """
-
-    start_ms: int
-    event_id: str
-
-
-class EventHistoryPage(NamedTuple):
-    """Rows of the event history, and where the next page continues.
-
-    ``next_before`` is ``None`` only when the history holds nothing further. A
-    page can be short, or empty, and still have one: the read stopped looking
-    before the filter matched enough rows.
-    """
-
-    rows: list[dict[str, Any]]
-    next_before: EventPosition | None
 
 
 def _position(raw: dict[str, Any]) -> EventPosition:
@@ -904,31 +875,6 @@ class EventManager:
             smart_detect_types=[known_type.value if known_type else detection_type] if detection_type else None,
         )
 
-    async def _read_whole_starts(
-        self, *, until_ms: int | None, batch: int, **filters: Any
-    ) -> tuple[list[dict[str, Any]], int | None]:
-        """Read about ``batch`` rows up to ``until_ms``, never part of a group sharing a start time.
-
-        The NVR gives events that share a start time in no fixed order, so the
-        group at the edge of a full read may be incomplete. It is left out, and
-        the returned bound, where the next read continues, includes it. The
-        bound is ``None`` once nothing older is left.
-        """
-        while True:
-            raw_events = await self._read_raw_events(
-                limit=batch, start_ms=0 if until_ms is not None else None, end_ms=until_ms, **filters
-            )
-            if len(raw_events) < batch:
-                return raw_events, None
-            edge = _position(raw_events[-1]).start_ms
-            whole = [raw for raw in raw_events if _position(raw).start_ms > edge]
-            if whole:
-                return whole, edge
-            if batch >= _HISTORY_BATCH_MAX:
-                logger.warning("[event-mgr] More than %s events share one start time; some are left out", batch)
-                return raw_events, edge - 1
-            until_ms, batch = edge, _HISTORY_BATCH_MAX
-
     async def _history(
         self,
         *,
@@ -937,44 +883,25 @@ class EventManager:
         min_confidence: int,
         **filters: Any,
     ) -> EventHistoryPage:
-        """Return the ``limit`` newest matching rows that come after ``before`` in the history.
+        """Page the raw events. The NVR's own ``offset`` repeats rows and is slow far back."""
 
-        Each read continues from the start time the last one reached. The NVR's
-        ``offset`` is not used: a late-recorded event shifts every offset behind
-        it, and a deep offset is slow. The first read of all sends no bound, so
-        it does not depend on this host's clock agreeing with the NVR's.
-        """
-        if limit <= 0:
-            return EventHistoryPage([], None)
-        until_ms: int | None = None
-        if before is not None:
-            # No id sorts below the empty one, so nothing at that start time is left.
-            until_ms = before.start_ms if before.event_id else before.start_ms - 1
-        batch = (
-            _RANGELESS_LIMIT_MAX if until_ms is None else min(max(limit + 1, _HISTORY_BATCH_MIN), _HISTORY_BATCH_MAX)
+        async def read(until_ms: int | None, batch: int) -> EventBatch:
+            raw_events = await self._read_raw_events(
+                limit=batch, start_ms=0 if until_ms is not None else None, end_ms=until_ms, **filters
+            )
+            return EventBatch(raw_events, len(raw_events) >= batch)
+
+        page = await read_event_history(
+            read,
+            position=_position,
+            limit=limit,
+            before=before,
+            keep=lambda raw: _meets_confidence(raw, min_confidence),
+            unbounded_max=_RANGELESS_LIMIT_MAX,
         )
-        matched: list[dict[str, Any]] = []
-        started = time.monotonic()
-        for _ in range(_HISTORY_BATCHES):
-            raw_events, until_ms = await self._read_whole_starts(until_ms=until_ms, batch=batch, **filters)
-            matched += [
-                raw
-                for raw in sorted(raw_events, key=_position, reverse=True)
-                if (before is None or _position(raw) < before) and _meets_confidence(raw, min_confidence)
-            ]
-            if until_ms is None or len(matched) > limit or time.monotonic() - started > _HISTORY_SECONDS:
-                break
-            batch = min(max(limit + 1, batch * 2), _HISTORY_BATCH_MAX)
-
-        next_before = None
-        if len(matched) > limit:
-            matched = matched[:limit]
-            next_before = _position(matched[-1])
-        elif until_ms is not None:
-            next_before = EventPosition(until_ms + 1, "")
-        rows = [self._raw_event_to_dict(raw) for raw in matched]
+        rows = [self._raw_event_to_dict(raw) for raw in page.rows]
         await self._apply_known_face_names(rows)
-        return EventHistoryPage(rows, next_before)
+        return EventHistoryPage(rows, page.next_before)
 
     async def list_events_raw_page(
         self,

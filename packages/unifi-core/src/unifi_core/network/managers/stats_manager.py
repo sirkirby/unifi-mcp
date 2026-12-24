@@ -10,6 +10,7 @@ from aiounifi.models.dpi_restriction_group import (
     DPIRestrictionGroup,
 )  # Import DPIGroup model
 
+from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, read_event_history
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError, http_status
 from unifi_core.mac import canonical_mac, mac_equal, normalize_mac
 from unifi_core.network import stats_series
@@ -22,6 +23,8 @@ from unifi_core.network.managers.event_manager import (
     _v2_has_more,
     _v2_page,
     _V2Page,
+    event_position,
+    read_system_log_batch,
     safe_request_error,
 )
 from unifi_core.source_page import SourcePage
@@ -1410,6 +1413,49 @@ class StatsManager:
         except Exception as e:
             logger.error("Error getting IPS events: %s", type(e).__name__)
             raise safe_request_error("IPS events", e) from None
+
+    async def ips_events_history(self, *, limit: int, before: Optional[EventPosition] = None) -> EventHistoryPage:
+        """Read IPS/IDS events a page at a time, newest first, as far back as the controller keeps them.
+
+        A controller that still answers the legacy endpoint has no end bound to
+        continue from, so there the history is the last 24 hours in one read.
+        """
+
+        async def read(until_ms: Optional[int], batch: int) -> EventBatch:
+            return await read_system_log_batch(
+                self._connection, until_ms, batch, categories=["SECURITY"], subcategories=[_IPS_SUBCATEGORY]
+            )
+
+        async def read_legacy(until_ms: Optional[int], batch: int) -> EventBatch:
+            return EventBatch(legacy, False)
+
+        try:
+            legacy = await self._legacy_ips_events()
+            if legacy:
+                return await read_event_history(read_legacy, position=event_position, limit=limit, before=before)
+            return await read_event_history(
+                read, position=event_position, limit=limit, before=before, keep=_is_ips_event
+            )
+        except UniFiMalformedResponseError as e:
+            logger.error("Error reading the IPS event history: malformed response")
+            raise e from None
+        except Exception as e:
+            logger.error("Error reading the IPS event history: %s", type(e).__name__)
+            raise safe_request_error("IPS events", e) from None
+
+    async def _legacy_ips_events(self) -> List[Dict[str, Any]]:
+        """The last 24 hours from the legacy endpoint; empty where IPS events are in the v2 log.
+
+        A controller that moved them answers with an error or an empty list.
+        """
+        now_ms = int(datetime.now().timestamp() * 1000)
+        window = {"start": now_ms - 24 * 3600 * 1000, "end": now_ms, "_limit": _LEGACY_EVENTS_CAP}
+        try:
+            response = await self._connection.request(ApiRequest(method="post", path="/stat/ips/event", data=window))
+        except Exception as legacy_error:
+            logger.debug("Legacy IPS endpoint failed, using the v2 log: %s", type(legacy_error).__name__)
+            return []
+        return [row for row in response if isinstance(row, dict)] if isinstance(response, list) else []
 
     async def _legacy_has_ips_events(self, start_time: int, end_time: int) -> bool:
         """Whether the legacy endpoint serves this window, so an empty later page is its end."""

@@ -1,0 +1,243 @@
+"""Paging the Network and Access event logs reaches every event once.
+
+The fakes follow the controllers' own rules: newest first, an inclusive end
+bound on the event's time, and totals for the whole matching log. The Protect
+reader, which shares the paging, is covered in ``protect/test_event_history.py``.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from unifi_core.access.managers.event_manager import EventManager as AccessEventManager
+from unifi_core.access.models.events import event_position as access_position
+from unifi_core.event_history import EventBatch, EventPosition, read_event_history
+from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError
+from unifi_core.network.managers.event_manager import EventManager as NetworkEventManager
+from unifi_core.network.managers.stats_manager import StatsManager
+
+BASE = 1_700_000_000_000
+LIMITS = [1, 7, 50, 100, 250, 500]
+
+
+async def _walk(read, **kwargs) -> list[list[dict]]:
+    pages, before = [], None
+    while True:
+        page = await read(before=before, **kwargs)
+        pages.append(page.rows)
+        before = page.next_before
+        if before is None:
+            return pages
+        assert len(pages) < 800, "paging does not end"
+
+
+def _flat(pages: list[list[dict]]) -> list[dict]:
+    return [row for page in pages for row in page]
+
+
+class _Network:
+    """A controller with the v2 system log, and optionally the legacy endpoints."""
+
+    site = "default"
+
+    def __init__(self, rows=(), *, legacy_events=None, legacy_ips=(), page_cap=5000) -> None:
+        self.rows = list(rows)
+        self.legacy_events = legacy_events
+        self.legacy_ips = list(legacy_ips)
+        self.page_cap = page_cap
+        self.requests: list[dict] = []
+
+    async def request(self, api_request):
+        path, data = api_request.path, api_request.data
+        if path == "/system-log/count":
+            if self.legacy_events is not None:
+                raise RuntimeError("Call https://x received 404 Not Found")
+            return [{}]
+        if path == "/stat/ips/event":
+            return self.legacy_ips[: data["_limit"]]
+        self.requests.append(data)
+        if path == "/stat/event":
+            return self.legacy_events[: data["_limit"]]
+        assert path == "/system-log/all"
+        rows = [
+            row
+            for row in self.rows
+            if data["timestampFrom"] <= row["timestamp"] <= data["timestampTo"]
+            and row["category"] in data["categories"]
+            and row.get("subcategory") in data.get("subcategories", [row.get("subcategory")])
+        ]
+        rows.sort(key=lambda row: (-row["timestamp"], row["id"]))
+        size = min(data["pageSize"], self.page_cap)
+        return [
+            {
+                "data": rows[:size],
+                "total_element_count": len(rows),
+                "total_page_count": -(-len(rows) // size),
+            }
+        ]
+
+
+def _log_row(number: int, timestamp: int, **fields) -> dict:
+    return {"id": f"n{number:05}", "timestamp": timestamp, "category": "SECURITY", "key": "K", **fields}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", LIMITS)
+@pytest.mark.parametrize("sharing", [1, 4])
+async def test_network_events_reach_the_start_of_the_log(limit, sharing) -> None:
+    rows = [_log_row(n, BASE + n // sharing) for n in range(40 if limit == 1 else 1130)]
+    pages = await _walk(NetworkEventManager(_Network(rows)).events_history, limit=limit)
+
+    assert _flat(pages) == rows[::-1]
+    assert all(len(page) == limit for page in pages[:-1])
+
+
+@pytest.mark.asyncio
+async def test_a_network_controller_that_caps_the_page_size_loses_nothing() -> None:
+    rows = [_log_row(n, BASE + n) for n in range(700)]
+    pages = await _walk(NetworkEventManager(_Network(rows, page_cap=60)).events_history, limit=200)
+
+    assert _flat(pages) == rows[::-1]
+
+
+@pytest.mark.asyncio
+async def test_new_network_events_do_not_shift_later_pages() -> None:
+    controller = _Network([_log_row(n, BASE + n) for n in range(300)])
+    manager = NetworkEventManager(controller)
+    first = await manager.events_history(limit=50)
+    controller.rows.append(_log_row(900, BASE + 900))
+    second = await manager.events_history(limit=50, before=first.next_before)
+
+    assert [row["id"] for row in second.rows] == [f"n{n:05}" for n in range(249, 199, -1)]
+    assert len(controller.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_network_controller_clock_ahead_of_this_host_hides_nothing(monkeypatch) -> None:
+    monkeypatch.setattr("unifi_core.network.managers.event_manager.time.time", lambda: BASE / 1000)
+    rows = [_log_row(n, BASE + 3_600_000 + n) for n in range(5)]
+
+    assert _flat(await _walk(NetworkEventManager(_Network(rows)).events_history, limit=50)) == rows[::-1]
+
+
+@pytest.mark.asyncio
+async def test_legacy_network_events_page_through_one_read() -> None:
+    rows = [{"_id": f"l{n:05}", "time": BASE + n, "key": "EVT"} for n in range(730)][::-1]
+    controller = _Network(legacy_events=rows)
+
+    assert _flat(await _walk(NetworkEventManager(controller).events_history, limit=50)) == rows
+    assert {request["within"] for request in controller.requests} == {24}
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_network_row_fails_the_read() -> None:
+    controller = SimpleNamespace(site="default", request=AsyncMock(return_value=[{"data": ["junk"]}]))
+    with pytest.raises(UniFiMalformedResponseError):
+        await NetworkEventManager(controller).events_history(limit=5)
+
+
+@pytest.mark.asyncio
+async def test_a_failed_network_read_carries_no_controller_text() -> None:
+    controller = _Network([])
+    manager = NetworkEventManager(controller)
+    await manager.events_history(limit=5)
+    controller.request = AsyncMock(side_effect=RuntimeError("Call https://10.0.0.1 received 500 secret"))
+
+    with pytest.raises(Exception, match="/system-log/all failed") as raised:
+        await manager.events_history(limit=5)
+    assert "secret" not in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_ips_events_reach_the_start_of_the_log(legacy) -> None:
+    ips = [_log_row(n, BASE + n * 5, subcategory="SECURITY_INTRUSION_PREVENTION") for n in range(230)]
+    blocks = [_log_row(1000 + n, BASE + n, subcategory="SECURITY_FIREWALL") for n in range(900)]
+    controller = _Network(legacy_ips=ips[::-1]) if legacy else _Network(ips + blocks)
+
+    pages = await _walk(StatsManager(controller, None).ips_events_history, limit=50)
+
+    assert _flat(pages) == ips[::-1]
+    assert bool(controller.requests) is not legacy
+
+
+class _Access:
+    """An Access system log, whose rows carry no id of their own."""
+
+    has_proxy = True
+    is_connected = True
+
+    def __init__(self, rows, *, totals=True) -> None:
+        self.rows, self.totals = rows, totals
+        self.bodies: list[dict] = []
+
+    async def proxy_request(self, method, path, json):
+        self.bodies.append(json)
+        query = dict(part.split("=") for part in path.split("?")[1].split("&") if "=" in part)
+        assert query["page_num"] == "1"
+        until = json.get("until")
+        until_ms = datetime.fromisoformat(until).timestamp() * 1000 if until else float("inf")
+        rows = sorted((r for r in self.rows if r["published"] <= until_ms), key=lambda r: -r["published"])
+        answer = {"data": {"events": rows[: int(query["page_size"])]}}
+        return {**answer, "total": len(rows)} if self.totals else answer
+
+    @staticmethod
+    def extract_data(response):
+        return response["data"]
+
+
+def _access_row(number: int, published: int) -> dict:
+    return {"id": "", "event_type": "access.door.unlock", "message": f"row {number}", "published": published}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", LIMITS)
+@pytest.mark.parametrize("totals", [True, False])
+async def test_access_events_reach_the_start_of_the_log(limit, totals) -> None:
+    # Access times are whole seconds, so events often share one.
+    rows = [_access_row(n, BASE + n // 3 * 1000) for n in range(40 if limit == 1 else 1130)]
+    controller = _Access(rows, totals=totals)
+    pages = await _walk(AccessEventManager(controller).events_history, limit=limit, topic="unlocks")
+
+    returned = _flat(pages)
+    assert len(returned) == len(rows)
+    assert {row["message"] for row in returned} == {row["message"] for row in rows}
+    assert returned == sorted(returned, key=access_position, reverse=True)
+    assert all(row["id"] for row in returned)
+    assert {body["topic"] for body in controller.bodies} == {"unlocks"}
+    assert "until" not in controller.bodies[0]
+
+
+@pytest.mark.asyncio
+async def test_an_access_record_logged_twice_is_returned_once() -> None:
+    rows = [_access_row(n, BASE + n * 1000) for n in range(300)]
+    pages = await _walk(AccessEventManager(_Access(rows + rows[40:60])).events_history, limit=50)
+
+    assert len(_flat(pages)) == 300
+
+
+@pytest.mark.asyncio
+async def test_access_history_refuses_an_unknown_topic_and_a_missing_session() -> None:
+    manager = AccessEventManager(_Access([]))
+    with pytest.raises(ValueError, match="supported system log topic"):
+        await manager.events_history(limit=5, topic="doors")
+
+    manager = AccessEventManager(
+        SimpleNamespace(has_proxy=False, is_connected=True, unavailable_error=UniFiConnectionError)
+    )
+    with pytest.raises(UniFiConnectionError):
+        await manager.events_history(limit=5)
+
+
+@pytest.mark.asyncio
+async def test_a_log_with_an_undated_event_fails_rather_than_skipping_the_rest() -> None:
+    async def read(until_ms, batch):
+        return EventBatch([{"id": "a", "start": BASE}, {"id": "b"}], True)
+
+    with pytest.raises(UniFiMalformedResponseError, match="no time"):
+        await read_event_history(
+            read, position=lambda row: EventPosition(row.get("start", 0), row["id"]), limit=5, before=None
+        )

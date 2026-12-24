@@ -4,7 +4,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
-from unifi_core.protect.managers import event_manager
+from unifi_core import event_history
 from unifi_core.protect.managers.event_manager import EventManager, EventPosition
 
 
@@ -115,8 +115,8 @@ async def test_a_filter_that_drops_rows_still_fills_the_page() -> None:
 
 @pytest.mark.asyncio
 async def test_a_rare_match_ends_the_read_early_but_not_the_history(monkeypatch) -> None:
-    monkeypatch.setattr(event_manager, "_HISTORY_BATCH_MAX", 200)
-    monkeypatch.setattr(event_manager, "_HISTORY_BATCHES", 3)
+    monkeypatch.setattr(event_history, "_BATCH_MAX", 200)
+    monkeypatch.setattr(event_history, "_BATCHES", 3)
     # Every batch edge falls among events that share a start time.
     events = [_event(n, BASE + n // 3, score=99 if n == 4 else 60) for n in range(2000)]
     manager, nvr = _manager(events)
@@ -132,7 +132,7 @@ async def test_a_rare_match_ends_the_read_early_but_not_the_history(monkeypatch)
 
 @pytest.mark.asyncio
 async def test_a_slow_read_stops_early_and_can_continue(monkeypatch) -> None:
-    monkeypatch.setattr(event_manager, "_HISTORY_SECONDS", -1.0)
+    monkeypatch.setattr(event_history, "_SECONDS", -1.0)
     manager, nvr = _manager([_event(n, BASE + n, score=99 if n == 4 else 60) for n in range(400)])
 
     pages = await _walk(manager.smart_detections_history, limit=50, min_confidence=90)
@@ -162,7 +162,7 @@ async def test_a_start_time_shared_by_more_than_one_batch_is_read_whole(limit, n
 
 @pytest.mark.asyncio
 async def test_slow_reads_move_past_a_shared_start_time(monkeypatch) -> None:
-    monkeypatch.setattr(event_manager, "_HISTORY_SECONDS", -1.0)
+    monkeypatch.setattr(event_history, "_SECONDS", -1.0)
     events = [_event(n, BASE, score=60) for n in range(99)] + [_event(200 + n, BASE - 1) for n in range(120)]
     manager, _ = _manager(events)
 
@@ -173,7 +173,7 @@ async def test_slow_reads_move_past_a_shared_start_time(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_more_at_one_start_time_than_the_nvr_returns_is_logged_and_passed(monkeypatch, caplog) -> None:
-    monkeypatch.setattr(event_manager, "_HISTORY_BATCH_MAX", 200)
+    monkeypatch.setattr(event_history, "_BATCH_MAX", 200)
     manager, _ = _manager([_event(n, BASE) for n in range(300)] + [_event(900, BASE - 1)])
 
     pages = await _walk(manager.events_history, limit=100)
