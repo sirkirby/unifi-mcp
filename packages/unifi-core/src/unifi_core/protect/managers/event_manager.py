@@ -48,6 +48,10 @@ _VALID_DETECTION_LABEL_PREFIXES = frozenset(
 # Sort directions accepted by detection-search (lowercased on input, sent uppercased).
 _VALID_DETECTION_ORDERS = frozenset({"asc", "desc"})
 
+# The events endpoint answers a larger limit only when both ends of the range are sent.
+_RANGELESS_LIMIT_MAX = 100
+_EPOCH = datetime.fromtimestamp(0, tz=timezone.utc)
+
 # Inclusive bounds for the detection-search result limit.
 _DETECTION_LIMIT_MIN = 1
 _DETECTION_LIMIT_MAX = 1000
@@ -55,6 +59,19 @@ _DETECTION_LIMIT_MAX = 1000
 # Inclusive bounds for the detection-search minimum-confidence filter (percent).
 _DETECTION_CONFIDENCE_MIN = 0
 _DETECTION_CONFIDENCE_MAX = 100
+
+
+def _range_for_limit(
+    start: datetime | None, end: datetime | None, limit: int
+) -> tuple[datetime | None, datetime | None]:
+    """Fill in the ends of the range the NVR insists on for this ``limit``.
+
+    An end the caller left open stays open in effect: the range reaches back to
+    the epoch and forward to now, so the answer is still the newest ``limit`` rows.
+    """
+    if limit <= _RANGELESS_LIMIT_MAX:
+        return start, end
+    return start or _EPOCH, end or datetime.now(timezone.utc)
 
 
 def _page(
@@ -726,15 +743,14 @@ class EventManager:
         since get_events() cannot filter by it. Otherwise delegates to the
         existing uiprotect path for full backwards compatibility.
         """
-        # The controller requires limit=1..100 when no time range is supplied.
         # Zero requests no results and must not turn into an invalid or uncapped
         # remote query on either the SDK or raw metadata path.
         if limit == 0:
             return SourcePage(rows=[], cap=0)
+        start, end = _range_for_limit(start, end, limit)
         # uiprotect answers a start without types by walking the whole range,
         # 100 events per request, and only then applying the limit. The NVR
-        # itself honours start/end without types in one request, but rejects
-        # a start without an end once limit is above 100.
+        # itself honours start/end without types in one request.
         bounded = start is not None and end is not None
         known_type = library_type(EventType, event_type) if event_type else None
         nvr_must_filter = known_type is None and (bounded or event_type)
@@ -1013,6 +1029,7 @@ class EventManager:
         detection type uiprotect does not know, which get_events() cannot
         filter by.
         """
+        start, end = _range_for_limit(start, end, limit)
         min_conf = min_confidence if min_confidence is not None else self._min_confidence
         known_type = library_type(SmartDetectObjectType, detection_type) if detection_type else None
         use_raw_path = bool(camera_id or metadata_fields or (detection_type and known_type is None))
