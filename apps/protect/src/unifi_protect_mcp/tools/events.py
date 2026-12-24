@@ -184,7 +184,7 @@ async def protect_get_event(
     name="protect_get_event_thumbnail",
     permission_action="read",
     description=(
-        "Get the thumbnail image for an event. Returns a base64-encoded JPEG. "
+        "Get the thumbnail picture for an event, returned as an image. "
         "Thumbnails are generated after an event ends; in-progress events may "
         "not have thumbnails yet. Optionally specify width/height to resize."
     ),

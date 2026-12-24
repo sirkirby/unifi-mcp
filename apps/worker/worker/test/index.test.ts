@@ -232,6 +232,15 @@ describe("OPTIONS preflight", () => {
     expect((await preflight("https://app.example")).headers.get("Access-Control-Allow-Origin")).toBe("https://app.example");
   });
 
+  it("lets an allowlisted page use every admin method", async () => {
+    const { env } = fakeEnv(Response.json({}), "https://app.example");
+    const res = await worker.fetch(new Request("https://relay.example/api/oauth/grants/abc", {
+      method: "OPTIONS", headers: { Origin: "https://app.example", "Access-Control-Request-Method": "PATCH" },
+    }), env);
+    expect(res.status).toBe(204);
+    expect(res.headers.get("Access-Control-Allow-Methods")).toBe("GET, POST, PATCH, DELETE, OPTIONS");
+  });
+
   it("grants an allowlisted Streamable HTTP client's preflight and exposes its session ID", async () => {
     const { env } = fakeEnv(Response.json({}), "https://app.example");
 

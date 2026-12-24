@@ -24,7 +24,7 @@ from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSett
 logger = logging.getLogger("unifi-mcp-home")
 
 # Memory only: the servers' copies of the logins never reach the disk.
-RUN_DIR = Path("/dev/shm/unifi-mcp-home")
+RUN_DIR = home.MEMORY / "unifi-mcp-home"
 STATUS_FILE = RUN_DIR / "status.json"
 # Docker allows a container 10 seconds to stop; leave it time to finish after the last child.
 STOP_GRACE = 5
@@ -181,7 +181,10 @@ class Supervisor:
             "state": state,
             "detail": detail,
             "location": saved.relay.location_name if saved else None,
-            "products": {item.product.name: {"changes": item.changes, "doors": item.doors} for item in saved.products}
+            "products": {
+                item.product.name: {"changes": item.changes, "doors": item.doors, "key": item.key}
+                for item in saved.products
+            }
             if saved
             else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},

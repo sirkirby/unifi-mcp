@@ -214,6 +214,7 @@ the API allowlist.
 | `/api/oauth/disable` | POST | `ADMIN_TOKEN` | Disable OAuth, void pairings and revoke grants |
 | `/api/oauth/pairings` | POST | `ADMIN_TOKEN` | Issue a one-time pairing code |
 | `/api/oauth/grants` | GET | `ADMIN_TOKEN` | List grants, with optional `cursor` and `limit` |
+| `/api/oauth/grants/<key>` | PATCH | `ADMIN_TOKEN` | Change what an active grant may do: `{"read_only": true}` or `false` |
 | `/api/oauth/grants/<key>` | DELETE | `ADMIN_TOKEN` | Revoke a single grant |
 
 OAuth is off by default. Its public routes and `/oauth/mcp` return 404 until enabled.
@@ -356,6 +357,20 @@ If it was someone else's device, send `reject` in place of `confirm`. The device
 
 The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A device can bring its own `token`, 32 random bytes in URL-safe base64: asking again with the same code and token gets the same answer until you confirm the home, so a lost answer costs nothing. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
 
+### Homes Without Console Names
+
+One home works without names for its consoles. Once your relay has two homes, every console needs a name and a recorded identity so a call can't reach the wrong one. Until then, bots that see both homes are refused by the servers without them. The [home container](../home/README.md) names its consoles during setup. Servers you run yourself, for example with Docker Compose, have no names unless you set them.
+
+`connect` warns you before it adds a home beside one like that. You can:
+
+- **Replace the older home.** Run `connect` and give the new device the same name. The older one is disconnected.
+- **Name its consoles.** Set `UNIFI_<PRODUCT>_CONSOLE_NAME` and `UNIFI_<PRODUCT>_CONSOLE_IDENTITY` on each server, with the same name and identity for servers that share a console, and restart them. This reads an identity, and sends no login:
+
+  ```bash
+  docker compose exec <service> python -m unifi_core.targeting.read_identity --host <console address>
+  ```
+- **Limit each bot to one home** with `unifi-mcp-worker oauth pair --locations <name>`.
+
 ### List Registered Locations
 
 ```bash
@@ -454,13 +469,17 @@ Add `--allow-writes` only for a client that needs to change settings.
 ```bash
 unifi-mcp-worker oauth status
 unifi-mcp-worker oauth grants
+unifi-mcp-worker oauth access <key> look      # or: change
 unifi-mcp-worker oauth revoke <key>
 unifi-mcp-worker oauth disable
 ```
 
-Use the grant key from `oauth grants` to stop one connection on its next
-request. Rotating agent tokens leaves OAuth grants intact. Access tokens
-last an hour and grants last at most 30 days. Pair again when needed.
+`oauth access` changes what one connection may do from its next request,
+without signing in again. A client may need its connector refreshed before it
+shows the tools for making changes. Use the grant key from `oauth grants` to
+stop one connection on its next request. Rotating agent tokens leaves OAuth
+grants intact. Access tokens last an hour. A grant renews itself while its
+client uses it and ends after 30 days without use. Pair again when needed.
 
 `oauth disable` revokes all grants and voids unused codes before redeploying
 without the binding. It keeps the namespace for reuse. Enabling again does
