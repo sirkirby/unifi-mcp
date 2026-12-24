@@ -19,7 +19,8 @@ dependencies = [
     # Resources read from the console their URI names (console_resource) require Shared 0.6.59.
     # The read, change and disrupt dispatchers require Shared 0.7.0.
     # Answering the deprecated tool names with more than one console requires Shared 0.7.1.
-    "unifi-mcp-shared>=0.7.1,<0.8",
+    # Keeping the tool list as it was when a tool runs requires Shared 0.7.3.
+    "unifi-mcp-shared>=0.7.3,<0.8",
     # Network managers in unifi-core import aiounifi; the [network] extra
     # declares the compatibility floor for library consumers. This deployable
     # app also pins the auth client exactly so one MCP release always resolves

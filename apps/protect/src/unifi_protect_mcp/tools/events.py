@@ -6,13 +6,14 @@ events from the websocket buffer (in-memory), and managing event state.
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any, Dict, Optional
+from typing import Annotated, Any, Callable, Dict, Optional
 
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import preview_response
 from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.protect.event_types import detection_type_note, event_type_note
 from unifi_core.protect.models._actions import AcknowledgeEventInput
 from unifi_core.protect.models.events import (
     from_controller as event_from_controller,
@@ -55,6 +56,14 @@ def _default_window(start: Optional[datetime], end: Optional[datetime]) -> tuple
     return start or end - timedelta(hours=24), end
 
 
+def _with_type_note(
+    data: Dict[str, Any], requested: Optional[str], describe: Callable[[str], Optional[str]]
+) -> Dict[str, Any]:
+    """Add a note to an empty answer whose type filter may be the reason it is empty."""
+    note = describe(requested) if requested and not data["count"] else None
+    return {**data, "note": note} if note else data
+
+
 # ---------------------------------------------------------------------------
 # Read-only tools
 # ---------------------------------------------------------------------------
@@ -86,7 +95,10 @@ async def protect_list_events(
     event_type: Annotated[
         Optional[str],
         Field(
-            description="Filter by event type: motion, smartDetectZone, ring, sensorMotion, sensorContact, sensorDoorbell."
+            description=(
+                "Filter by event type, such as motion, smartDetectZone, smartAudioDetect, ring, sensorMotion, "
+                "sensorOpened or sensorClosed. For person, vehicle and the like use protect_list_smart_detections."
+            )
         ),
     ] = None,
     camera_id: Annotated[
@@ -136,7 +148,8 @@ async def protect_list_events(
             metadata_fields=metadata_fields or None,
         )
         events = [event_from_controller(e).model_dump(exclude_none=True) for e in raw_events]
-        return {"success": True, "data": {"events": events, "count": len(events)}}
+        data = {"events": events, "count": len(events)}
+        return {"success": True, "data": _with_type_note(data, event_type, event_type_note)}
     except Exception as e:
         logger.error("Error listing events: %s", e, exc_info=True)
         return {"success": False, "error": f"Failed to list events: {e}"}
@@ -300,7 +313,8 @@ async def protect_list_smart_detections(
             metadata_fields=metadata_fields or None,
         )
         detections = [smart_detection_from_controller(d).model_dump(exclude_none=True) for d in raw_detections]
-        return {"success": True, "data": {"detections": detections, "count": len(detections)}}
+        data = {"detections": detections, "count": len(detections)}
+        return {"success": True, "data": _with_type_note(data, detection_type, detection_type_note)}
     except Exception as e:
         logger.error("Error listing smart detections: %s", e, exc_info=True)
         return {"success": False, "error": f"Failed to list smart detections: {e}"}
@@ -432,7 +446,10 @@ async def protect_recent_events(
     event_type: Annotated[
         Optional[str],
         Field(
-            description="Filter by event type: motion, smartDetectZone, ring, sensorMotion, sensorContact, sensorDoorbell."
+            description=(
+                "Filter by event type, such as motion, smartDetectZone, smartAudioDetect, ring, sensorMotion, "
+                "sensorOpened or sensorClosed. For person, vehicle and the like use protect_list_smart_detections."
+            )
         ),
     ] = None,
     camera_id: Annotated[
@@ -490,15 +507,13 @@ async def protect_recent_events(
                     event_dict.pop("metadata", None)
             processed.append(event_dict)
         events = [event_from_controller(e).model_dump(exclude_none=True) for e in processed]
-        return {
-            "success": True,
-            "data": {
-                "events": events,
-                "count": len(events),
-                "source": "websocket_buffer",
-                "buffer_size": event_manager.buffer_size,
-            },
+        data = {
+            "events": events,
+            "count": len(events),
+            "source": "websocket_buffer",
+            "buffer_size": event_manager.buffer_size,
         }
+        return {"success": True, "data": _with_type_note(data, event_type, event_type_note)}
     except Exception as e:
         logger.error("Error reading recent events: %s", e, exc_info=True)
         return {"success": False, "error": f"Failed to read recent events: {e}"}
