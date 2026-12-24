@@ -16,7 +16,7 @@ from typing import Any, Callable, NamedTuple
 from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction, WSSubscriptionMessage
 
 from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError, UniFiNotFoundError
-from unifi_core.protect.errors import safe_protect_error
+from unifi_core.protect.errors import nvr_status, safe_protect_error
 from unifi_core.protect.event_types import library_type
 from unifi_core.protect.models.detection_search import from_controller as detection_search_from_controller
 from unifi_core.protect.models.events import smart_detection_from_controller
@@ -99,6 +99,14 @@ def _position(raw: dict[str, Any]) -> EventPosition:
 
 def _meets_confidence(raw: dict[str, Any], min_confidence: int) -> bool:
     return (raw.get("score", 100) or 0) >= min_confidence
+
+
+def _event_read_error(event_id: str, error: Exception) -> Exception:
+    """Not found only when the NVR said so; an NVR that could not answer is a different failure."""
+    if nvr_status(error) == 404:
+        return UniFiNotFoundError("event", event_id)
+    logger.error("[event-mgr] Event read failed: %s", type(error).__name__)
+    return safe_protect_error("Protect event read", error)
 
 
 def _range_for_limit(
@@ -1057,7 +1065,7 @@ class EventManager:
                 logger.debug("[event-mgr] Reading event %s unparsed: %s", event_id, type(exc).__name__)
                 return self._raw_event_to_dict(await client.api_request_obj(f"events/{event_id}"))
         except Exception as exc:
-            raise UniFiNotFoundError("event", event_id) from exc
+            raise _event_read_error(event_id, exc) from exc
 
     async def get_event(
         self,
@@ -1071,14 +1079,15 @@ class EventManager:
         preserve the full metadata payload (filtered to caller-requested
         top-level keys).
 
-        Raises ``ValueError`` if the event is not found.
+        Raises ``UniFiNotFoundError`` if the event does not exist, and the
+        error for the failure itself if the NVR could not be read.
         """
         if metadata_fields:
             event_id = object_id(event_id, "event")
             try:
                 raw = await self._cm.client.api_request_obj(f"events/{event_id}")
             except Exception as exc:
-                raise UniFiNotFoundError("event", event_id) from exc
+                raise _event_read_error(event_id, exc) from exc
             result = self._raw_event_to_dict(raw, metadata_fields=metadata_fields)
             await self._apply_known_face_names([result])
             return result

@@ -7,9 +7,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction
+from uiprotect.exceptions import BadRequest, NotAuthorized, NvrError
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError, UniFiNotFoundError
 from unifi_core.protect.managers.event_manager import EventManager
+
+_NOT_FOUND = BadRequest("Request failed: /events/missing - Status: 404 - Reason: Entity 'event' not found")
 
 
 def _make_event(**overrides) -> MagicMock:
@@ -436,10 +439,28 @@ class TestEventManagerGetEvent:
     @pytest.mark.asyncio
     async def test_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404 Not Found"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.get_event("nonexistent")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("metadata_fields", [None, ["*"]])
+    @pytest.mark.parametrize(
+        ("failure", "expected"),
+        [
+            (TimeoutError(), TimeoutError),
+            (NvrError("Request failed: /events/evt - Status: 503 - Reason: busy"), UniFiConnectionError),
+            (NotAuthorized("Request failed: /events/evt - Status: 401 - Reason: no"), UniFiAuthError),
+        ],
+    )
+    async def test_a_failed_read_is_not_reported_as_a_missing_event(self, failure, expected, metadata_fields):
+        cm = _make_connection_manager()
+        cm.client.get_event = AsyncMock(side_effect=failure)
+        cm.client.api_request_obj = AsyncMock(side_effect=failure)
+        with pytest.raises(expected) as raised:
+            await EventManager(cm).get_event("evt", metadata_fields=metadata_fields)
+        assert not isinstance(raised.value, UniFiNotFoundError)
 
 
 class TestEventTypeTheLibraryDoesNotKnow:
@@ -485,7 +506,7 @@ class TestEventTypeTheLibraryDoesNotKnow:
 
     @pytest.mark.asyncio
     async def test_still_not_found_when_protect_does_not_have_it(self, cm):
-        cm.client.api_request_obj.side_effect = Exception("404 Not Found")
+        cm.client.api_request_obj.side_effect = _NOT_FOUND
         with pytest.raises(UniFiNotFoundError):
             await EventManager(cm).get_event("evt-1")
 
@@ -530,7 +551,7 @@ class TestEventManagerGetEventThumbnail:
     @pytest.mark.asyncio
     async def test_event_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.get_event_thumbnail("bad-id")
@@ -669,7 +690,7 @@ class TestEventManagerAcknowledgeEvent:
     @pytest.mark.asyncio
     async def test_preview_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.acknowledge_event("bad-id")
@@ -720,7 +741,7 @@ class TestEventManagerAcknowledgeEvent:
     @pytest.mark.asyncio
     async def test_apply_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.apply_acknowledge_event("bad-id")
