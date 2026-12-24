@@ -12,7 +12,7 @@ const origin = "https://unifi-mcp-relay.example.workers.dev";
 const homeCode = "HOME-ABCD-EFGH-IJKL-MNOP";
 const botCode = "ZZZZ-YYYY-XXXX-WWWW";
 const [GROK, CLAUDE] = [0, 1];
-const ONLY_LOOK = true;
+const [ONLY_LOOK, ORDINARY, EVERYTHING] = ["look", "change", "disrupt"];
 
 const ACCOUNTS = [{ id: "acc-1", name: "Mine" }, { id: "acc-2", name: "Work" }];
 
@@ -112,7 +112,7 @@ it("does not pick up an ordinary install that stopped halfway", (t) => {
 });
 
 it("adds a bot straight away when a home is connected", (t) => {
-  const run = connect(t, { answers: [YES, CLAUDE, false, YES, ...BOT], locations: [home(true)], signsInAt: 2 });
+  const run = connect(t, { answers: [YES, CLAUDE, EVERYTHING, YES, ...BOT], locations: [home(true)], signsInAt: 2 });
   assert.deepEqual(run.steps, ["POST /api/oauth/pairings", "POST /api/oauth/pairings"]);
   assert.deepEqual(run.events[0].body, { name: "Claude", read_only: false });
   assert.match(run.stdout, /Claude is connected\.\n[\s\S]*Grok Bot is connected and can only look/);
@@ -303,13 +303,13 @@ it("says so when a bot never signs in", (t) => {
     assert.match(run.stdout, /has not signed in, and the code no longer works/);
   }
   const waited = { locations: [home(true)], botExpires: -59_900 };
-  const approved = connect(t, { ...waited, answers: [YES, CLAUDE, false, NO], signsInAt: 1, grantStays: "pending" });
+  const approved = connect(t, { ...waited, answers: [YES, CLAUDE, EVERYTHING, NO], signsInAt: 1, grantStays: "pending" });
   assert.ok(approved.steps.includes("POST /api/oauth/pairings/pairing-1/end"), "approved late: closed before it is called a failure");
   assert.match(approved.stdout, /has not signed in/);
-  const justInTime = connect(t, { ...waited, answers: [YES, CLAUDE, false, NO], finishesLate: true });
+  const justInTime = connect(t, { ...waited, answers: [YES, CLAUDE, EVERYTHING, NO], finishesLate: true });
   assert.match(justInTime.stdout, /Claude is connected/);
   assert.doesNotMatch(justInTime.stdout, /has not signed in/);
-  const unsure = connect(t, { ...waited, answers: [YES, CLAUDE, false, NO], unreachableAtEnd: true });
+  const unsure = connect(t, { ...waited, answers: [YES, CLAUDE, EVERYTHING, NO], unreachableAtEnd: true });
   assert.match(unsure.stdout, /Could not tell whether Claude finished signing in/);
   assert.doesNotMatch(unsure.stdout, /has not signed in/);
   const early = connect(t, { answers: [YES, CLAUDE, ONLY_LOOK], locations: [home(true)], pairingEnds: "gone" });
@@ -344,24 +344,31 @@ const bots = [
 
 it("changes what a connected bot may do without a new sign-in", (t) => {
   const change = (answers, more = {}) => connect(t, { answers: [YES, ...answers], locations: [home(true)], grants: bots, ...more });
-  const run = change(["change", 0, false, NO]);
+  const run = change(["change", 0, EVERYTHING, NO]);
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.steps.filter((step) => step !== "GET /api/oauth/status"), ["PATCH /api/oauth/grants/bbbb"]);
-  assert.deepEqual(run.body("PATCH /api/oauth/grants/bbbb"), { read_only: false });
-  assert.match(run.stdout, /can now make the changes your home device allows/);
+  assert.deepEqual(run.body("PATCH /api/oauth/grants/bbbb"), { level: "disrupt" });
+  assert.match(run.stdout, /can now do everything your home device allows, including what can disrupt or delete/);
   assert.ok(!run.stdout.includes("\u001b[2J Bot"), "a name cannot move the cursor");
+
+  const ordinary = change(["change", 0, ORDINARY, NO]);
+  assert.deepEqual(ordinary.body("PATCH /api/oauth/grants/bbbb"), { level: "change" });
+  assert.match(ordinary.stdout, /can now look and make ordinary changes your home device allows[\s\S]*cannot do what may disrupt or delete/);
 
   const same = change(["change", 0, ONLY_LOOK, NO]);
   assert.deepEqual(same.body("PATCH /api/oauth/grants/bbbb"), { read_only: true }, "it may have changed elsewhere since it was listed");
   assert.match(same.stdout, /can only look now/);
 
-  const ignored = change(["change", 0, false], { ignoresChange: true });
-  assert.equal(ignored.status, 1);
-  assert.doesNotMatch(ignored.stdout, /can now make/);
+  for (const level of [ORDINARY, EVERYTHING]) {
+    const ignored = change(["change", 0, level], { ignoresChange: true });
+    assert.equal(ignored.status, 1);
+    assert.match(ignored.stderr, /did not confirm/);
+    assert.doesNotMatch(ignored.stdout, /can now/);
+  }
 });
 
 it("reaches the bots while no home is connected", (t) => {
-  const run = connect(t, { answers: [YES, "change", 0, true, NO], locations: [home(false)], grants: bots });
+  const run = connect(t, { answers: [YES, "change", 0, ONLY_LOOK, NO], locations: [home(false)], grants: bots });
   assert.match(run.stdout, /Not connected now: Cabin/);
   assert.deepEqual(run.body("PATCH /api/oauth/grants/bbbb"), { read_only: true });
 });
@@ -417,11 +424,44 @@ it("changes a connection by its key from the command line", (t) => {
   assert.equal(look.status, 0, look.stderr);
   assert.deepEqual(look.body("PATCH /api/oauth/grants/bbbb"), { read_only: true });
   assert.match(look.stdout, /can only look now/);
-  assert.deepEqual(run("oauth access bbbb change").body("PATCH /api/oauth/grants/bbbb"), { read_only: false });
-  for (const wrong of ["oauth access", "oauth access bbbb", "oauth access bbbb all", "oauth access ../x look", "oauth access bbbb look more", "oauth revoke bbbb look"]) {
+  for (const level of [ORDINARY, EVERYTHING]) {
+    for (const command of [`oauth access bbbb ${level}`, `oauth access bbbb --level ${level}`]) {
+      assert.deepEqual(run(command).body("PATCH /api/oauth/grants/bbbb"), { level }, command);
+    }
+  }
+  for (const wrong of ["oauth access", "oauth access bbbb", "oauth access bbbb all", "oauth access ../x look", "oauth access bbbb look more", "oauth revoke bbbb look",
+    "oauth access bbbb look --level change", "oauth access bbbb --level all", "oauth grants --level look", "oauth pair --level all",
+    "oauth pair --level change --allow-writes"]) {
     const refused = run(wrong);
     assert.equal(refused.status, 1, wrong);
     assert.deepEqual(refused.steps, [], wrong);
   }
   assert.match(run("oauth access aaaa look").stderr, /no active connection with that key/);
+});
+
+it("adds a bot that may make ordinary changes, and shows no code unless the relay says so too", (t) => {
+  const adding = { answers: [YES, CLAUDE, ORDINARY, NO], locations: [home(true)], signsInAt: 2 };
+  const run = connect(t, adding);
+  assert.deepEqual(run.body("POST /api/oauth/pairings"), { name: "Claude", level: "change" });
+  assert.match(run.stdout, /Claude is connected and can look and make ordinary changes/);
+  const ignored = connect(t, { ...adding, ignoresChange: true });
+  assert.equal(ignored.status, 1);
+  assert.match(ignored.stderr, /did not confirm/);
+  assert.ok(!ignored.stdout.includes(botCode));
+});
+
+it("keeps to what a relay with two choices can do", (t) => {
+  const run = (command) => connect(t, { answers: [], grants: bots, twoChoices: true }, { command });
+  assert.match(run("oauth access bbbb look").stdout, /can only look now/);
+  assert.match(run("oauth pair").stdout, new RegExp(botCode));
+  assert.match(run("oauth pair --allow-writes").stdout, new RegExp(botCode));
+  for (const command of ["oauth access bbbb change", "oauth access bbbb disrupt", "oauth pair --level change"]) {
+    const refused = run(command);
+    assert.equal(refused.status, 1, command);
+    assert.match(refused.stderr, /too old for this.*upgrade/s, command);
+  }
+  // connect brings the relay up to date before it offers anything.
+  const updates = connect(t, { answers: [YES, YES, CLAUDE, ORDINARY, NO], locations: [home(true)], old: true, signsInAt: 2 });
+  assert.equal(updates.status, 0, updates.stderr);
+  assert.ok(updates.steps.indexOf("deploy") < updates.steps.indexOf("POST /api/oauth/pairings"));
 });

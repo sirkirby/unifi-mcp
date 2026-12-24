@@ -2,6 +2,7 @@ import {
   AuthorizationError, CimdFetchError, OAuthError, OAuthProvider, getOAuthApi, insufficientScope,
   type OAuthHelpers, type OAuthProviderOptions, type OAuthResourceContext,
 } from "@cloudflare/workers-oauth-provider";
+import { LEVEL_MEANING } from "./access";
 import { hashToken, pairingHash } from "./auth";
 import { checkTransport, corsHeaders } from "./cors";
 import { forwardMcp } from "./index";
@@ -175,7 +176,7 @@ function page(handle: string, headers: Headers, review?: OAuthReview) {
       <p>Client ID <code>${escape(clientId)}</code></p>
       <p>Redirect to <strong>${escape(redirectHost)}</strong></p>
       ${redirectIsLoopback ? "<p>Access goes to a local app. Continue only if you started sign-in there.</p>" : ""}
-      <p>MCP access (mcp) · <strong>${review.readOnly ? "Read only" : "Writes allowed"}</strong></p>
+      <p>MCP access (mcp) · <strong>${LEVEL_MEANING[review.level]}</strong></p>
       <p>Locations · ${review.locations ? review.locations.map(escape).join(", ") : "All locations"}</p>
       <button name="decision" value="approve">Approve</button>
       <button name="decision" value="deny">Deny</button>`;

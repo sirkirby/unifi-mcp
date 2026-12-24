@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import type { ToolInfo, AggregatedResponse, RelayServer } from "../src/types";
+import type { AgentScope, ToolInfo, AggregatedResponse, RelayServer } from "../src/types";
 import { ADMIN_API, FULL_AGENT_SCOPE } from "../src/types";
 
 // ---------------------------------------------------------------------------
@@ -847,11 +847,11 @@ describe("scoped agent tokens: admin API", () => {
     const res: Response = await relay.fetch(adminRequest("GET", "/api/agent-tokens"));
     const listing: any = await res.json();
     expect(listing.agent_tokens).toEqual([
-      { token_id: minted.token_id, name: "dashboards", read_only: true, locations: null, created_at: expect.any(Number) },
+      { token_id: minted.token_id, name: "dashboards", level: "look", read_only: true, locations: null, created_at: expect.any(Number) },
     ]);
     expect(JSON.stringify(listing)).not.toContain(minted.token);
 
-    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ readOnly: true, locations: null });
+    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ level: "look", locations: null });
   });
 
   it("resolves location names and IDs to location IDs", async () => {
@@ -862,7 +862,7 @@ describe("scoped agent tokens: admin API", () => {
     const minted = await mintAgentToken(relay, { name: "ops", read_only: false, locations: ["Home", "loc-b", "loc-a"] });
 
     expect(minted.locations).toEqual(["loc-a", "loc-b"]);
-    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ readOnly: false, locations: ["loc-a", "loc-b"] });
+    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ level: "disrupt", locations: ["loc-a", "loc-b"] });
   });
 
   it("resolves an exact location ID before a location named the same", async () => {
@@ -874,13 +874,15 @@ describe("scoped agent tokens: admin API", () => {
     const minted = await mintAgentToken(relay, { name: "home-only", locations: ["loc-a"] });
 
     expect(minted.locations).toEqual(["loc-a"]);
-    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ readOnly: true, locations: ["loc-a"] });
+    expect(await relay.resolveAgentScope(bearer(minted.token))).toMatchObject({ level: "look", locations: ["loc-a"] });
   });
 
   it.each([
     [{}, "Missing name"],
     [{ name: "x".repeat(129) }, "maximum length"],
     [{ name: "t", read_only: "false" }, "read_only must be a boolean"],
+    [{ name: "t", level: "change", read_only: false }, "not both"],
+    [{ name: "t", level: "write" }, "level must be one of look, change, disrupt"],
     [{ name: "t", locations: [] }, "non-empty array"],
     [{ name: "t", locations: "Home" }, "non-empty array"],
     [{ name: "t", locations: ["Nowhere"] }, "Unknown location: Nowhere"],
@@ -904,7 +906,36 @@ describe("scoped agent tokens: admin API", () => {
 
     expect(second.token_id).toBe(first.token_id);
     expect(await relay.resolveAgentScope(bearer(first.token))).toBeNull();
-    expect(await relay.resolveAgentScope(bearer(second.token))).toMatchObject({ readOnly: true, locations: ["loc-a"] });
+    expect(await relay.resolveAgentScope(bearer(second.token))).toMatchObject({ level: "look", locations: ["loc-a"] });
+  });
+
+  it("takes a level, and an old client minting the name again does not raise it", async () => {
+    const relay = createScopedRelay();
+    const levelOf = async (token: string) => (await relay.resolveAgentScope(bearer(token))).level;
+    const mint = (body: object) => mintAgentToken(relay, { name: "ops", ...body });
+
+    const change = await mint({ level: "change" });
+    expect(change).toMatchObject({ level: "change", read_only: false });
+    expect(await levelOf(change.token)).toBe("change");
+    const again = await mint({ read_only: false });
+    expect(again).toMatchObject({ level: "change", read_only: false });
+    expect(await levelOf(again.token)).toBe("change");
+
+    expect(await mint({ level: "disrupt" })).toMatchObject({ level: "disrupt", read_only: false });
+    expect(await mint({ read_only: true })).toMatchObject({ level: "look", read_only: true });
+    expect(await mint({ read_only: false })).toMatchObject({ level: "disrupt", read_only: false });
+    expect(await mint({})).toMatchObject({ level: "look", read_only: true });
+    expect(await mintAgentToken(relay, { name: "new", read_only: false })).toMatchObject({ level: "disrupt" });
+  });
+
+  it.each([[0, "disrupt"], [1, "look"], [2, "change"], [3, "look"], [-1, "look"]])("reads a stored %d as %s", async (stored, level) => {
+    const relay = createScopedRelay();
+    const { token } = await mintAgentToken(relay, { name: "ops" });
+    relay.ctx.storage.sql.exec(`UPDATE agent_tokens SET read_only = ? WHERE name = 'ops'`, stored);
+
+    expect(await relay.resolveAgentScope(bearer(token))).toMatchObject({ level });
+    const listing: any = await (await relay.fetch(adminRequest("GET", "/api/agent-tokens"))).json();
+    expect(listing.agent_tokens).toMatchObject([{ level, read_only: level === "look" }]);
   });
 
   it("revokes a token by ID or name", async () => {
@@ -930,7 +961,7 @@ describe("scoped agent tokens: admin API", () => {
     expect((await relay.fetch(adminRequest("DELETE", `/api/agent-tokens/${target.token_id}`))).status).toBe(204);
 
     expect(await relay.resolveAgentScope(bearer(target.token))).toBeNull();
-    expect(await relay.resolveAgentScope(bearer(decoy.token))).toMatchObject({ readOnly: true, locations: null });
+    expect(await relay.resolveAgentScope(bearer(decoy.token))).toMatchObject({ level: "look", locations: null });
   });
 
   it("keeps the static AGENT_TOKEN at full scope and rejects unknown bearers", async () => {
@@ -950,7 +981,7 @@ describe("scoped agent tokens: admin API", () => {
 });
 
 describe("scoped agent tokens: enforcement", () => {
-  const readOnly = { readOnly: true, locations: null };
+  const readOnly: AgentScope = { level: "look", locations: null };
 
   it("refuses a write tool for a read-only token at a single location and allows a read", async () => {
     const relay = createScopedRelay();
@@ -1015,11 +1046,11 @@ describe("scoped agent tokens: enforcement", () => {
     addNamedLocation(relay, "loc-b", "Office", "office", "0b");
     addNamedLocation(relay, "loc-c", "Lab", "lab", "0c");
 
-    const single = { readOnly: false, locations: ["loc-b"] };
+    const single: AgentScope = { level: "disrupt", locations: ["loc-b"] };
     const write = await relay.handleToolCall("restart_device", {}, single);
     expect(write).toMatchObject({ success: true, data: { locationId: "loc-b" } });
 
-    const pair = { readOnly: false, locations: ["loc-a", "loc-c"] };
+    const pair: AgentScope = { level: "disrupt", locations: ["loc-a", "loc-c"] };
     await relay.handleToolCall("list_clients", { console: "*" }, pair);
     expect(fannedOutTo(relay)).toEqual(["loc-a", "loc-c"]);
     const outside = await relay.handleToolCall("list_clients", { console: ["home", "office"] }, pair);
@@ -1035,7 +1066,7 @@ describe("scoped agent tokens: enforcement", () => {
     const result = await relay.handleToolCall(
       "unifi_execute",
       { tool: "restart_device", __location: "loc-c" },
-      { readOnly: false, locations: ["loc-a", "loc-b"] },
+      { level: "disrupt", locations: ["loc-a", "loc-b"] },
     );
 
     expect(result).toEqual({ success: false, error: expect.stringContaining("not available to this connection") });
@@ -1043,7 +1074,7 @@ describe("scoped agent tokens: enforcement", () => {
   });
 
   describe("a one-location scope on a two-location deployment", () => {
-    const scope = { readOnly: false, locations: ["loc-a"] };
+    const scope: AgentScope = { level: "disrupt", locations: ["loc-a"] };
 
     function twoLocationRelay(): any {
       const relay = createScopedRelay();
@@ -1100,7 +1131,7 @@ describe("scoped agent tokens: enforcement", () => {
     addLocation(relay, "loc-a", "Home", sampleTools());
     addLocation(relay, "loc-b", "Office", [{ name: "office_only", description: "", annotations: { readOnlyHint: true } }]);
 
-    const result = await relay.handleToolCall("office_only", {}, { readOnly: false, locations: ["loc-a"] });
+    const result = await relay.handleToolCall("office_only", {}, { level: "disrupt", locations: ["loc-a"] });
 
     expect(result).toEqual({ success: false, error: "Tool not found: office_only" });
   });
@@ -1109,7 +1140,7 @@ describe("scoped agent tokens: enforcement", () => {
     const relay = createScopedRelay();
     addLocation(relay, "loc-a", "Home", sampleTools());
     addLocation(relay, "loc-b", "Office", [{ name: "office_only", description: "", annotations: { readOnlyHint: true } }]);
-    const scope = { readOnly: true, locations: ["loc-a"] };
+    const scope: AgentScope = { level: "look", locations: ["loc-a"] };
 
     const metaNames = (await relay.getToolList("lazy", scope)).map((tool: ToolInfo) => tool.name);
     const eager = (await relay.getToolList("eager", scope)).map((tool: ToolInfo) => tool.name);
@@ -1338,7 +1369,7 @@ describe("an explicit __location", () => {
       const result = await relay.handleToolCall(
         "unifi_execute",
         { tool: "restart_device", __location: "" },
-        { readOnly: false, locations: ["loc-a"] },
+        { level: "disrupt", locations: ["loc-a"] },
       );
 
       expect(result).toEqual({ success: false, error: "Location not available to this connection: " });
@@ -1574,7 +1605,7 @@ describe("console targeting", () => {
   it("refuses a write for a read-only token even when it names one console", async () => {
     const relay = twoConsoles();
 
-    const result = await relay.handleToolCall("restart_device", { console: "home" }, { readOnly: true, locations: null });
+    const result = await relay.handleToolCall("restart_device", { console: "home" }, { level: "look", locations: null });
 
     expect(result).toEqual({ success: false, error: expect.stringContaining("read-only") });
     expect(relay.sendToolCall).not.toHaveBeenCalled();
@@ -1624,7 +1655,7 @@ describe("console targeting", () => {
     it("works as before while it is the only console a token sees", async () => {
       const relay = withUnnamed();
 
-      const result = await relay.handleToolCall("restart_device", { mac: "aa" }, { readOnly: false, locations: ["loc-b"] });
+      const result = await relay.handleToolCall("restart_device", { mac: "aa" }, { level: "disrupt", locations: ["loc-b"] });
 
       expect(result).toMatchObject({ success: true, target: { console: "Office", location_id: "loc-b" } });
     });
@@ -1994,7 +2025,7 @@ describe("a change with more than one console in view", () => {
 
   it("refuses a token for other arguments or another caller", async () => {
     const relay = relayWithConsoles();
-    const other = { readOnly: false, locations: null, principal: "agent:other" };
+    const other: AgentScope = { level: "disrupt", locations: null, principal: "agent:other" };
 
     const changed = await confirm(relay, "home", (await preview(relay, "home")).preview_token, { mac: "bb" });
     const stolen = await confirm(relay, "home", (await preview(relay, "home")).preview_token, { mac: "aa" }, other);
@@ -2474,7 +2505,7 @@ describe("the timeline with more than one console in view", () => {
   it("collects for a read-only token", async () => {
     const { relay, ws } = await registered();
 
-    const result = await timeline(relay, ws, { console: "lake" }, { ...FULL_AGENT_SCOPE, readOnly: true });
+    const result = await timeline(relay, ws, { console: "lake" }, { ...FULL_AGENT_SCOPE, level: "look" });
 
     expect(result.success).toBe(true);
     expect(result.data.sources.map((source: any) => source.outcome)).toEqual(["complete", "complete"]);
@@ -2679,9 +2710,9 @@ describe("MCP resources through the worker", () => {
 
   it("lets a read-only token read, and hides a location outside the token's scope", async () => {
     const { relay, ws } = await registered();
-    const elsewhere = { readOnly: false, locations: ["loc-other"], principal: "t" };
+    const elsewhere: AgentScope = { level: "disrupt", locations: ["loc-other"], principal: "t" };
 
-    const readOnly = await read(relay, ws, "protect://consoles/lake/events/stream", { readOnly: true, locations: null, principal: "r" });
+    const readOnly = await read(relay, ws, "protect://consoles/lake/events/stream", { level: "look", locations: null, principal: "r" });
     const hidden = await read(relay, ws, "protect://consoles/lake/events/stream", elsewhere);
 
     expect(readOnly.response.result).toBeDefined();
@@ -2855,8 +2886,8 @@ describe("MCP resources through the worker", () => {
 // ---------------------------------------------------------------------------
 
 describe("read, change and disrupt tools", () => {
-  const READ_ONLY = { readOnly: true, locations: null, principal: "oauth:reader" };
-  const SIGNED_IN = { readOnly: false, locations: null, principal: "oauth:writer" };
+  const READ_ONLY: AgentScope = { level: "look", locations: null, principal: "oauth:reader" };
+  const SIGNED_IN: AgentScope = { level: "disrupt", locations: null, principal: "oauth:writer" };
   const EFFECTS = { read: "unifi_read", change: "unifi_change", disrupt: "unifi_disrupt" } as const;
   const tool = (name: string, readOnlyHint?: boolean, destructiveHint?: boolean, action?: string, risk?: string): ToolInfo => ({
     name, description: name, annotations: { readOnlyHint, destructiveHint }, permission_action: action, risk,
@@ -2967,5 +2998,194 @@ describe("read, change and disrupt tools", () => {
       expect(await relay.handleToolCall(name, args, SIGNED_IN)).toMatchObject({ success: false, refused: "retired_tool" });
     }
     expect(relay.sendToolCall).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Access levels
+// ---------------------------------------------------------------------------
+
+describe("access levels", () => {
+  const LEVELS = ["look", "change", "disrupt"] as const;
+  const PROTECT_CHANGE = { name: "protect_change", description: "", annotations: { readOnlyHint: false, destructiveHint: false }, server_origin: PROTECT };
+  const labelled = (name: string, readOnlyHint: boolean, destructiveHint: boolean, permission_action: string, risk: string | null = null) => ({
+    name, description: name, annotations: { readOnlyHint, destructiveHint }, server_origin: PROTECT, permission_action, risk,
+    input_schema: { type: "object", properties: { confirm: { type: "boolean" } } },
+  });
+  // [tool, the relay tool that runs it, the level it takes]
+  const TOOLS = [
+    [labelled("protect_list_cameras", true, false, "read"), "unifi_read", "look"],
+    [labelled("protect_rename_camera", false, false, "update", "none"), "unifi_change", "change"],
+    [labelled("protect_mislabelled", true, false, "update", "none"), "unifi_change", "change"],
+    [labelled("protect_reboot_camera", false, true, "update", "none"), "unifi_disrupt", "disrupt"],
+    [labelled("protect_open_stream", false, false, "update", "reachability"), "unifi_disrupt", "disrupt"],
+    [labelled("protect_delete_clip", false, false, "delete", "none"), "unifi_disrupt", "disrupt"],
+    [labelled("protect_risky_read", true, false, "read", "erases_data"), "unifi_read", "disrupt"],
+  ] as const;
+  const WAYS: Record<string, (tool: string, through: string) => [string, object]> = {
+    "by its own name": (tool) => [tool, {}],
+    "through its relay tool": (tool, through) => [through, { tool }],
+    "through unifi_execute": (tool) => ["unifi_execute", { tool }],
+    "in a batch": (tool) => ["unifi_batch", { calls: [{ tool }] }],
+    "in a list of reads": (tool) => ["unifi_read", { calls: [{ tool }] }],
+  };
+
+  const scopeOf = (level: AgentScope["level"], principal = "agent:t"): AgentScope => ({ level, locations: null, principal });
+  const covers = (level: string, needed: string) => LEVELS.indexOf(level as any) >= LEVELS.indexOf(needed as any);
+  const outcome = (result: any) => (result.data?.results ? result.data.results[0].result : result);
+
+  async function home(relay: any, id: string, console: string, tools: readonly object[], server = PROTECT): Promise<void> {
+    await registerLocation(relay, id, {
+      type: "register", protocol_version: 1, token: `token-${id}`, location_name: id, capabilities: ["console_targeting_v1"],
+      servers: [{ server, consoles: [{ console, identity: `mac:02:00:00:00:00:0${id.length}`, default_site: null }] }], tools,
+    });
+  }
+  async function relayWith(tools: readonly object[]): Promise<any> {
+    const relay = createScopedRelay();
+    await home(relay, "home", "home", tools);
+    return relay;
+  }
+  const current = () => relayWith([PROTECT_CHANGE, ...TOOLS.map(([tool]) => tool)]);
+
+  const table = LEVELS.flatMap((level) => TOOLS.flatMap(([tool, through, needed]) =>
+    Object.keys(WAYS).map((way) => ({ level, name: tool.name, through, needed, way }))));
+  it.each(table)("$level, $name $way", async ({ level, name, through, needed, way }) => {
+    const relay = await current();
+    const [entry, args] = WAYS[way](name, through);
+    const result = outcome(await relay.handleToolCall(entry, args, scopeOf(level)));
+    const wrongTool = way === "in a list of reads" && through !== "unifi_read";
+    const allowed = covers(level, needed);
+
+    expect(result.success).toBe(allowed && !wrongTool);
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(allowed && !wrongTool ? 1 : 0);
+    if (!allowed) {
+      expect(result.error).toContain(`needs the ${needed} level`);
+      expect(result.error).toContain("owner can change what this connection may do");
+      expect(result.refused).toBeUndefined();
+    }
+  });
+
+  it.each(LEVELS)("lists for %s exactly the tools it may run", async (level) => {
+    const relay = await current();
+    const run = TOOLS.filter(([, , needed]) => covers(level, needed)).map(([tool, through]) => [tool.name, through]);
+    const index = await relay.handleToolCall("unifi_tool_index", {}, scopeOf(level));
+    expect(index.data.tools.map((t: any) => [t.name, t.run_with])).toEqual(run);
+
+    const meta = ["unifi_tool_index", "unifi_read", "unifi_change", "unifi_disrupt", "unifi_location_timeline"]
+      .filter((name) => covers(level, name === "unifi_change" ? "change" : name === "unifi_disrupt" ? "disrupt" : "look"));
+    const names = async (mode: string) => (await relay.getToolList(mode, scopeOf(level))).map((t: ToolInfo) => t.name);
+    expect(await names("lazy")).toEqual(meta);
+    expect(await names("eager")).toEqual([...meta, ...run.map(([name]) => name)]);
+  });
+
+  it("wants disrupt for every write from a server without a change tool of its own", async () => {
+    const relay = await relayWith(TOOLS.map(([tool]) => tool));
+    const change = scopeOf("change");
+    const index = await relay.handleToolCall("unifi_tool_index", {}, change);
+    expect(index.data.tools.map((t: any) => t.name)).toEqual(["protect_list_cameras"]);
+    expect(await relay.handleToolCall("unifi_read", { tool: "protect_list_cameras" }, change)).toMatchObject({ success: true });
+    for (const way of ["by its own name", "through its relay tool", "through unifi_execute", "in a batch"]) {
+      const [entry, args] = WAYS[way]("protect_rename_camera", "unifi_change");
+      const result = outcome(await relay.handleToolCall(entry, args, change));
+      expect(result.error).toMatch(/too old to say which of its changes are ordinary.*needs the disrupt level/);
+    }
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
+    expect(await relay.handleToolCall("unifi_change", { tool: "protect_rename_camera" }, scopeOf("disrupt"))).toMatchObject({ success: true });
+  });
+
+  it("does not take one server's change tool for another's", async () => {
+    const relay = createScopedRelay();
+    const network = { ...labelled("unifi_rename_client", false, false, "update", "none"), server_origin: NETWORK };
+    await registerLocation(relay, "home", {
+      type: "register", protocol_version: 1, token: "t", location_name: "home", capabilities: [],
+      tools: [PROTECT_CHANGE, labelled("protect_rename_camera", false, false, "update", "none"), network],
+    });
+    expect(await relay.handleToolCall("protect_rename_camera", {}, scopeOf("change"))).toMatchObject({ success: true });
+    expect(await relay.handleToolCall("unifi_rename_client", {}, scopeOf("change"))).toMatchObject({ success: false });
+  });
+
+  it("sees the Network server's change tool, whose name the relay answers itself", async () => {
+    const relay = createScopedRelay();
+    const from = (tool: object) => ({ ...tool, server_origin: NETWORK });
+    await home(relay, "home", "home", [
+      from({ ...PROTECT_CHANGE, name: "unifi_change" }), from(labelled("unifi_rename_client", false, false, "update", "none")),
+    ], NETWORK);
+    expect(await relay.handleToolCall("unifi_change", { tool: "unifi_rename_client" }, scopeOf("change"))).toMatchObject({ success: true });
+    // The same after the object restarts and reads its tables again.
+    relay.rebuildInMemoryState();
+    expect(await relay.handleToolCall("unifi_change", { tool: "unifi_rename_client" }, scopeOf("change"))).toMatchObject({ success: true });
+  });
+
+  it("wants disrupt for a server's own dispatcher, whatever it is labelled", async () => {
+    const labels = { annotations: { readOnlyHint: false, destructiveHint: false }, server_origin: PROTECT, description: "" };
+    const names = ["protect_execute", "protect_batch", "protect_change"];
+    const relay = await relayWith(names.map((name) => ({ name, ...labels })));
+    for (const name of names) {
+      const args = { tool: "protect_reboot_camera" };
+      for (const level of ["look", "change"] as const) {
+        expect(await relay.handleToolCall(name, args, scopeOf(level))).toMatchObject({ success: false, error: expect.stringContaining("disrupt level") });
+      }
+      expect(relay.sendToolCall).not.toHaveBeenCalled();
+      expect(await relay.handleToolCall(name, args, scopeOf("disrupt"))).toMatchObject({ success: true });
+      expect(await relay.handleToolCall(name, args, scopeOf("disrupt", "oauth:b"))).toMatchObject({ success: false, refused: "wrong_tool" });
+      relay.sendToolCall.mockClear();
+    }
+  });
+
+  it("answers the old relay names for a sign-in only while it just looks", async () => {
+    const relay = await current();
+    for (const level of LEVELS) {
+      const result = await relay.handleToolCall("unifi_execute", { tool: "protect_list_cameras" }, scopeOf(level, "oauth:b"));
+      expect(result).toMatchObject(level === "look" ? { success: true } : { success: false, refused: "retired_tool" });
+    }
+  });
+
+  describe("with two homes", () => {
+    const rename = labelled("protect_rename_camera", false, false, "update", "none");
+    const list = labelled("protect_list_cameras", true, false, "read");
+    const call = (relay: any, tool: string, console: unknown, more = {}) =>
+      relay.handleToolCall("unifi_change", { tool, arguments: { console, confirm: false, ...more } }, scopeOf("change"));
+
+    it("runs an ordinary change only where the server sorts its changes", async () => {
+      const relay = createScopedRelay();
+      await home(relay, "home", "home", [PROTECT_CHANGE, rename]);
+      await home(relay, "cabin", "cabin", [rename]);
+      expect(await call(relay, rename.name, "home")).toMatchObject({ success: true });
+      expect(await call(relay, rename.name, "cabin")).toMatchObject({ success: false, error: expect.stringContaining("too old") });
+      expect(relay.sendToolCall.mock.calls.map(([id]: any[]) => id)).toEqual(["home"]);
+    });
+
+    it("lets the more careful home decide when they label a tool differently", async () => {
+      const relay = createScopedRelay();
+      await home(relay, "home", "home", [PROTECT_CHANGE, rename]);
+      await home(relay, "cabin", "cabin", [PROTECT_CHANGE, { ...rename, risk: "reachability" }]);
+      expect(await call(relay, rename.name, "home")).toMatchObject({ success: false, error: expect.stringContaining("needs the disrupt level") });
+      expect((await relay.handleToolCall("unifi_tool_index", {}, scopeOf("change"))).data.tools).toEqual([]);
+      expect(relay.sendToolCall).not.toHaveBeenCalled();
+    });
+
+    it("refuses a read across homes when one of them does not label it a read", async () => {
+      const relay = createScopedRelay();
+      await home(relay, "home", "home", [list]);
+      await home(relay, "cabin", "cabin", [{ ...list, annotations: { readOnlyHint: false } }]);
+      for (const level of ["look", "change"] as const) {
+        const read = (console: unknown) => relay.handleToolCall("protect_list_cameras", { console }, scopeOf(level));
+        expect(await read("*")).toMatchObject({ success: false });
+        expect(await read("home")).toMatchObject({ success: true });
+      }
+      expect(relay.fanOutToolCall).not.toHaveBeenCalled();
+    });
+
+    it("does not let a preview outlive the level it was made at", async () => {
+      const relay = createScopedRelay();
+      await home(relay, "home", "home", [PROTECT_CHANGE, rename]);
+      await home(relay, "cabin", "cabin", [PROTECT_CHANGE, rename]);
+      relay.sendToolCall = previewingServer();
+      const preview = await call(relay, rename.name, "home");
+      const confirm = { tool: rename.name, arguments: { console: "home", confirm: true, preview_token: preview.preview_token } };
+      expect(await relay.handleToolCall("unifi_change", confirm, scopeOf("look"))).toMatchObject({ success: false });
+      expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
+      expect(await relay.handleToolCall("unifi_change", confirm, scopeOf("change"))).toMatchObject({ success: true, data: { applied: true } });
+    });
   });
 });

@@ -24,6 +24,7 @@ import type {
   FanOutResult,
   AggregatedResponse,
   EvidenceTarget,
+  AccessLevel,
   AgentScope,
   JsonRpcRequest,
   RelayResource,
@@ -51,6 +52,7 @@ import {
   consoleMode,
   consoleSlots,
   describeConsoles,
+  isServerDispatcher,
   routingRegistry,
   takesArgument,
   toolEffect,
@@ -83,6 +85,17 @@ import {
   splitConsoleResourceUri,
   templateMatches,
 } from "./resources";
+import {
+  accessAnswer,
+  levelFrom,
+  levelNeeded,
+  mayRun,
+  reaches,
+  requestedLevel,
+  runsEverything,
+  storedLevel,
+  type Registration,
+} from "./access";
 import LOCATION_TIMELINE_TOOL from "./location-timeline-tool.json";
 
 // ---------------------------------------------------------------------------
@@ -200,15 +213,6 @@ const WORKER_OWNED_TOOL_NAMES: ReadonlySet<string> = new Set([
   `${LEGACY_BATCH}_status`,
   `${LEGACY_BATCH}_cancel`,
 ]);
-
-/**
- * A server's own dispatcher, such as protect_execute. It runs whatever it is
- * given, so its own annotations say nothing about what a call through it does.
- * It is never listed and no effect tool runs it; the tools behind it are listed.
- */
-function isServerDispatcher(toolName: string): boolean {
-  return /^(unifi|protect|access|sitemanager|innerspace|drive)_(read|change|disrupt|execute|batch|batch_status|batch_cancel|tool_index)$/.test(toolName);
-}
 
 // ---------------------------------------------------------------------------
 // Agent scope helpers
@@ -423,6 +427,11 @@ function hasEvidenceTool(slot: ConsoleSlot): boolean {
   return slot.tools.has(EVIDENCE_TOOLS.network) || slot.tools.has(EVIDENCE_TOOLS.protect);
 }
 
+/** One server's own change tool, by where it is registered and which server lists it */
+function changeToolKey(locationId: string, tool: ToolInfo, changeTool: string): string {
+  return JSON.stringify([locationId, toolServerOrigin(tool) ?? null, changeTool]);
+}
+
 /** The request's console, or null when it names none (absent and null alike) */
 function requestedConsole(args: Record<string, unknown>): unknown {
   return Object.prototype.hasOwnProperty.call(args, CONSOLE_ARGUMENT) ? (args[CONSOLE_ARGUMENT] ?? null) : null;
@@ -432,18 +441,32 @@ function locationDenied(locationId: string): Record<string, unknown> {
   return { success: false, error: `Location not available to this connection: ${locationId}` };
 }
 
-function readOnlyDenied(toolName: string): Record<string, unknown> {
-  return {
-    success: false,
-    error: `Tool ${toolName} is not read-only and this connection is read-only`,
-  };
-}
-
 const EFFECT_MEANING: Record<ToolEffect, string> = {
   read: "only reads",
   change: "is an ordinary change",
   disrupt: "can delete something, interrupt service, or change who gets in or what is protected",
 };
+
+/** Why a connection's level does not run a tool at these places, and what would */
+function levelDenied(toolName: string, level: AccessLevel, places: Registration[]): Record<string, unknown> {
+  const reason = reaches(level, "change")
+    ? `${toolName} ${beyondOrdinary(places)}, and this connection may only look and make ordinary changes`
+    : `Tool ${toolName} is not read-only and this connection is read-only`;
+  return {
+    success: false,
+    error:
+      `${reason}. It needs the ${levelNeeded(places)} level. The relay's owner can change what this connection may do. ` +
+      "Nothing was sent.",
+  };
+}
+
+function beyondOrdinary(places: Registration[]): string {
+  if (places.some(({ tool }) => isServerDispatcher(tool.name))) return "runs other tools";
+  if (toolEffect(places.map(({ tool }) => tool)) === "change") {
+    return "comes from a server too old to say which of its changes are ordinary (upgrade that server)";
+  }
+  return EFFECT_MEANING.disrupt;
+}
 
 function wrongEffectTool(toolName: string, through: ToolEffect, effect: ToolEffect): Record<string, unknown> {
   return {
@@ -491,6 +514,8 @@ function locationNotFound(): Response {
 export class RelayObject extends DurableObject<Env> implements RelayStub {
   /** location_id -> list of tools registered by that location */
   private locationTools = new Map<string, ToolInfo[]>();
+  /** The change tool each server lists for itself, by `changeToolKey` */
+  private changeTools = new Set<string>();
   /** tool_name -> list of location_ids that provide it */
   private toolToLocations = new Map<string, string[]>();
   /** location_id -> active WebSocket for O(1) lookup */
@@ -596,6 +621,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   private rebuildInMemoryState(): void {
     this.locationTools.clear();
     this.toolToLocations.clear();
+    this.changeTools = new Set();
 
     // Rebuild WebSocket map from hibernation-managed sockets.
     // getWebSockets() documents no iteration order, so a socket that was
@@ -632,14 +658,21 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     ).toArray();
 
     for (const row of rows) {
-      if (WORKER_OWNED_TOOL_NAMES.has(row.tool_name as string)) {
-        continue;
-      }
       const locationId = row.location_id as string;
       const tool: ToolInfo = {
         name: row.tool_name as string,
         description: (row.description as string) || "",
       };
+      if (row.server_origin) {
+        tool.serverOrigin = row.server_origin as string;
+      }
+      // Noted before the names the worker answers itself are left out: Network's change tool is one of them.
+      if (isServerDispatcher(tool.name) && tool.name.endsWith("_change")) {
+        this.changeTools.add(changeToolKey(locationId, tool, tool.name));
+      }
+      if (WORKER_OWNED_TOOL_NAMES.has(tool.name)) {
+        continue;
+      }
 
       if (row.title) {
         tool.title = row.title as string;
@@ -657,9 +690,6 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         } catch {
           // skip invalid annotations
         }
-      }
-      if (row.server_origin) {
-        tool.serverOrigin = row.server_origin as string;
       }
       if (row.permission_action) {
         tool.permission_action = row.permission_action as string;
@@ -1091,7 +1121,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     const locations = rows[0].locations === null ? null : (JSON.parse(rows[0].locations as string) as string[]);
-    return { readOnly: rows[0].read_only !== 0, locations, principal: `agent:${rows[0].token_id as string}` };
+    return { level: levelFrom(rows[0].read_only), locations, principal: `agent:${rows[0].token_id as string}` };
   }
 
   // -------------------------------------------------------------------------
@@ -1106,7 +1136,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const agentTokens = rows.map((row) => ({
       token_id: row.token_id as string,
       name: row.name as string,
-      read_only: row.read_only !== 0,
+      ...accessAnswer(levelFrom(row.read_only)),
       locations: row.locations === null ? null : (JSON.parse(row.locations as string) as string[]),
       created_at: row.created_at as number,
     }));
@@ -1133,10 +1163,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return jsonResponse({ error: `name exceeds maximum length of ${MAX_AGENT_TOKEN_NAME_LENGTH} characters` }, 400);
     }
 
-    // Read-only unless the caller explicitly asks for write access.
-    const readOnly = body.read_only ?? true;
-    if (typeof readOnly !== "boolean") {
-      return jsonResponse({ error: "read_only must be a boolean" }, 400);
+    const wanted = { level: body.level ?? undefined, read_only: body.read_only ?? undefined };
+    const valid = requestedLevel(wanted);
+    if ("error" in valid) {
+      return jsonResponse({ error: valid.error }, 400);
     }
 
     let locationIds: string[] | null = null;
@@ -1153,6 +1183,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     const tokenId = crypto.randomUUID();
     const locationsJson = locationIds === null ? null : JSON.stringify(locationIds);
 
+    // Read after the last wait, so nothing changes it before the write below.
+    const [existing] = this.ctx.storage.sql.exec(`SELECT read_only FROM agent_tokens WHERE name = ?`, name).toArray();
+    const asked = requestedLevel(wanted, existing ? levelFrom(existing.read_only) : null);
+    // A token only looks unless the caller asks for more.
+    const level = ("level" in asked && asked.level) || "look";
+
     // Minting an existing name rotates its secret and replaces its scope.
     this.ctx.storage.sql.exec(
       `INSERT INTO agent_tokens (token_id, name, token_hash, read_only, locations, created_at)
@@ -1164,7 +1200,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       tokenId,
       name,
       tokenHash,
-      readOnly ? 1 : 0,
+      storedLevel(level),
       locationsJson,
       Date.now(),
     );
@@ -1178,7 +1214,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       {
         token_id: (rows[0]?.token_id as string) || tokenId,
         name,
-        read_only: readOnly,
+        ...accessAnswer(level),
         locations: locationIds,
         token,
       },
@@ -1570,7 +1606,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   /** The worker's meta-tools; with more than one console in view the timeline names its consoles. */
   private metaTools(scope: AgentScope): ToolInfo[] {
     const view = this.consoleView(scope);
-    const tools = scope.readOnly ? META_TOOLS.filter((tool) => tool.annotations?.readOnlyHint === true) : META_TOOLS;
+    const tools = META_TOOLS.filter((tool) => reaches(scope.level, toolEffect([tool])));
     if (view.mode !== "multi") return tools;
     const handles = [...new Set(view.slots.filter(hasEvidenceTool).map((slot) => slot.console))];
     return tools.map((tool) =>
@@ -1599,7 +1635,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (toolName === LEGACY_EXECUTE || toolName === LEGACY_BATCH) {
       // A signed-in client that may write chose its permissions per listed
       // tool, so nothing unlisted runs a write for it.
-      if (signedIn(scope) && !scope.readOnly) return legacyDispatcherRetired(toolName);
+      if (signedIn(scope) && reaches(scope.level, "change")) return legacyDispatcherRetired(toolName);
       return toolName === LEGACY_EXECUTE ? this.handleExecute(args, scope) : this.handleBatch(args, scope);
     }
     if (toolName === "unifi_location_timeline") {
@@ -1655,7 +1691,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
    * Read one resource from the console its URI names, resolved with Core's
    * rule before anything is sent: with one console in view a URI may name it
    * or not; with more than one it must name a console the caller can see that
-   * serves the resource. A resource is a read, so a read-only token may read
+   * serves the resource. A resource is a read, so every access level may read
    * it. The local server gets the URI it serves itself: naming the console
    * when it serves several, its own URI otherwise.
    */
@@ -1903,11 +1939,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
     return collectIncidentEvidence(args, targets, async (target, tool, parameters) => {
       // The evidence tools are sent directly, not through routeToolCall, so a
-      // read-only token gets the same annotation check here. A refusal is
-      // reported as that source's permission_denied outcome.
-      if (scope.readOnly && !this.isReadOnlyAt(target.location_id, tool)) {
-        throw Object.assign(new Error(readOnlyDenied(tool).error as string), { status: 403 });
-      }
+      // connection's level is checked here too. A refusal is reported as that
+      // source's permission_denied outcome.
+      this.requireEvidenceLevel(scope, target.location_id, tool);
       // Pinned to the server serving that source, as any routed call is.
       const server = servers.get(`${target.location_id}\n${tool}`);
       const response = await this.sendToolCall(
@@ -1952,9 +1986,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     );
     return collectIncidentEvidence(collected, targets, async (target, tool, parameters) => {
       const slot = route.get(`${target.console}\n${target.product}`)!;
-      if (scope.readOnly && !this.isReadOnlyAt(slot.locationId, tool)) {
-        throw Object.assign(new Error(readOnlyDenied(tool).error as string), { status: 403 });
-      }
+      this.requireEvidenceLevel(scope, slot.locationId, tool);
       const response = await this.sendToConsole(slot, tool, parameters, parameters.max_elapsed_ms as number);
       return response.success === true && response.data === null ? null : response;
     });
@@ -2011,9 +2043,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   /**
    * The consoles the caller can reach, and whether it is in single or multi
    * mode: multi when it can reach more than one console name across its
-   * locations. A read-only token's view is the same as a full token's at the
-   * same locations, so the two name consoles alike; its write tools are then
-   * refused as writes, not reported missing.
+   * locations. The view is the same at every access level, so connections to the
+   * same locations name consoles alike; a tool beyond the level is then refused
+   * as such, not reported missing.
    */
   private consoleView(scope: AgentScope): {
     slots: ConsoleSlot[];
@@ -2071,15 +2103,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         return locationDenied(targetLocation);
       }
     }
-    // A read-only token runs only a tool annotated read-only and not declared
-    // a write; where it runs is checked again once the targets resolve.
-    if (
-      scope.readOnly &&
-      (operation === "write" || !candidates.some((slot) => this.isReadOnlyAt(slot.locationId, toolName)))
-    ) {
-      return readOnlyDenied(toolName);
-    }
-    if (isServerDispatcher(toolName) && (through !== undefined || (signedIn(scope) && !scope.readOnly))) {
+    // Whether the connection's level runs this tool anywhere it can see; where
+    // it runs is checked again once the targets resolve.
+    const places = this.registrations(candidates.map((slot) => slot.locationId), toolName);
+    if (!mayRun(scope.level, places)) return levelDenied(toolName, scope.level, places);
+    if (isServerDispatcher(toolName) && (through !== undefined || (signedIn(scope) && reaches(scope.level, "change")))) {
       return {
         success: false,
         refused: "wrong_tool",
@@ -2144,9 +2172,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       if (!(error instanceof TargetRefused)) throw error;
       return refusal(toolName, error.code, error.message, operation);
     }
-    if (scope.readOnly && !slots.every((slot) => this.isReadOnlyAt(slot.locationId, toolName))) {
-      return readOnlyDenied(toolName);
-    }
+    const denied = this.deniedAt(scope, slots, toolName);
+    if (denied) return denied;
     if (requested === FAN_OUT || Array.isArray(requested)) {
       return this.fanOutToolCall(toolName, cleanArgs, slots, view.mode === "multi");
     }
@@ -2314,10 +2341,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return configurationRefused(toolName, problem.message, operation);
     }
     const [slot] = candidates;
-    if (scope.readOnly && !this.isReadOnlyAt(slot.locationId, toolName)) {
-      return readOnlyDenied(toolName);
-    }
-    return this.dispatch(slot, toolName, args);
+    return this.deniedAt(scope, [slot], toolName) ?? this.dispatch(slot, toolName, args);
   }
 
   /**
@@ -2504,29 +2528,54 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return this.locationTools.get(locationId)?.find((t) => t.name === toolName);
   }
 
-  /** Whether the tool as registered at this location is annotated read-only */
-  private isReadOnlyAt(locationId: string, toolName: string): boolean {
-    const tool = this.locationTools.get(locationId)?.find((t) => t.name === toolName);
-    return tool?.annotations?.readOnlyHint === true;
+  /** A tool at one location, with whether its server sorts its own changes */
+  private registration(locationId: string, tool: ToolInfo): Registration {
+    const changeTool = `${tool.name.split("_", 1)[0]}_change`;
+    return { tool, sortsChanges: this.changeTools?.has(changeToolKey(locationId, tool, changeTool)) ?? false };
   }
 
-  /**
-   * The catalog as the caller sees it: only its locations, and for a
-   * read-only token only the tools annotated readOnlyHint=true.
-   */
+  /** The tool as registered at each of these locations that has it */
+  private registrations(locationIds: string[], toolName: string): Registration[] {
+    return [...new Set(locationIds)].flatMap((locationId) => {
+      const tool = this.toolRecord(locationId, toolName);
+      return tool ? [this.registration(locationId, tool)] : [];
+    });
+  }
+
+  /** The refusal when the connection's level does not run the tool at every one of these consoles */
+  private deniedAt(scope: AgentScope, slots: ConsoleSlot[], toolName: string): Record<string, unknown> | null {
+    const refused = this.registrations(slots.map((slot) => slot.locationId), toolName)
+      .filter((place) => !mayRun(scope.level, [place]));
+    return refused.length > 0 ? levelDenied(toolName, scope.level, refused) : null;
+  }
+
+  private requireEvidenceLevel(scope: AgentScope, locationId: string, toolName: string): void {
+    const places = this.registrations([locationId], toolName);
+    if (mayRun(scope.level, places)) return;
+    throw Object.assign(new Error(levelDenied(toolName, scope.level, places).error as string), { status: 403 });
+  }
+
+  /** The catalog as the caller sees it: only its locations, and only the tools its level runs there. */
   private visibleCatalog(scope: AgentScope): {
     locationTools: Map<string, ToolInfo[]>;
     toolToLocations: Map<string, string[]>;
   } {
-    if (scope.locations === null && !scope.readOnly) {
+    if (scope.locations === null && runsEverything(scope.level)) {
       return { locationTools: this.locationTools, toolToLocations: this.toolToLocations };
     }
 
+    const inView = [...this.locationTools].filter(([locationId]) => canSeeLocation(scope, locationId));
+    const everywhere = new Map<string, Registration[]>();
+    for (const [locationId, tools] of inView) {
+      for (const tool of tools) {
+        everywhere.set(tool.name, [...(everywhere.get(tool.name) ?? []), this.registration(locationId, tool)]);
+      }
+    }
     const locationTools = new Map<string, ToolInfo[]>();
     const toolToLocations = new Map<string, string[]>();
-    for (const [locationId, tools] of this.locationTools) {
-      if (!canSeeLocation(scope, locationId)) continue;
-      const visible = scope.readOnly ? tools.filter((t) => t.annotations?.readOnlyHint === true) : tools;
+    for (const [locationId, tools] of inView) {
+      const visible = tools.filter((tool) =>
+        mayRun(scope.level, everywhere.get(tool.name)!) && mayRun(scope.level, [this.registration(locationId, tool)]));
       locationTools.set(locationId, visible);
       for (const tool of visible) {
         const locs = toolToLocations.get(tool.name) ?? [];

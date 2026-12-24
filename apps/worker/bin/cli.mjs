@@ -39,6 +39,7 @@ const { values, positionals } = parseArgs({
     "worker-url": { type: "string" },
     "admin-token": { type: "string" },
     name: { type: "string" },
+    level: { type: "string" },
     "allow-writes": { type: "boolean" },
     locations: { type: "string" },
     token: { type: "string" },
@@ -73,10 +74,10 @@ Commands:
   oauth enable    Deploy OAuth and show the connector URL
   oauth disable   Revoke every grant, void pairings and remove the binding
   oauth status    Compare local settings and deployed OAuth state
-  oauth pair [--name <label>] [--allow-writes] [--locations a,b]
-                  Issue a single-use code (read-only by default)
+  oauth pair [--name <label>] [--level <level>] [--locations a,b]
+                  Issue a single-use code (only looks unless you give a level)
   oauth grants    List grants and their keys
-  oauth access <key> look|change
+  oauth access <key> <level>
                   Change what a connected bot may do, without signing in again
   oauth revoke <key>  Revoke one grant
   observability   Show or toggle Workers Logs observability
@@ -91,6 +92,12 @@ Options:
   --worker-url <url>     Worker URL (required with --admin-token for config-free upgrade or forced install)
   --admin-token <token>  Admin token override
   --token <type>         Token to rotate: agent, admin, relay, all
+  --level <level>        What a bot may do, for oauth pair and oauth access:
+                         look     only look
+                         change   look and make ordinary changes
+                         disrupt  everything your home device allows, including
+                                  what can disrupt or delete
+  --allow-writes         For oauth pair, the same as --level disrupt
   --force, -f            Reinstall after checking deployed OAuth state
   --enable               Enable observability (for observability command)
   --disable              Disable observability (for observability command)

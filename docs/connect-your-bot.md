@@ -41,7 +41,13 @@ When the device says **Connected**, go back to your computer. It asks whether yo
 
 ## 3. Add your bot
 
-Pick your bot and what it may do. `connect` shows your relay's address and a one-time code, then waits for the bot to sign in.
+Pick your bot and what it may do:
+
+- **Only look.** The default.
+- **Look and make ordinary changes,** such as renaming a device.
+- **Everything your home device allows, including what can disrupt or delete,** such as a restart.
+
+`connect` shows your relay's address and a one-time code, then waits for the bot to sign in.
 
 **Grok Bot**
 
@@ -88,7 +94,9 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 | Cut off one bot | `npx unifi-mcp-worker oauth revoke <key>` |
 | Check the home device | `docker exec unifi-mcp status` |
 
-A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot that can only look make changes, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
+A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot do more or less, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
+
+If a bot that may make ordinary changes is told a server is too old for that, update your home device.
 
 A bot stays connected while it's used. After 30 days without use, add it again. Relays older than 1.15.0 end every connection after 30 days, so update yours with `npx unifi-mcp-worker@latest upgrade`.
 

@@ -1,3 +1,4 @@
+import { levelOf } from "./access.mjs";
 import { publicOrigin } from "./config.mjs";
 import { clean } from "./display.mjs";
 import { VERSION, isLater } from "./version.mjs";
@@ -68,7 +69,7 @@ async function fromRelay(res) {
 const failed = (res) => Object.assign(new Error(`The relay answered HTTP ${res.status}.`), { status: res.status });
 
 /** What this version needs the relay's admin API to be. Raise it together with ADMIN_API in the Worker. */
-export const NEEDS_ADMIN_API = 1;
+export const NEEDS_ADMIN_API = 2;
 
 async function locationList(config) {
   const res = await adminRequest(config, "locations");
@@ -234,16 +235,36 @@ export async function* listGrants(config) {
   } while (cursor);
 }
 
-/** Change what a connected bot may do. It keeps its sign-in, and the relay applies this from its next call. */
-export async function setAccess(config, key, readOnly) {
-  const now = await oauthRequest(config, "grants/" + key, "PATCH", { read_only: readOnly }).catch(async (err) => {
-    if (err.status !== 404) throw err;
-    throw new Error(await isCurrent(config)
-      ? "The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants'."
-      : "Your relay is too old for this. Run 'unifi-mcp-worker upgrade', then try again.");
+const TOO_OLD = "Your relay is too old for this. Run 'unifi-mcp-worker upgrade', then try again.";
+
+/** Only what the relay says it did counts as done. */
+function confirmed(answer, level) {
+  if (!answer || levelOf(answer) !== level) throw new Error("The relay did not confirm what the bot may do.");
+  return answer;
+}
+
+/** A one-time code for a new connection at *level*. */
+export async function createPairing(config, level, { name, locations } = {}) {
+  // For a new connection read_only says the other two just as well, and every relay knows it.
+  const access = level === "change" ? { level } : { read_only: level === "look" };
+  const pairing = await oauthRequest(config, "pairings", "POST", { name, ...access, locations }).catch(async (err) => {
+    if (level === "change" && err.status === 400 && !await isCurrent(config)) throw new Error(TOO_OLD);
+    throw err;
   });
-  if (now?.read_only !== readOnly) throw new Error("The relay did not confirm the change.");
-  return now;
+  return confirmed(pairing, level);
+}
+
+/** Change what a connected bot may do. It keeps its sign-in, and the relay applies this from its next call. */
+export async function setAccess(config, key, level) {
+  // Every relay knows read_only: true, so a bot can be held to looking without an upgrade first.
+  const access = level === "look" ? { read_only: true } : { level };
+  const now = await oauthRequest(config, "grants/" + key, "PATCH", access).catch(async (err) => {
+    if (err.status !== 404 && err.status !== 400) throw err;
+    if (!await isCurrent(config)) throw new Error(TOO_OLD);
+    if (err.status === 400) throw err;
+    throw new Error("The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants'.");
+  });
+  return confirmed(now, level);
 }
 
 export async function oauthStatus(config) {

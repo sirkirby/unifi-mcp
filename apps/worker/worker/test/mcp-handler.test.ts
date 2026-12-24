@@ -1,7 +1,7 @@
 // test/mcp-handler.test.ts
 import { describe, it, expect, vi } from "vitest";
 import { handleMcpRequest, ResourceReadError, type RelayStub } from "../src/mcp-handler";
-import type { JsonRpcRequest, ToolInfo } from "../src/types";
+import type { AgentScope, JsonRpcRequest, ToolInfo } from "../src/types";
 import { FULL_AGENT_SCOPE } from "../src/types";
 
 function mockStub(overrides: Partial<RelayStub> = {}): RelayStub {
@@ -182,7 +182,7 @@ describe("tools/call", () => {
 
   it("passes the caller's scope to the stub", async () => {
     const stub = mockStub();
-    const scope = { readOnly: true, locations: ["loc-1"] };
+    const scope: AgentScope = { level: "look", locations: ["loc-1"] };
 
     await handleMcpRequest(req("tools/list"), stub, "eager", scope);
     await handleMcpRequest(req("tools/call", { name: "list_clients" }), stub, "lazy", scope);
@@ -273,7 +273,7 @@ describe("unknown method", () => {
 // ---------------------------------------------------------------------------
 describe("resources", () => {
   it("lists resources and templates for the caller's scope", async () => {
-    const scope = { readOnly: true, locations: ["loc-1"] };
+    const scope: AgentScope = { level: "look", locations: ["loc-1"] };
     const stub = mockStub({
       listResources: vi.fn().mockResolvedValue([{ uri: "access://events/stream", name: "Events" }]),
       listResourceTemplates: vi.fn().mockResolvedValue([{ uriTemplate: "protect://cameras/{camera_id}/snapshot", name: "Snapshot" }]),

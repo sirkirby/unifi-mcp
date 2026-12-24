@@ -1,7 +1,8 @@
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { checkWranglerAuth, ensureWrangler } from "../lib/prerequisites.mjs";
 import { ensureNamespace, deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
-import { checkRemoteOAuth, listGrants, oauthRequest, oauthStatus, setAccess, patiently, untilDeployed } from "../lib/api.mjs";
+import { LEVELS, isLevel, levelOf, scopeOf } from "../lib/access.mjs";
+import { checkRemoteOAuth, createPairing, listGrants, oauthRequest, oauthStatus, setAccess, patiently, untilDeployed } from "../lib/api.mjs";
 import { accessNow, clean, showError, showOAuthStatus } from "../lib/display.mjs";
 
 export async function configure(config, enable, { quiet = false } = {}) {
@@ -42,9 +43,9 @@ export async function configure(config, enable, { quiet = false } = {}) {
 async function pair(config, flags) {
   const locations = flags.locations?.split(",").map(name => name.trim());
   if (locations?.includes("")) throw new Error("Supply comma-separated location names or IDs.");
-  const response = await oauthRequest(config, "pairings", "POST", {
-    name: flags.name, read_only: !flags["allow-writes"], locations,
-  });
+  if (flags["allow-writes"] && flags.level) throw new Error("Use --level or --allow-writes, not both.");
+  const level = flags.level ?? (flags["allow-writes"] ? "disrupt" : "look");
+  const response = await createPairing(config, level, { name: flags.name, locations });
   const expiry = new Date(response.expires_at).toISOString();
   console.log(`One-time pairing code (expires ${expiry}): ${response.code}`);
   console.log(`Connector URL: ${config.oauth.public_origin}/oauth/mcp`);
@@ -59,22 +60,21 @@ async function grants(config) {
   let none = true;
   for await (const grant of listGrants(config)) {
     none = false;
-    const scope = grant.read_only ? "read-only" : "writes allowed";
     const locations = grant.locations?.map(clean).join(", ") ?? "all locations";
     const used = grant.last_used_at == null ? "never" : new Date(grant.last_used_at).toISOString();
     console.log(`${clean(grant.key)}  ${clean(grant.name ?? "(unlabelled)")}  ${clean(grant.state)}`);
-    console.log(`  Client: ${clean(grant.client_id)}  Scope: ${scope}, ${locations}`);
+    console.log(`  Client: ${clean(grant.client_id)}  Scope: ${scopeOf(grant)}, ${locations}`);
     console.log(`  Created: ${new Date(grant.created_at).toISOString()}  Last used: ${used}`);
   }
   if (none) console.log("No OAuth grants.");
 }
 
-async function access(config, key, choice) {
-  if (!key || !KEY.test(key) || !["look", "change"].includes(choice)) {
-    throw new Error("Use 'oauth access <key> look' or 'oauth access <key> change', with a key from 'oauth grants'.");
+async function access(config, key, level) {
+  if (!key || !KEY.test(key) || !isLevel(level)) {
+    throw new Error(`Use 'oauth access <key> ${LEVELS.join("|")}', with a key from 'oauth grants'.`);
   }
-  const { name, read_only } = await setAccess(config, key, choice === "look");
-  console.log(accessNow(clean(name ?? "That connection"), read_only));
+  const now = await setAccess(config, key, level);
+  console.log(accessNow(clean(now.name ?? "That connection"), levelOf(now)));
 }
 
 export async function run(flags) {
@@ -84,6 +84,11 @@ export async function run(flags) {
     if (!config) throw new Error("No deployment config. Restore it or run 'unifi-mcp-worker install'.");
     if (extra !== undefined || (choice !== undefined && action !== "access") ||
       (key !== undefined && !["revoke", "access"].includes(action))) throw new Error("Unexpected argument.");
+    if (flags.level !== undefined) {
+      if (!["pair", "access"].includes(action)) throw new Error("--level goes with 'oauth pair' and 'oauth access'.");
+      if (choice !== undefined) throw new Error("Give the level once, as a word or with --level.");
+      if (!isLevel(flags.level)) throw new Error(`--level is one of ${LEVELS.join(", ")}.`);
+    }
     switch (action) {
       case "enable":
       case "disable":
@@ -93,7 +98,7 @@ export async function run(flags) {
       case "grants":
         return await grants(config);
       case "access":
-        return await access(config, key, choice);
+        return await access(config, key, choice ?? flags.level);
       case "revoke":
         if (!key || !KEY.test(key)) throw new Error("Use 'oauth revoke <key>' with a key from 'oauth grants'.");
         await oauthRequest(config, "grants/" + key, "DELETE");
@@ -111,7 +116,7 @@ export async function run(flags) {
         return;
       }
       default:
-        throw new Error("Use 'oauth enable|disable|status|pair|grants|access <key> look|change|revoke <key>'.");
+        throw new Error("Use 'oauth enable|disable|status|pair|grants|access <key> look|change|disrupt|revoke <key>'.");
     }
   } catch (err) {
     showError(err.message);

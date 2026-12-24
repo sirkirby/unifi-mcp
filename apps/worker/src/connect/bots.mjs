@@ -1,6 +1,7 @@
 // The bots: adding one with a pairing code, and changing what a connected one may do.
 import chalk from "chalk";
-import { listGrants, oauthRequest, patiently, setAccess, unlessBusy } from "../lib/api.mjs";
+import { accessInList, accessQuestion, levelOf } from "../lib/access.mjs";
+import { createPairing, listGrants, oauthRequest, patiently, setAccess, unlessBusy } from "../lib/api.mjs";
 import { ask, confirm } from "../lib/ask.mjs";
 import { BOTS } from "../lib/bots.mjs";
 import { publicOrigin } from "../lib/config.mjs";
@@ -33,27 +34,19 @@ async function activeBots(config) {
   });
 }
 
-const mayDo = (name, readOnly) => ask({
-  type: "select", message: `What may ${clean(name)} do?`, initial: readOnly ? 0 : 1,
-  choices: [
-    { title: "Only look (you can change this later)", value: true },
-    { title: "Look, and make the changes your home device allows", value: false },
-  ],
-});
-
 /** The bot stays signed in: only what the relay lets that connection do is different. */
 async function changeBot(config, connected) {
   const nameOf = (grant) => clean(grant.name ?? "Unnamed bot");
   const grant = connected[await ask({
     type: "select", message: "Which one?",
     choices: connected.map((row, value) => ({
-      title: `${nameOf(row)} (${row.read_only ? "only looks" : "can make changes"}, added ${new Date(row.created_at).toLocaleDateString()})`, value,
+      title: `${nameOf(row)} (${accessInList(row)}, added ${new Date(row.created_at).toLocaleDateString()})`, value,
     })),
   })];
-  const readOnly = await mayDo(nameOf(grant), grant.read_only);
+  const level = await ask(accessQuestion(nameOf(grant), levelOf(grant)));
   // Sent even when it matches what was listed: that may have changed on another computer since.
-  await patiently(() => setAccess(config, grant.key, readOnly));
-  console.log(`\n${accessNow(nameOf(grant), readOnly)}\n`);
+  await patiently(() => setAccess(config, grant.key, level));
+  console.log(`\n${accessNow(nameOf(grant), level)}\n`);
 }
 
 async function addBot(config, bot) {
@@ -61,9 +54,9 @@ async function addBot(config, bot) {
     type: "text", message: "Its name", initial: "My bot",
     validate: (value) => (value.trim() && value.length <= 128 ? true : "Give it a name of up to 128 characters"),
   }) : bot.title.split(" (")[0];
-  const looks = await mayDo(name, true);
+  const level = await ask(accessQuestion(clean(name), "look"));
   const relay = publicOrigin(config);
-  const pairing = await patiently(() => oauthRequest(config, "pairings", "POST", { name, read_only: looks }));
+  const pairing = await patiently(() => createPairing(config, level, { name }));
 
   console.log(chalk.bold(`\nAdd it to ${clean(name)}:\n`));
   bot.steps(chalk.cyan(`${relay}/oauth/mcp`)).forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
@@ -84,8 +77,10 @@ async function addBot(config, bot) {
 
 const hasSignedIn = (grant) => grant?.state === "active" && grant.signed_in;
 
+const ALSO = { look: " and can only look", change: " and can look and make ordinary changes", disrupt: "" };
+
 function announce(name, grant) {
-  console.log(chalk.green(`\n${clean(name)} is connected${grant.read_only ? " and can only look" : ""}.`));
+  console.log(chalk.green(`\n${clean(name)} is connected${ALSO[levelOf(grant)]}.`));
   console.log('Try asking it: "Using UniFi, are any of my devices offline?"\n');
 }
 

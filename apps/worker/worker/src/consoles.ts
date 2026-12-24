@@ -190,6 +190,15 @@ export function toolEffect(records: readonly ToolInfo[]): ToolEffect {
   );
 }
 
+/**
+ * A server's own dispatcher, such as protect_execute. It runs whatever it is
+ * given, so its own annotations say nothing about what a call through it does.
+ * It is never listed and no effect tool runs it; the tools behind it are listed.
+ */
+export function isServerDispatcher(toolName: string): boolean {
+  return /^(unifi|protect|access|sitemanager|innerspace|drive)_(read|change|disrupt|execute|batch|batch_status|batch_cancel|tool_index)$/.test(toolName);
+}
+
 /** The product in a server key such as unifi-network-mcp, upper-cased for its settings prefix */
 function productPrefix(server: string | null): string {
   const match = server?.match(/^unifi-([a-z]+)-mcp/);

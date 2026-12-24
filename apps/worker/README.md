@@ -212,9 +212,9 @@ the API allowlist.
 | `/api/oauth/status` | GET | `ADMIN_TOKEN` | Read enablement, binding status, generation and counts |
 | `/api/oauth/enable` | POST | `ADMIN_TOKEN` | Enable OAuth after deploying the bindings |
 | `/api/oauth/disable` | POST | `ADMIN_TOKEN` | Disable OAuth, void pairings and revoke grants |
-| `/api/oauth/pairings` | POST | `ADMIN_TOKEN` | Issue a one-time pairing code |
+| `/api/oauth/pairings` | POST | `ADMIN_TOKEN` | Issue a one-time pairing code, with an optional [`level`](#access-levels) |
 | `/api/oauth/grants` | GET | `ADMIN_TOKEN` | List grants, with optional `cursor` and `limit` |
-| `/api/oauth/grants/<key>` | PATCH | `ADMIN_TOKEN` | Change what an active grant may do: `{"read_only": true}` or `false` |
+| `/api/oauth/grants/<key>` | PATCH | `ADMIN_TOKEN` | Change what an active grant may do: `{"level": "look"}`, `"change"` or `"disrupt"` ([access levels](#access-levels)) |
 | `/api/oauth/grants/<key>` | DELETE | `ADMIN_TOKEN` | Revoke a single grant |
 
 OAuth is off by default. Its public routes and `/oauth/mcp` return 404 until enabled.
@@ -247,6 +247,36 @@ The relay always exposes these meta-tools regardless of registration mode:
 
 When a token reaches more than one console, name the console in `arguments.console`.
 
+#### Access levels
+
+You decide how far each connection may go. The relay checks this on every call,
+before anything reaches your home, whatever the bot's own settings say.
+
+| Level | What the connection may do | Tools it sees |
+|-------|----------------------------|---------------|
+| `look` | Only look. This is the default | The index, `unifi_read` and the timeline |
+| `change` | Look and make ordinary changes, such as renaming a client | Those and `unifi_change` |
+| `disrupt` | Everything your home device allows, including what can disrupt or delete | All of them |
+
+Each level includes the ones above it. A new level holds from the connection's
+next call, also for a change it had already previewed. Your home device's own
+settings still apply on top.
+
+A tool beyond the level is refused, and the answer says which level it needs.
+Two things need `disrupt` even when they look like ordinary changes:
+
+- A change on a server too old to list a change tool of its own, such as
+  `protect_change`. Older servers called some risky changes ordinary, so the
+  relay does not rely on them. Upgrade the server to use `change` with it.
+- A server's own execute or batch tool, because it can run anything.
+
+Set the level with [`connect`](#connect-a-bot-to-your-home),
+[`oauth pair` and `oauth access`](#connecting-chatgpt-and-claude), or the admin
+API. Admin requests take `level`, or the older `read_only`, but not both.
+`"read_only": true` means `look`. `"read_only": false` means `disrupt`, except
+for a connection already at `change`, which it leaves there: an older CLI sends
+the value again without meaning to raise it. Answers carry both fields.
+
 #### Choosing what a bot may do
 
 The three run tools carry MCP's read-only and destructive labels, so your
@@ -259,11 +289,11 @@ The relay sorts a tool by what its server declares. Reads go to `unifi_read`.
 Every delete, every tool marked destructive and every tool with a declared risk
 goes to `unifi_disrupt`, and so does one that declares nothing. The rest go to
 `unifi_change`. If two locations disagree about a tool, the more careful answer
-wins. A read-only connection sees only the index, `unifi_read` and the timeline.
+wins. A connection lists only the tools its [access level](#access-levels) runs.
 
 `unifi_execute` and `unifi_batch`, which ran any tool under one name, are no
 longer listed. They still answer clients that use a bearer token, so existing
-setups keep working, and read-only sign-ins. They are deprecated: each answer
+setups keep working, and sign-ins that only look. They are deprecated: each answer
 carries a note naming the replacement, and the next major version removes them.
 With [observability](#observability) on, the Worker's logs name the token that
 still uses them. A signed-in client that may make changes gets
@@ -388,13 +418,13 @@ Response includes `connected: true/false` indicating whether the relay client We
 
 ### Scoped Agent Tokens
 
-`AGENT_TOKEN` grants every tool at every location. To give an agent less, mint a scoped agent token with the admin API. It is read-only unless you pass `"read_only": false`, and covers every location unless you list some:
+`AGENT_TOKEN` grants every tool at every location. To give an agent less, mint a scoped agent token with the admin API. It only looks unless you pass another [`level`](#access-levels), and covers every location unless you list some:
 
 ```bash
 curl -X POST https://your-worker.workers.dev/api/agent-tokens \
   -H "Authorization: Bearer <admin-token>" \
   -H "Content-Type: application/json" \
-  -d '{"name": "dashboards", "read_only": true, "locations": ["Home Lab"]}'
+  -d '{"name": "dashboards", "level": "look", "locations": ["Home Lab"]}'
 ```
 
 Response:
@@ -403,6 +433,7 @@ Response:
 {
   "token_id": "e5f6a7b8-...",
   "name": "dashboards",
+  "level": "look",
   "read_only": true,
   "locations": ["a1b2c3d4-..."],
   "token": "<agent-token>"
@@ -413,10 +444,12 @@ Response:
 
 The Worker enforces the scope itself, before a call reaches a relay client:
 
-- **Read-only:** only tools a location registers with `readOnlyHint: true`, and that no location declares a write (`permission_action` create, update or delete), run. Any other tool returns an error, whichever relay tool it is called through, as does a read fan-out where one target annotates the same tool as a write. `unifi_tool_index` and the `eager` tool list show only read-only tools.
+- **Look:** only tools a location registers with `readOnlyHint: true`, and that no location declares a write (`permission_action` create, update or delete), run. Any other tool returns an error, whichever relay tool it is called through, as does a read fan-out where one target annotates the same tool as a write.
+- **Change:** also the tools `unifi_change` runs, on servers that sort their own changes. See [access levels](#access-levels).
+- **Lists:** `unifi_tool_index` and the `eager` tool list show only the tools the token's level runs.
 - **Locations:** the token sees and calls only its locations and their consoles. Tools registered elsewhere read as not found, a `__location` outside the scope is refused, a console outside the scope is unknown, `"*"` fans out only within the scope, and `unifi_location_timeline` reads only those locations. A token that reaches one console routes like a single-location deployment, so calls need no `console`.
 
-Read-only depends on the tool annotations each relay client registers, so keep the LAN servers' own permission settings as the second layer.
+The levels depend on how each server labels its tools, so keep the LAN servers' own permission settings as the second layer.
 
 ---
 
@@ -456,28 +489,30 @@ a one-time code that expires in 10 minutes. Keep it out of chats and logs.
 2. The client opens your Worker’s `/authorize` page. Check the address before
    pasting the pairing code. Select **Review access**.
 3. Verify the client ID, the publishing domain or self-asserted client name,
-   the redirect hostname, the locations and write access. A loopback redirect
-   sends access to a local app. Deny unexpected requests.
+   the redirect hostname, the locations and what the client may do. A loopback
+   redirect sends access to a local app. Deny unexpected requests.
 4. Select **Approve** to return to the client. The client exchanges the
    authorization code with the Worker and discovers tools. Try a read such
    as listing devices. If the pairing code expired, run `oauth pair` again.
 
-Pairing grants read-only access to all locations by default. To narrow it,
-pass `--locations home,office` with comma-separated location names or IDs.
-Add `--allow-writes` only for a client that needs to change settings.
+A paired client can only look, at all locations. To narrow it, pass
+`--locations home,office` with comma-separated location names or IDs. To let it
+do more, add `--level change` or `--level disrupt` ([access levels](#access-levels)).
+`--allow-writes` still works and means `--level disrupt`.
 
 ```bash
 unifi-mcp-worker oauth status
 unifi-mcp-worker oauth grants
-unifi-mcp-worker oauth access <key> look      # or: change
+unifi-mcp-worker oauth access <key> look      # or: change, disrupt
 unifi-mcp-worker oauth revoke <key>
 unifi-mcp-worker oauth disable
 ```
 
 `oauth access` changes what one connection may do from its next request,
 without signing in again. A client may need its connector refreshed before it
-shows the tools for making changes. Use the grant key from `oauth grants` to
-stop one connection on its next request. Rotating agent tokens leaves OAuth
+shows the tools for making changes. `change` covers ordinary changes only; use
+`disrupt` for everything your home device allows. Use the grant key from
+`oauth grants` to stop one connection on its next request. Rotating agent tokens leaves OAuth
 grants intact. Access tokens last an hour. A grant renews itself while its
 client uses it and ends after 30 days without use. Pair again when needed.
 
@@ -633,7 +668,7 @@ a URI the server registered changes; prose that mentions one is left as sent.
 
 - **Timing-safe token comparison** — all token validation uses constant-time comparison to prevent timing attacks
 - **SHA-256 hashed storage** — relay tokens and scoped agent tokens are stored as hashes in SQLite; the plaintext is never persisted
-- **Scoped agent tokens** — read-only and per-location agent tokens are enforced by the Worker, not only by the LAN servers
+- **Scoped connections** — what each bot and agent token may do, and at which locations, is enforced by the Worker, not only by the LAN servers
 - **CORS allowlist** — set `CORS_ALLOWED_ORIGINS` to let browsers read responses only from the listed origins; unset, any origin is echoed
 - **Per-location isolation** — each relay client is identified by its own relay token and location ID; locations cannot access each other's data
 - **HTTPS/WSS transport** — all traffic is encrypted in transit; Cloudflare terminates TLS at the edge
