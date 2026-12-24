@@ -11,12 +11,12 @@ import logging
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, NamedTuple
+from typing import Any, Awaitable, Callable, NamedTuple
 
 from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction, WSSubscriptionMessage
 
 from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError, UniFiNotFoundError
-from unifi_core.protect.errors import safe_protect_error
+from unifi_core.protect.errors import nvr_status, safe_protect_error
 from unifi_core.protect.event_types import library_type
 from unifi_core.protect.models.detection_search import from_controller as detection_search_from_controller
 from unifi_core.protect.models.events import smart_detection_from_controller
@@ -99,6 +99,10 @@ def _position(raw: dict[str, Any]) -> EventPosition:
 
 def _meets_confidence(raw: dict[str, Any], min_confidence: int) -> bool:
     return (raw.get("score", 100) or 0) >= min_confidence
+
+
+async def _raw_event(client: Any, event_id: str) -> dict[str, Any]:
+    return await client.api_request_obj(f"events/{event_id}")
 
 
 def _range_for_limit(
@@ -1042,22 +1046,38 @@ class EventManager:
             submitted_window_ms=(start_ms, end_ms),
         )
 
+    async def _read_event(self, event_id: str, read: Callable[[Any, str], Awaitable[Any]]) -> Any:
+        """Run one read of a single event, and say what went wrong when it fails.
+
+        Not found only when the NVR said so; an NVR that could not answer is a
+        different failure. A client that cannot connect raises the connection
+        manager's own error. NVR text never leaves here.
+        """
+        event_id = object_id(event_id, "event")
+        client = self._cm.client
+        try:
+            return await read(client, event_id)
+        except Exception as exc:
+            if nvr_status(exc) == 404:
+                raise UniFiNotFoundError("event", event_id) from None
+            logger.error("[event-mgr] Event read failed: %s", type(exc).__name__)
+            raise safe_protect_error("Protect event read", exc) from None
+
     async def _fetch_event(self, event_id: str) -> Event | dict[str, Any]:
         """Read one event: parsed, or in the shape of ``_event_to_dict`` when uiprotect cannot parse it.
 
         Protect records event types uiprotect does not know (``automationDeleted``
         for a deleted alarm rule). Parsing one raises ValueError, though the event exists.
         """
-        event_id = object_id(event_id, "event")
-        client = self._cm.client
-        try:
+
+        async def read(client: Any, event_id: str) -> Event | dict[str, Any]:
             try:
                 return await client.get_event(event_id)
             except ValueError as exc:
                 logger.debug("[event-mgr] Reading event %s unparsed: %s", event_id, type(exc).__name__)
-                return self._raw_event_to_dict(await client.api_request_obj(f"events/{event_id}"))
-        except Exception as exc:
-            raise UniFiNotFoundError("event", event_id) from exc
+                return self._raw_event_to_dict(await _raw_event(client, event_id))
+
+        return await self._read_event(event_id, read)
 
     async def get_event(
         self,
@@ -1071,14 +1091,11 @@ class EventManager:
         preserve the full metadata payload (filtered to caller-requested
         top-level keys).
 
-        Raises ``ValueError`` if the event is not found.
+        Raises ``UniFiNotFoundError`` if the event does not exist, and the
+        error for the failure itself if the NVR could not be read.
         """
         if metadata_fields:
-            event_id = object_id(event_id, "event")
-            try:
-                raw = await self._cm.client.api_request_obj(f"events/{event_id}")
-            except Exception as exc:
-                raise UniFiNotFoundError("event", event_id) from exc
+            raw = await self._read_event(event_id, _raw_event)
             result = self._raw_event_to_dict(raw, metadata_fields=metadata_fields)
             await self._apply_known_face_names([result])
             return result

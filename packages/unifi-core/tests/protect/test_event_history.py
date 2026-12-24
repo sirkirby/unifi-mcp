@@ -27,7 +27,7 @@ class _Nvr:
             if event["start"] <= params.get("end", event["start"])
             and event["type"] in params.get("types", [event["type"]])
             and event["camera"] in params.get("cameras", [event["camera"]])
-            and set(params.get("smartDetectTypes", event["smartDetectTypes"])) & {*event["smartDetectTypes"], None}
+            and set(params.get("smartDetectTypes", event["smartDetectTypes"])) & set(event["smartDetectTypes"])
         ]
         # Newest first. Events that share a start time are in no useful order.
         rows.sort(key=lambda event: (-event["start"], event["id"]))
@@ -41,7 +41,7 @@ def _event(number: int, start: int, **fields) -> dict:
         "type": "smartDetectZone",
         "camera": "cam-1",
         "score": 90,
-        "smartDetectTypes": ["person", None],
+        "smartDetectTypes": ["person"],
         **fields,
     }
 
