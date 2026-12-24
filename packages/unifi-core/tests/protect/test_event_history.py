@@ -31,7 +31,8 @@ class _Nvr:
         ]
         # Newest first. Events that share a start time are in no useful order.
         rows.sort(key=lambda event: (-event["start"], event["id"]))
-        return rows[: params["limit"]]
+        offset = params.get("offset", 0)
+        return rows[offset : offset + params["limit"]]
 
 
 def _event(number: int, start: int, **fields) -> dict:
@@ -172,14 +173,13 @@ async def test_slow_reads_move_past_a_shared_start_time(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_more_at_one_start_time_than_the_nvr_returns_is_logged_and_passed(monkeypatch, caplog) -> None:
+async def test_more_at_one_start_time_than_the_largest_batch_is_read_whole(monkeypatch) -> None:
     monkeypatch.setattr(event_history, "_BATCH_MAX", 200)
-    manager, _ = _manager([_event(n, BASE) for n in range(300)] + [_event(900, BASE - 1)])
+    events = [_event(n, BASE) for n in range(700)] + [_event(900, BASE - 1)]
+    manager, nvr = _manager(events)
 
-    pages = await _walk(manager.events_history, limit=100)
-
-    assert pages[-1][-1] == "e00900"
-    assert "share one start time" in caplog.text
+    assert _ids(await _walk(manager.events_history, limit=100)) == _expected(events)
+    assert max(request.get("offset", 0) for request in nvr.requests) == 600
 
 
 @pytest.mark.asyncio

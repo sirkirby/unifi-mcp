@@ -30,7 +30,12 @@ from unifi_core.access.models.events import (
     with_event_identity,
 )
 from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, read_event_history
-from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError, UniFiOperationError
+from unifi_core.exceptions import (
+    UniFiConnectionError,
+    UniFiMalformedResponseError,
+    UniFiNotFoundError,
+    UniFiOperationError,
+)
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
@@ -477,6 +482,7 @@ class EventManager:
                     break
 
                 events, total_count = await self._read_system_log(body, page_size=page_size, page_num=page_num)
+                events = events if isinstance(events, list) else []
                 scanned_pages += 1
 
                 if not events:
@@ -538,27 +544,30 @@ class EventManager:
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for events_history")
 
-        async def read(until_ms: int | None, batch: int) -> EventBatch:
+        async def read(until_ms: int | None, size: int, page: int) -> EventBatch:
             body = {"topic": topic}
             if until_ms is not None:
                 until = datetime.fromtimestamp(0, tz=timezone.utc) + timedelta(milliseconds=until_ms)
                 body["until"] = until.isoformat(timespec="milliseconds").replace("+00:00", "Z")
-            events, total = await self._read_system_log(body, page_size=batch)
-            # The log can hold the same record twice; the two share one identity.
-            rows = {event_position(event): with_event_identity(event) for event in events if isinstance(event, dict)}
-            return EventBatch(list(rows.values()), len(events) >= batch if total is None else len(events) < total)
+            events, total = await self._read_system_log(body, page_size=size, page_num=page + 1)
+            if events is None and total == 0:
+                events = []
+            if not isinstance(events, list):
+                raise UniFiMalformedResponseError("Unexpected response shape from the Access system log")
+            return EventBatch(events, total)
 
-        return await read_event_history(read, position=event_position, limit=limit, before=before)
+        history = await read_event_history(read, position=event_position, limit=limit, before=before)
+        return EventHistoryPage([with_event_identity(row) for row in history.rows], history.next_before)
 
     async def _read_system_log(
         self, body: dict[str, Any], *, page_size: int, page_num: int = 1
-    ) -> tuple[list[Any], int | None]:
-        """One page of the system log, newest first, and how many events match in all when it says."""
+    ) -> tuple[Any, int | None]:
+        """One page of the system log as it came, newest first, and how many events match in all when it says."""
         path = f"insights/system_log/search?page_size={page_size}&page_num={page_num}&isAccess"
         data = await self._cm.proxy_request("POST", path, json=body)
         inner = self._cm.extract_data(data)
         # Response wraps events in {"events": [...], "versions": {...}}
-        events = inner.get("events", []) if isinstance(inner, dict) else inner
+        events = inner.get("events") if isinstance(inner, dict) else inner
         total = data.get("total") if isinstance(data, dict) else None
         if total is None and isinstance(inner, dict):
             total = inner.get("total")
@@ -566,7 +575,7 @@ class EventManager:
             total_count = int(total) if total is not None else None
         except (TypeError, ValueError):
             total_count = None
-        return events if isinstance(events, list) else [], total_count
+        return events, total_count
 
     async def get_event(self, event_id: str) -> dict[str, Any]:
         """Get a single event by ID.
@@ -599,6 +608,7 @@ class EventManager:
                             logger.debug("Skipping unsupported Access event topic %s", topic)
                             break
                         raise
+                    events = events if isinstance(events, list) else []
                     for ev in events:
                         if isinstance(ev, dict) and event_identity(ev) == event_id:
                             return with_event_identity(ev)

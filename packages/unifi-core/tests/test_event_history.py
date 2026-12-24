@@ -43,11 +43,12 @@ class _Network:
 
     site = "default"
 
-    def __init__(self, rows=(), *, legacy_events=None, legacy_ips=(), page_cap=5000) -> None:
+    def __init__(self, rows=(), *, legacy_events=None, legacy_ips=(), page_cap=5000, page_counts=True) -> None:
         self.rows = list(rows)
         self.legacy_events = legacy_events
         self.legacy_ips = list(legacy_ips)
         self.page_cap = page_cap
+        self.page_counts = page_counts
         self.requests: list[dict] = []
 
     async def request(self, api_request):
@@ -70,14 +71,11 @@ class _Network:
             and row.get("subcategory") in data.get("subcategories", [row.get("subcategory")])
         ]
         rows.sort(key=lambda row: (-row["timestamp"], row["id"]))
-        size = min(data["pageSize"], self.page_cap)
-        return [
-            {
-                "data": rows[:size],
-                "total_element_count": len(rows),
-                "total_page_count": -(-len(rows) // size),
-            }
-        ]
+        size, page = min(data["pageSize"], self.page_cap), data["pageNumber"]
+        envelope = {"data": rows[page * size : (page + 1) * size], "total_element_count": len(rows)}
+        if self.page_counts:
+            envelope["total_page_count"] = -(-len(rows) // size)
+        return [envelope]
 
 
 def _log_row(number: int, timestamp: int, **fields) -> dict:
@@ -96,9 +94,13 @@ async def test_network_events_reach_the_start_of_the_log(limit, sharing) -> None
 
 
 @pytest.mark.asyncio
-async def test_a_network_controller_that_caps_the_page_size_loses_nothing() -> None:
-    rows = [_log_row(n, BASE + n) for n in range(700)]
-    pages = await _walk(NetworkEventManager(_Network(rows, page_cap=60)).events_history, limit=200)
+@pytest.mark.parametrize("page_counts", [True, False])
+@pytest.mark.parametrize("crowd", [1, 120, 450])
+async def test_a_network_controller_that_caps_the_page_size_loses_nothing(page_counts, crowd) -> None:
+    # ``crowd`` events share the newest time, up to more than one page can hold.
+    rows = [_log_row(n, BASE + min(n, 100)) for n in range(100 + crowd)]
+    controller = _Network(rows, page_cap=60, page_counts=page_counts)
+    pages = await _walk(NetworkEventManager(controller).events_history, limit=50)
 
     assert _flat(pages) == rows[::-1]
 
@@ -177,11 +179,11 @@ class _Access:
     async def proxy_request(self, method, path, json):
         self.bodies.append(json)
         query = dict(part.split("=") for part in path.split("?")[1].split("&") if "=" in part)
-        assert query["page_num"] == "1"
+        size, page = int(query["page_size"]), int(query["page_num"]) - 1
         until = json.get("until")
         until_ms = datetime.fromisoformat(until).timestamp() * 1000 if until else float("inf")
         rows = sorted((r for r in self.rows if r["published"] <= until_ms), key=lambda r: -r["published"])
-        answer = {"data": {"events": rows[: int(query["page_size"])]}}
+        answer = {"data": {"events": rows[page * size : (page + 1) * size]}}
         return {**answer, "total": len(rows)} if self.totals else answer
 
     @staticmethod
@@ -233,11 +235,61 @@ async def test_access_history_refuses_an_unknown_topic_and_a_missing_session() -
 
 
 @pytest.mark.asyncio
-async def test_a_log_with_an_undated_event_fails_rather_than_skipping_the_rest() -> None:
-    async def read(until_ms, batch):
-        return EventBatch([{"id": "a", "start": BASE}, {"id": "b"}], True)
+@pytest.mark.parametrize("rows", [[], ["junk"]])
+async def test_an_access_log_that_reports_events_it_does_not_return_fails(rows) -> None:
+    access = _Access([])
+    access.proxy_request = AsyncMock(return_value={"total": 1, "data": {"events": rows}})
+
+    with pytest.raises(UniFiMalformedResponseError):
+        await AccessEventManager(access).events_history(limit=5)
+
+
+@pytest.mark.asyncio
+async def test_an_access_answer_without_events_is_empty_only_when_it_says_so() -> None:
+    access = _Access([])
+    access.proxy_request = AsyncMock(return_value={"total": 0, "data": {"events": None}})
+    assert await AccessEventManager(access).events_history(limit=5) == ([], None)
+
+    access.proxy_request = AsyncMock(return_value={"data": {}})
+    with pytest.raises(UniFiMalformedResponseError):
+        await AccessEventManager(access).events_history(limit=5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [0, 3])
+async def test_ips_history_reads_a_bare_list(count) -> None:
+    rows = [_log_row(n, BASE + n, subcategory="SECURITY_INTRUSION_PREVENTION") for n in range(count)][::-1]
+    controller = SimpleNamespace(site="default", request=AsyncMock(side_effect=[[], rows]))
+
+    assert await StatsManager(controller, None).ips_events_history(limit=5) == (rows, None)
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_legacy_ips_row_fails_the_read() -> None:
+    legacy = [_log_row(1, BASE), "junk"]
+    with pytest.raises(UniFiMalformedResponseError):
+        await StatsManager(_Network(legacy_ips=legacy), None).ips_events_history(limit=5)
+
+
+def _position(row: dict) -> EventPosition:
+    return EventPosition(row.get("start", 0), row["id"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_more", [True, False])
+@pytest.mark.parametrize("limit", [1, 5])
+async def test_an_undated_event_fails_rather_than_hiding_the_rest(has_more, limit) -> None:
+    async def read(until_ms, size, page):
+        return EventBatch([{"id": "a", "start": BASE}, {"id": "b"}], has_more=has_more)
 
     with pytest.raises(UniFiMalformedResponseError, match="no time"):
-        await read_event_history(
-            read, position=lambda row: EventPosition(row.get("start", 0), row["id"]), limit=5, before=None
-        )
+        await read_event_history(read, position=_position, limit=limit, before=None)
+
+
+@pytest.mark.asyncio
+async def test_a_source_that_ignores_the_page_number_does_not_loop() -> None:
+    async def read(until_ms, size, page):
+        return EventBatch([{"id": "a", "start": BASE}], total=9)
+
+    with pytest.raises(UniFiMalformedResponseError, match="more events than it returns"):
+        await read_event_history(read, position=_position, limit=5, before=None)

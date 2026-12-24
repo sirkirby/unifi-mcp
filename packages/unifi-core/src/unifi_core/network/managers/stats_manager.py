@@ -1421,13 +1421,19 @@ class StatsManager:
         continue from, so there the history is the last 24 hours in one read.
         """
 
-        async def read(until_ms: Optional[int], batch: int) -> EventBatch:
+        async def read(until_ms: Optional[int], size: int, page: int) -> EventBatch:
             return await read_system_log_batch(
-                self._connection, until_ms, batch, categories=["SECURITY"], subcategories=[_IPS_SUBCATEGORY]
+                self._connection,
+                until_ms,
+                size,
+                page,
+                unwrap=_system_log_page,
+                categories=["SECURITY"],
+                subcategories=[_IPS_SUBCATEGORY],
             )
 
-        async def read_legacy(until_ms: Optional[int], batch: int) -> EventBatch:
-            return EventBatch(legacy, False)
+        async def read_legacy(until_ms: Optional[int], size: int, page: int) -> EventBatch:
+            return EventBatch(legacy, has_more=False)
 
         try:
             legacy = await self._legacy_ips_events()
@@ -1443,7 +1449,7 @@ class StatsManager:
             logger.error("Error reading the IPS event history: %s", type(e).__name__)
             raise safe_request_error("IPS events", e) from None
 
-    async def _legacy_ips_events(self) -> List[Dict[str, Any]]:
+    async def _legacy_ips_events(self) -> List[Any]:
         """The last 24 hours from the legacy endpoint; empty where IPS events are in the v2 log.
 
         A controller that moved them answers with an error or an empty list.
@@ -1455,7 +1461,7 @@ class StatsManager:
         except Exception as legacy_error:
             logger.debug("Legacy IPS endpoint failed, using the v2 log: %s", type(legacy_error).__name__)
             return []
-        return [row for row in response if isinstance(row, dict)] if isinstance(response, list) else []
+        return response if isinstance(response, list) else []
 
     async def _legacy_has_ips_events(self, start_time: int, end_time: int) -> bool:
         """Whether the legacy endpoint serves this window, so an empty later page is its end."""

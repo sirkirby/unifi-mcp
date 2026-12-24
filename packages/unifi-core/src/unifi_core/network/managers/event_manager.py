@@ -148,18 +148,21 @@ def event_position(row: Dict[str, Any]) -> EventPosition:
 
 
 async def read_system_log_batch(
-    connection: ConnectionManager, until_ms: Optional[int], batch: int, **filters: Any
+    connection: ConnectionManager,
+    until_ms: Optional[int],
+    size: int,
+    page_number: int,
+    *,
+    unwrap: Callable[[Any], _V2Page] = lambda response: _v2_page(response, "/system-log/all"),
+    **filters: Any,
 ) -> EventBatch:
-    """The newest v2 system-log rows up to ``until_ms`` that match ``filters``, in one request."""
+    """Ask the v2 system log for the events up to ``until_ms`` that match ``filters``, in one request."""
     if until_ms is None:
         # Past the present, so a controller clock ahead of this host's hides nothing.
         until_ms = int((time.time() + 86400) * 1000)
-    payload = {"timestampFrom": 0, "timestampTo": until_ms, **filters, "pageNumber": 0, "pageSize": batch}
-    response = await connection.request(ApiRequestV2(method="post", path="/system-log/all", data=payload))
-    page = _v2_page(response, "/system-log/all")
-    rows = _records_or_raise(SourcePage(rows=page.rows), "/system-log/all")
-    more = _v2_has_more(page, 0, batch)
-    return EventBatch(rows, len(rows) >= batch if more is None else more)
+    payload = {"timestampFrom": 0, "timestampTo": until_ms, **filters, "pageNumber": page_number, "pageSize": size}
+    page = unwrap(await connection.request(ApiRequestV2(method="post", path="/system-log/all", data=payload)))
+    return EventBatch(page.rows, page.total_elements, _v2_has_more(page, page_number, size))
 
 
 def _safe_status(error: BaseException) -> Optional[int]:
@@ -822,14 +825,15 @@ class EventManager:
         """
         use_v2 = await self._ensure_api_version()
 
-        async def read(until_ms: Optional[int], batch: int) -> EventBatch:
+        async def read(until_ms: Optional[int], size: int, page: int) -> EventBatch:
             if not use_v2:
-                page = await self._get_events_legacy(24, _LEGACY_EVENTS_CAP, 0, None)
-                return EventBatch(_records_or_raise(page, "/stat/event"), False)
+                legacy = await self._get_events_legacy(24, _LEGACY_EVENTS_CAP, 0, None)
+                return EventBatch(_records_or_raise(legacy, "/stat/event"), has_more=False)
             return await read_system_log_batch(
                 self._connection,
                 until_ms,
-                batch,
+                size,
+                page,
                 severities=_DEFAULT_SEVERITIES,
                 categories=_DEFAULT_CATEGORIES,
                 type="GENERAL",
