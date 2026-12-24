@@ -17,6 +17,7 @@ from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, W
 
 from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError, UniFiNotFoundError
 from unifi_core.protect.errors import safe_protect_error
+from unifi_core.protect.event_types import library_type
 from unifi_core.protect.models.detection_search import from_controller as detection_search_from_controller
 from unifi_core.protect.models.events import smart_detection_from_controller
 from unifi_core.request_budget import RequestBudgetSpent, charged_request_middleware
@@ -721,8 +722,9 @@ class EventManager:
         an event type, bypasses uiprotect's get_events() (which has no camera
         filter, drops several metadata fields, and pages through every event
         in a range sent without types) and calls UniFi's events endpoint
-        directly. Otherwise delegates to the existing uiprotect path for full
-        backwards compatibility.
+        directly. An event type uiprotect does not know takes the same path,
+        since get_events() cannot filter by it. Otherwise delegates to the
+        existing uiprotect path for full backwards compatibility.
         """
         # The controller requires limit=1..100 when no time range is supplied.
         # Zero requests no results and must not turn into an invalid or uncapped
@@ -734,7 +736,9 @@ class EventManager:
         # itself honours start/end without types in one request, but rejects
         # a start without an end once limit is above 100.
         bounded = start is not None and end is not None
-        use_raw_path = bool(camera_id) or bool(metadata_fields) or (bounded and not event_type)
+        known_type = library_type(EventType, event_type) if event_type else None
+        nvr_must_filter = known_type is None and (bounded or event_type)
+        use_raw_path = bool(camera_id or metadata_fields or nvr_must_filter)
 
         if use_raw_path:
             params: dict[str, Any] = {
@@ -747,7 +751,7 @@ class EventManager:
             if end is not None:
                 params["end"] = int(end.timestamp() * 1000)
             if event_type:
-                params["types"] = [event_type]
+                params["types"] = [known_type.value if known_type else event_type]
             if camera_id:
                 params["cameras"] = [camera_id]
 
@@ -766,19 +770,8 @@ class EventManager:
         if end:
             kwargs["end"] = end
 
-        types_filter: list[EventType] | None = None
-        if event_type:
-            try:
-                types_filter = [EventType(event_type)]
-            except ValueError:
-                for et in EventType:
-                    if et.name.lower() == event_type.lower():
-                        types_filter = [et]
-                        break
-                if types_filter is None:
-                    logger.warning("[event-mgr] Unknown event type filter: %s", event_type)
-        if types_filter:
-            kwargs["types"] = types_filter
+        if known_type:
+            kwargs["types"] = [known_type]
 
         events: list[Event] = await self._cm.client.get_events(**kwargs)
 
@@ -1016,10 +1009,13 @@ class EventManager:
 
         When camera_id or metadata_fields is set, bypasses uiprotect's
         get_events() and calls UniFi's events endpoint directly (same raw-API
-        path as list_events) so that metadata fields are preserved.
+        path as list_events) so that metadata fields are preserved. So does a
+        detection type uiprotect does not know, which get_events() cannot
+        filter by.
         """
         min_conf = min_confidence if min_confidence is not None else self._min_confidence
-        use_raw_path = bool(camera_id) or bool(metadata_fields)
+        known_type = library_type(SmartDetectObjectType, detection_type) if detection_type else None
+        use_raw_path = bool(camera_id or metadata_fields or (detection_type and known_type is None))
 
         if use_raw_path:
             params: dict[str, Any] = {
@@ -1035,7 +1031,7 @@ class EventManager:
             if camera_id:
                 params["cameras"] = [camera_id]
             if detection_type:
-                params["smartDetectTypes"] = [detection_type]
+                params["smartDetectTypes"] = [known_type.value if known_type else detection_type]
 
             raw_events = await self._cm.client.api_request_list("events", params=params)
 
@@ -1062,17 +1058,8 @@ class EventManager:
             kwargs["end"] = end
 
         # Filter by smart detect type if specified
-        if detection_type:
-            smart_types_filter: list[SmartDetectObjectType] = []
-            try:
-                smart_types_filter = [SmartDetectObjectType(detection_type)]
-            except ValueError:
-                for sdt in SmartDetectObjectType:
-                    if sdt.name.lower() == detection_type.lower():
-                        smart_types_filter = [sdt]
-                        break
-            if smart_types_filter:
-                kwargs["smart_detect_types"] = smart_types_filter
+        if known_type:
+            kwargs["smart_detect_types"] = [known_type]
 
         events: list[Event] = await self._cm.client.get_events(**kwargs)
 
