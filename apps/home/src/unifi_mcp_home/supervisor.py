@@ -55,7 +55,8 @@ def _base_environment() -> dict[str, str]:
 
 def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[str, str]:
     """A server sees its own login and token: never another product's, and never the relay's."""
-    read_only = "false" if item.changes else "true"
+    limit = home.LEVELS[item.limit]
+    read_only = "true" if limit == "read" else "false"
     return {
         **_base_environment(),
         "UNIFI_SETTINGS_FILE": str(folder / "login.env"),
@@ -63,6 +64,7 @@ def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[
         # Both spellings, so neither can be set differently.
         "UNIFI_READ_ONLY": read_only,
         f"{item.product.prefix}READ_ONLY": read_only,
+        "UNIFI_MAX_EFFECT": limit,
         # Its own choice: letting someone in is not an ordinary change.
         **({"UNIFI_POLICY_ACCESS_DOORS_UPDATE": str(item.doors).lower()} if item.product.name == "access" else {}),
         "UNIFI_MCP_HTTP_AUTH_TOKEN": token,
@@ -182,7 +184,7 @@ class Supervisor:
             "detail": detail,
             "location": saved.relay.location_name if saved else None,
             "products": {
-                item.product.name: {"changes": item.changes, "doors": item.doors, "key": item.key}
+                item.product.name: {"limit": item.limit, "doors": item.doors, "key": item.key}
                 for item in saved.products
             }
             if saved

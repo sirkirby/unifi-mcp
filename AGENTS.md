@@ -66,6 +66,7 @@ All tools MUST include `annotations=ToolAnnotations(...)` in `@server.tool()`:
 - Mutating: `readOnlyHint=False, destructiveHint=<bool>, idempotentHint=<bool>, openWorldHint=False`
 - `destructiveHint=True` for every tool that deletes something, for every tool that declares a risk class (see Risk classes), and for any write that lets someone in, lowers protection or cuts people off. Clients use it to decide when to ask, and the relay runs these tools only through `unifi_disrupt`
 - `destructiveHint=False` only for a write reviewed as an ordinary change: a person who always allows ordinary changes would not be upset to find it made without being asked. Add it to `ORDINARY_CHANGES` in `tests/test_manifest_annotation_coverage.py`
+- That label is a permission, not only a hint: `UNIFI_MAX_EFFECT`, the home container's choices and a relay connection's level all run tools by it. Relabelling a tool changes what existing bots may do; say so in the release notes
 - `idempotentHint=True` for update/rename (same args = same result)
 - All tools: `openWorldHint=False` (closed UniFi domain: the configured controllers, or Ubiquiti's Site Manager API for the Site Manager server)
 

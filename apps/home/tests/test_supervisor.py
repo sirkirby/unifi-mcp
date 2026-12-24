@@ -173,8 +173,8 @@ async def test_it_waits_for_setup_then_starts_by_itself(config, tmp_path):
         config.save()
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.status()["products"] == {
-            "network": {"changes": False, "doors": False, "key": ""},
-            "protect": {"changes": True, "doors": False, "key": ""},
+            "network": {"limit": "look", "doors": False, "key": ""},
+            "protect": {"limit": "disrupt", "doors": False, "key": ""},
         }
 
 
@@ -260,7 +260,7 @@ async def test_a_real_server_is_ready_only_with_a_login_and_its_token(tmp_path, 
     product = replace(home.PRODUCTS["network"], port=_free_port())
     values = {"UNIFI_NETWORK_HOST": "192.0.2.1", "UNIFI_NETWORK_USERNAME": "bot", "UNIFI_NETWORK_PASSWORD": "x"}
     folder, token = tmp_path / "network", "t" * 40
-    item = home.ProductSettings(product, False, False, values)
+    item = home.ProductSettings(product, "change", False, values)
     item.write_to(folder)
     if not complete:
         lines = (folder / "login.env").read_text().splitlines()
@@ -297,6 +297,7 @@ async def test_changed_settings_replace_every_process(config, tmp_path):
         assert len(running.environments("protect")) == 1
         fresh = [env for pid, env in running.environments("network").items() if pid != old[0]]
         assert [env["UNIFI_READ_ONLY"] for env in fresh] == ["false"]
+        assert [env["UNIFI_MAX_EFFECT"] for env in fresh] == ["disrupt"]
         assert (
             fresh[0]["UNIFI_MCP_HTTP_AUTH_TOKEN"]
             != running.environments("network")[old[0]]["UNIFI_MCP_HTTP_AUTH_TOKEN"]
@@ -336,12 +337,13 @@ def test_a_login_can_only_say_how_to_connect(config, key, where):
     assert "SENTINEL" not in str(error.value)
 
 
-def _change(*path, to):
+def _change(*path, to, also=None):
     def change(data):
         *parents, last = path
         for part in parents:
             data = data[part]
         data[last] = to
+        data.update(also or {})
 
     return change
 
@@ -359,6 +361,10 @@ def _change(*path, to):
         _change("products", "network", to="SENTINEL"),
         _change("products", "network", "changes", to="yes"),
         _change("products", "network", "doors", to=None),
+        _change("products", "network", "limit", to="SENTINEL"),
+        _change("products", "network", "limit", to=["look"]),
+        _change("products", "network", "limit", to="change", also={"changes": True}),
+        _change("products", "network", "limit", to="disrupt"),
         _change("products", "network", "login", to=["SENTINEL"]),
         _change("products", "network", "login", "UNIFI_NETWORK_PASSWORD", to="SENTINEL\nUNIFI_READ_ONLY=false"),
         _change("products", "network", "login", "UNIFI_NETWORK_HOST", to=""),
@@ -406,7 +412,7 @@ def test_the_status_command_works_before_anything_has_started(tmp_path, monkeypa
         "state": "error",
         "detail": "x",
         "location": "Home\x1b[2J",
-        "products": {"network": {"changes": False, "doors": False, "key": "an API key"}},
+        "products": {"network": {"limit": "look", "doors": False, "key": "an API key"}},
         "processes": processes,
         "updated": time.time(),
     }

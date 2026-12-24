@@ -4,9 +4,12 @@
 
     {"id": "...",                       a new one for every save
      "relay": {"url", "token", "location_name"},
-     "products": {"network": {"changes": false, "doors": false,
+     "products": {"network": {"limit": "look", "changes": false, "doors": false,
                               "login": {"UNIFI_NETWORK_HOST": ...},
                               "consoles": {"cabin": {"UNIFI_HOST": ...}}}}}
+
+``limit`` is the most bots may do in an app. ``changes`` is what it was before there were three levels:
+true only when everything is allowed, so an older container allows less with these settings, never more.
 
 ``/config/link.json`` is a relay link whose setup has not finished; nothing runs from it. It is
 written before the home code is used, so a lost answer can be asked for again.
@@ -31,6 +34,9 @@ CONFIG_DIR = Path("/config")
 MEMORY = Path("/dev/shm")
 HOME_FILE = "home.json"
 LINK_FILE = "link.json"
+
+# The most bots may do in an app, least first, and the effect its server is limited to for it.
+LEVELS = {"look": "read", "change": "change", "disrupt": "disrupt"}
 
 
 @dataclass(frozen=True)
@@ -63,8 +69,8 @@ PRODUCTS = {
     )
 }
 
-# A login may say how to reach a console and nothing else. Whether a product may
-# change things is its own setting, so nothing in a login can turn it on.
+# A login may say how to reach a console and nothing else. What bots may do in a
+# product is its own setting, so nothing in a login can raise it.
 _CONNECTION = re.compile(
     r"(?:HOST|PORT|API_PORT|USERNAME|PASSWORD|API_KEY|SITE|VERIFY_SSL|SSL_FINGERPRINT|API_SSL_FINGERPRINT"
     r"|CONTROLLER_TYPE|CONSOLE_NAME|CONSOLE_IDENTITY)"
@@ -91,7 +97,7 @@ class ProductSettings:
     """One product's checked settings. The servers get these values, never the live files."""
 
     product: Product
-    changes: bool
+    limit: str
     doors: bool
     login: dict[str, str] = field(repr=False)
     consoles: dict[str, dict[str, str]] = field(repr=False, default_factory=dict)
@@ -211,6 +217,15 @@ def parse(data: dict) -> HomeSettings:
     return HomeSettings(data["id"], relay_from(data.get("relay")), parse_products(data.get("products")))
 
 
+def limit_of(name: str, options: dict) -> str:
+    """The app's level. Settings saved before there were three only say whether changes are allowed."""
+    changes = options["changes"]
+    limit = options.get("limit", "disrupt" if changes else "look")
+    if limit not in tuple(LEVELS) or changes is not (limit == "disrupt"):
+        raise SettingsError(f"{name} has a limit this container does not know; run setup again")
+    return limit
+
+
 def parse_products(given: object) -> tuple[ProductSettings, ...]:
     """The apps alone, for setup to check before it uses a home code."""
     if not isinstance(given, dict) or not given:
@@ -228,7 +243,7 @@ def parse_products(given: object) -> tuple[ProductSettings, ...]:
             raise SettingsError(f"{name} has a console without a usable name")
         login = _login(options.get("login"), product, f"the {name} login")
         consoles = {handle: _login(values, product, f"{name} console {handle}") for handle, values in others.items()}
-        products.append(ProductSettings(product, *flags, login, consoles))
+        products.append(ProductSettings(product, limit_of(name, options), options["doors"], login, consoles))
     return tuple(products)
 
 
@@ -259,10 +274,17 @@ def write_private(path: Path, data: dict) -> None:
         staged.unlink(missing_ok=True)
 
 
-def allowed(name: str, *, changes: bool, doors: bool, key: str) -> str:
+MAY = {
+    "look": "can only look",
+    "change": "can look and make ordinary changes",
+    "disrupt": "can do everything, including what can disrupt or delete",
+}
+
+
+def allowed(name: str, *, limit: str, doors: bool, key: str) -> str:
     """What bots may do in one app, in the words setup and ``status`` share."""
-    text = "can look and change" if changes else "can only look"
-    if name == "access" and changes:
+    text = MAY[limit]
+    if name == "access" and limit == "disrupt":
         text += ", and unlock doors" if doors else ", but not unlock doors"
     return text + (f", with {key}" if key else "")
 

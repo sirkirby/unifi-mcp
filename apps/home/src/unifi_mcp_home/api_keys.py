@@ -13,10 +13,12 @@ from unifi_mcp_home.terminal import Terminal, two_lines
 
 @dataclass(frozen=True)
 class Key:
-    """What an optional API key adds for bots that look, for bots that change things, and where to make one."""
+    """What an optional API key adds for bots that look, for bots allowed more, and where to make one."""
 
     looks: str
-    changes: str
+    more: str
+    # The levels at which bots get to use the rest.
+    more_at: tuple[str, ...]
     where: str
 
 
@@ -24,16 +26,19 @@ KEYS = {
     "network": Key(
         "app names in traffic reports and the order of firewall rules",
         "changing firewall zones",
+        ("change", "disrupt"),
         "In UniFi Network, as an administrator: Settings > Control Plane > Integrations.",
     ),
     "protect": Key(
         "full-quality camera snapshots",
         "more sensor, viewer, light and chime settings, and alarms that start a webhook",
+        ("change", "disrupt"),
         "In UniFi Protect, as an administrator: Settings > Control Plane > Integrations.",
     ),
     "access": Key(
         "visitors and live door events",
         "making visitor passes",
+        ("disrupt",),
         "In UniFi Access, as an administrator: Settings > General > API Token.\n"
         "A key from the console's own Integrations page does not work for Access.",
     ),
@@ -69,7 +74,8 @@ class KeyQuestions:
 
     async def _new_key(self, app: App, place: Place, what: str) -> None:
         ui, about = self.terminal, KEYS[app.name]
-        ui.say(f"An API key is optional. It adds {about.looks}" + (f", and {about.changes}." if app.changes else "."))
+        more = f", and {about.more}" if app.limit in about.more_at else ""
+        ui.say(f"An API key is optional. It adds {about.looks}{more}.")
         if not ui.yes(f"Add {'an' if app.name == 'access' else 'a'} {what}?", False):
             return
         ui.say(about.where)
@@ -88,10 +94,11 @@ class KeyQuestions:
         """An Access key has permissions of its own, and its server uses it in place of the login."""
         if app.name != "access":
             return
-        more = (", edit visitors" if app.changes else "") + (", unlock doors" if app.doors else "")
+        edits = app.limit in KEYS[app.name].more_at
+        more = (", edit visitors" if edits else "") + (", unlock doors" if app.doors else "")
         self.terminal.say(f"The key must be allowed to view doors, devices and visitors{more}.")
         self.terminal.say("With a key, bots no longer use the login for those.")
-        if app.changes:
+        if edits:
             self.terminal.say("Setup only tries viewing. If a bot is refused a change, check what the key allows.")
 
     async def _works(self, app: App, place: Place, key: str) -> bool | None:
