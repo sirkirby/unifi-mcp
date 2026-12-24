@@ -10,6 +10,8 @@ batch readable, complete or the last one is decided here, for all of them.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any, NamedTuple
@@ -61,10 +63,10 @@ class EventBatch(NamedTuple):
     has_more: bool | None = None
 
 
-# ``read(until_ms, size, page)`` asks for the newest events whose start time is at most
-# ``until_ms``, ``size`` to a page, counting pages from 0. ``None`` asks for the newest
-# events of all, whatever this host's clock says.
-ReadBatch = Callable[[int | None, int, int], Awaitable[EventBatch]]
+# ``read(until_ms, size)`` asks for up to ``size`` of the newest events whose start time is
+# at most ``until_ms``; ``None`` asks for the newest events of all, whatever this host's
+# clock says.
+ReadBatch = Callable[[int | None, int], Awaitable[EventBatch]]
 
 
 async def read_event_history(
@@ -120,39 +122,34 @@ async def _read_whole_starts(
     bound, where the next read continues, includes it. The bound is ``None``
     once nothing older is left.
 
-    A group too large for one read is read again at the largest size, and from
-    there page by page: a time cannot name a place inside it.
+    A read holding a single start time is repeated once at the largest size. A
+    group that does not fit there either fails: paging inside it by number could
+    miss events without a trace.
     """
-    rows: list[dict[str, Any]] = []
-    received = page = 0
-    while True:
-        batch = await read(until_ms, size, page)
-        known = len(rows)
-        _add_new(rows, batch.rows, position)
-        received += len(batch.rows)
-        if batch.total is None and batch.has_more is None:
-            more = len(batch.rows) >= size
-        else:
-            more = bool(batch.has_more) or received < (batch.total or 0)
-        if not more:
-            return rows, None
-        if len(rows) == known:
-            raise UniFiMalformedResponseError("The log says it holds more events than it returns")
-        edge = min(position(row).start_ms for row in rows)
-        whole = [row for row in rows if position(row).start_ms > edge]
-        if whole:
-            return whole, edge
-        if size < _BATCH_MAX:
-            rows, received, until_ms, size = [], 0, edge, _BATCH_MAX
-        else:
-            page += 1
+    batch = await read(until_ms, size)
+    rows = _readable(batch.rows, position)
+    if not _has_more(batch, size):
+        return rows, None
+    if not rows:
+        raise UniFiMalformedResponseError("The log says it holds more events than it returns")
+    edge = min(position(row).start_ms for row in rows)
+    whole = [row for row in rows if position(row).start_ms > edge]
+    if whole:
+        return whole, edge
+    if size < _BATCH_MAX:
+        return await _read_whole_starts(read, position, edge, _BATCH_MAX)
+    raise UniFiMalformedResponseError("More events share one time than the log returns at once")
 
 
-def _add_new(rows: list[dict[str, Any]], batch: list[Any], position: Callable[[dict[str, Any]], EventPosition]) -> None:
-    """Add the rows not held yet. A log can hold a record twice, and pages can overlap."""
-    held: dict[EventPosition, list[dict[str, Any]]] = {}
-    for row in rows:
-        held.setdefault(position(row), []).append(row)
+def _has_more(batch: EventBatch, size: int) -> bool:
+    if batch.total is None and batch.has_more is None:
+        return len(batch.rows) >= size
+    return bool(batch.has_more) or len(batch.rows) < (batch.total or 0)
+
+
+def _readable(batch: list[Any], position: Callable[[dict[str, Any]], EventPosition]) -> list[dict[str, Any]]:
+    """The rows of a batch, each once: a log can hold the same record twice."""
+    rows: dict[EventPosition, dict[str, Any]] = {}
     for row in batch:
         if not isinstance(row, dict):
             raise UniFiMalformedResponseError("An event in the log is unreadable")
@@ -160,7 +157,17 @@ def _add_new(rows: list[dict[str, Any]], batch: list[Any], position: Callable[[d
         if place.start_ms <= 0:
             # Without a time there is no telling where to continue, and guessing would skip events.
             raise UniFiMalformedResponseError("An event in the log has no time")
-        same = held.setdefault(place, [])
-        if row not in same:
-            same.append(row)
-            rows.append(row)
+        rows.setdefault(place, row)
+    return list(rows.values())
+
+
+def content_id(row: dict[str, Any]) -> str:
+    """An identity for a record that carries none, from everything it says."""
+    try:
+        payload = json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    except (TypeError, ValueError):
+        # Source rows are JSON, so this is defensive. ``default=str`` keeps a
+        # value that is merely unserialisable (a datetime, a Decimal) from
+        # collapsing the whole row onto a shared identity.
+        payload = json.dumps(row, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()

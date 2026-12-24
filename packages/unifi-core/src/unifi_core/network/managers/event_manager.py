@@ -15,7 +15,7 @@ import aiohttp
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.message import MessageKey
 
-from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, read_event_history
+from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, content_id, read_event_history
 from unifi_core.exceptions import (
     UniFiAuthError,
     UniFiConnectionError,
@@ -144,14 +144,13 @@ def event_position(row: Dict[str, Any]) -> EventPosition:
     """Where a v2 (``timestamp``, ``id``) or legacy (``time``, ``_id``) row sits in the event log."""
     start = row.get("time") or row.get("timestamp")
     is_time = isinstance(start, (int, float)) and not isinstance(start, bool)
-    return EventPosition(int(start) if is_time else 0, str(row.get("_id") or row.get("id") or row.get("key") or ""))
+    return EventPosition(int(start) if is_time else 0, str(row.get("_id") or row.get("id") or content_id(row)))
 
 
 async def read_system_log_batch(
     connection: ConnectionManager,
     until_ms: Optional[int],
     size: int,
-    page_number: int,
     *,
     unwrap: Callable[[Any], _V2Page] = lambda response: _v2_page(response, "/system-log/all"),
     **filters: Any,
@@ -160,9 +159,9 @@ async def read_system_log_batch(
     if until_ms is None:
         # Past the present, so a controller clock ahead of this host's hides nothing.
         until_ms = int((time.time() + 86400) * 1000)
-    payload = {"timestampFrom": 0, "timestampTo": until_ms, **filters, "pageNumber": page_number, "pageSize": size}
+    payload = {"timestampFrom": 0, "timestampTo": until_ms, **filters, "pageNumber": 0, "pageSize": size}
     page = unwrap(await connection.request(ApiRequestV2(method="post", path="/system-log/all", data=payload)))
-    return EventBatch(page.rows, page.total_elements, _v2_has_more(page, page_number, size))
+    return EventBatch(page.rows, page.total_elements, _v2_has_more(page, 0, size))
 
 
 def _safe_status(error: BaseException) -> Optional[int]:
@@ -825,7 +824,7 @@ class EventManager:
         """
         use_v2 = await self._ensure_api_version()
 
-        async def read(until_ms: Optional[int], size: int, page: int) -> EventBatch:
+        async def read(until_ms: Optional[int], size: int) -> EventBatch:
             if not use_v2:
                 legacy = await self._get_events_legacy(24, _LEGACY_EVENTS_CAP, 0, None)
                 return EventBatch(_records_or_raise(legacy, "/stat/event"), has_more=False)
@@ -833,7 +832,6 @@ class EventManager:
                 self._connection,
                 until_ms,
                 size,
-                page,
                 severities=_DEFAULT_SEVERITIES,
                 categories=_DEFAULT_CATEGORIES,
                 type="GENERAL",

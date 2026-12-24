@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from unifi_core import event_history
+from unifi_core.exceptions import UniFiMalformedResponseError
 from unifi_core.protect.managers.event_manager import EventManager, EventPosition
 
 
@@ -31,8 +32,7 @@ class _Nvr:
         ]
         # Newest first. Events that share a start time are in no useful order.
         rows.sort(key=lambda event: (-event["start"], event["id"]))
-        offset = params.get("offset", 0)
-        return rows[offset : offset + params["limit"]]
+        return rows[: params["limit"]]
 
 
 def _event(number: int, start: int, **fields) -> dict:
@@ -173,13 +173,13 @@ async def test_slow_reads_move_past_a_shared_start_time(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_more_at_one_start_time_than_the_largest_batch_is_read_whole(monkeypatch) -> None:
+async def test_more_at_one_start_time_than_the_largest_batch_fails_rather_than_skipping(monkeypatch) -> None:
     monkeypatch.setattr(event_history, "_BATCH_MAX", 200)
-    events = [_event(n, BASE) for n in range(700)] + [_event(900, BASE - 1)]
-    manager, nvr = _manager(events)
+    manager, nvr = _manager([_event(n, BASE) for n in range(300)] + [_event(900, BASE - 1)])
 
-    assert _ids(await _walk(manager.events_history, limit=100)) == _expected(events)
-    assert max(request.get("offset", 0) for request in nvr.requests) == 600
+    with pytest.raises(UniFiMalformedResponseError, match="share one time"):
+        await manager.events_history(limit=100)
+    assert len(nvr.requests) == 2
 
 
 @pytest.mark.asyncio

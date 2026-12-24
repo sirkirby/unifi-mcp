@@ -20,7 +20,7 @@ from typing import Any, Optional
 from pydantic import Field
 
 from unifi_core.core_model import CoreModel
-from unifi_core.event_history import EventPosition
+from unifi_core.event_history import EventPosition, content_id
 
 SYNTHETIC_EVENT_ID_PREFIX = "access-syslog-v1-"
 _SYSTEM_LOG_IDENTITY_FIELDS = frozenset({"published", "log_key", "event_type"})
@@ -191,24 +191,6 @@ def event_millis(value: Any) -> int:
     return int(parsed.timestamp() * 1000)
 
 
-def _whole_row_digest(raw: dict[str, Any]) -> str:
-    """Digest a complete row, for the shapes ``event_identity`` declines.
-
-    It returns ``None`` for a row that is neither identified nor recognisably a
-    system-log record. Such a row still has to sort deterministically against
-    its neighbours, and only its full content can distinguish it.
-    """
-    canonical = {key: value for key, value in raw.items() if key not in _LOCAL_EVENT_FIELDS and key != "id"}
-    try:
-        payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
-    except (TypeError, ValueError):
-        # Controller rows are JSON, so this is defensive. ``default=str`` keeps
-        # a value that is merely unserialisable (a datetime, a Decimal) from
-        # collapsing the whole row onto a shared key.
-        payload = json.dumps(canonical, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
 def event_position(raw: Any) -> EventPosition:
     """Where an event sits in the log: its time in epoch milliseconds, then its identity.
 
@@ -224,7 +206,10 @@ def event_position(raw: Any) -> EventPosition:
     if not identity:
         if not isinstance(raw, dict):
             raise ValueError("Access event row lacks a stable identity")
-        identity = _whole_row_digest(raw)
+        # A row ``event_identity`` declines still sorts by its full content.
+        identity = content_id(
+            {key: value for key, value in raw.items() if key not in _LOCAL_EVENT_FIELDS and key != "id"}
+        )
     return EventPosition(start_ms, str(identity))
 
 

@@ -1421,18 +1421,17 @@ class StatsManager:
         continue from, so there the history is the last 24 hours in one read.
         """
 
-        async def read(until_ms: Optional[int], size: int, page: int) -> EventBatch:
+        async def read(until_ms: Optional[int], size: int) -> EventBatch:
             return await read_system_log_batch(
                 self._connection,
                 until_ms,
                 size,
-                page,
                 unwrap=_system_log_page,
                 categories=["SECURITY"],
                 subcategories=[_IPS_SUBCATEGORY],
             )
 
-        async def read_legacy(until_ms: Optional[int], size: int, page: int) -> EventBatch:
+        async def read_legacy(until_ms: Optional[int], size: int) -> EventBatch:
             return EventBatch(legacy, has_more=False)
 
         try:

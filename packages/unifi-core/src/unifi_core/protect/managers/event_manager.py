@@ -815,7 +815,6 @@ class EventManager:
         limit: int,
         start_ms: int | None = None,
         end_ms: int | None = None,
-        offset: int = 0,
         camera_id: str | None = None,
         types: list[str] | None = None,
         smart_detect_types: list[str] | None = None,
@@ -830,8 +829,6 @@ class EventManager:
             params["start"] = start_ms
         if end_ms is not None:
             params["end"] = end_ms
-        if offset:
-            params["offset"] = offset
         if types:
             params["types"] = types
         if camera_id:
@@ -886,19 +883,11 @@ class EventManager:
         min_confidence: int,
         **filters: Any,
     ) -> EventHistoryPage:
-        """Page the raw events by time.
+        """Page the raw events by time. The NVR's own ``offset`` repeats rows and is slow far back."""
 
-        The NVR's own ``offset`` repeats rows and is slow far back, so the reader
-        asks for a later page only inside one start time too crowded for a request.
-        """
-
-        async def read(until_ms: int | None, size: int, page: int) -> EventBatch:
+        async def read(until_ms: int | None, size: int) -> EventBatch:
             start_ms = 0 if until_ms is not None else None
-            return EventBatch(
-                await self._read_raw_events(
-                    limit=size, start_ms=start_ms, end_ms=until_ms, offset=page * size, **filters
-                )
-            )
+            return EventBatch(await self._read_raw_events(limit=size, start_ms=start_ms, end_ms=until_ms, **filters))
 
         page = await read_event_history(
             read,

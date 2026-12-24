@@ -95,9 +95,9 @@ async def test_network_events_reach_the_start_of_the_log(limit, sharing) -> None
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("page_counts", [True, False])
-@pytest.mark.parametrize("crowd", [1, 120, 450])
+@pytest.mark.parametrize("crowd", [1, 50])
 async def test_a_network_controller_that_caps_the_page_size_loses_nothing(page_counts, crowd) -> None:
-    # ``crowd`` events share the newest time, up to more than one page can hold.
+    # ``crowd`` events share the newest time.
     rows = [_log_row(n, BASE + min(n, 100)) for n in range(100 + crowd)]
     controller = _Network(rows, page_cap=60, page_counts=page_counts)
     pages = await _walk(NetworkEventManager(controller).events_history, limit=50)
@@ -279,7 +279,7 @@ def _position(row: dict) -> EventPosition:
 @pytest.mark.parametrize("has_more", [True, False])
 @pytest.mark.parametrize("limit", [1, 5])
 async def test_an_undated_event_fails_rather_than_hiding_the_rest(has_more, limit) -> None:
-    async def read(until_ms, size, page):
+    async def read(until_ms, size):
         return EventBatch([{"id": "a", "start": BASE}, {"id": "b"}], has_more=has_more)
 
     with pytest.raises(UniFiMalformedResponseError, match="no time"):
@@ -287,9 +287,17 @@ async def test_an_undated_event_fails_rather_than_hiding_the_rest(has_more, limi
 
 
 @pytest.mark.asyncio
-async def test_a_source_that_ignores_the_page_number_does_not_loop() -> None:
-    async def read(until_ms, size, page):
-        return EventBatch([{"id": "a", "start": BASE}], total=9)
+async def test_a_crowded_time_behind_a_page_cap_fails_rather_than_skipping() -> None:
+    controller = _Network([_log_row(n, BASE + min(n, 1)) for n in range(121)], page_cap=60)
 
-    with pytest.raises(UniFiMalformedResponseError, match="more events than it returns"):
-        await read_event_history(read, position=_position, limit=5, before=None)
+    with pytest.raises(UniFiMalformedResponseError, match="share one time"):
+        await NetworkEventManager(controller).events_history(limit=50)
+    assert len(controller.requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_network_events_without_an_id_are_told_apart_by_content() -> None:
+    rows = [{"timestamp": BASE, "key": "K", "category": "SECURITY", "id": "", "message": f"m{n}"} for n in range(3)]
+    pages = await _walk(NetworkEventManager(_Network(rows)).events_history, limit=1)
+
+    assert sorted(row["message"] for row in _flat(pages)) == ["m0", "m1", "m2"]

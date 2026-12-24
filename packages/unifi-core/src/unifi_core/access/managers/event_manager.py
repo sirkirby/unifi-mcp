@@ -544,12 +544,12 @@ class EventManager:
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for events_history")
 
-        async def read(until_ms: int | None, size: int, page: int) -> EventBatch:
+        async def read(until_ms: int | None, size: int) -> EventBatch:
             body = {"topic": topic}
             if until_ms is not None:
                 until = datetime.fromtimestamp(0, tz=timezone.utc) + timedelta(milliseconds=until_ms)
                 body["until"] = until.isoformat(timespec="milliseconds").replace("+00:00", "Z")
-            events, total = await self._read_system_log(body, page_size=size, page_num=page + 1)
+            events, total = await self._read_system_log(body, page_size=size)
             if events is None and total == 0:
                 events = []
             if not isinstance(events, list):
