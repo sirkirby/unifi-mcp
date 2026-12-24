@@ -421,6 +421,17 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             "error": f"Failed to execute action: {e}",
             "mutation_applied": False if not_sent else None,
         }
+    except actions_svc.ReadUnavailable as e:
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="error",
+            error_kind=e.error_kind,
+            detail=_audit_detail(e, body.args),
+        )
+        return {"success": False, "error": f"Failed to execute action: {e}"}
     except actions_svc.CapabilityMismatch:
         await _write_audit_row(
             sm,

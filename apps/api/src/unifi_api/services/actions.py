@@ -14,6 +14,12 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from unifi_core.confirmation import create_preview, delete_preview, preview_response
 from unifi_core.core_model import describe_validation_failure
+from unifi_core.network.managers.stats_manager import (
+    AnomaliesUnavailableError,
+    PortHistoryUnavailableError,
+    StatsPermissionError,
+    StatsWindowError,
+)
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.policy import PolicyGateChecker, resolve_read_only
 from unifi_core.policy_gate import RISK_ERASES_DATA
@@ -60,6 +66,23 @@ class DestructiveGateDenied(Exception):
 
 class CoreRefusal(Exception):
     """Raised when core refuses a request it can see is unsafe; the message is core's reason."""
+
+
+class ReadUnavailable(Exception):
+    """A lookup failed for a reason core states in text that is safe for the caller."""
+
+    def __init__(self, message: str, *, cause: Exception) -> None:
+        super().__init__(message)
+        self.error_kind = type(cause).__name__
+
+
+# What core raises when a lookup cannot be answered, with fixed text that says what to do.
+_EXPLAINED_READ_ERRORS: tuple[type[Exception], ...] = (
+    AnomaliesUnavailableError,
+    PortHistoryUnavailableError,
+    StatsPermissionError,
+    StatsWindowError,
+)
 
 
 # Products whose catalog categories are their MCP server's policy-gate categories
@@ -491,8 +514,10 @@ async def dispatch_action(
                 await _assess(assessor, manager, keyword, entry, args)
             try:
                 result = await _resolve_result(method(*positional, **keyword))
-            except CORE_REFUSALS as e:
-                if assessor is None:
+            except (*CORE_REFUSALS, *_EXPLAINED_READ_ERRORS) as e:
+                if action_kind == "read":
+                    raise ReadUnavailable(value_free_reason(str(e), entry.input_schema, args), cause=e) from None
+                if assessor is None or not isinstance(e, CORE_REFUSALS):
                     raise
                 # Core's own recheck refused: the controller changed after the check above.
                 raise CoreRefusal(value_free_reason(str(e), entry.input_schema, args)) from None
