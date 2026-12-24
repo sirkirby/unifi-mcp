@@ -422,7 +422,7 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 |------|------|-------------|
 | `unifi_get_lldp_neighbors` | Read | Get LLDP neighbor discovery table for a switch. |
 | `unifi_get_port_profile_details` | Read | Get detailed configuration for a specific port profile by ID. |
-| `unifi_get_port_stats` | Read | Get live port statistics for a switch. |
+| `unifi_get_port_stats` | Read | Get switch or gateway port statistics. |
 | `unifi_get_switch_capabilities` | Read | Get switch hardware capabilities including max ACL rules, max VLANs, max aggregation sessions, max mirror sessions, STP config, and jumbo... |
 | `unifi_get_switch_ports` | Read | Get port assignments for a specific switch. |
 | `unifi_list_port_profiles` | Read | List all port profiles (port configurations) on the controller. |

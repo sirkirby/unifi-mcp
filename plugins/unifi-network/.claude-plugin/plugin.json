@@ -1,6 +1,6 @@
 {
   "name": "unifi-network",
-  "version": "1.30.3",
+  "version": "1.31.0",
   "description": "UniFi Network MCP server \u2014 manage network devices, clients, firewall, VPN, and more",
   "author": {
     "name": "sirkirby",
@@ -21,7 +21,7 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-network-mcp==0.62.2"
+        "unifi-network-mcp==0.63.0"
       ],
       "env": {
         "UNIFI_NETWORK_HOST": "${user_config.host}",

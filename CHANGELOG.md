@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-24 — unifi-network 1.31.0, unifi-protect 1.19.2
+
+- Pins `unifi-network-mcp` [0.63.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.63.0) and `unifi-protect-mcp` [0.23.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.23.1).
+
+
 ## 2026-12-23 — unifi-protect 1.19.1
 
 - Ask for a camera snapshot or an event's picture and your assistant can now see it. The skill says how to ask for one.
