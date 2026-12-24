@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from aiounifi.errors import RequestError
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from unifi_api.auth.api_key import generate_key, hash_key
@@ -15,6 +16,8 @@ from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.db.models import ApiKey, AuditLog, Base, Controller
 from unifi_api.server import create_app
 from unifi_api.services.manifest import ManifestRegistry
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
+from unifi_core.network.managers.stats_manager import PortHistoryUnavailableError, StatsPermissionError
 
 
 def _cfg(tmp_path: Path, *, redact_sensitive_fields: bool = True) -> ApiConfig:
@@ -1427,3 +1430,120 @@ async def test_action_endpoint_refuses_a_traffic_flow_result_that_is_not_a_page(
     assert response.status_code == 500, response.text
     assert response.json()["detail"]["kind"] == "serializer_contract_error"
     await app.state.engine.dispose()
+
+
+_PORT_HISTORY = {"mac_address": "02:00:00:00:00:01", "port_indices": [1]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "method", "args", "failure", "expected"),
+    [
+        ("unifi_get_port_stats", "get_port_stats", _PORT_HISTORY, StatsPermissionError(), "Full Admin"),
+        ("unifi_get_port_stats", "get_port_stats", _PORT_HISTORY, PortHistoryUnavailableError(), "Network 11"),
+        (
+            "unifi_get_port_stats",
+            "get_port_stats",
+            _PORT_HISTORY,
+            UniFiValidationError("Port history covers at most 24 hours per call. Split longer windows."),
+            "at most 24 hours",
+        ),
+        (
+            "unifi_get_port_stats",
+            "get_port_stats",
+            _PORT_HISTORY,
+            UniFiMalformedResponseError("Invalid port statistics series response."),
+            "series response",
+        ),
+        ("unifi_get_gateway_stats", "get_gateway_stats", {}, StatsPermissionError(), "Full Admin"),
+    ],
+)
+async def test_a_lookup_core_cannot_answer_says_why(
+    tmp_path, monkeypatch, action, method, args, failure, expected
+) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path, product_kinds="network", scopes="admin")
+    manager = MagicMock()
+    setattr(manager, method, AsyncMock(side_effect=failure))
+    app.state.manager_factory = MagicMock(get_domain_manager=AsyncMock(return_value=manager))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/v1/actions/{action}",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"site": "default", "controller": cid, "args": args, "confirm": False},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {"success": False, "error": f"Failed to execute action: {failure}"}
+    assert expected in response.json()["error"]
+    async with app.state.sessionmaker() as session:
+        rows = (await session.execute(select(AuditLog))).scalars().all()
+    [row] = [row for row in rows if row.target == action]
+    assert (row.outcome, row.error_kind) == ("error", type(failure).__name__)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "args", "bound", "expected"),
+    [
+        ("unifi_get_port_stats", _PORT_HISTORY, "2026-01-01T09:00:00", "needs an explicit UTC offset"),
+        ("unifi_get_port_stats", _PORT_HISTORY, "123²456", "is not a time"),
+        (
+            "unifi_get_client_dpi_traffic",
+            {"mac_address": "02:00:00:00:00:01"},
+            "2026-01-01T09:00:00",
+            "needs an explicit UTC offset",
+        ),
+    ],
+)
+async def test_an_unusable_time_bound_says_what_to_send(tmp_path, monkeypatch, action, args, bound, expected) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path, product_kinds="network", scopes="admin")
+    factory = app.state.manager_factory = MagicMock(get_domain_manager=AsyncMock())
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/v1/actions/{action}",
+            headers={"Authorization": f"Bearer {key}"},
+            json={
+                "site": "default",
+                "controller": cid,
+                "args": {**args, "start": bound},
+                "confirm": False,
+            },
+        )
+
+    assert expected in response.json()["error"]
+    assert bound not in response.json()["error"]
+    factory.get_domain_manager.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "method", "args", "failure"),
+    [
+        ("unifi_get_port_stats", "get_port_stats", _PORT_HISTORY, RequestError("https://192.0.2.1/private")),
+        # Other lookups put the controller's own words in this class.
+        ("unifi_get_gateway_stats", "get_gateway_stats", {}, UniFiValidationError("192.0.2.1 said private")),
+    ],
+)
+async def test_a_failure_that_can_quote_the_controller_stays_general(
+    tmp_path, monkeypatch, action, method, args, failure
+) -> None:
+    """Such text can hold addresses and other private values, so it goes to the audit log only."""
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path, product_kinds="network", scopes="admin")
+    manager = MagicMock()
+    setattr(manager, method, AsyncMock(side_effect=failure))
+    app.state.manager_factory = MagicMock(get_domain_manager=AsyncMock(return_value=manager))
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            f"/v1/actions/{action}",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"site": "default", "controller": cid, "args": args, "confirm": False},
+        )
+
+    assert response.json()["error"] == "Failed to execute action. Check the server audit log for details."
+    assert "192.0.2.1" not in response.text and "private" not in response.text

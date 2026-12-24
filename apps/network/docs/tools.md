@@ -271,11 +271,41 @@ inspect its `mutation_applied` state and resource ID before retrying or cleaning
 
 ### Switch Port Operations
 - `unifi_get_switch_ports` — Get port assignments (which profile on which port)
-- `unifi_get_port_stats` — Get live port statistics (speed, PoE, errors, MAC count)
+- `unifi_get_port_stats` — Get live port statistics or Network 11 history for selected switch or gateway ports
 - `unifi_get_lldp_neighbors` — Get LLDP neighbor discovery table
 - `unifi_get_switch_capabilities` — Get hardware capabilities (max ACLs, VLANs, etc.)
 - `unifi_set_switch_port_profile` — Assign port profiles to switch ports
 - `unifi_power_cycle_port` — Power cycle PoE on a specific port
+
+Call `unifi_get_port_stats` with `mac_address` alone for the live table. Add
+`port_indices` for the last hour of history. To inspect an incident, supply
+`start` and `end` up to 24 hours apart, as ISO 8601 timestamps with a UTC
+offset or epoch seconds or milliseconds.
+
+```json
+{
+  "mac_address": "02:00:00:00:00:01",
+  "port_indices": [1, 2],
+  "start": "2026-01-01T08:00:00Z",
+  "end": "2026-01-01T09:00:00Z"
+}
+```
+
+History requires access to the Network 11 `portBySiteByDevice.byPort` schema.
+Each entry in `data.ports` includes `port_idx`, `covered_ms`, `samples` and
+`gaps`. Sample start times fall in `[start, end)`. Each sample keeps the
+controller's `timestamp_ms`, `duration_ms` and unrounded RX/TX counters for
+bytes, packets, errors and drops. A shorter than five-minute sample or one
+extending past the requested end is marked `partial`. Coverage counts only
+time inside the request, by the returned samples. Gaps give the other ranges as
+`start_ms` and `end_ms`. A sample that began before `start` is not returned, so
+the first gap can be up to five minutes of time the controller did measure; ask
+from a five-minute mark, or a little earlier, to include it. Any other gap or an
+omitted counter means no measurement. A reported zero is a measurement. Counters alone cannot establish carrier state or link speed.
+
+A port with no samples at all may be one the controller keeps no history for.
+On a UDM Pro SE running Network 11.2, both WAN ports report nothing here while
+the LAN ports do. Read WAN traffic with `unifi_get_gateway_stats` instead.
 
 `unifi_set_switch_port_profile`, `unifi_configure_port_aggregation` and
 `unifi_configure_port_mirror` take only the ports to change. Each entry, matched by

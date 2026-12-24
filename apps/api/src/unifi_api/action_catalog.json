@@ -7227,8 +7227,20 @@
       "manager_method": "get_port_stats",
       "input_schema": {
         "properties": {
+          "end": {
+            "description": "Exclusive end, ISO 8601 with offset or epoch seconds/ms. Defaults to now.",
+            "type": "string"
+          },
           "mac_address": {
-            "description": "MAC address of the switch (from unifi_list_devices)",
+            "description": "Switch or gateway MAC address from unifi_list_devices",
+            "type": "string"
+          },
+          "port_indices": {
+            "description": "For history, a list of distinct port numbers, for example [1, 2].",
+            "type": "array"
+          },
+          "start": {
+            "description": "Inclusive start, ISO 8601 with offset or epoch seconds/ms. Defaults to one hour before end.",
             "type": "string"
           }
         },

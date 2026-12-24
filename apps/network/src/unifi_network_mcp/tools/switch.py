@@ -2,7 +2,7 @@
 Switch management tools for UniFi Network MCP server.
 
 Provides access to switch port profiles (CRUD), port assignments,
-live port statistics, LLDP neighbor discovery, switch capabilities,
+live and historical port statistics, LLDP neighbor discovery, switch capabilities,
 port mirroring, link aggregation, PoE control, STP configuration,
 and device management commands.
 """
@@ -12,11 +12,12 @@ import logging
 from typing import Annotated, Any, Dict, List, Optional
 
 from mcp.types import ToolAnnotations
-from pydantic import Field, ValidationError
+from pydantic import Field, StrictInt, ValidationError
 
 from unifi_core.confirmation import create_preview, delete_preview, update_preview
-from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.managers.connection_manager import controller_error_code
+from unifi_core.network.managers.stats_manager import PortHistoryUnavailableError, StatsPermissionError
 from unifi_core.network.models._actions import (
     ConfigurePortAggregationInput,
     ConfigurePortMirrorInput,
@@ -35,6 +36,7 @@ from unifi_core.network.models.switch import (
 from unifi_core.network.models.switch import (
     to_controller_update as pp_to_update,
 )
+from unifi_core.network.time_window import parse_window_bound
 from unifi_core.write_verification import WriteVerificationResult, format_tool_payload
 from unifi_network_mcp.runtime import server, switch_manager
 
@@ -437,18 +439,46 @@ async def get_switch_ports(
 @server.tool(
     name="unifi_get_port_stats",
     permission_action="read",
-    description="Get live port statistics for a switch. Returns per-port data including "
-    "link speed, duplex, PoE draw (voltage/current/power), error counters, MAC table count, "
-    "bytes per second, and enabled state. Use unifi_list_devices to find switch MAC addresses.",
+    description="Get switch or gateway port statistics. With mac_address alone, returns the live port table "
+    "(speed, duplex, PoE, errors, MAC count, rates and enabled state). Pass port_indices for Network 11 "
+    "history over up to 24 hours. Each port has samples with timestamps, durations and fractional RX/TX "
+    "bytes, packets, errors and drops where reported. Gaps and absent counters are unknown. "
+    "The controller may keep no history for a gateway's WAN ports: use unifi_get_gateway_stats for those. "
+    "Zero traffic alone cannot establish link state or speed.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def get_port_stats(
-    mac_address: Annotated[str, Field(description="MAC address of the switch (from unifi_list_devices)")],
+    mac_address: Annotated[str, Field(description="Switch or gateway MAC address from unifi_list_devices")],
+    port_indices: Annotated[
+        Optional[List[StrictInt]],
+        Field(description="For history, a list of distinct port numbers, for example [1, 2]."),
+    ] = None,
+    start: Annotated[
+        Optional[str],
+        Field(
+            description="Inclusive start, ISO 8601 with offset or epoch seconds/ms. Defaults to one hour before end."
+        ),
+    ] = None,
+    end: Annotated[
+        Optional[str], Field(description="Exclusive end, ISO 8601 with offset or epoch seconds/ms. Defaults to now.")
+    ] = None,
 ) -> Dict[str, Any]:
-    """Gets live port table statistics for a switch."""
+    """Read live port statistics or a bounded history for selected ports."""
     try:
         if not mac_address:
             return {"success": False, "error": "mac_address is required"}
+
+        if port_indices is not None or start is not None or end is not None:
+            if not port_indices:
+                return {"success": False, "error": "Port history requires port_indices."}
+            try:
+                start_ms, end_ms = parse_window_bound(start), parse_window_bound(end)
+            except ValueError as exc:
+                return {"success": False, "error": f"Invalid port history window: {exc}"}
+            history = await switch_manager.get_port_stats(
+                mac_address, port_indices=port_indices, start_ms=start_ms, end_ms=end_ms
+            )
+            return {"success": True, "data": history}
 
         result = await switch_manager.get_port_stats(mac_address)
         if not result:
@@ -459,9 +489,11 @@ async def get_port_stats(
             "device_mac": mac_address,
             "details": json.loads(json.dumps(result, default=str)),
         }
+    except (UniFiValidationError, StatsPermissionError, PortHistoryUnavailableError, UniFiMalformedResponseError) as e:
+        return {"success": False, "error": f"Failed to get port stats: {e}"}
     except Exception as e:
         logger.error("Error getting port stats: %s", type(e).__name__)
-        return {"success": False, "error": f"Failed to get port stats: {type(e).__name__}"}
+        return {"success": False, "error": f"Failed to get port stats: {type(e).__name__}. Retry the call."}
 
 
 @server.tool(
