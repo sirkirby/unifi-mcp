@@ -26711,6 +26711,7 @@
     },
     "/v1/sites/{site_id}/smart-detections": {
       "get": {
+        "description": "List smart detections, most recent first.\n\nA page can hold fewer items than the limit, or none, while ``next_cursor``\nis set: detections below ``min_confidence`` are left out after the console\nanswers. The list ends when ``next_cursor`` is null.",
         "operationId": "list_smart_detections_v1_sites__site_id__smart_detections_get",
         "parameters": [
           {

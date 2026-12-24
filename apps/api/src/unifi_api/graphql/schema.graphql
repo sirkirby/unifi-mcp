@@ -3458,7 +3458,9 @@ type ProtectQuery {
   """Get the thumbnail for a Protect event."""
   eventThumbnail(controller: ID!, eventId: ID!, width: Int = null, height: Int = null): EventThumbnail
 
-  """List Protect smart-detection events (paginated, most recent first)."""
+  """
+  List Protect smart-detection events (paginated, most recent first). A page can hold fewer items than the limit, or none, while nextCursor is set; the list ends when nextCursor is null.
+  """
   smartDetections(controller: ID!, limit: Int! = 50, cursor: String = null, cameraId: String = null, detectionType: String = null, minConfidence: Int = null): SmartDetectionPage!
 
   """

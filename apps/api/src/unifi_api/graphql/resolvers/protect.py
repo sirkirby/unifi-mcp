@@ -88,6 +88,7 @@ from unifi_api.services.incident_evidence import (
     protect_request,
     require_product,
 )
+from unifi_api.services.protect_event_history import read_page
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -170,22 +171,6 @@ def _ts_to_int(ts: Any) -> int:
         return int(dt.timestamp() * 1000)
     except ValueError:
         return 0
-
-
-def _event_key(obj: Any) -> tuple:
-    """Sort by (start, id) descending (paginate sorts ascending; Protect
-    routes already sort desc upstream — this reproduces a stable order).
-
-    Handles both integer-epoch-ms and ISO-8601 timestamp formats.
-    """
-    raw = _raw(obj)
-    if isinstance(raw, dict):
-        ts = raw.get("start")
-        rid = raw.get("id") or ""
-    else:
-        ts = getattr(raw, "start", None)
-        rid = getattr(raw, "id", None) or ""
-    return (_ts_to_int(ts), str(rid))
 
 
 def _recording_key(obj: Any) -> tuple:
@@ -642,40 +627,36 @@ async def _fetch_event_thumbnail(
     return await ctx.cache.get_or_fetch(key, _do)
 
 
-async def _fetch_smart_detections(
+async def _fetch_event(ctx: GraphQLContext, controller: str, event_id: str) -> Any:
+    async def _do() -> Any:
+        async with ctx.sessionmaker() as session:
+            mgr = await ctx.manager_factory.get_domain_manager(session, controller, "protect", "event_manager")
+            await ctx.manager_factory.get_connection_manager(session, controller, "protect")
+            try:
+                return await mgr.get_event(event_id)
+            except UniFiNotFoundError:
+                return None
+
+    return await ctx.cache.get_or_fetch(f"protect/event/{controller}/{event_id}", _do)
+
+
+async def _fetch_history_page(
     ctx: GraphQLContext,
     controller: str,
-    camera_id: str | None,
-    detection_type: str | None,
-    min_confidence: int | None,
-    list_limit: int,
-) -> list:
-    key = (
-        f"protect/smart-detections/{controller}/{camera_id or ''}/{detection_type or ''}/{min_confidence}/{list_limit}"
-    )
+    history: str,
+    limit: int,
+    cursor: str | None,
+    **filters: Any,
+) -> tuple[list[dict], str | None]:
+    """Read one page through the event manager's ``history`` method."""
 
-    async def _do() -> list:
+    async def _do() -> tuple[list[dict], str | None]:
         async with ctx.sessionmaker() as session:
-            mgr = await ctx.manager_factory.get_domain_manager(
-                session,
-                controller,
-                "protect",
-                "event_manager",
-            )
-            await ctx.manager_factory.get_connection_manager(
-                session,
-                controller,
-                "protect",
-            )
-            return list(
-                await mgr.list_smart_detections(
-                    camera_id=camera_id,
-                    detection_type=detection_type,
-                    min_confidence=min_confidence,
-                    limit=list_limit,
-                )
-            )
+            mgr = await ctx.manager_factory.get_domain_manager(session, controller, "protect", "event_manager")
+            await ctx.manager_factory.get_connection_manager(session, controller, "protect")
+            return await read_page(getattr(mgr, history), limit=limit, cursor=cursor, **filters)
 
+    key = f"protect/{history}/{controller}/{limit}/{cursor or ''}/{sorted(filters.items())}"
     return await ctx.cache.get_or_fetch(key, _do)
 
 
@@ -1507,24 +1488,8 @@ class ProtectQuery:
         camera_id: str | None = None,
     ) -> EventPage:
         ctx: GraphQLContext = info.context
-        # Mirror the REST route: pull a wider window from the manager so
-        # paginate() has enough rows to cursor through.
-        raw = await _fetch_events(
-            ctx,
-            controller,
-            event_type,
-            camera_id,
-            max(limit, 100),
-        )
-
-        from unifi_api.services.pagination import paginate
-
-        cursor_obj = _decode_cursor(cursor)
-        page, next_cursor = paginate(
-            list(raw),
-            limit=limit,
-            cursor=cursor_obj,
-            key_fn=_event_key,
+        page, next_cursor = await _fetch_history_page(
+            ctx, controller, "events_history", limit, cursor, event_type=event_type, camera_id=camera_id
         )
         items: list[Event] = []
         for e in page:
@@ -1533,7 +1498,7 @@ class ProtectQuery:
             items.append(inst)
         return EventPage(
             items=items,
-            next_cursor=next_cursor.encode() if next_cursor else None,
+            next_cursor=next_cursor,
         )
 
     @strawberry.field(
@@ -1547,16 +1512,12 @@ class ProtectQuery:
         id: strawberry.ID,
     ) -> Event | None:
         ctx: GraphQLContext = info.context
-        # Filter the cached events list (no per-id manager call exposed here
-        # — the REST detail endpoint hits a dedicated manager method, but
-        # the LIST snapshot is cheaper to reuse for resolver-graph queries).
-        raw = await _fetch_events(ctx, controller, None, None, 100)
-        for e in raw:
-            if _id_of(e) == id:
-                inst = Event.from_manager_output(e)
-                inst._controller_id = str(controller)
-                return inst
-        return None
+        raw = await _fetch_event(ctx, controller, id)
+        if raw is None:
+            return None
+        inst = Event.from_manager_output(raw)
+        inst._controller_id = str(controller)
+        return inst
 
     @strawberry.field(
         permission_classes=[IsRead],
@@ -1584,7 +1545,10 @@ class ProtectQuery:
 
     @strawberry.field(
         permission_classes=[IsRead],
-        description=("List Protect smart-detection events (paginated, most recent first)."),
+        description=(
+            "List Protect smart-detection events (paginated, most recent first). A page can hold fewer items than "
+            "the limit, or none, while nextCursor is set; the list ends when nextCursor is null."
+        ),
     )
     async def smart_detections(
         self,
@@ -1597,27 +1561,19 @@ class ProtectQuery:
         min_confidence: int | None = None,
     ) -> SmartDetectionPage:
         ctx: GraphQLContext = info.context
-        raw = await _fetch_smart_detections(
+        page, next_cursor = await _fetch_history_page(
             ctx,
             controller,
-            camera_id,
-            detection_type,
-            min_confidence,
-            max(limit, 100),
-        )
-
-        from unifi_api.services.pagination import paginate
-
-        cursor_obj = _decode_cursor(cursor)
-        page, next_cursor = paginate(
-            list(raw),
-            limit=limit,
-            cursor=cursor_obj,
-            key_fn=_event_key,
+            "smart_detections_history",
+            limit,
+            cursor,
+            camera_id=camera_id,
+            detection_type=detection_type,
+            min_confidence=min_confidence,
         )
         return SmartDetectionPage(
             items=[SmartDetection.from_manager_output(e) for e in page],
-            next_cursor=next_cursor.encode() if next_cursor else None,
+            next_cursor=next_cursor,
         )
 
     # ---- Recordings ------------------------------------------------------

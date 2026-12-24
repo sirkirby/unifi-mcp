@@ -16,6 +16,9 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from uiprotect.exceptions import NvrError
+from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.protect.managers.event_manager import EventHistoryPage, EventManager, EventPosition
 
 from tests.graphql.fixtures._helpers import bootstrap, graphql_query, stub_managers
 
@@ -27,16 +30,19 @@ async def test_protect_events_list(tmp_path, monkeypatch):
     stub_managers(
         monkeypatch,
         {
-            ("protect", "event_manager", "list_events"): [
-                {
-                    "id": "evt1",
-                    "type": "motion",
-                    "camera_id": "cam1",
-                    "start": 1000,
-                    "recognized_person_name": "Assigned Person",
-                },
-                {"id": "evt2", "type": "person", "camera_id": "cam1", "start": 2000},
-            ],
+            ("protect", "event_manager", "events_history"): EventHistoryPage(
+                [
+                    {
+                        "id": "evt1",
+                        "type": "motion",
+                        "camera_id": "cam1",
+                        "start": 1000,
+                        "recognized_person_name": "Assigned Person",
+                    },
+                    {"id": "evt2", "type": "person", "camera_id": "cam1", "start": 2000},
+                ],
+                None,
+            ),
         },
     )
     body = await graphql_query(
@@ -56,22 +62,100 @@ async def test_protect_events_list(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "history", "filters", "passed"),
+    [
+        (
+            "events",
+            "events_history",
+            'eventType: "ring", cameraId: "cam1"',
+            {"event_type": "ring", "camera_id": "cam1"},
+        ),
+        (
+            "smartDetections",
+            "smart_detections_history",
+            'detectionType: "person", minConfidence: 80',
+            {"detection_type": "person", "min_confidence": 80, "camera_id": None},
+        ),
+    ],
+)
+async def test_protect_event_lists_continue_from_the_cursor(tmp_path, monkeypatch, field, history, filters, passed):
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await bootstrap(tmp_path, product="protect")
+    stub_managers(monkeypatch, {("protect", "event_manager", history): None})
+    manager = await app.state.manager_factory.get_domain_manager(None, cid, "protect", "event_manager")
+    read = AsyncMock(
+        side_effect=[
+            EventHistoryPage([{"id": "new", "start": 2000}], EventPosition(2000, "new")),
+            EventHistoryPage([{"id": "old", "start": 1000}], None),
+        ]
+    )
+    setattr(manager, history, read)
+
+    async def page(cursor):
+        arguments = f'controller: "{cid}", limit: 1, {filters}' + (f', cursor: "{cursor}"' if cursor else "")
+        body = await graphql_query(
+            app, key, f"{{ protect {{ {field}({arguments}) {{ items {{ id }} nextCursor }} }} }}"
+        )
+        assert body.get("errors") is None, body
+        return body["data"]["protect"][field]
+
+    first = await page(None)
+    second = await page(first["nextCursor"])
+
+    assert [first["items"], second["items"]] == [[{"id": "new"}], [{"id": "old"}]]
+    assert second["nextCursor"] is None
+    assert [call.kwargs for call in read.await_args_list] == [
+        {"limit": 1, "before": None, **passed},
+        {"limit": 1, "before": EventPosition(2000, "new"), **passed},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_protect_event_detail_reports_a_failed_read(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await bootstrap(tmp_path, product="protect")
+    client = MagicMock()
+    client.get_event = AsyncMock(side_effect=NvrError("Request failed - Status: 503 - Reason: restarting"))
+    manager = EventManager(MagicMock(client=client))
+    stub_managers(monkeypatch, {("protect", "event_manager", "get_event"): None})
+    stub = await app.state.manager_factory.get_domain_manager(None, cid, "protect", "event_manager")
+    stub.get_event = manager.get_event
+
+    body = await graphql_query(app, key, f'{{ protect {{ event(controller: "{cid}", id: "evt1") {{ id }} }} }}')
+
+    assert "Protect event read failed" in body["errors"][0]["message"]
+    assert "restarting" not in str(body)
+
+
+@pytest.mark.asyncio
+async def test_protect_event_detail_is_null_when_the_event_does_not_exist(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await bootstrap(tmp_path, product="protect")
+    stub_managers(monkeypatch, {("protect", "event_manager", "get_event"): None})
+    manager = await app.state.manager_factory.get_domain_manager(None, cid, "protect", "event_manager")
+    manager.get_event = AsyncMock(side_effect=UniFiNotFoundError("event", "gone"))
+
+    body = await graphql_query(app, key, f'{{ protect {{ event(controller: "{cid}", id: "gone") {{ id }} }} }}')
+
+    assert body == {"data": {"protect": {"event": None}}}
+
+
+@pytest.mark.asyncio
 async def test_protect_event_detail(tmp_path, monkeypatch):
     monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
     app, key, cid = await bootstrap(tmp_path, product="protect")
     stub_managers(
         monkeypatch,
         {
-            ("protect", "event_manager", "list_events"): [
-                {
-                    "id": "evt1",
-                    "type": "motion",
-                    "camera_id": "cam1",
-                    "start": 1000,
-                    "recognized_person_id": "face-group-1",
-                    "recognized_person_name": "Assigned Person",
-                },
-            ],
+            ("protect", "event_manager", "get_event"): {
+                "id": "evt1",
+                "type": "motion",
+                "camera_id": "cam1",
+                "start": 1000,
+                "recognized_person_id": "face-group-1",
+                "recognized_person_name": "Assigned Person",
+            },
         },
     )
     body = await graphql_query(
@@ -126,17 +210,20 @@ async def test_protect_smart_detections_list(tmp_path, monkeypatch):
     stub_managers(
         monkeypatch,
         {
-            ("protect", "event_manager", "list_smart_detections"): [
-                {
-                    "id": "sd1",
-                    "type": "face",
-                    "camera_id": "cam1",
-                    "start": 1000,
-                    "score": 90,
-                    "recognized_person_name": "Assigned Person",
-                },
-                {"id": "sd2", "type": "vehicle", "camera_id": "cam1", "start": 2000, "score": 75},
-            ],
+            ("protect", "event_manager", "smart_detections_history"): EventHistoryPage(
+                [
+                    {
+                        "id": "sd1",
+                        "type": "face",
+                        "camera_id": "cam1",
+                        "start": 1000,
+                        "score": 90,
+                        "recognized_person_name": "Assigned Person",
+                    },
+                    {"id": "sd2", "type": "vehicle", "camera_id": "cam1", "start": 2000, "score": 75},
+                ],
+                None,
+            ),
         },
     )
     body = await graphql_query(
@@ -162,17 +249,15 @@ async def test_protect_event_detail_surfaces_plate_identity(tmp_path, monkeypatc
     stub_managers(
         monkeypatch,
         {
-            ("protect", "event_manager", "list_events"): [
-                {
-                    "id": "evt1",
-                    "type": "smartDetectZone",
-                    "camera_id": "cam1",
-                    "start": 1000,
-                    "recognized_plate_text": "ABC123",
-                    "recognized_plate_group_id": "plate-group-1",
-                    "recognized_plate_confidence": 88,
-                },
-            ],
+            ("protect", "event_manager", "get_event"): {
+                "id": "evt1",
+                "type": "smartDetectZone",
+                "camera_id": "cam1",
+                "start": 1000,
+                "recognized_plate_text": "ABC123",
+                "recognized_plate_group_id": "plate-group-1",
+                "recognized_plate_confidence": 88,
+            },
         },
     )
     body = await graphql_query(
@@ -198,18 +283,21 @@ async def test_protect_smart_detections_surface_plate_identity(tmp_path, monkeyp
     stub_managers(
         monkeypatch,
         {
-            ("protect", "event_manager", "list_smart_detections"): [
-                {
-                    "id": "sd1",
-                    "type": "vehicle",
-                    "camera_id": "cam1",
-                    "start": 1000,
-                    "score": 90,
-                    "recognized_plate_text": "ABC123",
-                    "recognized_plate_group_id": "plate-group-1",
-                    "recognized_plate_confidence": 88,
-                },
-            ],
+            ("protect", "event_manager", "smart_detections_history"): EventHistoryPage(
+                [
+                    {
+                        "id": "sd1",
+                        "type": "vehicle",
+                        "camera_id": "cam1",
+                        "start": 1000,
+                        "score": 90,
+                        "recognized_plate_text": "ABC123",
+                        "recognized_plate_group_id": "plate-group-1",
+                        "recognized_plate_confidence": 88,
+                    },
+                ],
+                None,
+            ),
         },
     )
     body = await graphql_query(

@@ -24,23 +24,11 @@ from unifi_api.routes.resources._common import (
     require_capability,
     resolve_controller,
 )
-from unifi_api.services.pagination import Cursor, InvalidCursor, paginate
+from unifi_api.services.pagination import InvalidCursor
+from unifi_api.services.protect_event_history import read_page
 from unifi_api.services.pydantic_models import Page
 
 router = APIRouter()
-
-
-def _event_key(obj) -> tuple:
-    """Sort by (start, id) descending — most recent first.
-
-    EventManager.list_events already sorts desc server-side, but we
-    re-sort here so paginate() can drive a stable cursor regardless of
-    upstream ordering. The pagination helper sorts ascending, then the
-    manifest's ``sort_default = "start:desc"`` reflects the intended
-    user-facing direction.
-    """
-    raw = obj if isinstance(obj, dict) else getattr(obj, "raw", {})
-    return (raw.get("start") or 0, raw.get("id") or "")
 
 
 async def _maybe_set_site(cm, site_id: str) -> None:
@@ -76,21 +64,10 @@ async def list_events(
         )
         cm = await factory.get_connection_manager(session, controller.id, "protect")
         await _maybe_set_site(cm, site_id)
-        all_events = await mgr.list_events(limit=max(limit, 100))
-
-    cursor_obj = None
-    if cursor:
         try:
-            cursor_obj = Cursor.decode(cursor)
+            page, next_cursor = await read_page(mgr.events_history, limit=limit, cursor=cursor)
         except InvalidCursor:
             raise HTTPException(status_code=400, detail="invalid cursor")
-
-    page, next_cursor = paginate(
-        list(all_events),
-        limit=limit,
-        cursor=cursor_obj,
-        key_fn=_event_key,
-    )
 
     type_class = request.app.state.type_registry.lookup("protect", "events")
     items = [type_class.from_manager_output(e).to_dict() for e in page]
@@ -98,7 +75,7 @@ async def list_events(
 
     return {
         "items": items,
-        "next_cursor": next_cursor.encode() if next_cursor else None,
+        "next_cursor": next_cursor,
         "render_hint": hint,
     }
 
@@ -210,6 +187,12 @@ async def list_smart_detections(
     limit: int = Query(50, ge=1, le=200),
     cursor: str | None = Query(None),
 ) -> dict:
+    """List smart detections, most recent first.
+
+    A page can hold fewer items than the limit, or none, while ``next_cursor``
+    is set: detections below ``min_confidence`` are left out after the console
+    answers. The list ends when ``next_cursor`` is null.
+    """
     require_capability(controller, "protect")
     factory = request.app.state.manager_factory
     sm = request.app.state.sessionmaker
@@ -222,26 +205,17 @@ async def list_smart_detections(
         )
         cm = await factory.get_connection_manager(session, controller.id, "protect")
         await _maybe_set_site(cm, site_id)
-        all_events = await mgr.list_smart_detections(
-            camera_id=camera_id,
-            detection_type=detection_type,
-            min_confidence=min_confidence,
-            limit=max(limit, 100),
-        )
-
-    cursor_obj = None
-    if cursor:
         try:
-            cursor_obj = Cursor.decode(cursor)
+            page, next_cursor = await read_page(
+                mgr.smart_detections_history,
+                limit=limit,
+                cursor=cursor,
+                camera_id=camera_id,
+                detection_type=detection_type,
+                min_confidence=min_confidence,
+            )
         except InvalidCursor:
             raise HTTPException(status_code=400, detail="invalid cursor")
-
-    page, next_cursor = paginate(
-        list(all_events),
-        limit=limit,
-        cursor=cursor_obj,
-        key_fn=_event_key,
-    )
 
     type_registry = request.app.state.type_registry
     tool_type = type_registry.lookup_tool("protect_list_smart_detections")
@@ -256,7 +230,7 @@ async def list_smart_detections(
         hint = registry.render_hint_for_tool("protect_list_smart_detections")
     return {
         "items": items,
-        "next_cursor": next_cursor.encode() if next_cursor else None,
+        "next_cursor": next_cursor,
         "render_hint": hint,
     }
 
