@@ -55,8 +55,11 @@ The index results stay in the conversation history, so later turns reuse them.
 
 The same as lazy, without `unifi_load_tools` and the direct reads: domain
 tools run only through `unifi_read`, `unifi_change` and `unifi_disrupt`. A domain module is
-registered once one of its tools has run, so later `tools/list` and index
-results include it.
+registered once one of its tools has run, so later index results include it.
+
+In both modes, running a tool leaves `tools/list` as it was, for the client that
+ran it and for every other client of the server. Only `unifi_load_tools` adds to
+the list.
 
 ## When Each Mode Fits
 
