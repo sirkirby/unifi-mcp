@@ -24,8 +24,8 @@ from unifi_api.routes.resources._common import (
     require_capability,
     resolve_controller,
 )
+from unifi_api.services.event_history import read_page
 from unifi_api.services.pagination import InvalidCursor
-from unifi_api.services.protect_event_history import read_page
 from unifi_api.services.pydantic_models import Page
 
 router = APIRouter()

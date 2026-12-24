@@ -41,8 +41,7 @@ from unifi_api.graphql.types.access.system import AccessHealth, AccessSystemInfo
 from unifi_api.graphql.types.access.users import User
 from unifi_api.graphql.types.access.visitors import Visitor
 from unifi_api.services.access_event_key import (
-    event_sort_key,
-    paginate_access_events,
+    read_access_events_page,
     validate_access_event_topic,
 )
 
@@ -92,17 +91,6 @@ def _decode_cursor(cursor: str | None):
 
 def _id_key(obj: Any) -> tuple:
     return (0, str(_id_of(obj) or ""))
-
-
-def _event_key(obj: Any) -> tuple:
-    """Sort by the canonical Access event key.
-
-    Shared with the REST route and defined in ``unifi_api.services``, because cursor
-    windowing only works if every surface agrees: system-log rows carry
-    ``published`` rather than ``timestamp`` and an empty ``id``, so the old
-    ``(raw["timestamp"], raw["id"])`` collapsed every row onto ``(0, "")``.
-    """
-    return event_sort_key(_raw(obj))
 
 
 def _visitor_key(obj: Any) -> tuple:
@@ -335,29 +323,20 @@ async def _fetch_visitors(ctx: GraphQLContext, controller: str) -> list:
     return await ctx.cache.get_or_fetch(key, _do)
 
 
-async def _fetch_events(
+async def _fetch_events_page(
     ctx: GraphQLContext,
     controller: str,
-    list_limit: int,
+    limit: int,
+    cursor: str | None,
     topic: str,
-) -> list:
-    key = f"access/events/{controller}/{topic}/{list_limit}"
-
-    async def _do() -> list:
+) -> tuple[list[dict], str | None]:
+    async def _do() -> tuple[list[dict], str | None]:
         async with ctx.sessionmaker() as session:
-            mgr = await ctx.manager_factory.get_domain_manager(
-                session,
-                controller,
-                "access",
-                "event_manager",
-            )
-            await ctx.manager_factory.get_connection_manager(
-                session,
-                controller,
-                "access",
-            )
-            return list(await mgr.list_events(topic=topic, limit=list_limit))
+            mgr = await ctx.manager_factory.get_domain_manager(session, controller, "access", "event_manager")
+            await ctx.manager_factory.get_connection_manager(session, controller, "access")
+            return await read_access_events_page(mgr, limit=limit, cursor=cursor, topic=topic)
 
+    key = f"access/events/{controller}/{topic}/{limit}/{cursor or ''}"
     return await ctx.cache.get_or_fetch(key, _do)
 
 
@@ -940,17 +919,7 @@ class AccessQuery:
     ) -> AccessEventPage:
         ctx: GraphQLContext = info.context
         topic = validate_access_event_topic(topic)
-        # Mirror the REST route: pull a wider window from the manager so
-        # paginate() has enough rows to cursor through.
-        raw = await _fetch_events(ctx, controller, max(limit, 100), topic)
-
-        page, next_cursor = paginate_access_events(
-            list(raw),
-            limit=limit,
-            cursor=cursor,
-            key_fn=_event_key,
-            topic=topic,
-        )
+        page, next_cursor = await _fetch_events_page(ctx, controller, limit, cursor, topic)
         items: list[Event] = []
         for e in page:
             inst = Event.from_manager_output(e)

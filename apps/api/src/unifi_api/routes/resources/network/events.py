@@ -1,6 +1,8 @@
 """GET /v1/sites/{site_id}/{events,alerts,anomalies,ips-events} — network EVENT_LOG.
 
-Phase 5A PR2 Cluster 6. Each endpoint paginates per-event using time/_id keys.
+Phase 5A PR2 Cluster 6. ``/events`` and ``/ips-events`` page the controller's
+event log, which is far larger than one read. ``/alerts`` and ``/anomalies``
+page a list the manager returns whole, using time/_id keys.
 
 The ``/events`` path coexists with the protect events route at the same path —
 the network event-manager handles network controllers; protect event-manager
@@ -19,6 +21,7 @@ from unifi_api.routes.resources._common import (
     resolve_controller,
 )
 from unifi_api.routes.resources.protect.events import list_events as list_protect_events
+from unifi_api.services.event_history import read_page
 from unifi_api.services.pagination import Cursor, InvalidCursor, paginate
 
 router = APIRouter()
@@ -49,6 +52,18 @@ def _list_response(request, items, tool_name, *, limit, cursor):
         cursor=cursor_obj,
         key_fn=_event_key,
     )
+    return _page_response(request, page, next_cursor.encode() if next_cursor else None, tool_name)
+
+
+async def _history_response(request, read, tool_name, *, limit, cursor):
+    try:
+        page, next_cursor = await read_page(read, limit=limit, cursor=cursor)
+    except InvalidCursor:
+        raise HTTPException(status_code=400, detail="invalid cursor")
+    return _page_response(request, page, next_cursor, tool_name)
+
+
+def _page_response(request, page, next_cursor, tool_name):
     type_registry = request.app.state.type_registry
     tool_type = type_registry.lookup_tool(tool_name)
     if tool_type is not None:
@@ -62,7 +77,7 @@ def _list_response(request, items, tool_name, *, limit, cursor):
         hint = registry.render_hint_for_tool(tool_name)
     return {
         "items": rows,
-        "next_cursor": next_cursor.encode() if next_cursor else None,
+        "next_cursor": next_cursor,
         "render_hint": hint,
     }
 
@@ -83,7 +98,9 @@ async def list_events_dispatch(
     limit: int = Query(50, ge=1, le=500),
     cursor: str | None = Query(None),
 ) -> dict:
-    """Dispatch to network or protect events based on the controller's products.
+    """List events, newest first, as far back as the controller keeps them.
+
+    Dispatches to network or protect events based on the controller's products.
 
     The /events path is shared between network and protect controllers. We
     select the manager + serializer based on the controller's product_kinds
@@ -126,14 +143,7 @@ async def _list_network_events(
             "event_manager",
             site=site_id,
         )
-        events = await mgr.get_events(limit=max(limit, 100))
-    return _list_response(
-        request,
-        events,
-        "unifi_list_events",
-        limit=limit,
-        cursor=cursor,
-    )
+        return await _history_response(request, mgr.events_history, "unifi_list_events", limit=limit, cursor=cursor)
 
 
 @router.get(
@@ -225,11 +235,6 @@ async def get_ips_events(
             "stats_manager",
             site=site_id,
         )
-        events = await mgr.get_ips_events()
-    return _list_response(
-        request,
-        events,
-        "unifi_get_ips_events",
-        limit=limit,
-        cursor=cursor,
-    )
+        return await _history_response(
+            request, mgr.ips_events_history, "unifi_get_ips_events", limit=limit, cursor=cursor
+        )

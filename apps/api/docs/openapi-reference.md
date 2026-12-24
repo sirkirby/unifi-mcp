@@ -171,6 +171,9 @@ DoorManager.get_door_status raises UniFiNotFoundError on miss → 404.
 ### `GET /v1/sites/{site_id}/access/events` — List Access Events
 
 
+List one topic of the Access log, newest first, as far back as the controller keeps it.
+
+
 **Parameters:**
 
 - `site_id` (path) (required)

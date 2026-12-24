@@ -22,6 +22,7 @@ from unifi_api.db.models import ApiKey, Base, Controller
 from unifi_api.server import create_app
 from unifi_api.services.pagination import Cursor
 from unifi_core.access.models.events import event_identity, with_event_identity
+from unifi_core.event_history import EventHistoryPage
 from unifi_core.exceptions import UniFiNotFoundError
 
 
@@ -167,11 +168,11 @@ async def test_list_access_events_happy_path(tmp_path, monkeypatch) -> None:
 
     async def fake(self, *a, **kw):
         assert kw["topic"] == "admin"
-        return fake_events
+        return EventHistoryPage(fake_events, None)
 
     from unifi_core.access.managers.event_manager import EventManager
 
-    monkeypatch.setattr(EventManager, "list_events", fake)
+    monkeypatch.setattr(EventManager, "events_history", fake)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.get(
@@ -193,11 +194,11 @@ async def test_list_access_events_forwards_each_supported_topic(tmp_path, monkey
 
     async def fake(self, *a, **kw):
         seen_topics.append(kw["topic"])
-        return []
+        return EventHistoryPage([], None)
 
     from unifi_core.access.managers.event_manager import SYSTEM_LOG_TOPICS, EventManager
 
-    monkeypatch.setattr(EventManager, "list_events", fake)
+    monkeypatch.setattr(EventManager, "events_history", fake)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         for topic in SYSTEM_LOG_TOPICS:
@@ -225,7 +226,7 @@ async def test_list_access_events_rejects_an_unsupported_topic_before_fetch(tmp_
 
     from unifi_core.access.managers.event_manager import EventManager
 
-    monkeypatch.setattr(EventManager, "list_events", fake)
+    monkeypatch.setattr(EventManager, "events_history", fake)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
@@ -283,6 +284,48 @@ async def test_list_access_events_cursor_traverses_empty_native_ids(tmp_path, mo
     assert len(seen) == 2
     assert all(seen)
     assert len(set(seen)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [50, 100, 200])
+async def test_list_access_events_pages_past_the_newest_hundred(tmp_path, monkeypatch, limit) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    cm = _stub_connection(app, cid)
+    rows = [
+        {
+            "id": "",
+            "event_type": "access.door.unlock",
+            "message": f"row {n}",
+            "published": 1787054400000 + n // 3 * 1000,
+        }
+        for n in range(730)
+    ][::-1]
+
+    async def fake_request(method, path, json):
+        until = json.get("until")
+        until_ms = datetime.fromisoformat(until).timestamp() * 1000 if until else float("inf")
+        due = [row for row in rows if row["published"] <= until_ms]
+        size = int(path.split("page_size=")[1].split("&")[0])
+        return {"total": len(due), "data": {"events": due[:size]}}
+
+    cm.proxy_request = fake_request
+    seen: list[str] = []
+    cursor = None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        while True:
+            response = await client.get(
+                f"/v1/sites/default/access/events?controller={cid}",
+                params={"topic": "unlocks", "limit": limit, **({"cursor": cursor} if cursor else {})},
+                headers={"Authorization": f"Bearer {key}"},
+            )
+            assert response.status_code == 200, response.text
+            items, cursor = response.json()["items"], response.json()["next_cursor"]
+            assert len(items) == (limit if cursor else 730 - len(seen))
+            seen += [item["id"] for item in items]
+            if cursor is None:
+                break
+    assert len(set(seen)) == 730
 
 
 @pytest.mark.asyncio
