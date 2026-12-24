@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import traceback
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -461,6 +462,8 @@ class TestEventManagerGetEvent:
         with pytest.raises(expected) as raised:
             await EventManager(cm).get_event("evt", metadata_fields=metadata_fields)
         assert not isinstance(raised.value, UniFiNotFoundError)
+        # Tool handlers log the traceback, which must not carry the NVR's own text.
+        assert "Reason:" not in "".join(traceback.format_exception(raised.value))
 
 
 class TestEventTypeTheLibraryDoesNotKnow:

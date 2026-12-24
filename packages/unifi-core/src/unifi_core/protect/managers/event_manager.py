@@ -1065,7 +1065,7 @@ class EventManager:
                 logger.debug("[event-mgr] Reading event %s unparsed: %s", event_id, type(exc).__name__)
                 return self._raw_event_to_dict(await client.api_request_obj(f"events/{event_id}"))
         except Exception as exc:
-            raise _event_read_error(event_id, exc) from exc
+            raise _event_read_error(event_id, exc) from None
 
     async def get_event(
         self,
@@ -1087,7 +1087,7 @@ class EventManager:
             try:
                 raw = await self._cm.client.api_request_obj(f"events/{event_id}")
             except Exception as exc:
-                raise _event_read_error(event_id, exc) from exc
+                raise _event_read_error(event_id, exc) from None
             result = self._raw_event_to_dict(raw, metadata_fields=metadata_fields)
             await self._apply_known_face_names([result])
             return result
