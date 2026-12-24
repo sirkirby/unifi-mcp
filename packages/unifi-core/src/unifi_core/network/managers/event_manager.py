@@ -164,7 +164,30 @@ async def read_system_log_batch(
     until_ms = _END_OF_LOG_MS if until_ms is None else until_ms
     payload = {"timestampFrom": 0, "timestampTo": until_ms, **filters, "pageNumber": 0, "pageSize": size}
     page = unwrap(await connection.request(ApiRequestV2(method="post", path="/system-log/all", data=payload)))
+    if page.total_elements is None and page.total_pages is None:
+        # Without counts, a page as long as the shortest cap may have been cut there.
+        return EventBatch(page.rows, has_more=len(page.rows) >= min(size, _V2_PAGE_CAP))
     return EventBatch(page.rows, page.total_elements, _v2_has_more(page, 0, size))
+
+
+async def read_legacy_history(rows: List[Any], *, limit: int, before: Optional[EventPosition]) -> EventHistoryPage:
+    """Page the one read a legacy endpoint gives, which has no end bound to continue from.
+
+    When that read is full, older events may exist that it cannot reach. Every
+    row is still served, and only asking for more after the last one fails.
+    """
+
+    async def read(until_ms: Optional[int], size: int) -> EventBatch:
+        return EventBatch(rows, has_more=False)
+
+    page = await read_event_history(read, position=event_position, limit=limit, before=before)
+    if len(rows) < _LEGACY_EVENTS_CAP or page.next_before is not None or limit <= 0:
+        return page
+    if not page.rows:
+        raise UniFiOperationError(
+            f"This controller lists only its newest {_LEGACY_EVENTS_CAP} events and cannot continue past them"
+        )
+    return EventHistoryPage(page.rows, event_position(page.rows[-1]))
 
 
 def _safe_status(error: BaseException) -> Optional[int]:
@@ -828,9 +851,6 @@ class EventManager:
         use_v2 = await self._ensure_api_version()
 
         async def read(until_ms: Optional[int], size: int) -> EventBatch:
-            if not use_v2:
-                legacy = await self._get_events_legacy(24, _LEGACY_EVENTS_CAP, 0, None)
-                return EventBatch(_records_or_raise(legacy, "/stat/event"), has_more=False)
             return await read_system_log_batch(
                 self._connection,
                 until_ms,
@@ -842,6 +862,10 @@ class EventManager:
             )
 
         try:
+            if not use_v2:
+                legacy = await self._get_events_legacy(24, _LEGACY_EVENTS_CAP, 0, None)
+                rows = _records_or_raise(legacy, "/stat/event")
+                return await read_legacy_history(rows, limit=limit, before=before)
             return await read_event_history(read, position=event_position, limit=limit, before=before)
         except UniFiMalformedResponseError:
             logger.error("Error reading the event history: malformed response")

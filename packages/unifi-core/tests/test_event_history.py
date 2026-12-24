@@ -15,7 +15,7 @@ import pytest
 from unifi_core.access.managers.event_manager import EventManager as AccessEventManager
 from unifi_core.access.models.events import event_position as access_position
 from unifi_core.event_history import EventBatch, EventPosition, read_event_history
-from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError
+from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError, UniFiOperationError
 from unifi_core.network.managers.event_manager import EventManager as NetworkEventManager
 from unifi_core.network.managers.stats_manager import StatsManager
 
@@ -301,3 +301,37 @@ async def test_network_events_without_an_id_are_told_apart_by_content() -> None:
     pages = await _walk(NetworkEventManager(_Network(rows)).events_history, limit=1)
 
     assert sorted(row["message"] for row in _flat(pages)) == ["m0", "m1", "m2"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ips", [False, True])
+async def test_a_full_legacy_read_serves_its_rows_then_says_it_cannot_continue(ips) -> None:
+    rows = [{"_id": f"l{n:05}", "time": BASE + n, "key": "EVT"} for n in range(3000)][::-1]
+    if ips:
+        read = StatsManager(_Network(legacy_ips=rows), None).ips_events_history
+    else:
+        read = NetworkEventManager(_Network(legacy_events=rows)).events_history
+
+    seen, before = [], None
+    for _ in range(7):
+        page = await read(limit=450, before=before)
+        seen, before = seen + page.rows, page.next_before
+        assert before is not None
+    assert seen == rows
+    with pytest.raises(UniFiOperationError, match="newest 3000 events"):
+        await read(limit=450, before=before)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [100, 730])
+async def test_ips_history_continues_past_a_capped_bare_list(count) -> None:
+    rows = [_log_row(n, BASE + n, subcategory="SECURITY_INTRUSION_PREVENTION") for n in range(count)]
+    controller = _Network(rows, page_cap=100)
+    enveloped = controller.request
+
+    async def bare(api_request):
+        answer = await enveloped(api_request)
+        return answer[0]["data"] if api_request.path == "/system-log/all" else answer
+
+    controller.request = bare
+    assert _flat(await _walk(StatsManager(controller, None).ips_events_history, limit=250)) == rows[::-1]
