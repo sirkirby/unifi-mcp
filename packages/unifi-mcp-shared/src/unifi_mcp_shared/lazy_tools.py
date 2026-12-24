@@ -2,6 +2,8 @@
 
 This module implements true lazy loading of tools, registering them only
 when first called by an LLM. This dramatically reduces initial context usage.
+Running a tool registers its module without listing it: ``tools/list`` is the
+same for every client of the server, so only an explicit load adds to it.
 
 Generic parts extracted from unifi_network_mcp so any MCP app can reuse them.
 """
@@ -140,7 +142,7 @@ class LazyToolLoader:
         return tool_name in self.loaded_tools
 
     async def load_tool(self, tool_name: str) -> bool:
-        """Load a tool on-demand.
+        """Load a tool because a client asked for it, and list its module's tools.
 
         Args:
             tool_name: Name of the tool to load
@@ -148,6 +150,14 @@ class LazyToolLoader:
         Returns:
             True if tool was loaded successfully, False otherwise
         """
+        loaded = self._register(tool_name)
+        if loaded:
+            module_path = self.tool_module_map[tool_name]
+            self.server.list_again(name for name, module in self.tool_module_map.items() if module == module_path)
+        return loaded
+
+    def _register(self, tool_name: str) -> bool:
+        """Import the module that declares *tool_name*, once; whether the tool can now run."""
         # Avoid recursive loading
         if self._loading:
             return False
@@ -233,9 +243,10 @@ class LazyToolLoader:
         Returns:
             Result from the tool execution
         """
-        # Try to load the tool if not already loaded
+        # Register the tool on its first call, without listing it
         if not self.is_loaded(name) and name in self.tool_module_map:
-            loaded = await self.load_tool(name)
+            with self.server.registering_unlisted():
+                loaded = self._register(name)
             if not loaded:
                 raise ValueError(f"Failed to load tool '{name}'")
 

@@ -335,9 +335,38 @@ class TestLazyDirectTools:
         assert rebooted == {"success": True, "data": {"rebooted": "cam-1"}}
         listed = await _call(server, "unifi_read", {"tool": "unifi_list_cameras", "arguments": {}})
         assert listed == {"success": True, "data": ["cam-1"]}
-        # As before, a tool runs once it is registered; nothing else was registered with it.
-        names = {tool.name for tool in await server.list_tools()}
-        assert names == _LAZY_META_TOOLS | set(self.DIRECT) | {"unifi_reboot_camera", "unifi_list_cameras"}
+        # Running a tool does not list it.
+        assert {tool.name for tool in await server.list_tools()} == set(listed_initial)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("mode", ["lazy", "meta_only"])
+    async def test_running_tools_leaves_the_list_as_it_was(self, tool_package, tmp_path, mode):
+        """The list is shared by every client of the server, so one client's calls must not grow it."""
+        server = await _start(tool_package, tmp_path, mode, ())
+        listed_initial = {tool.name for tool in await server.list_tools()}
+        camera = {"camera_id": "cam-1"}
+        for _ in range(2):
+            assert (await _call(server, "unifi_read", {"tool": "unifi_get_camera", "arguments": camera}))["success"]
+            assert (await _call(server, "unifi_disrupt", {"tool": "unifi_reboot_camera", "arguments": camera}))[
+                "success"
+            ]
+            # A client that already knows the name can call the tool itself, listed or not.
+            assert (await _call(server, "unifi_list_cameras", {}))["success"]
+        assert {tool.name for tool in await server.list_tools()} == listed_initial
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("run_first", [False, True])
+    async def test_loading_a_tool_lists_its_module(self, tool_package, tmp_path, run_first):
+        """A client that asks for a tool gets the same list whether or not anyone ran it before."""
+        server = await _start(tool_package, tmp_path, "lazy", ())
+        listed_initial = {tool.name for tool in await server.list_tools()}
+        if run_first:
+            await _call(server, "unifi_read", {"tool": "unifi_get_camera", "arguments": {"camera_id": "cam-1"}})
+        assert (await _call(server, "unifi_load_tools", {"tools": ["unifi_get_camera"]}))["loaded"] == [
+            "unifi_get_camera"
+        ]
+        listed = {tool.name for tool in await server.list_tools()} - listed_initial
+        assert listed == {"unifi_get_camera", "unifi_reboot_camera", "unifi_list_cameras"}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("mode", ["meta_only", "eager"])

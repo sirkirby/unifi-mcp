@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from mcp.server.mcpserver import Context
@@ -44,6 +46,27 @@ class UniFiMCPServer(StrictKwargFastMCP):
         if tool is None:
             raise ValueError(f"{name} must be registered before it is unlisted")
         self._allowed_kwargs.setdefault(name, frozenset(tool.parameters.get("properties", {})))
+
+    def list_again(self, names: Iterable[str]) -> None:
+        """Offer the named tools in tools/list, those that :meth:`unlist_tool` took out of it included."""
+        self._unlisted_tools.difference_update(names)
+
+    @contextmanager
+    def registering_unlisted(self) -> Iterator[None]:
+        """Unlist every tool registered inside the block.
+
+        The block must not await: a tool that another task registers meanwhile
+        would be unlisted with them.
+        """
+        before = self._registered_tools()
+        try:
+            yield
+        finally:
+            for name in self._registered_tools() - before:
+                self.unlist_tool(name)
+
+    def _registered_tools(self) -> set[str]:
+        return {tool.name for tool in self._tool_manager.list_tools()}
 
     async def list_tools(self) -> list[Any]:
         return [tool for tool in await super().list_tools() if tool.name not in self._unlisted_tools]
