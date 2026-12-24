@@ -2464,6 +2464,13 @@ raises 404 via UniFiNotFoundError if the camera is unknown.
 ### `GET /v1/sites/{site_id}/smart-detections` — List Smart Detections
 
 
+List smart detections, most recent first.
+
+A page can hold fewer items than the limit, or none, while ``next_cursor``
+is set: detections below ``min_confidence`` are left out after the console
+answers. The list ends when ``next_cursor`` is null.
+
+
 **Parameters:**
 
 - `site_id` (path) (required)

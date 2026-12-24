@@ -60,8 +60,8 @@ dependencies = [
     # Creating a static route the controller accepts, and the Protect app and console updates
     # in the firmware status, require Core 0.4.134.
     # Opening a Protect event of a type uiprotect does not know requires Core 0.4.135.
-    # Answering Protect event lists above 100 without a time range requires Core 0.4.139.
-    "unifi-core[network,protect,access]>=0.4.139,<0.5",
+    # Paging the Protect event history requires Core 0.4.140.
+    "unifi-core[network,protect,access]>=0.4.140,<0.5",
     # The API server is a deployable Network client too. Pin the authentication
     # transport exactly so a released API version has a reproducible login stack
     # even when installed from PyPI without the workspace uv.lock.

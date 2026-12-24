@@ -3469,7 +3469,9 @@ type ProtectQuery {
   """Get the thumbnail for a Protect event."""
   eventThumbnail(controller: ID!, eventId: ID!, width: Int = null, height: Int = null): EventThumbnail
 
-  """List Protect smart-detection events (paginated, most recent first)."""
+  """
+  List Protect smart-detection events (paginated, most recent first). A page can hold fewer items than the limit, or none, while nextCursor is set; the list ends when nextCursor is null.
+  """
   smartDetections(controller: ID!, limit: Int! = 50, cursor: String = null, cameraId: String = null, detectionType: String = null, minConfidence: Int = null): SmartDetectionPage!
 
   """
@@ -5056,7 +5058,7 @@ Read-only access to UniFi Protect resources.
 - `recordings: RecordingPage!`  — List Protect recording windows for a camera. UniFi Protect exposes a single continuous recording window per camera.
 - `searchDetections: [SmartDetection!]!`  — Search detections across cameras via Protect's 'Find Anything' filter vocabulary. Pass labels of the form 'prefix:value' (e.g. 'vehicleType:truck'); use detectionSearchLabels to discover legal values.
 - `sensors: SensorPage!`  — List Protect sensors (motion / leak / temperature).
-- `smartDetections: SmartDetectionPage!`  — List Protect smart-detection events (paginated, most recent first).
+- `smartDetections: SmartDetectionPage!`  — List Protect smart-detection events (paginated, most recent first). A page can hold fewer items than the limit, or none, while nextCursor is set; the list ends when nextCursor is null.
 - `snapshot: Snapshot`  — Capture a JPEG snapshot from a camera (metadata only).
 - `systemInfo: ProtectSystemInfo`  — Get the NVR-level system info snapshot.
 - `viewers: ViewerList`  — List Protect viewers ({viewers, count}).

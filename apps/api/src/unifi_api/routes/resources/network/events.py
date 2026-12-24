@@ -18,6 +18,7 @@ from unifi_api.routes.resources._common import (
     require_capability,
     resolve_controller,
 )
+from unifi_api.routes.resources.protect.events import list_events as list_protect_events
 from unifi_api.services.pagination import Cursor, InvalidCursor, paginate
 
 router = APIRouter()
@@ -100,13 +101,7 @@ async def list_events_dispatch(
             cursor=cursor,
         )
     if "protect" in products:
-        return await _list_protect_events(
-            request,
-            site_id,
-            controller,
-            limit=limit,
-            cursor=cursor,
-        )
+        return await list_protect_events(request, site_id, controller, limit=limit, cursor=cursor)
     # Neither — surface a clean capability mismatch (network is the canonical
     # owner of the path; the message reflects that).
     require_capability(controller, "network")
@@ -139,49 +134,6 @@ async def _list_network_events(
         limit=limit,
         cursor=cursor,
     )
-
-
-async def _list_protect_events(
-    request: Request,
-    site_id: str,
-    controller,
-    *,
-    limit: int,
-    cursor: str | None,
-) -> dict:
-    factory = request.app.state.manager_factory
-    sm = request.app.state.sessionmaker
-    async with sm() as session:
-        mgr = await factory.get_domain_manager(
-            session,
-            controller.id,
-            "protect",
-            "event_manager",
-        )
-        cm = await factory.get_connection_manager(session, controller.id, "protect")
-        set_site = getattr(cm, "set_site", None)
-        if set_site is not None and getattr(cm, "site", None) != site_id:
-            await set_site(site_id)
-        events = await mgr.list_events(limit=max(limit, 100))
-
-    cursor_obj = _decode_cursor(cursor)
-    page, next_cursor = paginate(
-        list(events),
-        limit=limit,
-        cursor=cursor_obj,
-        key_fn=lambda e: (
-            (e.get("start") if isinstance(e, dict) else getattr(e, "raw", {}).get("start")) or 0,
-            (e.get("id") if isinstance(e, dict) else getattr(e, "raw", {}).get("id")) or "",
-        ),
-    )
-    type_class = request.app.state.type_registry.lookup("protect", "events")
-    items = [type_class.from_manager_output(e).to_dict() for e in page]
-    hint = type_class.render_hint("event_log")
-    return {
-        "items": items,
-        "next_cursor": next_cursor.encode() if next_cursor else None,
-        "render_hint": hint,
-    }
 
 
 @router.get(

@@ -14,12 +14,12 @@ from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from uiprotect.api import ProtectApiClient
 from unifi_api.auth.api_key import generate_key, hash_key
 from unifi_api.config import ApiConfig, DbConfig, HttpConfig, LoggingConfig
 from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.db.models import ApiKey, Base, Controller
 from unifi_api.server import create_app
+from unifi_api.services.pagination import Cursor
 from unifi_core.exceptions import UniFiNotFoundError
 
 
@@ -106,11 +106,11 @@ async def test_list_smart_detections_happy_path(tmp_path, monkeypatch) -> None:
     ]
 
     async def fake(self, *a, **kw):
-        return fake_events
+        return EventHistoryPage(fake_events, None)
 
-    from unifi_core.protect.managers.event_manager import EventManager
+    from unifi_core.protect.managers.event_manager import EventHistoryPage, EventManager
 
-    monkeypatch.setattr(EventManager, "list_smart_detections", fake)
+    monkeypatch.setattr(EventManager, "smart_detections_history", fake)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.get(
@@ -124,35 +124,79 @@ async def test_list_smart_detections_happy_path(tmp_path, monkeypatch) -> None:
     assert body["render_hint"]["kind"] == "event_log"
 
 
+class _Nvr:
+    """730 events, answered by the NVR's own rules for limits and time bounds."""
+
+    bootstrap = SimpleNamespace(cameras={})
+    events = [
+        {"id": f"e-{i:03}", "start": 1_700_000_000_001 + i, "type": "smartDetectZone", "score": 90, "camera": "cam-1"}
+        for i in range(730)
+    ]
+
+    async def api_request_list(self, _url, params):
+        if params["limit"] > 100 and not ("start" in params and "end" in params):
+            raise RuntimeError("`start` and `end` are both required unless a valid `limit` is passed (1-100).")
+        until = params.get("end", self.events[-1]["start"])
+        return [event for event in reversed(self.events) if event["start"] <= until][: params["limit"]]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("path", ["events", "smart-detections"])
-async def test_event_lists_answer_a_limit_above_100(tmp_path, monkeypatch, path) -> None:
-    """The NVR refuses a limit above 100 without a time range, which these routes don't take."""
+@pytest.mark.parametrize("limit", [50, 150, 200])
+async def test_event_lists_page_through_the_whole_history(tmp_path, monkeypatch, path, limit) -> None:
     monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
     app, key, cid = await _bootstrap(tmp_path)
+    _stub_connection(app, cid).client = _Nvr()
 
-    class Nvr:
-        _minimum_score = 0
-        bootstrap = SimpleNamespace(cameras={})
-        get_events = ProtectApiClient.get_events
-        get_events_raw = ProtectApiClient.get_events_raw
+    seen, cursor, pages = [], None, 0
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        while pages == 0 or cursor:
+            r = await c.get(
+                f"/v1/sites/default/{path}",
+                params={"controller": cid, "limit": limit, **({"cursor": cursor} if cursor else {})},
+                headers={"Authorization": f"Bearer {key}"},
+            )
+            assert r.status_code == 200, r.text
+            seen += [item["id"] for item in r.json()["items"]]
+            cursor = r.json()["next_cursor"]
+            pages += 1
+            assert pages < 20
+    assert seen == [f"e-{i:03}" for i in reversed(range(730))]
 
-        async def api_request_list(self, url, params):
-            if params["limit"] > 100 and not ("start" in params and "end" in params):
-                raise RuntimeError("`start` and `end` are both required unless a valid `limit` is passed (1-100).")
-            event = {"modelKey": "event", "type": "smartDetectZone", "score": 90, "smartDetectTypes": ["person"]}
-            event |= {"smartDetectEvents": [], "end": None, "camera": "cam-1"}
-            return [{**event, "id": f"e-{i:03}", "start": 1700000000000 + i} for i in range(params["limit"])]
 
-    _stub_connection(app, cid).client = Nvr()
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["events", "smart-detections"])
+async def test_event_lists_accept_a_cursor_issued_before_the_history_was_paged(tmp_path, monkeypatch, path) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    _stub_connection(app, cid).client = _Nvr()
+    old = Cursor(last_id="e-500", last_ts="2023-11-14T22:13:20.501000+00:00").encode()
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.get(
-            f"/v1/sites/default/{path}?controller={cid}&limit=150",
+            f"/v1/sites/default/{path}",
+            params={"controller": cid, "limit": 2, "cursor": old},
             headers={"Authorization": f"Bearer {key}"},
         )
-    assert r.status_code == 200, r.text
-    assert len(r.json()["items"]) == 150
+    assert [item["id"] for item in r.json()["items"]] == ["e-499", "e-498"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["events", "smart-detections"])
+@pytest.mark.parametrize("last_ts", [None, "soon", "2023-11-14T22:13:20", -1, 1.5])
+async def test_event_lists_reject_a_cursor_without_a_position(tmp_path, monkeypatch, path, last_ts) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    _stub_connection(app, cid).client = _Nvr()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get(
+            f"/v1/sites/default/{path}",
+            params={"controller": cid, "cursor": Cursor(last_id="e", last_ts=last_ts).encode()},
+            headers={"Authorization": f"Bearer {key}"},
+        )
+    assert r.status_code == 400
+    assert r.json()["detail"] == "invalid cursor"
 
 
 # ---------------------------------------------------------------------------
