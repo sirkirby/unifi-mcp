@@ -187,6 +187,15 @@ openclaw plugins install unifi-network \
 openclaw gateway restart
 ```
 
+Setup can also be run as a script, with the password in a file:
+
+```bash
+bash ~/.openclaw/extensions/unifi-network/scripts/set-env.sh --target openclaw \
+  UNIFI_NETWORK_HOST=192.168.1.1 \
+  UNIFI_NETWORK_USERNAME=admin \
+  'UNIFI_NETWORK_PASSWORD_FILE=/absolute/path/to/password-file'
+```
+
 Without a terminal, as when an agent runs it, OpenClaw refuses the install
 until it gets `--force` (confirming a source outside ClawHub) and
 `--accept-capabilities`; ask the user before adding them. Run the matching setup

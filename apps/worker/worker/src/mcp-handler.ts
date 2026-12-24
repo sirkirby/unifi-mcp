@@ -7,6 +7,7 @@ import {
   PROJECT_WEBSITE_URL,
   RELAY_SERVER_ICONS,
 } from "./types";
+import { attachImages } from "./result-images";
 import { toolInputSchema } from "./tool-info";
 
 // Replaced by one tool per effect; answered until the next major version.
@@ -114,7 +115,8 @@ export async function handleMcpRequest(
 
     try {
       const result = await stub.handleToolCall(toolName, args, scope);
-      const content = [{ type: "text", text: JSON.stringify(result) }];
+      const { result: attached, images } = attachImages(result);
+      const content: Array<Record<string, string>> = [{ type: "text", text: JSON.stringify(attached) }, ...images];
       if (Object.hasOwn(DEPRECATED_TOOLS, toolName)) {
         // A block of its own, so a client parsing the first one is unaffected.
         content.push({

@@ -1,3 +1,4 @@
+import { version } from "../../package.json";
 import { oauthOrigin, pairingCode, pairingHash, timingSafeEqual } from "./auth";
 import type { AgentScope, Env, OAuthAction, OAuthReview } from "./types";
 import {
@@ -77,7 +78,7 @@ export class OAuthState {
     const counts = this.sql.exec(`SELECT state, COUNT(*) n FROM oauth_grants GROUP BY state`).toArray();
     const pairings = this.sql.exec(`SELECT COUNT(*) n FROM oauth_pairings WHERE state='open' AND expires_at>?`, Date.now()).one().n;
     return Response.json({
-      ...this.config(), configured: !!oauthOrigin(this.env),
+      ...this.config(), configured: !!oauthOrigin(this.env), version,
       counts: {
         pairings, pending: 0, active: 0, revoked: 0, ended: 0, expired: 0,
         ...Object.fromEntries(counts.map(r => [r.state, r.n])),
@@ -157,6 +158,16 @@ export class OAuthState {
       return Response.json({ grants, cursor: rows.length > limit ? rows[limit - 1].key : null });
     }
     const key = url.pathname.match(/^\/api\/oauth\/grants\/([a-f0-9-]+)$/)?.[1];
+    if (request.method === "PATCH" && key) {
+      const body = await request.json<Record<string, unknown>>().catch(() => null);
+      if (!body || typeof body !== "object" || Object.keys(body).join() !== "read_only" || typeof body.read_only !== "boolean") {
+        return error("Send only read_only, true or false");
+      }
+      // Every call reads this row, so it holds from the bot's next one. A pending grant keeps what its owner reviewed.
+      const [row] = this.sql.exec("UPDATE oauth_grants SET read_only=? WHERE key=? AND state='active' RETURNING key,name,read_only",
+        Number(body.read_only), key).toArray();
+      return row ? Response.json({ ...row, read_only: !!row.read_only }) : missing();
+    }
     if (request.method === "DELETE" && key) {
       if (!this.record(key)) return missing();
       this.finish(key, "revoked");
@@ -335,9 +346,10 @@ export class OAuthState {
       this.sql.exec(`DELETE FROM ${table} WHERE expires_at<=?`, now);
     }
     await this.reconcile();
-    // Retention exceeds the provider's absolute grant lifetime. Do not keep
+    // Retention exceeds how long the provider keeps an unused grant. Do not keep
     // identifiers forever after a deployment has removed its KV binding.
     const cutoff = now - OAUTH_RETENTION_MS;
+    // What a live grant exchanged stays however old it is: it is how a stolen token is noticed.
     this.sql.exec("DELETE FROM oauth_cleanup WHERE key IN (SELECT key FROM oauth_grants WHERE terminal_at<=?)", cutoff);
     this.sql.exec("DELETE FROM oauth_grants WHERE terminal_at<=?", cutoff);
     const work = this.sql.exec("SELECT 1 FROM oauth_grants UNION ALL SELECT 1 FROM oauth_cleanup LIMIT 1");
