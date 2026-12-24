@@ -76,10 +76,10 @@ it("closes the deployment before removing the binding and reuses the namespace",
   assert.deepEqual(refused.steps, [disable]);
   assert.equal(refused.config.oauth.enabled, true);
   const interrupted = run("oauth disable", { fail: "deploy" });
-  assert.deepEqual(interrupted.steps, [disable, "deploy"]);
+  assert.deepEqual(interrupted.steps, [disable, status, "deploy"]);
   assert.equal(interrupted.config.oauth.enabled, false);
   assert.equal(interrupted.config.oauth.kv_namespace_id, id);
-  assert.doesNotMatch(interrupted.calls[1].toml, /OAUTH_/);
+  assert.doesNotMatch(interrupted.calls[2].toml, /OAUTH_/);
   assert.equal(run("oauth disable").exit, 0);
   const reenabled = run("oauth enable", { enabled: false });
   assert.deepEqual(reenabled.steps, [status, "deploy", status, enable]);

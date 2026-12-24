@@ -57,7 +57,7 @@ Always available, regardless of registration mode.
 <!-- /AUTO:tools:cameras -->
 
 **Tips:**
-- `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline — useful for quick visual checks. Pass `timestamp` (ISO 8601, in the past; a time without an offset is UTC) for the recorded frame nearest that time, for example to see what an event showed. It needs `include_image=true` and the media-read permission and comes back at full resolution. If it comes back empty, nothing was recorded then or the account lacks media permission.
+- `protect_get_snapshot` with `include_image=true` returns the picture as an image you can see — useful for quick visual checks. Pass `timestamp` (ISO 8601, in the past; a time without an offset is UTC) for the recorded frame nearest that time, for example to see what an event showed. It needs `include_image=true` and the media-read permission and comes back at full resolution. If it comes back empty, nothing was recorded then or the account lacks media permission.
 - `protect_get_camera_streams` gives RTSP URL metadata for video player integration. Raw aliases and URLs are redacted by default and require redaction policy to be disabled for a trusted local process before sharing.
 - Camera settings use a dict: `settings={"ir_led_mode": "auto", "hdr_mode": true, "mic_enabled": true}`
 - PTZ pan/tilt uses `protect_ptz_move`; PTZ zoom uses `protect_ptz_zoom`; saved positions use `protect_ptz_preset`
@@ -76,7 +76,7 @@ Always available, regardless of registration mode.
 |------|------|-------------|
 | `protect_detection_search_labels` | Read | List the detection-search filter vocabulary supported by this controller. |
 | `protect_get_event` | Read | Get detailed information for a single event by ID. |
-| `protect_get_event_thumbnail` | Read | Get the thumbnail image for an event. |
+| `protect_get_event_thumbnail` | Read | Get the thumbnail picture for an event, returned as an image. |
 | `protect_list_events` | Read | Query events from the NVR with optional filters. |
 | `protect_list_smart_detections` | Read | List smart detection events (person, vehicle, animal, package, etc.) with optional filters. |
 | `protect_recent_events` | Read | Get recent events from the in-memory websocket buffer. |

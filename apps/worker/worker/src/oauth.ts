@@ -5,7 +5,7 @@ import {
 import { hashToken, pairingHash } from "./auth";
 import { checkTransport, corsHeaders } from "./cors";
 import { forwardMcp } from "./index";
-import { OAUTH_METADATA, OAUTH_RESOURCE, type Env, type OAuthAction, type OAuthReview } from "./types";
+import { OAUTH_IDLE_SECONDS, OAUTH_METADATA, OAUTH_RESOURCE, type Env, type OAuthAction, type OAuthReview } from "./types";
 
 function state(env: Env, command: OAuthAction) {
   return env.RELAY.get(env.RELAY.idFromName("singleton")).fetch("https://relay-do/_oauth/state", {
@@ -31,7 +31,9 @@ function options(env: Env, generation: number, admitted?: (key: string) => void)
     scopesSupported: ["mcp"],
     requiredScopes: ["mcp"],
     accessTokenTTL: 3600,
-    refreshTokenTTL: 30 * 86400,
+    // A bot stays connected while it is used, and is cut off after this long without. Its owner can end it any time.
+    refreshTokenTTL: OAUTH_IDLE_SECONDS,
+    refreshTokenIdleTTL: OAUTH_IDLE_SECONDS,
     // Do not send provider diagnostics, URLs or form fields to logs.
     onError: () => undefined,
     defaultHandler: {

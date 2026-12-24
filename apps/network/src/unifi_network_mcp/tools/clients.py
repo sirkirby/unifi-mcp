@@ -34,6 +34,7 @@ from unifi_core.network.read_views import shape_client_details, shape_client_inv
 
 # Import the global FastMCP server instance, config, and managers
 from unifi_network_mcp.runtime import client_manager, server
+from unifi_network_mcp.utils.arguments import COMMA_SEPARATED
 
 logger = logging.getLogger(__name__)
 
@@ -140,6 +141,7 @@ async def list_clients(
                 "Example: fields='mac,name,ip' returns only those 3 fields."
             )
         ),
+        COMMA_SEPARATED,
     ] = None,
 ) -> Dict[str, Any]:
     """Implementation for listing clients."""
@@ -183,6 +185,7 @@ async def get_client_details(
                 "Sections: basic, network, wireless, traffic, fingerprint, all."
             )
         ),
+        COMMA_SEPARATED,
     ] = "basic",
     summary: Annotated[
         bool,

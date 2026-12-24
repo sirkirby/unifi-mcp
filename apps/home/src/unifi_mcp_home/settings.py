@@ -23,10 +23,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from unifi_core.targeting import is_console_handle
+from unifi_core.tls import parse_fingerprint
 from unifi_mcp_shared.console_settings import ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.settings_file import SETTINGS_FILE_VAR, apply_settings_file
 
 CONFIG_DIR = Path("/config")
+MEMORY = Path("/dev/shm")
 HOME_FILE = "home.json"
 LINK_FILE = "link.json"
 
@@ -94,6 +96,12 @@ class ProductSettings:
     login: dict[str, str] = field(repr=False)
     consoles: dict[str, dict[str, str]] = field(repr=False, default_factory=dict)
 
+    @property
+    def key(self) -> str:
+        """Whether its consoles have an API key, in words."""
+        logins = (self.login, *self.consoles.values())
+        return key_words([bool(_short_names(login, self.product).get("API_KEY")) for login in logins])
+
     def write_to(self, folder: Path) -> None:
         """Save the login as the server reads it, and refuse whatever it would not read back the same."""
         (folder / "consoles").mkdir(mode=0o700, parents=True)
@@ -158,12 +166,12 @@ def read_json(path: Path) -> dict:
     return data
 
 
-def _short_name(key: str, product: Product) -> str:
+def short_name(key: str, product: Product) -> str:
     return key.removeprefix(product.prefix) if key.startswith(product.prefix) else key.removeprefix("UNIFI_")
 
 
 def _short_names(login: dict[str, str], product: Product) -> dict[str, str]:
-    return {_short_name(key, product): value for key, value in login.items()}
+    return {short_name(key, product): value for key, value in login.items()}
 
 
 def _login(given: object, product: Product, where: str) -> dict[str, str]:
@@ -173,9 +181,14 @@ def _login(given: object, product: Product, where: str) -> dict[str, str]:
     ):
         raise SettingsError(f"{where} is not a login")
     for key in given:
-        if not key.startswith("UNIFI_") or not _CONNECTION.fullmatch(_short_name(key, product)):
+        if not key.startswith("UNIFI_") or not _CONNECTION.fullmatch(short_name(key, product)):
             raise SettingsError(f"{where} sets {key}, which is not a connection setting")
     names = _short_names(given, product)
+    for pin in ("SSL_FINGERPRINT", "API_SSL_FINGERPRINT"):
+        try:
+            parse_fingerprint(names.get(pin))
+        except ValueError:
+            raise SettingsError(f"{where} has a certificate fingerprint its server cannot use") from None
     needed = ["HOST"] if product.key_alone and names.get("API_KEY") else ["HOST", "USERNAME", "PASSWORD"]
     if missing := [name.lower() for name in needed if not names.get(name)]:
         raise SettingsError(f"{where} has no {' or '.join(missing)}")
@@ -193,10 +206,17 @@ def relay_from(given: object) -> RelaySettings:
 
 def parse(data: dict) -> HomeSettings:
     """Check everything setup saved, or say what is wrong."""
-    if not isinstance(data.get("id"), str) or not isinstance(data.get("products"), dict) or not data["products"]:
+    if not isinstance(data.get("id"), str):
+        raise SettingsError(f"{HOME_FILE} is not complete")
+    return HomeSettings(data["id"], relay_from(data.get("relay")), parse_products(data.get("products")))
+
+
+def parse_products(given: object) -> tuple[ProductSettings, ...]:
+    """The apps alone, for setup to check before it uses a home code."""
+    if not isinstance(given, dict) or not given:
         raise SettingsError(f"{HOME_FILE} is not complete")
     products = []
-    for name, options in data["products"].items():
+    for name, options in given.items():
         product = PRODUCTS.get(name)
         if product is None:
             raise SettingsError(f"{HOME_FILE} names a product this container does not have")
@@ -209,7 +229,15 @@ def parse(data: dict) -> HomeSettings:
         login = _login(options.get("login"), product, f"the {name} login")
         consoles = {handle: _login(values, product, f"{name} console {handle}") for handle, values in others.items()}
         products.append(ProductSettings(product, *flags, login, consoles))
-    return HomeSettings(data["id"], relay_from(data.get("relay")), tuple(products))
+    return tuple(products)
+
+
+def check_products(given: object) -> None:
+    """Refuse whatever a server would not take, before anything is done that cannot be undone."""
+    # Logins only touch the disk where the container keeps them anyway.
+    with tempfile.TemporaryDirectory(dir=MEMORY if MEMORY.is_dir() else None) as folder:
+        for item in parse_products(given):
+            item.write_to(Path(folder) / item.product.name)
 
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
@@ -229,6 +257,19 @@ def write_private(path: Path, data: dict) -> None:
         staged.replace(path)
     finally:
         staged.unlink(missing_ok=True)
+
+
+def allowed(name: str, *, changes: bool, doors: bool, key: str) -> str:
+    """What bots may do in one app, in the words setup and ``status`` share."""
+    text = "can look and change" if changes else "can only look"
+    if name == "access" and changes:
+        text += ", and unlock doors" if doors else ", but not unlock doors"
+    return text + (f", with {key}" if key else "")
+
+
+def key_words(having: list[bool]) -> str:
+    """Which of an app's consoles have an API key, one entry each."""
+    return "an API key" if all(having) else "an API key on some consoles" if any(having) else ""
 
 
 def fingerprint(config_dir: Path = CONFIG_DIR) -> tuple:
