@@ -292,6 +292,24 @@ async def test_get_event_thumbnail_happy_path(tmp_path, monkeypatch) -> None:
     assert body["render_hint"]["kind"] == "detail"
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["events", "event-thumbnails"])
+async def test_an_id_no_event_could_have_is_a_bad_request(tmp_path, monkeypatch, path) -> None:
+    """The real manager refuses it, and the stub connection has no client to send anything with."""
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    _stub_connection(app, cid)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get(
+            f"/v1/sites/default/{path}/bad.id?controller={cid}",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+
+    assert r.status_code == 400, r.text
+    assert r.json() == {"detail": {"kind": "invalid_id", "message": "Invalid event id"}}
+
+
 # ---------------------------------------------------------------------------
 # Recording status
 # ---------------------------------------------------------------------------

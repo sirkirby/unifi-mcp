@@ -20,6 +20,7 @@ from unifi_core.protect.errors import safe_protect_error
 from unifi_core.protect.models.detection_search import from_controller as detection_search_from_controller
 from unifi_core.protect.models.events import smart_detection_from_controller
 from unifi_core.request_budget import RequestBudgetSpent, charged_request_middleware
+from unifi_core.request_paths import object_id
 from unifi_core.source_page import SourcePage
 from unifi_core.support_transport import no_retry_support_request
 
@@ -868,6 +869,7 @@ class EventManager:
         Protect records event types uiprotect does not know (``automationDeleted``
         for a deleted alarm rule). Parsing one raises ValueError, though the event exists.
         """
+        event_id = object_id(event_id, "event")
         client = self._cm.client
         try:
             try:
@@ -893,6 +895,7 @@ class EventManager:
         Raises ``ValueError`` if the event is not found.
         """
         if metadata_fields:
+            event_id = object_id(event_id, "event")
             try:
                 raw = await self._cm.client.api_request_obj(f"events/{event_id}")
             except Exception as exc:

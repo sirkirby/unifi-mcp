@@ -24,6 +24,7 @@ from strawberry.http import GraphQLHTTPResponse
 from strawberry.types import ExecutionResult
 from unifi_core.core_model import value_free_errors
 from unifi_core.operation_gate import BUSY_RETRY_AFTER_SECONDS, ControllerBusyError, GateSettings
+from unifi_core.request_paths import InvalidRequestPathError
 
 from unifi_api._version import __version__ as _api_version
 from unifi_api.auth.cache import ArgonVerifyCache
@@ -511,6 +512,11 @@ def create_app(config: ApiConfig) -> FastAPI:
             content={"detail": {"kind": "controller_busy", "reason": exc.reason, "message": str(exc)}},
             headers={"Retry-After": str(exc.retry_after)},
         )
+
+    @app.exception_handler(InvalidRequestPathError)
+    async def _invalid_object_id(request: Request, exc: InvalidRequestPathError):
+        """An id in the URL is not one a controller could hold: nothing was sent. The text never quotes it."""
+        return JSONResponse(status_code=400, content={"detail": {"kind": "invalid_id", "message": str(exc)}})
 
     @app.exception_handler(ControllerConsoleRefused)
     async def _console_refused(request: Request, exc: ControllerConsoleRefused):

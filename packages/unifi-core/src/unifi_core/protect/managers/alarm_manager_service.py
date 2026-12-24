@@ -28,6 +28,7 @@ from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager, protect_api_key_remediation
 from unifi_core.protect.models._actions import require_alarm_webhook_id
 from unifi_core.protect.models.alarm_rules import alarm_catalog_from_manifest, alarm_rule_from_controller
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,7 @@ class AlarmManagerService:
     async def _profile_action(self, profile_id: str, action: str) -> Dict[str, Any]:
         if not profile_id:
             raise ValueError("profile_id is required")
+        profile_id = object_id(profile_id, "alarm profile")
         try:
             data = await self._api_request(f"profiles/{profile_id}/actions/{action}", method="post")
         except PublicOnlyModeError:
@@ -248,6 +250,7 @@ class AlarmManagerService:
         """Update an alarm rule via ``PATCH /api/v2/alarms/protect/{uuid}``."""
         if not rule_id:
             raise ValueError("rule_id is required")
+        rule_id = object_id(rule_id, "alarm rule")
         data = await self._api_request(f"protect/{rule_id}", method="patch", json=body)
         return data if isinstance(data, dict) else {}
 
@@ -255,6 +258,7 @@ class AlarmManagerService:
         """Delete an alarm rule via raw DELETE; v2 returns 204 with no body."""
         if not rule_id:
             raise ValueError("rule_id is required")
+        rule_id = object_id(rule_id, "alarm rule")
         try:
             await self._cm.client.api_request_raw(f"protect/{rule_id}", method="delete", api_path=_API_PATH)
         except NotAuthorized as exc:
