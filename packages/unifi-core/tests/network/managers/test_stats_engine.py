@@ -336,8 +336,18 @@ async def test_unavailable_port_history_does_not_succeed_with_a_gap(override, me
 
 
 @pytest.mark.asyncio
-async def test_port_history_malformed_series_is_not_a_gap() -> None:
-    manager, _ = _manager({"/source": ["MODERN"], "/schemas": PORT_SCHEMAS, "/recent/series": {"error": "bad"}})
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"error": "bad"},
+        ["bad"],
+        [{"deviceMac": GW_MAC, "series": []}],
+        [{"siteId": SITE, "series": []}],
+        [{"siteId": SITE, "deviceMac": None, "series": []}],
+    ],
+)
+async def test_port_history_malformed_series_is_not_a_gap(response) -> None:
+    manager, _ = _manager({"/source": ["MODERN"], "/schemas": PORT_SCHEMAS, "/recent/series": response})
     with pytest.raises(UniFiMalformedResponseError, match="series"):
         await manager.get_port_history(GW_MAC, [1])
 
