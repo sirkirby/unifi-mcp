@@ -46,9 +46,10 @@ async def logs_rows(
     offset: int = Query(0, ge=0),
 ):
     reader = request.app.state.log_reader
-    # `tail` returns most-recent-first; over-fetch by `offset+limit`, then slice.
+    # `tail` returns most-recent-first; read one entry past this page, so a
+    # further page can be told from the end of the log, then slice.
     rows = reader.tail(
-        limit=offset + limit,
+        limit=offset + limit + 1,
         level=level or None,
         logger=logger or None,
         q=q or None,
