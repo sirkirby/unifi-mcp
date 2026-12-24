@@ -11,12 +11,13 @@ import logging
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable
 
 from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction, WSSubscriptionMessage
 
 from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError, UniFiNotFoundError
 from unifi_core.protect.errors import safe_protect_error
+from unifi_core.protect.event_types import library_type
 from unifi_core.protect.models.detection_search import from_controller as detection_search_from_controller
 from unifi_core.protect.models.events import smart_detection_from_controller
 from unifi_core.request_budget import RequestBudgetSpent, charged_request_middleware
@@ -25,8 +26,6 @@ from unifi_core.source_page import SourcePage
 from unifi_core.support_transport import no_retry_support_request
 
 logger = logging.getLogger(__name__)
-
-_LibraryType = TypeVar("_LibraryType", EventType, SmartDetectObjectType)
 
 # Allowed label prefixes for the detection-search endpoint. Each label is a
 # ``prefix:value`` token; the prefix selects which filter category the value
@@ -56,14 +55,6 @@ _DETECTION_LIMIT_MAX = 1000
 # Inclusive bounds for the detection-search minimum-confidence filter (percent).
 _DETECTION_CONFIDENCE_MIN = 0
 _DETECTION_CONFIDENCE_MAX = 100
-
-
-def _library_type(enum: type[_LibraryType], value: str) -> _LibraryType | None:
-    """The uiprotect member *value* names, by its value or its name; None for a type uiprotect does not know."""
-    try:
-        return enum(value)
-    except ValueError:
-        return next((member for member in enum if member.name.lower() == value.lower()), None)
 
 
 def _page(
@@ -745,7 +736,7 @@ class EventManager:
         # itself honours start/end without types in one request, but rejects
         # a start without an end once limit is above 100.
         bounded = start is not None and end is not None
-        known_type = _library_type(EventType, event_type) if event_type else None
+        known_type = library_type(EventType, event_type) if event_type else None
         nvr_must_filter = known_type is None and (bounded or event_type)
         use_raw_path = bool(camera_id or metadata_fields or nvr_must_filter)
 
@@ -1023,7 +1014,7 @@ class EventManager:
         filter by.
         """
         min_conf = min_confidence if min_confidence is not None else self._min_confidence
-        known_type = _library_type(SmartDetectObjectType, detection_type) if detection_type else None
+        known_type = library_type(SmartDetectObjectType, detection_type) if detection_type else None
         use_raw_path = bool(camera_id or metadata_fields or (detection_type and known_type is None))
 
         if use_raw_path:
