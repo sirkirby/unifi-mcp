@@ -443,6 +443,7 @@ async def get_switch_ports(
     "(speed, duplex, PoE, errors, MAC count, rates and enabled state). Pass port_indices for Network 11 "
     "history over up to 24 hours. Each port has samples with timestamps, durations and fractional RX/TX "
     "bytes, packets, errors and drops where reported. Gaps and absent counters are unknown. "
+    "The controller may keep no history for a gateway's WAN ports: use unifi_get_gateway_stats for those. "
     "Zero traffic alone cannot establish link state or speed.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )

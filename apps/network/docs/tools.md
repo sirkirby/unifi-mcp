@@ -301,6 +301,10 @@ time inside the request. Gaps give uncovered ranges as `start_ms` and
 `end_ms`. A gap or omitted counter means no measurement. A reported zero
 is a measurement. Counters alone cannot establish carrier state or link speed.
 
+A port with no samples at all may be one the controller keeps no history for.
+On a UDM Pro SE running Network 11.2, both WAN ports report nothing here while
+the LAN ports do. Read WAN traffic with `unifi_get_gateway_stats` instead.
+
 `unifi_set_switch_port_profile`, `unifi_configure_port_aggregation` and
 `unifi_configure_port_mirror` take only the ports to change. Each entry, matched by
 `port_idx`, replaces that port's whole override, so include every field the port
