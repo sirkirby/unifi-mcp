@@ -9,7 +9,9 @@ plausible-looking data for the wrong period.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
+from math import isfinite
 from typing import Any, Optional
 
 DURATION_HOURS: dict[str, int] = {"hourly": 1, "daily": 24, "weekly": 168, "monthly": 720}
@@ -26,6 +28,11 @@ def duration_hours(duration: Any) -> int:
     return hours
 
 
+_NOT_A_TIME = "A time bound is not a time: use ISO 8601 with a UTC offset or epoch seconds/milliseconds"
+# Plain digits only: str.isdigit also takes "²", which int() refuses with an error quoting the value.
+_EPOCH = re.compile(r"[0-9]{1,16}")
+
+
 def parse_window_bound(value: Any) -> Optional[int]:
     """Parse an ISO 8601 or epoch (seconds or milliseconds) bound to epoch milliseconds.
 
@@ -37,8 +44,8 @@ def parse_window_bound(value: Any) -> Optional[int]:
     """
     if value is None:
         return None
-    if isinstance(value, bool):
-        raise ValueError("A time bound is not a time: use ISO 8601 with a UTC offset or epoch seconds/milliseconds")
+    if isinstance(value, bool) or (isinstance(value, float) and not isfinite(value)):
+        raise ValueError(_NOT_A_TIME)
     if isinstance(value, (int, float)):
         number = int(value)
         return number if number >= 10**12 else number * 1000
@@ -48,7 +55,7 @@ def parse_window_bound(value: Any) -> Optional[int]:
             "Empty time bound: omit start/end to use the duration window, or pass ISO 8601 "
             "with a UTC offset (for example 2026-08-08T12:00:00Z) or epoch seconds/milliseconds"
         )
-    if text.isdigit():
+    if _EPOCH.fullmatch(text):
         number = int(text)
         return number if number >= 10**12 else number * 1000
     try:
@@ -57,7 +64,7 @@ def parse_window_bound(value: Any) -> Optional[int]:
         parsed = None
     if parsed is None:
         # Raised outside the handler: the parser's error quotes the value.
-        raise ValueError("A time bound is not a time: use ISO 8601 with a UTC offset or epoch seconds/milliseconds")
+        raise ValueError(_NOT_A_TIME)
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("A time bound needs an explicit UTC offset (Z or +HH:MM); without one the time is ambiguous")
     return int(parsed.timestamp() * 1000)

@@ -1485,13 +1485,19 @@ async def test_a_lookup_core_cannot_answer_says_why(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("action", "args"),
+    ("action", "args", "bound", "expected"),
     [
-        ("unifi_get_port_stats", _PORT_HISTORY),
-        ("unifi_get_client_dpi_traffic", {"mac_address": "02:00:00:00:00:01"}),
+        ("unifi_get_port_stats", _PORT_HISTORY, "2026-01-01T09:00:00", "needs an explicit UTC offset"),
+        ("unifi_get_port_stats", _PORT_HISTORY, "123²456", "is not a time"),
+        (
+            "unifi_get_client_dpi_traffic",
+            {"mac_address": "02:00:00:00:00:01"},
+            "2026-01-01T09:00:00",
+            "needs an explicit UTC offset",
+        ),
     ],
 )
-async def test_a_time_bound_without_an_offset_says_so(tmp_path, monkeypatch, action, args) -> None:
+async def test_an_unusable_time_bound_says_what_to_send(tmp_path, monkeypatch, action, args, bound, expected) -> None:
     monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
     app, key, cid = await _bootstrap(tmp_path, product_kinds="network", scopes="admin")
     factory = app.state.manager_factory = MagicMock(get_domain_manager=AsyncMock())
@@ -1503,13 +1509,13 @@ async def test_a_time_bound_without_an_offset_says_so(tmp_path, monkeypatch, act
             json={
                 "site": "default",
                 "controller": cid,
-                "args": {**args, "start": "2026-01-01T09:00:00"},
+                "args": {**args, "start": bound},
                 "confirm": False,
             },
         )
 
-    assert "needs an explicit UTC offset" in response.json()["error"]
-    assert "2026-01-01" not in response.text
+    assert expected in response.json()["error"]
+    assert bound not in response.json()["error"]
     factory.get_domain_manager.assert_not_awaited()
 
 

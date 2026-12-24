@@ -779,7 +779,9 @@ def test_parse_window_bound_rejects_naive_iso(value: str) -> None:
         parse_window_bound(value)
 
 
-@pytest.mark.parametrize("value", ["last tuesday", True])
-def test_parse_window_bound_rejects_garbage(value: Any) -> None:
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize(
+    "value", ["last tuesday", True, "123²456", "²", "9" * 17, "9" * 5000, float("inf"), float("nan")]
+)
+def test_parse_window_bound_rejects_garbage_with_fixed_text(value: Any) -> None:
+    with pytest.raises(ValueError, match="^A time bound is not a time: use ISO 8601 with a UTC offset or epoch"):
         parse_window_bound(value)
