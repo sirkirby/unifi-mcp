@@ -16,8 +16,9 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from uiprotect.exceptions import NvrError
 from unifi_core.exceptions import UniFiNotFoundError
-from unifi_core.protect.managers.event_manager import EventHistoryPage, EventPosition
+from unifi_core.protect.managers.event_manager import EventHistoryPage, EventManager, EventPosition
 
 from tests.graphql.fixtures._helpers import bootstrap, graphql_query, stub_managers
 
@@ -108,6 +109,23 @@ async def test_protect_event_lists_continue_from_the_cursor(tmp_path, monkeypatc
         {"limit": 1, "before": None, **passed},
         {"limit": 1, "before": EventPosition(2000, "new"), **passed},
     ]
+
+
+@pytest.mark.asyncio
+async def test_protect_event_detail_reports_a_failed_read(tmp_path, monkeypatch):
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await bootstrap(tmp_path, product="protect")
+    client = MagicMock()
+    client.get_event = AsyncMock(side_effect=NvrError("Request failed - Status: 503 - Reason: restarting"))
+    manager = EventManager(MagicMock(client=client))
+    stub_managers(monkeypatch, {("protect", "event_manager", "get_event"): None})
+    stub = await app.state.manager_factory.get_domain_manager(None, cid, "protect", "event_manager")
+    stub.get_event = manager.get_event
+
+    body = await graphql_query(app, key, f'{{ protect {{ event(controller: "{cid}", id: "evt1") {{ id }} }} }}')
+
+    assert "Protect event read failed" in body["errors"][0]["message"]
+    assert "restarting" not in str(body)
 
 
 @pytest.mark.asyncio

@@ -157,8 +157,10 @@ async def test_event_lists_page_through_the_whole_history(tmp_path, monkeypatch,
                 headers={"Authorization": f"Bearer {key}"},
             )
             assert r.status_code == 200, r.text
-            seen += [item["id"] for item in r.json()["items"]]
+            items = r.json()["items"]
             cursor = r.json()["next_cursor"]
+            assert len(items) == (limit if cursor else 730 - len(seen))
+            seen += [item["id"] for item in items]
             pages += 1
             assert pages < 20
     assert seen == [f"e-{i:03}" for i in reversed(range(730))]
