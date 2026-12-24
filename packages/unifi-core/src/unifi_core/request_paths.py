@@ -13,6 +13,7 @@ Two layers close that:
   segment of the characters controller ids are made of.
 * :func:`check_request_path` at ``ConnectionManager.request``, so a path that
   would be re-targeted is refused even when a call site forgets the first.
+  :func:`check_sdk_request_path` does the same for the Protect SDK's client.
 
 Neither echoes the rejected value: it is arbitrary caller input, and the
 resulting message reaches logs and MCP clients.
@@ -20,6 +21,7 @@ resulting message reaches logs and MCP clients.
 
 import re
 from typing import Any
+from urllib.parse import unquote
 
 # Mongo ObjectIDs (hex), UUIDs (hex and hyphens), MAC addresses (hex and
 # colons) and settings keys (underscores). Dots, slashes, percent signs and
@@ -32,6 +34,7 @@ _OBJECT_ID = re.compile(r"[A-Za-z0-9_:-]+")
 # Network application runs on Tomcat, which strips path parameters before
 # resolving dot segments, so ``..;`` acts as ``..``.
 _FORBIDDEN_PATH_CHARS = re.compile(r"[%;\\#\s\x00-\x1f\x7f]")
+_PERCENT_ENCODED = re.compile(r"%[0-9A-Fa-f]{2}")
 
 
 class InvalidRequestPathError(ValueError):
@@ -72,4 +75,25 @@ def check_request_path(path: Any) -> None:
         InvalidRequestPathError: If the path is unsafe.
     """
     if not is_safe_request_path(path):
+        raise InvalidRequestPathError("Invalid controller request path")
+
+
+def check_sdk_request_path(path: Any) -> None:
+    """Refuse a path an SDK is about to send if it would reach another resource.
+
+    The Protect SDK percent-encodes values that may hold any character (an alarm
+    webhook id with a space), so unlike :func:`check_request_path` an encoded
+    segment is allowed here as long as it still stands for one segment: it may
+    not decode to a dot segment, or hold a separator or a second encoding.
+
+    Raises:
+        InvalidRequestPathError: If the path is unsafe.
+    """
+    if not isinstance(path, str):
+        raise InvalidRequestPathError("Invalid controller request path")
+    path_part, *query = path.split("?", 1)
+    segments = [unquote(segment) for segment in path_part.split("/")]
+    retargets = any(segment in (".", "..") or re.search(r"[/\\%]", segment) for segment in segments)
+    plain = _PERCENT_ENCODED.sub("", path_part)
+    if retargets or not is_safe_request_path("?".join([plain, *query])):
         raise InvalidRequestPathError("Invalid controller request path")
