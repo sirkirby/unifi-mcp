@@ -465,6 +465,20 @@ class TestEventManagerGetEvent:
         # Tool handlers log the traceback, which must not carry the NVR's own text.
         assert "Reason:" not in "".join(traceback.format_exception(raised.value))
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("metadata_fields", [None, ["*"]])
+    async def test_a_refused_sign_in_keeps_its_own_error(self, metadata_fields):
+        refused = UniFiAuthError("Sign-in was refused. Check the username and password.")
+
+        class RefusedConnection:
+            @property
+            def client(self):
+                raise refused
+
+        with pytest.raises(UniFiAuthError) as raised:
+            await EventManager(RefusedConnection()).get_event("evt", metadata_fields=metadata_fields)
+        assert raised.value is refused
+
 
 class TestEventTypeTheLibraryDoesNotKnow:
     """Protect records types uiprotect cannot parse; the event exists and must stay readable."""
