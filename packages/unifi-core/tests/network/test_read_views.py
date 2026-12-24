@@ -17,6 +17,7 @@ from unifi_core.network.read_views import (
     shape_network_details,
     shape_network_list,
     shape_rogue_ap_list,
+    shape_system_log,
     shape_voucher_list,
     shape_wlan_list,
 )
@@ -957,3 +958,74 @@ def test_zone_without_membership_list_omits_networks():
     assert "networks" not in unknown
     assert empty["networks"] == []
     assert member["networks"] == ["n1"]
+
+
+# --- system log -----------------------------------------------------------------------
+
+_GROUPED_EVENT = {
+    "id": "shared",
+    "timestamp": 1786225096952,
+    "key": "DEVICE_UNREACHABLE_WITH_DOWNLINKS_V2",
+    "severity": "VERY_HIGH",
+    "message_raw": "Multiple devices went offline.",
+    "parameters": {
+        "DEVICE": {"id": "02:00:00:00:00:01", "name": "Switch"},
+        "DEVICES": {"devices": [{"mac": f"02:00:00:00:00:{i:02x}", "name": f"Node {i}"} for i in range(1, 4)]},
+    },
+}
+_CRITICAL_ALARM = {
+    "id": "shared",
+    "timestamp": 1786225096952,
+    "key": "DEVICE_UNREACHABLE",
+    "severity": "HIGH",
+    "message_raw": "{DEVICE} went offline.",
+    "parameters": {"DEVICE": {"id": "02:00:00:00:00:02", "name": "AP"}},
+}
+
+
+def test_system_log_views_sharing_an_id_keep_their_own_device():
+    (event,) = shape_system_log([_GROUPED_EVENT], source_view="events")
+    (alarm,) = shape_system_log([_CRITICAL_ALARM], source_view="alarms")
+
+    assert event["id"] == alarm["id"] and event["time"] == alarm["time"]
+    assert (event["source_view"], event["mac"], event["severity"], event["msg"]) == (
+        "events",
+        "02:00:00:00:00:01",
+        "VERY_HIGH",
+        "Multiple devices went offline.",
+    )
+    assert (alarm["source_view"], alarm["mac"], alarm["severity"], alarm["msg"]) == (
+        "alarms",
+        "02:00:00:00:00:02",
+        "HIGH",
+        "AP went offline.",
+    )
+    assert "affected_device_count" not in alarm
+
+
+@pytest.mark.parametrize("include", [False, True])
+def test_system_log_lists_affected_devices_only_on_request(include):
+    (row,) = shape_system_log([_GROUPED_EVENT], source_view="events", include_affected_devices=include)
+
+    assert row["affected_device_count"] == 3 and row["affected_device_count_partial"] is False
+    assert ("affected_devices" in row, "affected_devices_truncated" in row) == (include, include)
+    if include:
+        assert [d["name"] for d in row["affected_devices"]] == ["Switch", "Node 2", "Node 3"]
+
+
+def test_system_log_null_fields_follow_the_view_and_mode():
+    bare = {"id": "1", "key": "SOMETHING"}
+    (compact,) = shape_system_log([bare], source_view="events")
+    (full,) = shape_system_log([bare], source_view="events", compact_events=False)
+    (alarm,) = shape_system_log([bare], source_view="alarms")
+
+    assert None not in compact.values()
+    assert full["mac"] is None and full["msg"] is None and "severity" not in full
+    assert alarm == {
+        "id": "1",
+        "key": "SOMETHING",
+        "msg": None,
+        "time": None,
+        "archived": False,
+        "source_view": "alarms",
+    }

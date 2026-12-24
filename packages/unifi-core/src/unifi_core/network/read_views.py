@@ -11,13 +11,15 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 from unifi_core.network.models.clients import _is_online, _stringify_dt, client_from_controller
 from unifi_core.network.models.devices import normalize_radio_channel
+from unifi_core.network.models.events import affected_devices_from_controller, threat_event_log_from_controller
 from unifi_core.network.models.firewall import SELECTOR_ACTIVATION, _activator_matches, activator_is_known
 from unifi_core.network.models.firewall import from_controller as firewall_policy_from_controller
 from unifi_core.network.models.networks import from_controller as network_from_controller
+from unifi_core.network.models.system import alarm_from_controller
 from unifi_core.network.models.vouchers import voucher_from_controller
 
 LEGACY_ENGINE_HINT = (
@@ -1307,6 +1309,35 @@ def shape_rogue_ap_list(
         "has_more": next_offset is not None,
         "rogue_aps": formatted,
     }
+
+
+def shape_system_log(
+    records: list[dict[str, Any]],
+    *,
+    source_view: Literal["events", "alarms"],
+    include_affected_devices: bool = False,
+    compact_events: bool = True,
+) -> list[dict[str, Any]]:
+    """Project each view independently. An event and an alarm can share an ID and timestamp."""
+    rows = []
+    for raw in records:
+        if source_view == "alarms":
+            row = alarm_from_controller(raw).model_dump()
+            # Keep the original alarm keys even when null, but omit absent actor fields.
+            for field in ("mac", "ip", "severity"):
+                if row[field] is None:
+                    del row[field]
+        else:
+            row = threat_event_log_from_controller(raw).model_dump(exclude_none=compact_events)
+            # The typed API keeps null event fields except for severity.
+            if row.get("severity") is None:
+                row.pop("severity", None)
+        row["source_view"] = source_view
+        group = affected_devices_from_controller(raw, include_devices=include_affected_devices)
+        if group is not None:
+            row.update(group.model_dump(exclude_none=True))
+        rows.append(row)
+    return rows
 
 
 def shape_alerts(

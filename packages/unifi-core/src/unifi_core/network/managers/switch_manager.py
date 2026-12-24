@@ -23,8 +23,10 @@ from aiounifi.models.api import ApiRequest
 from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.mac import canonical_mac, normalize_mac
 from unifi_core.merge import deep_merge
+from unifi_core.network.managers.client_manager import ClientManager
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
+from unifi_core.network.managers.stats_manager import StatsManager
 from unifi_core.network.models.switch import LINK_FIELDS, LINK_SPEEDS_MBPS, check_link_pin
 from unifi_core.network.reachability import (
     Topology,
@@ -345,8 +347,20 @@ class SwitchManager:
             "port_overrides": device.get("port_overrides", []),
         }
 
-    async def get_port_stats(self, device_mac: str) -> Optional[Dict[str, Any]]:
-        """Get live port table statistics for a switch."""
+    async def get_port_stats(
+        self,
+        device_mac: str,
+        *,
+        port_indices: Optional[List[int]] = None,
+        start_ms: Optional[int] = None,
+        end_ms: Optional[int] = None,
+    ) -> Optional[Dict[str, Any]]:
+        """Get the live port table or selected ports' history on this connection."""
+        if port_indices is not None:
+            stats = StatsManager(self._connection, ClientManager(self._connection))
+            return await stats.get_port_history(device_mac, port_indices, start_ms=start_ms, end_ms=end_ms)
+        if start_ms is not None or end_ms is not None:
+            raise UniFiValidationError("Port history requires port_indices.")
         device_mac = normalize_mac(device_mac) or device_mac
         device = await self._get_device_stat(device_mac)
         if not device:

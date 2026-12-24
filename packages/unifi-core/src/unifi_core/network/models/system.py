@@ -41,6 +41,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import Field
 
 from unifi_core.core_model import CoreModel
+from unifi_core.network.models.events import EventLog, event_log_from_controller
 
 # ---------------------------------------------------------------------------
 # SnmpSettings
@@ -828,32 +829,12 @@ def _wan_uptime_stats(raw: Any) -> Optional[Dict[str, WanUptimeStats]]:
 # ---------------------------------------------------------------------------
 
 
-class Alarm(CoreModel):
-    """A controller alarm entry (read-only)."""
+class Alarm(EventLog):
+    """A controller alarm with the actor, severity and text of the alarm row itself."""
 
-    id: Optional[str] = Field(
-        default=None,
-        description="Alarm identifier",
-        json_schema_extra={"mutable": False},
-    )
-    key: Optional[str] = Field(
-        default=None,
-        description="Alarm key / event type",
-        json_schema_extra={"mutable": False},
-    )
-    msg: Optional[str] = Field(
-        default=None,
-        description="Human-readable alarm message",
-        json_schema_extra={"mutable": False},
-    )
     archived: bool = Field(
         default=False,
         description="Whether the alarm has been archived",
-        json_schema_extra={"mutable": False},
-    )
-    time: Optional[int] = Field(
-        default=None,
-        description="Unix timestamp of the alarm",
         json_schema_extra={"mutable": False},
     )
 
@@ -866,13 +847,7 @@ def alarm_from_controller(raw: Any) -> Alarm:
     """Build an Alarm from a controller API response dict."""
     if not isinstance(raw, dict):
         return Alarm()
-    return Alarm(
-        id=_get(raw, "_id", "id"),
-        key=_get(raw, "key", "event_type"),
-        msg=_get(raw, "msg", "message"),
-        archived=bool(raw.get("archived", False)),
-        time=_get(raw, "time", "timestamp"),
-    )
+    return Alarm(**event_log_from_controller(raw).model_dump(), archived=bool(raw.get("archived", False)))
 
 
 # ---------------------------------------------------------------------------
