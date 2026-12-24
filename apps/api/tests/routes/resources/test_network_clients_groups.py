@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -327,3 +328,20 @@ async def test_lookup_by_ip_not_found(tmp_path, monkeypatch) -> None:
             headers={"Authorization": f"Bearer {key}"},
         )
     assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_an_id_no_client_group_could_have_is_a_bad_request(tmp_path, monkeypatch) -> None:
+    """The real manager refuses it, and the stub connection has no request to send anything with."""
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    _stub_connection(app, cid).ensure_connected = AsyncMock(return_value=True)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get(
+            f"/v1/sites/default/client-groups/bad.id?controller={cid}",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+
+    assert r.status_code == 400, r.text
+    assert r.json()["detail"]["kind"] == "invalid_id"

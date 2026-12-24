@@ -34,7 +34,12 @@ _OBJECT_ID = re.compile(r"[A-Za-z0-9_:-]+")
 # Network application runs on Tomcat, which strips path parameters before
 # resolving dot segments, so ``..;`` acts as ``..``.
 _FORBIDDEN_PATH_CHARS = re.compile(r"[%;\\#\s\x00-\x1f\x7f]")
-_PERCENT_ENCODED = re.compile(r"%[0-9A-Fa-f]{2}")
+
+# What one segment of an SDK path may hold: plain characters or whole escapes.
+_SDK_SEGMENT = re.compile(r"(?:[^%?#;\\\s\x00-\x1f\x7f]|%[0-9A-Fa-f]{2})*")
+# A decoded segment that is a dot segment (``..;`` counts as one, see above) or
+# would not stay one segment: a separator, a second encoding, a control character.
+_RETARGETING_SEGMENT = re.compile(r"\A\.{1,2}(?:;|\Z)|[/\\%\x00-\x1f\x7f]")
 
 
 class InvalidRequestPathError(ValueError):
@@ -79,21 +84,21 @@ def check_request_path(path: Any) -> None:
 
 
 def check_sdk_request_path(path: Any) -> None:
-    """Refuse a path an SDK is about to send if it would reach another resource.
+    """Refuse a path the Protect SDK would send to another resource.
 
-    The Protect SDK percent-encodes values that may hold any character (an alarm
-    webhook id with a space), so unlike :func:`check_request_path` an encoded
-    segment is allowed here as long as it still stands for one segment: it may
-    not decode to a dot segment, or hold a separator or a second encoding.
+    The SDK takes the whole string as the path part of a URL, a ``?`` included,
+    and percent-encodes values that may hold any character (an alarm webhook id
+    with a space). So a query is refused here (it goes in ``params``), and an
+    encoded segment is allowed as long as it still stands for one segment.
 
     Raises:
         InvalidRequestPathError: If the path is unsafe.
     """
-    if not isinstance(path, str):
+    if not isinstance(path, str) or not all(_is_one_sdk_segment(segment) for segment in path.split("/")):
         raise InvalidRequestPathError("Invalid controller request path")
-    path_part, *query = path.split("?", 1)
-    segments = [unquote(segment) for segment in path_part.split("/")]
-    retargets = any(segment in (".", "..") or re.search(r"[/\\%]", segment) for segment in segments)
-    plain = _PERCENT_ENCODED.sub("", path_part)
-    if retargets or not is_safe_request_path("?".join([plain, *query])):
-        raise InvalidRequestPathError("Invalid controller request path")
+
+
+def _is_one_sdk_segment(segment: str) -> bool:
+    if not _SDK_SEGMENT.fullmatch(segment):
+        return False
+    return not _RETARGETING_SEGMENT.search(unquote(segment))

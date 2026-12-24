@@ -13,7 +13,7 @@ from unifi_core.protect.managers import connection_manager as module
 from unifi_core.protect.managers.alarm_manager_service import AlarmManagerService
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 from unifi_core.protect.managers.event_manager import EventManager
-from unifi_core.request_paths import InvalidRequestPathError, check_sdk_request_path
+from unifi_core.request_paths import InvalidRequestPathError
 
 RETARGETING_IDS = [
     "../cameras/65f000000000000000000001",
@@ -25,6 +25,7 @@ RETARGETING_IDS = [
     ".",
     "a/../b",
     "a#b",
+    "x?/../../cameras/65f000000000000000000001",
 ]
 
 
@@ -73,12 +74,16 @@ async def test_ordinary_requests_are_sent_unchanged(connected) -> None:
 
     await manager.client.api_request("cameras/65f000000000000000000001")
     await manager.client.api_request_raw("protect/3f9c2a1e-1234-4abc-9def-0123456789ab", api_path="/api/v2/alarms/")
+    await manager.client.api_request("events", params={"start": 1})
     await manager.client.send_alarm_webhook_public("front door; v1.2")
+    await manager.client.send_alarm_webhook_public(". .")
 
     assert sent == [
         f"{manager.client.private_api_path}cameras/65f000000000000000000001",
         "/api/v2/alarms/protect/3f9c2a1e-1234-4abc-9def-0123456789ab",
+        f"{manager.client.private_api_path}events",
         f"{manager.client.public_api_path}/v1/alarm-manager/webhook/front%20door%3B%20v1.2",
+        f"{manager.client.public_api_path}/v1/alarm-manager/webhook/.%20.",
     ]
 
 
@@ -103,8 +108,3 @@ async def test_managers_take_an_id_as_one_segment(connected, bad_id) -> None:
             await call
 
     assert sent == []
-
-
-@pytest.mark.parametrize("path", ["/", "/api/auth/login", "/api/events?start=1&end=2", "/v1/webhook/a%20b"])
-def test_a_safe_path_passes(path) -> None:
-    check_sdk_request_path(path)
