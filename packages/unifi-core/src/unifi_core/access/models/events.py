@@ -20,6 +20,7 @@ from typing import Any, Optional
 from pydantic import Field
 
 from unifi_core.core_model import CoreModel
+from unifi_core.event_history import EventPosition, content_id
 
 SYNTHETIC_EVENT_ID_PREFIX = "access-syslog-v1-"
 _SYSTEM_LOG_IDENTITY_FIELDS = frozenset({"published", "log_key", "event_type"})
@@ -141,6 +142,75 @@ def event_identity(raw: Any) -> Optional[str]:
     except (TypeError, ValueError):
         return None
     return f"{SYNTHETIC_EVENT_ID_PREFIX}{hashlib.sha256(payload).hexdigest()}"
+
+
+# Epoch seconds and epoch milliseconds both appear: system-log rows use millis
+# (``published``) while legacy/websocket rows carry seconds. Left unconverted, a
+# seconds row keys ~1000x lower than a millis row for the same instant, so in a
+# mixed list every legacy row sinks to the bottom and can be stranded past the
+# cursor window. Anything below this bound cannot plausibly be millis (it would
+# be 1973), so it is seconds.
+_MILLIS_LOWER_BOUND = 100_000_000_000
+
+
+def _to_millis(value: int | float) -> int:
+    if 0 < value < _MILLIS_LOWER_BOUND:
+        return int(value * 1000)
+    return int(value)
+
+
+def event_millis(value: Any) -> int:
+    """Coerce an event time to sortable epoch milliseconds.
+
+    Access event times arrive in three shapes: ``published`` as epoch millis on
+    system-log rows, an ISO 8601 string once normalised, and a bare number on
+    legacy/websocket rows. A plain ``int()`` raises ``ValueError`` on the ISO
+    form, which is enough to take a whole events query down.
+    """
+    if value is None or isinstance(value, bool):
+        return 0
+    if isinstance(value, (int, float)):
+        return _to_millis(value)
+    text = str(value).strip()
+    if not text:
+        return 0
+    try:
+        return _to_millis(int(text))
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return 0
+    if parsed.tzinfo is None:
+        # A naive string would otherwise be read in the host's local zone,
+        # which misorders it against the "+00:00" rows by the UTC offset and
+        # makes the key differ between workers in different timezones - so a
+        # cursor minted by one would window wrongly on another.
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return int(parsed.timestamp() * 1000)
+
+
+def event_position(raw: Any) -> EventPosition:
+    """Where an event sits in the log: its time in epoch milliseconds, then its identity.
+
+    System-log rows are why the identity is not simply ``id``: the controller
+    leaves it empty on those, so without a content identity every row of a page
+    would share one position and the next page would come back short.
+    """
+    published = _get(raw, "published")
+    start_ms = event_millis(published) if published is not None else 0
+    if not start_ms:
+        start_ms = event_millis(_get(raw, "timestamp") or _get(raw, "time"))
+    identity = event_identity(raw)
+    if not identity:
+        if not isinstance(raw, dict):
+            raise ValueError("Access event row lacks a stable identity")
+        # A row ``event_identity`` declines still sorts by its full content.
+        identity = content_id(
+            {key: value for key, value in raw.items() if key not in _LOCAL_EVENT_FIELDS and key != "id"}
+        )
+    return EventPosition(start_ms, str(identity))
 
 
 def with_event_identity(raw: dict[str, Any]) -> dict[str, Any]:

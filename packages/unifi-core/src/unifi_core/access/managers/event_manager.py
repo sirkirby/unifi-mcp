@@ -19,12 +19,23 @@ import logging
 import time
 from collections import deque
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from unifi_core.access.managers.connection_manager import reconnects_on_demand
-from unifi_core.access.models.events import event_from_controller, event_identity, with_event_identity
-from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError, UniFiOperationError
+from unifi_core.access.models.events import (
+    event_from_controller,
+    event_identity,
+    event_position,
+    with_event_identity,
+)
+from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, read_event_history
+from unifi_core.exceptions import (
+    UniFiConnectionError,
+    UniFiMalformedResponseError,
+    UniFiNotFoundError,
+    UniFiOperationError,
+)
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
@@ -195,6 +206,15 @@ def _histogram_interval(days: int) -> int:
         f"per week it exceeds the controller's histogram limit. "
         f"Request at most {max_days} days."
     )
+
+
+def _check_topic(topic: str) -> None:
+    if topic not in SYSTEM_LOG_TOPICS:
+        raise ValueError(
+            "topic is not a supported system log topic. The controller accepts only "
+            f"{', '.join(SYSTEM_LOG_TOPICS)}. Door unlock and open/close history "
+            "is under 'unlocks'; denied attempts are under 'access_denial'."
+        )
 
 
 # Delivered by the "*" subscription but deliberately NOT buffered: these are
@@ -414,12 +434,7 @@ class EventManager:
         limit:
             Maximum number of matching events to return (0-5000, default 30).
         """
-        if topic not in SYSTEM_LOG_TOPICS:
-            raise ValueError(
-                "topic is not a supported system log topic. The controller accepts only "
-                f"{', '.join(SYSTEM_LOG_TOPICS)}. Door unlock and open/close history "
-                "is under 'unlocks'; denied attempts are under 'access_denial'."
-            )
+        _check_topic(topic)
 
         if limit < 0:
             raise ValueError("limit must be zero or greater")
@@ -466,21 +481,9 @@ class EventManager:
                 if scanned_pages >= page_budget:
                     break
 
-                path = f"insights/system_log/search?page_size={page_size}&page_num={page_num}&isAccess"
-                data = await self._cm.proxy_request("POST", path, json=body)
+                events, total_count = await self._read_system_log(body, page_size=page_size, page_num=page_num)
+                events = events if isinstance(events, list) else []
                 scanned_pages += 1
-
-                inner = self._cm.extract_data(data)
-                # Response wraps events in {"events": [...], "versions": {...}}
-                if isinstance(inner, dict):
-                    events = inner.get("events", [])
-                elif isinstance(inner, list):
-                    events = inner
-                else:
-                    events = []
-
-                if not isinstance(events, list):
-                    events = []
 
                 if not events:
                     exhausted = True
@@ -509,14 +512,6 @@ class EventManager:
                         if len(collected) >= limit:
                             break
 
-                total = data.get("total") if isinstance(data, dict) else None
-                if total is None and isinstance(inner, dict):
-                    total = inner.get("total")
-                try:
-                    total_count = int(total) if total is not None else None
-                except (TypeError, ValueError):
-                    total_count = None
-
                 if total_count is not None:
                     if len(seen_identities) >= total_count:
                         exhausted = True
@@ -541,6 +536,47 @@ class EventManager:
             logger.error("Failed to list events: %s", e, exc_info=True)
             raise
 
+    async def events_history(
+        self, *, limit: int, before: EventPosition | None = None, topic: str = "admin"
+    ) -> EventHistoryPage:
+        """Read one topic of the system log a page at a time, newest first, to its beginning."""
+        _check_topic(topic)
+        if not self._cm.has_proxy:
+            raise self._cm.unavailable_error("No proxy session available for events_history")
+
+        async def read(until_ms: int | None, size: int) -> EventBatch:
+            body = {"topic": topic}
+            if until_ms is not None:
+                until = datetime.fromtimestamp(0, tz=timezone.utc) + timedelta(milliseconds=until_ms)
+                body["until"] = until.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            events, total = await self._read_system_log(body, page_size=size)
+            if events is None and total == 0:
+                events = []
+            if not isinstance(events, list):
+                raise UniFiMalformedResponseError("Unexpected response shape from the Access system log")
+            return EventBatch(events, total)
+
+        history = await read_event_history(read, position=event_position, limit=limit, before=before)
+        return EventHistoryPage([with_event_identity(row) for row in history.rows], history.next_before)
+
+    async def _read_system_log(
+        self, body: dict[str, Any], *, page_size: int, page_num: int = 1
+    ) -> tuple[Any, int | None]:
+        """One page of the system log as it came, newest first, and how many events match in all when it says."""
+        path = f"insights/system_log/search?page_size={page_size}&page_num={page_num}&isAccess"
+        data = await self._cm.proxy_request("POST", path, json=body)
+        inner = self._cm.extract_data(data)
+        # Response wraps events in {"events": [...], "versions": {...}}
+        events = inner.get("events") if isinstance(inner, dict) else inner
+        total = data.get("total") if isinstance(data, dict) else None
+        if total is None and isinstance(inner, dict):
+            total = inner.get("total")
+        try:
+            total_count = int(total) if total is not None else None
+        except (TypeError, ValueError):
+            total_count = None
+        return events, total_count
+
     async def get_event(self, event_id: str) -> dict[str, Any]:
         """Get a single event by ID.
 
@@ -560,9 +596,10 @@ class EventManager:
             for topic in SYSTEM_LOG_TOPICS:
                 page_num = 1
                 while True:
-                    path = f"insights/system_log/search?page_size={_GET_EVENT_PAGE_SIZE}&page_num={page_num}&isAccess"
                     try:
-                        data = await self._cm.proxy_request("POST", path, json={"topic": topic})
+                        events, total_count = await self._read_system_log(
+                            {"topic": topic}, page_size=_GET_EVENT_PAGE_SIZE, page_num=page_num
+                        )
                     except UniFiConnectionError as exc:
                         # Topic availability can vary by Access version. An
                         # unsupported category must not prevent lookup in the
@@ -571,23 +608,11 @@ class EventManager:
                             logger.debug("Skipping unsupported Access event topic %s", topic)
                             break
                         raise
-                    inner = self._cm.extract_data(data)
-                    events = (
-                        inner.get("events", [])
-                        if isinstance(inner, dict)
-                        else (inner if isinstance(inner, list) else [])
-                    )
+                    events = events if isinstance(events, list) else []
                     for ev in events:
                         if isinstance(ev, dict) and event_identity(ev) == event_id:
                             return with_event_identity(ev)
 
-                    total = data.get("total") if isinstance(data, dict) else None
-                    if total is None and isinstance(inner, dict):
-                        total = inner.get("total")
-                    try:
-                        total_count = int(total) if total is not None else None
-                    except (TypeError, ValueError):
-                        total_count = None
                     if not events:
                         break
                     if total_count is not None and page_num * _GET_EVENT_PAGE_SIZE >= total_count:
