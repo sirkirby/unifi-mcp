@@ -243,12 +243,14 @@ PREVIEWED_DESTRUCTIVE_NAMES = {
     "drive_set_file_service",
     "drive_update_nfs_connection",
     "protect_alarm_disarm",
+    "protect_toggle_rtsp",
     "unifi_create_acl_rule",
     "unifi_create_firewall_policy",
     "unifi_create_ips_suppression",
     "unifi_create_nat_rule",
     "unifi_create_port_forward",
     "unifi_create_simple_port_forward",
+    "unifi_create_voucher",
     "unifi_reorder_firewall_policies",
     "unifi_set_acl_rule_order",
     "unifi_set_firewall_policy_order",
@@ -257,6 +259,8 @@ PREVIEWED_DESTRUCTIVE_NAMES = {
     "unifi_toggle_port_forward",
     "unifi_toggle_wlan",
     "unifi_update_acl_rule",
+    "unifi_update_content_filter",
+    "unifi_update_firewall_group",
     "unifi_update_firewall_policy",
     "unifi_update_gateway_settings",
     "unifi_update_nat_rule",
@@ -265,6 +269,15 @@ PREVIEWED_DESTRUCTIVE_NAMES = {
     "unifi_update_vpn_client_state",
     "unifi_update_vpn_server_state",
     "unifi_update_wlan",
+}
+
+
+# Updates whose preview needs a proposal as well as an object to preview it on: the parameter that
+# names the object, and the proposal. Never confirmed.
+PREVIEWED_UPDATES: dict[str, tuple[str, dict[str, Any]]] = {
+    "protect_toggle_rtsp": ("camera_id", {"enabled": True}),
+    "unifi_update_content_filter": ("filter_id", {"filter_data": {"name": f"{RUN_PREFIX}-preview"}}),
+    "unifi_update_firewall_group": ("group_id", {"update_data": {"name": f"{RUN_PREFIX}-preview"}}),
 }
 
 
@@ -1003,6 +1016,9 @@ class LiveSmokeRunner:
             "protect_update_sensor_settings": {"protect_list_sensors"},
             "protect_update_viewer": {"protect_list_viewers", "protect_list_liveviews"},
             "unifi_update_traffic_route": {"unifi_list_traffic_routes"},
+            "protect_toggle_rtsp": {"protect_list_cameras"},
+            "unifi_update_content_filter": {"unifi_list_content_filters"},
+            "unifi_update_firewall_group": {"unifi_list_firewall_groups"},
             "drive_set_file_service": {"drive_get_file_services"},
             "drive_add_nfs_connection": {"drive_list_shared_drives", "drive_list_nfs_connections"},
             "drive_update_nfs_connection": {"drive_list_nfs_connections"},
@@ -1310,6 +1326,12 @@ class LiveSmokeRunner:
             if not route_id:
                 return None, "could not discover required argument route_id"
             return {"route_id": route_id, "enabled": True}, ""
+        if name in PREVIEWED_UPDATES:
+            param, proposal = PREVIEWED_UPDATES[name]
+            target = self.value_for_param(name, param)
+            if not target:
+                return None, f"could not discover required argument {param}"
+            return {param: target, **proposal}, ""
         if name == "unifi_update_traffic_route":
             routes = self.cache.items_from_tool("unifi_list_traffic_routes", "traffic_routes") or self.cache.items(
                 "traffic_routes"

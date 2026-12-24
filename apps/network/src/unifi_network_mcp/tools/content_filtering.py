@@ -169,7 +169,7 @@ async def create_content_filter(
     permission_category="content_filter",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_content_filter(
     filter_id: Annotated[str, Field(description="The ID of the profile to update")],
