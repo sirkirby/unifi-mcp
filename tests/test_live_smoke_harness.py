@@ -856,6 +856,45 @@ def test_live_smoke_traffic_route_preview_skips_internet_routes():
     )
 
 
+@pytest.mark.parametrize(
+    ("tool", "source", "listed", "expected"),
+    [
+        ("protect_toggle_rtsp", "protect_list_cameras", "cameras", {"camera_id": "one", "enabled": True}),
+        (
+            "unifi_update_content_filter",
+            "unifi_list_content_filters",
+            "filters",
+            {"filter_id": "one", "filter_data": {"name": "codex-smoke-preview"}},
+        ),
+        (
+            "unifi_update_firewall_group",
+            "unifi_list_firewall_groups",
+            "groups",
+            {"group_id": "one", "update_data": {"name": "codex-smoke-preview"}},
+        ),
+    ],
+)
+def test_live_smoke_previews_an_update_on_an_object_it_found(tool, source, listed, expected):
+    import live_smoke
+
+    runner = live_smoke.LiveSmokeRunner.__new__(live_smoke.LiveSmokeRunner)
+    runner.args = SimpleNamespace(tool=[tool])
+    runner.manifest = {"tools": [{"name": source}, {"name": tool, "annotations": {"destructiveHint": True}}]}
+    runner.cache = live_smoke.ResourceCache()
+    assert runner.preview_seed_tool_names() == {source}
+    assert runner.preview_args(tool)[0] is None, "nothing to preview on"
+
+    runner.cache.remember(source, {"success": True, "data": {listed: [{"id": "one"}]}})
+    calls = []
+
+    async def call(name, args, phase):
+        calls.append((name, args, phase))
+
+    runner.call = call
+    asyncio.run(runner.run_previews())
+    assert calls == [(tool, {**expected, "confirm": False}, "preview")]
+
+
 def test_live_smoke_traffic_route_preview_seeds_route_inventory():
     import live_smoke
 

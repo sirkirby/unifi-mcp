@@ -272,6 +272,15 @@ PREVIEWED_DESTRUCTIVE_NAMES = {
 }
 
 
+# Updates whose preview needs a proposal as well as an object to preview it on: the parameter that
+# names the object, and the proposal. Never confirmed.
+PREVIEWED_UPDATES: dict[str, tuple[str, dict[str, Any]]] = {
+    "protect_toggle_rtsp": ("camera_id", {"enabled": True}),
+    "unifi_update_content_filter": ("filter_id", {"filter_data": {"name": f"{RUN_PREFIX}-preview"}}),
+    "unifi_update_firewall_group": ("group_id", {"update_data": {"name": f"{RUN_PREFIX}-preview"}}),
+}
+
+
 # A read for each server's general read tool to run, one that needs no arguments.
 DISPATCHED_READS = {
     "unifi_read": "unifi_get_system_info",
@@ -1007,6 +1016,9 @@ class LiveSmokeRunner:
             "protect_update_sensor_settings": {"protect_list_sensors"},
             "protect_update_viewer": {"protect_list_viewers", "protect_list_liveviews"},
             "unifi_update_traffic_route": {"unifi_list_traffic_routes"},
+            "protect_toggle_rtsp": {"protect_list_cameras"},
+            "unifi_update_content_filter": {"unifi_list_content_filters"},
+            "unifi_update_firewall_group": {"unifi_list_firewall_groups"},
             "drive_set_file_service": {"drive_get_file_services"},
             "drive_add_nfs_connection": {"drive_list_shared_drives", "drive_list_nfs_connections"},
             "drive_update_nfs_connection": {"drive_list_nfs_connections"},
@@ -1314,6 +1326,12 @@ class LiveSmokeRunner:
             if not route_id:
                 return None, "could not discover required argument route_id"
             return {"route_id": route_id, "enabled": True}, ""
+        if name in PREVIEWED_UPDATES:
+            param, proposal = PREVIEWED_UPDATES[name]
+            target = self.value_for_param(name, param)
+            if not target:
+                return None, f"could not discover required argument {param}"
+            return {param: target, **proposal}, ""
         if name == "unifi_update_traffic_route":
             routes = self.cache.items_from_tool("unifi_list_traffic_routes", "traffic_routes") or self.cache.items(
                 "traffic_routes"
