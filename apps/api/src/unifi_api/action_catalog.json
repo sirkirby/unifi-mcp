@@ -7895,6 +7895,10 @@
       "manager_method": "get_alarms",
       "input_schema": {
         "properties": {
+          "include_affected_devices": {
+            "description": "Include up to 25 distinct affected devices per grouped row and affected_devices_truncated. By default only the count and its partial flag are added.",
+            "type": "boolean"
+          },
           "include_archived": {
             "description": "When true, includes previously resolved/archived alarms. Default false (active only)",
             "type": "boolean"
@@ -8200,6 +8204,10 @@
           "event_type": {
             "description": "Filter by an exact event key (for example 'CLIENT_DISCONNECTED_WIRELESS_2'). Use unifi_get_event_types to see recently observed keys",
             "type": "string"
+          },
+          "include_affected_devices": {
+            "description": "Include up to 25 distinct affected devices per grouped row and affected_devices_truncated. By default only the count and its partial flag are added.",
+            "type": "boolean"
           },
           "limit": {
             "description": "Maximum number of events to return; must be zero or greater (default 100)",

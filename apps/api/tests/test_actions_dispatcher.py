@@ -3471,6 +3471,53 @@ async def test_read_action_non_default_parameters_share_core_view_contract(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("view", "method_name", "filters", "manager_args"),
+    [
+        ("events", "get_events", {"within_hours": 3}, {"within": 3}),
+        ("alarms", "get_alarms", {"include_archived": True}, {"archived": True}),
+    ],
+)
+async def test_grouped_log_actions_keep_projection_options_out_of_manager_calls(
+    view, method_name, filters, manager_args
+) -> None:
+    record = {
+        "message_raw": "{DEVICE} went offline.",
+        "parameters": {
+            "DEVICE": {"id": "aa:bb:cc:00:00:01", "name": "Switch"},
+            "DEVICES": {"devices": [{"mac": "aa:bb:cc:00:00:02", "name": "AP"}]},
+        },
+    }
+    manager = MagicMock()
+    method = AsyncMock(return_value=[record])
+    setattr(manager, method_name, method)
+    factory = MagicMock()
+    factory.get_domain_manager = AsyncMock(return_value=manager)
+    result = await dispatch_action(
+        registry=PRODUCTION_REGISTRY,
+        factory=factory,
+        session=MagicMock(),
+        tool_name=f"unifi_list_{view}",
+        controller_id="cid",
+        controller_products=["network"],
+        site="default",
+        args={**filters, "include_affected_devices": True},
+        confirm=False,
+    )
+    method.assert_awaited_once_with(**manager_args)
+    assert isinstance(result, ShapedReadResult)
+    assert result.data_key == view
+    (row,) = result.payload[view]
+    assert row["source_view"] == view
+    assert row["msg"] == "Switch went offline."
+    assert row["affected_device_count"] == 2
+    assert row["affected_devices"] == [
+        {"mac": "aa:bb:cc:00:00:01", "name": "Switch"},
+        {"mac": "aa:bb:cc:00:00:02", "name": "AP"},
+    ]
+
+
+@pytest.mark.asyncio
 async def test_list_vouchers_action_dispatch_shares_core_view_contract() -> None:
     base_entry = PRODUCTION_REGISTRY.resolve("unifi_list_vouchers")
     custom_schema = {

@@ -42,7 +42,8 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
-from typing import Any, Callable
+from functools import partial
+from typing import Any, Callable, Literal
 
 from unifi_core.network.read_views import (
     shape_alerts,
@@ -55,6 +56,7 @@ from unifi_core.network.read_views import (
     shape_network_details,
     shape_network_list,
     shape_rogue_ap_list,
+    shape_system_log,
     shape_voucher_list,
     shape_wlan_list,
 )
@@ -977,6 +979,7 @@ def _translate_list_events(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[
         out["within"] = out.pop("within_hours")
     # The wrapper applies the optional absolute end bound after fetching.
     out.pop("end", None)
+    out.pop("include_affected_devices", None)
     return (), out
 
 
@@ -1022,6 +1025,7 @@ def _translate_authorize_guest(args: dict[str, Any]) -> tuple[tuple[Any, ...], d
 def _translate_list_alarms(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Rename the tool's include_archived filter to EventManager's archived argument."""
     out = dict(args)
+    out.pop("include_affected_devices", None)
     if "include_archived" in out:
         out["archived"] = out.pop("include_archived")
     return (), out
@@ -1649,6 +1653,26 @@ def _list_clients_result(result: Any, args: dict[str, Any], manager: Any) -> Sha
     return ShapedReadResult(payload, "clients", render_hints)
 
 
+def _system_log_result(
+    result: Any, args: dict[str, Any], _manager: Any, *, source_view: Literal["events", "alarms"]
+) -> ShapedReadResult:
+    rows = shape_system_log(
+        result,
+        source_view=source_view,
+        include_affected_devices=args.get("include_affected_devices", False),
+        compact_events=False,
+    )
+    return ShapedReadResult(
+        {"success": True, source_view: rows},
+        source_view,
+        {
+            "primary_key": "id",
+            "display_columns": ["time", "key", "msg", "archived" if source_view == "alarms" else "mac"],
+            "sort_default": "time:desc",
+        },
+    )
+
+
 def _alerts_result(result: Any, args: dict[str, Any], manager: Any) -> ShapedReadResult:
     payload = shape_alerts(
         result,
@@ -1909,6 +1933,8 @@ DISPATCH_RESULT_ADAPTERS: dict[str, ResultAdapter] = {
     "protect_delete_recording": _delete_recording_result,
     "unifi_get_traffic_flows": _traffic_flows_result,
     "unifi_list_clients": _list_clients_result,
+    "unifi_list_events": partial(_system_log_result, source_view="events"),
+    "unifi_list_alarms": partial(_system_log_result, source_view="alarms"),
     "unifi_get_alerts": _alerts_result,
     "unifi_get_client_details": _client_details_result,
     "unifi_get_dashboard": _dashboard_result,

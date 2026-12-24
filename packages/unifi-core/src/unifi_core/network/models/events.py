@@ -213,24 +213,26 @@ def affected_devices_from_controller(record: Any, *, include_devices: bool = Fal
     primary = [params["DEVICE"]] if "DEVICE" in params else []
     seen: set[str] = set()
     partial = len(members) > _GROUP_SCAN_LIMIT
-    devices: list[AffectedDevice] = []
+    devices: dict[str, AffectedDevice] = {}
     for member in chain(primary, islice(members, _GROUP_SCAN_LIMIT)):
         mac = _get(member, "mac", "id")
         if not isinstance(mac, str) or not _MAC_RE.fullmatch(mac):
             partial = True
             continue
         identity = mac.lower()
-        if identity in seen:
-            continue
+        fields = {key: member[key] for key in ("name", "ip", "model") if isinstance(member.get(key), str)}
+        if identity in devices:
+            # The primary is often in the group too, each entry with details the other lacks.
+            known = devices[identity]
+            devices[identity] = known.model_copy(update={k: v for k, v in fields.items() if getattr(known, k) is None})
+        elif identity not in seen and include_devices and len(devices) < AFFECTED_DEVICE_LIMIT:
+            devices[identity] = AffectedDevice(mac=mac, **fields)
         seen.add(identity)
-        if include_devices and len(devices) < AFFECTED_DEVICE_LIMIT:
-            fields = {key: member[key] for key in ("name", "ip", "model") if isinstance(member.get(key), str)}
-            devices.append(AffectedDevice(mac=mac, **fields))
 
     return AffectedDevices(
         affected_device_count=len(seen),
         affected_device_count_partial=partial,
-        affected_devices=devices if include_devices else None,
+        affected_devices=list(devices.values()) if include_devices else None,
         affected_devices_truncated=(partial or len(seen) > len(devices)) if include_devices else None,
     )
 

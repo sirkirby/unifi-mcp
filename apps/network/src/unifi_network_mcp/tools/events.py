@@ -11,14 +11,25 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import preview_response
-from unifi_core.network.models.events import threat_event_log_from_controller
-from unifi_core.network.models.system import alarm_from_controller, event_types_from_controller
+from unifi_core.network.models.events import AFFECTED_DEVICE_LIMIT, threat_event_log_from_controller
+from unifi_core.network.models.system import event_types_from_controller
+from unifi_core.network.read_views import shape_system_log
 from unifi_mcp_shared.console_resources import resource_uri_for_call
 from unifi_network_mcp.event_state import get_event_manager as _get_event_manager
 from unifi_network_mcp.event_state import listener_state as _listener_state
 from unifi_network_mcp.runtime import server
 
 logger = logging.getLogger(__name__)
+
+_IncludeAffectedDevices = Annotated[
+    bool,
+    Field(
+        description=(
+            f"Include up to {AFFECTED_DEVICE_LIMIT} distinct affected devices per grouped row and "
+            "affected_devices_truncated. By default only the count and its partial flag are added."
+        )
+    ),
+]
 
 
 @server.tool(
@@ -32,7 +43,8 @@ logger = logging.getLogger(__name__)
         "unifi_get_event_types for recently observed keys), categories (for example "
         "['SECURITY']) and severities (for example ['HIGH', 'VERY_HIGH']) on v2 controllers, "
         "and paginate with start/limit. "
-        "For critical alerts specifically, use unifi_list_alarms instead."
+        "Grouped events include affected_device_count. For critical alerts use unifi_list_alarms. "
+        "Keep source_view with each ID because the same ID can describe different devices in each view."
     ),
 )
 async def list_events(
@@ -59,6 +71,7 @@ async def list_events(
             description="Filter by v2 system-log severities (for example ['HIGH', 'VERY_HIGH']). Ignored on legacy controllers"
         ),
     ] = None,
+    include_affected_devices: _IncludeAffectedDevices = False,
 ) -> Dict[str, Any]:
     """List events with optional filtering."""
     if limit < 0:
@@ -74,7 +87,7 @@ async def list_events(
             severities=severities,
         )
 
-        shaped = [threat_event_log_from_controller(e).model_dump(exclude_none=True) for e in events]
+        shaped = shape_system_log(events, source_view="events", include_affected_devices=include_affected_devices)
         return {
             "success": True,
             "site": event_manager._connection.site,
@@ -100,7 +113,9 @@ async def list_events(
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns active alarms (security alerts, connectivity issues, firmware warnings). "
-        "Each alarm includes id, key (event type), message, timestamp and archived state. "
+        "Each alarm includes id, key, message, timestamp, archived state, source_view "
+        "and, when available, severity, actor MAC and IP. The same ID in unifi_list_events "
+        "can describe a different device. "
         "By default shows only unresolved alarms; set include_archived=true for history. "
         "For general event logs (non-critical), use unifi_list_events."
     ),
@@ -110,6 +125,7 @@ async def list_alarms(
         bool, Field(description="When true, includes previously resolved/archived alarms. Default false (active only)")
     ] = False,
     limit: Annotated[int, Field(description="Maximum number of alarms to return (default 100)")] = 100,
+    include_affected_devices: _IncludeAffectedDevices = False,
 ) -> Dict[str, Any]:
     """List alarms with optional archived filter."""
     try:
@@ -119,7 +135,7 @@ async def list_alarms(
             limit=limit,
         )
 
-        shaped = [alarm_from_controller(a).model_dump(exclude_none=False) for a in alarms]
+        shaped = shape_system_log(alarms, source_view="alarms", include_affected_devices=include_affected_devices)
         return {
             "success": True,
             "site": event_manager._connection.site,
