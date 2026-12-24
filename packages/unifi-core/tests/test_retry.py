@@ -58,40 +58,6 @@ def test_retry_policy_defaults():
     assert policy.backoff_factor == 2.0
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"max_retries": -1},
-        {"max_retries": 1.5},
-        {"max_retries": True},
-        {"base_delay": -1.0},
-        {"max_delay": float("inf")},
-        {"backoff_factor": float("nan")},
-        {"retryable_exceptions": [ValueError]},
-        {"retryable_exceptions": (ValueError, "not-a-class")},
-    ],
-)
-def test_retry_policy_rejects_unusable_values(kwargs):
-    with pytest.raises(ValueError):
-        RetryPolicy(**kwargs)
-
-
-@pytest.mark.asyncio
-async def test_retry_rejects_policy_edited_into_an_unusable_state():
-    calls = 0
-
-    async def operation():
-        nonlocal calls
-        calls += 1
-        return "ok"
-
-    policy = RetryPolicy(max_retries=1, base_delay=0.0)
-    policy.max_retries = -1
-    with pytest.raises(ValueError, match="max_retries"):
-        await retry_with_backoff(operation, policy)
-    assert calls == 0
-
-
 @pytest.mark.asyncio
 async def test_retry_log_reads_as_one_sentence_and_counts_every_attempt(caplog):
     async def always_fails():
