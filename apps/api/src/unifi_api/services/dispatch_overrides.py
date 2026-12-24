@@ -62,6 +62,7 @@ from unifi_core.network.time_window import duration_hours, parse_window_bound
 from unifi_core.protect.models._validators import parse_snapshot_timestamp
 
 from unifi_api.services.action_results import ShapedReadResult
+from unifi_api.services.read_errors import ReadUnavailable
 
 # Format: tool_name -> (manager_attr, method_name)
 DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
@@ -941,7 +942,11 @@ def _window_kwargs(out: dict[str, Any]) -> None:
     """Move the tools' ``start``/``end`` bounds to the managers' epoch-ms arguments."""
     for source, target in (("start", "start_ms"), ("end", "end_ms")):
         if source in out:
-            out[target] = parse_window_bound(out.pop(source))
+            try:
+                out[target] = parse_window_bound(out.pop(source))
+            except ValueError as error:
+                # The parser's text is fixed and never quotes the bound.
+                raise ReadUnavailable(error) from None
 
 
 def _translate_port_stats(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:

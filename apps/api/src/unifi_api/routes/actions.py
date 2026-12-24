@@ -25,6 +25,7 @@ from unifi_api.services.controllers import ControllerNotFound, get_controller
 from unifi_api.services.managers import ControllerConsoleRefused
 from unifi_api.services.manifest import ToolNotFound
 from unifi_api.services.preview_tokens import PreviewTokenRejected
+from unifi_api.services.read_errors import ReadUnavailable
 
 router = APIRouter()
 
@@ -421,7 +422,7 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             "error": f"Failed to execute action: {e}",
             "mutation_applied": False if not_sent else None,
         }
-    except actions_svc.ReadUnavailable as e:
+    except ReadUnavailable as e:
         await _write_audit_row(
             sm,
             key_id_prefix=key_prefix,

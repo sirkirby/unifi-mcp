@@ -297,9 +297,11 @@ Each entry in `data.ports` includes `port_idx`, `covered_ms`, `samples` and
 controller's `timestamp_ms`, `duration_ms` and unrounded RX/TX counters for
 bytes, packets, errors and drops. A shorter than five-minute sample or one
 extending past the requested end is marked `partial`. Coverage counts only
-time inside the request. Gaps give uncovered ranges as `start_ms` and
-`end_ms`. A gap or omitted counter means no measurement. A reported zero
-is a measurement. Counters alone cannot establish carrier state or link speed.
+time inside the request, by the returned samples. Gaps give the other ranges as
+`start_ms` and `end_ms`. A sample that began before `start` is not returned, so
+the first gap can be up to five minutes of time the controller did measure; ask
+from a five-minute mark, or a little earlier, to include it. Any other gap or an
+omitted counter means no measurement. A reported zero is a measurement. Counters alone cannot establish carrier state or link speed.
 
 A port with no samples at all may be one the controller keeps no history for.
 On a UDM Pro SE running Network 11.2, both WAN ports report nothing here while

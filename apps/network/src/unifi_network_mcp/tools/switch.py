@@ -450,7 +450,8 @@ async def get_switch_ports(
 async def get_port_stats(
     mac_address: Annotated[str, Field(description="Switch or gateway MAC address from unifi_list_devices")],
     port_indices: Annotated[
-        Optional[List[StrictInt]], Field(description="For history, supply one or more distinct positive port indices.")
+        Optional[List[StrictInt]],
+        Field(description="For history, a list of distinct port numbers, for example [1, 2]."),
     ] = None,
     start: Annotated[
         Optional[str],

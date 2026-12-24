@@ -11419,7 +11419,7 @@
               "type": "string"
             },
             "port_indices": {
-              "description": "For history, supply one or more distinct positive port indices.",
+              "description": "For history, a list of distinct port numbers, for example [1, 2].",
               "type": "array"
             },
             "start": {
