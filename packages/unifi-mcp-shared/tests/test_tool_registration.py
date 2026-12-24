@@ -253,7 +253,7 @@ async def _start(package: str, directory, mode: str, direct: tuple[str, ...]):
     """Run the real registration dispatch against the fixture package; return the server."""
     from unifi_mcp_shared.lazy_tools import setup_lazy_loading
     from unifi_mcp_shared.server import UniFiMCPServer
-    from unifi_mcp_shared.tool_index import get_tool_index
+    from unifi_mcp_shared.tool_index import get_tool_index, policy_gates_from_manifest
 
     server = UniFiMCPServer("lazy-direct-test")
     importlib.import_module(f"{package}._runtime").server = server
@@ -276,6 +276,9 @@ async def _start(package: str, directory, mode: str, direct: tuple[str, ...]):
             }
         )
     )
+
+    # Servers read their policy gates at startup, which is what makes unloaded tools known to the dispatchers.
+    policy_gates_from_manifest(manifest)
 
     async def tool_index(args=None):
         return get_tool_index(registration_mode="lazy", manifest_path=manifest, **(args or {}))

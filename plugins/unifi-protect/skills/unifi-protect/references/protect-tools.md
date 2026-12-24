@@ -90,7 +90,7 @@ Always available, regardless of registration mode.
 - **Find Anything searches**: Call `protect_detection_search_labels` first, then pass the returned `value` strings to `protect_search_detections` for attribute searches such as vehicle type, color, device, or smart-detection type.
 - Smart detection types: `person`, `vehicle`, `animal`, `package`, `face`, `licensePlate`
 - `min_confidence` parameter filters out low-confidence detections (default threshold: 50)
-- Event types for filtering: `motion`, `smartDetectZone`, `ring`, `sensorMotion`, `sensorContact`, `sensorDoorbell`
+- Event types for filtering: `motion`, `smartDetectZone`, `ring`, `sensorMotion`, `sensorOpened`, `sensorClosed`
 - Time parameters use ISO 8601 format: `2026-03-17T00:00:00Z`
 
 ---

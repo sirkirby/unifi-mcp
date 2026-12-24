@@ -3233,7 +3233,7 @@
             "type": "string"
           },
           "event_type": {
-            "description": "Filter by event type: motion, smartDetectZone, ring, sensorMotion, sensorContact, sensorDoorbell.",
+            "description": "Filter by event type, such as motion, smartDetectZone, smartAudioDetect, ring, sensorMotion, sensorOpened or sensorClosed. For person, vehicle and the like use protect_list_smart_detections.",
             "type": "string"
           },
           "limit": {
@@ -3660,7 +3660,7 @@
             "type": "string"
           },
           "event_type": {
-            "description": "Filter by event type: motion, smartDetectZone, ring, sensorMotion, sensorContact, sensorDoorbell.",
+            "description": "Filter by event type, such as motion, smartDetectZone, smartAudioDetect, ring, sensorMotion, sensorOpened or sensorClosed. For person, vehicle and the like use protect_list_smart_detections.",
             "type": "string"
           },
           "limit": {
