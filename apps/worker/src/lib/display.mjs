@@ -2,6 +2,9 @@
 import chalk from "chalk";
 import { getConfigFile, maskToken } from "./config.mjs";
 
+/** A name can come from a home device or a bot: never let it move the cursor. */
+export const clean = (value) => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+
 export function showInstallSuccess({ workerUrl, agentToken, adminToken, relayToken, locationName }) {
   console.log("");
   console.log(chalk.green.bold("  Worker deployed successfully!"));
@@ -105,4 +108,13 @@ export function showOAuthStatus(status) {
     .map(state => state + " " + (status.counts?.[state] ?? "unknown")).join(", ");
   console.log(`  Deployed OAuth: ${status.enabled ? "on" : "off"} (binding ${status.configured ? "present" : "absent"})`);
   console.log("  Grants: " + counts);
+}
+
+/** What a connected bot may do after a change, and what the person may need to do in the bot itself. */
+export function accessNow(name, readOnly) {
+  return readOnly
+    ? `${name} can only look now. That holds from its next request.`
+    : `${name} can now make the changes your home device allows, from its next request.\n` +
+      "If its new tools do not show up, refresh the connector in the bot's settings or start a new conversation.\n" +
+      "The bot's own settings decide which of them it may use without asking you.";
 }

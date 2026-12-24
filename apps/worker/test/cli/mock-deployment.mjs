@@ -87,6 +87,7 @@ globalThis.fetch = async (url, init) => {
     cursor: search ? null : "next",
   });
   if (init.method === "DELETE") return new Response(null, { status: 204 });
-  const enabled = pathname.endsWith("/enable") || (scenario.enabled && pathname.endsWith("/status"));
+  if (pathname.endsWith("/disable")) live.disabled = true;
+  const enabled = pathname.endsWith("/enable") || (scenario.enabled && !live.disabled && pathname.endsWith("/status"));
   return Response.json({ enabled, configured: enabled || !!live.configured, generation: 1, counts: { active: 3, revoked: 2 } });
 };

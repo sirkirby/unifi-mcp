@@ -105,8 +105,10 @@ your Cloudflare account stores the following data:
   for rate limiting.
 - A grant records the client ID, optional label, allowed locations, write
   permission, state, and creation, last-use and end times. The Worker tracks
-  refresh token hashes to detect reuse. Grants allow up to 30 days of access.
-  The Worker keeps ended, expired and revoked grant records for 90 days.
+  refresh token hashes to detect reuse, for as long as the grant exists. A
+  grant lasts while its client uses it and ends after 30 days without use, or
+  when you revoke it. The Worker keeps ended, expired and revoked grant records
+  for 90 days.
 - The OAuth provider uses Workers KV for client registrations, consent and
   grant data, and hashed token identifiers. Access tokens last one hour.
   The local CLI saves the public origin, enablement state and namespace ID

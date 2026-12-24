@@ -58,10 +58,7 @@ def _print_status() -> int:
         print(f"Location: {plain(status['location'])}")
     for name, options in status["products"].items():
         state = status["processes"].get(name, {}).get("state", "not started")
-        allowed = "can look and change" if options["changes"] else "can only look"
-        if name == "access" and options["changes"]:
-            allowed += ", and unlock doors" if options["doors"] else ", but not unlock doors"
-        print(f"  {name}: {state}, {allowed}")
+        print(f"  {name}: {state}, {home.allowed(name, **options)}")
     if "relay" in status["processes"]:
         print(f"  relay: {status['processes']['relay']['state']}")
     return 0

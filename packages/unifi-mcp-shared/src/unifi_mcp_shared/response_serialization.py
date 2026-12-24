@@ -5,35 +5,70 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from mcp.types import CallToolResult, TextContent
+from mcp.types import CallToolResult, ImageContent, TextContent
 
 from unifi_mcp_shared.protocol import structured_content_supported
 from unifi_mcp_shared.response_policy import MCPContentMode
+from unifi_mcp_shared.result_images import attach_images, restore_images
 
 _MAX_COMPACT_TEXT_CHARS = 2_000
 
 
-def _json_text_content(result: Any) -> Any:
-    if isinstance(result, list) and len(result) == 1 and isinstance(result[0], TextContent):
-        try:
-            return json.loads(result[0].text)
-        except json.JSONDecodeError:
-            return result
-    return result
+def _is_json_text(block: Any) -> bool:
+    if not isinstance(block, TextContent):
+        return False
+    try:
+        json.loads(block.text)
+    except json.JSONDecodeError:
+        return False
+    return True
+
+
+_NO_DATA = object()
+
+
+def _domain_data(content: Any, structured: Any) -> Any:
+    """A result's data without its pictures: what is structured, or else its one text when that is JSON."""
+    if structured is not None:
+        return structured
+    texts = [block for block in content if not isinstance(block, ImageContent)] if isinstance(content, list) else []
+    if len(texts) != 1 or not isinstance(texts[0], TextContent):
+        return _NO_DATA
+    try:
+        return json.loads(texts[0].text)
+    except json.JSONDecodeError:
+        return _NO_DATA
 
 
 def normalize_call_tool_result(result: Any) -> Any:
-    """Unwrap canonical MCP result envelopes without changing domain data."""
+    """Unwrap canonical MCP result envelopes to domain data, pictures included."""
     if isinstance(result, CallToolResult):
-        if result.structured_content is not None:
-            return result.structured_content
-        return _json_text_content(result.content)
-    if isinstance(result, tuple) and len(result) == 2:
+        content, structured = result.content, result.structured_content
+    elif isinstance(result, tuple) and len(result) == 2:
         content, structured = result
-        if structured is not None:
-            return structured
-        return _json_text_content(content)
-    return _json_text_content(result)
+    else:
+        content, structured = result, None
+    data = _domain_data(content, structured)
+    if data is _NO_DATA:
+        return content
+    images = [block.data for block in content if isinstance(block, ImageContent)] if isinstance(content, list) else []
+    return restore_images(data, images)
+
+
+def _with_attached_images(result: Any) -> Any:
+    """*result* with its pictures as image blocks, the only form a model can see."""
+    if not isinstance(result, CallToolResult):
+        return result
+    data, pictures = attach_images(_domain_data(result.content, result.structured_content))
+    if not pictures:
+        return result
+    # The SDK's text is the same JSON with the encoded pictures still in it, so it is written again.
+    text = TextContent(type="text", text=json.dumps(data, ensure_ascii=False))
+    images = [ImageContent(type="image", data=picture.data, mime_type=picture.content_type) for picture in pictures]
+    # Whatever else a tool sent comes after them, so the numbers still name the right images.
+    rest = [block for block in result.content if not _is_json_text(block)]
+    structured = None if result.structured_content is None else data
+    return result.model_copy(update={"content": [text, *images, *rest], "structured_content": structured})
 
 
 def compact_content_text(structured: Any, *, tool_name: str) -> str:
@@ -68,15 +103,7 @@ def _compact_content(content: list[Any], structured: Any, *, tool_name: str) -> 
     summary_added = False
 
     for block in content:
-        is_json = False
-        if isinstance(block, TextContent):
-            try:
-                json.loads(block.text)
-                is_json = True
-            except json.JSONDecodeError:
-                pass
-
-        if is_json:
+        if _is_json_text(block):
             if not summary_added:
                 compacted.append(summary)
                 summary_added = True
@@ -94,8 +121,11 @@ def serialize_call_tool_result(
     mode: MCPContentMode,
     protocol_revision: str | None,
     tool_name: str,
+    attach_pictures: bool = True,
 ) -> Any:
-    """Compact compatible structured results according to MCP response policy."""
+    """Attach pictures as images, then compact structured results according to MCP response policy."""
+    if attach_pictures:
+        result = _with_attached_images(result)
     should_compact = mode == "compact" or (mode == "adaptive" and structured_content_supported(protocol_revision))
     if not should_compact:
         return result
