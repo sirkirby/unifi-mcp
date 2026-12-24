@@ -895,6 +895,24 @@ def test_live_smoke_previews_an_update_on_an_object_it_found(tool, source, liste
     assert calls == [(tool, {**expected, "confirm": False}, "preview")]
 
 
+def test_live_smoke_previews_a_voucher_without_making_one():
+    import live_smoke
+
+    runner = live_smoke.LiveSmokeRunner.__new__(live_smoke.LiveSmokeRunner)
+    runner.args = SimpleNamespace(tool=["unifi_create_voucher"])
+    runner.cache = live_smoke.ResourceCache()
+    manifest = json.loads((live_smoke.REPO_ROOT / "apps/network/src/unifi_network_mcp/tools_manifest.json").read_text())
+    runner.manifest = {"tools": [tool for tool in manifest["tools"] if tool["name"] == "unifi_create_voucher"]}
+    calls = []
+
+    async def call(name, args, phase):
+        calls.append((name, args, phase))
+
+    runner.call = call
+    asyncio.run(runner.run_previews())
+    assert calls == [("unifi_create_voucher", {"confirm": False}, "preview")]
+
+
 def test_live_smoke_traffic_route_preview_seeds_route_inventory():
     import live_smoke
 
