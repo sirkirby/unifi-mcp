@@ -118,9 +118,9 @@ async def test_new_network_events_do_not_shift_later_pages() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_network_controller_clock_ahead_of_this_host_hides_nothing(monkeypatch) -> None:
-    monkeypatch.setattr("unifi_core.network.managers.event_manager.time.time", lambda: BASE / 1000)
-    rows = [_log_row(n, BASE + 3_600_000 + n) for n in range(5)]
+async def test_a_wrong_clock_on_this_host_hides_no_network_events(monkeypatch) -> None:
+    monkeypatch.setattr("unifi_core.network.managers.event_manager.time.time", lambda: 0.0)
+    rows = [_log_row(n, BASE + n) for n in range(5)]
 
     assert _flat(await _walk(NetworkEventManager(_Network(rows)).events_history, limit=50)) == rows[::-1]
 

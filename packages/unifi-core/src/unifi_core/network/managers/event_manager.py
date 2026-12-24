@@ -140,6 +140,11 @@ def _records_or_raise(page: SourcePage, endpoint: str) -> List[Dict[str, Any]]:
     return page.records
 
 
+# After every event there will be (the year 2100). A bound taken from this host's clock
+# would hide the newest events, or all of them, when that clock is wrong.
+_END_OF_LOG_MS = 4_102_444_800_000
+
+
 def event_position(row: Dict[str, Any]) -> EventPosition:
     """Where a v2 (``timestamp``, ``id``) or legacy (``time``, ``_id``) row sits in the event log."""
     start = row.get("time") or row.get("timestamp")
@@ -156,9 +161,7 @@ async def read_system_log_batch(
     **filters: Any,
 ) -> EventBatch:
     """Ask the v2 system log for the events up to ``until_ms`` that match ``filters``, in one request."""
-    if until_ms is None:
-        # Past the present, so a controller clock ahead of this host's hides nothing.
-        until_ms = int((time.time() + 86400) * 1000)
+    until_ms = _END_OF_LOG_MS if until_ms is None else until_ms
     payload = {"timestampFrom": 0, "timestampTo": until_ms, **filters, "pageNumber": 0, "pageSize": size}
     page = unwrap(await connection.request(ApiRequestV2(method="post", path="/system-log/all", data=payload)))
     return EventBatch(page.rows, page.total_elements, _v2_has_more(page, 0, size))
