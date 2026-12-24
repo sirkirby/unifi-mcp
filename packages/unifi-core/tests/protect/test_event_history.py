@@ -1,5 +1,6 @@
 """Paging the Protect event history reaches every event once, however the NVR batches it."""
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -140,14 +141,54 @@ async def test_a_slow_read_stops_early_and_can_continue(monkeypatch) -> None:
     assert len(nvr.requests) == len(pages) > 1
 
 
+def _ids(pages: list[list[str]]) -> list[str]:
+    return [id_ for page in pages for id_ in page]
+
+
+def _expected(events: list[dict]) -> list[str]:
+    return [event["id"] for event in sorted(events, key=lambda e: (e["start"], e["id"]), reverse=True)]
+
+
 @pytest.mark.asyncio
-async def test_a_whole_batch_at_one_start_time_does_not_stall() -> None:
-    events = [_event(n, BASE) for n in range(150)] + [_event(900 + n, BASE - 1 - n) for n in range(5)]
+@pytest.mark.parametrize("limit", [20, 100, 200])
+@pytest.mark.parametrize("newer", [0, 3])
+async def test_a_start_time_shared_by_more_than_one_batch_is_read_whole(limit, newer) -> None:
+    events = [_event(n, BASE) for n in range(450)]
+    events += [_event(900 + n, BASE - 1 - n) for n in range(5)] + [_event(800 + n, BASE + 1 + n) for n in range(newer)]
     manager, _ = _manager(events)
 
-    pages = await _walk(manager.events_history, limit=20)
+    assert _ids(await _walk(manager.events_history, limit=limit)) == _expected(events)
 
-    assert pages[-1][-5:] == [f"e{900 + n:05}" for n in range(5)]
+
+@pytest.mark.asyncio
+async def test_slow_reads_move_past_a_shared_start_time(monkeypatch) -> None:
+    monkeypatch.setattr(event_manager, "_HISTORY_SECONDS", -1.0)
+    events = [_event(n, BASE, score=60) for n in range(99)] + [_event(200 + n, BASE - 1) for n in range(120)]
+    manager, _ = _manager(events)
+
+    pages = await _walk(manager.smart_detections_history, limit=50, min_confidence=90)
+
+    assert _ids(pages) == _expected(events[99:])
+
+
+@pytest.mark.asyncio
+async def test_more_at_one_start_time_than_the_nvr_returns_is_logged_and_passed(monkeypatch, caplog) -> None:
+    monkeypatch.setattr(event_manager, "_HISTORY_BATCH_MAX", 200)
+    manager, _ = _manager([_event(n, BASE) for n in range(300)] + [_event(900, BASE - 1)])
+
+    pages = await _walk(manager.events_history, limit=100)
+
+    assert pages[-1][-1] == "e00900"
+    assert "share one start time" in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [50, 100, 200])
+async def test_a_recorder_clock_ahead_of_this_host_hides_nothing(limit) -> None:
+    events = [_event(n, int(time.time() * 1000) + 3_600_000 + n) for n in range(250)]
+    manager, _ = _manager(events)
+
+    assert _ids(await _walk(manager.events_history, limit=limit)) == _expected(events)
 
 
 @pytest.mark.asyncio
