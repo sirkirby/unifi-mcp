@@ -82,13 +82,13 @@ from unifi_api.graphql.types.protect.system import (
     ViewerList,
 )
 from unifi_api.services.controllers import get_controller
+from unifi_api.services.event_history import read_page
 from unifi_api.services.incident_evidence import (
     collect_protect_evidence,
     presentation,
     protect_request,
     require_product,
 )
-from unifi_api.services.protect_event_history import read_page
 
 # ---------------------------------------------------------------------------
 # Shared helpers

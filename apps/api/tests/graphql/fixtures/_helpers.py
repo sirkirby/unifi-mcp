@@ -16,6 +16,7 @@ The helpers below give cluster tasks a 3-line bootstrap:
 
 from __future__ import annotations
 
+import inspect
 import json
 import uuid
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ from unifi_api.config import ApiConfig, DbConfig, HttpConfig, LoggingConfig, Pol
 from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.db.models import ApiKey, Base, Controller
 from unifi_api.server import create_app
+from unifi_core.event_history import EventBatch, read_event_history
 
 
 def cfg(tmp_path: Path, *, redact_sensitive_fields: bool = True) -> ApiConfig:
@@ -108,7 +110,8 @@ def stub_managers(
         async def _bound(*args, _val=value, **kwargs):
             return _val
 
-        setattr(mgr, method_name, _bound)
+        # A coroutine function stands in for the method itself.
+        setattr(mgr, method_name, value if inspect.iscoroutinefunction(value) else _bound)
 
     async def _fake_get_domain_manager(self, session, controller_id, product, attr_name, *, site=None):
         return domain_mgrs.get((product, attr_name), MagicMock())
@@ -128,6 +131,20 @@ def stub_managers(
         "unifi_api.services.managers.ManagerFactory.get_connection_manager",
         _fake_get_connection_manager,
     )
+
+
+def event_history(rows: list[dict], position) -> Any:
+    """An ``events_history`` method over ``rows``, paged by core's own reader."""
+
+    async def read(until_ms: int | None, size: int) -> EventBatch:
+        newest = sorted(rows, key=position, reverse=True)
+        due = [row for row in newest if until_ms is None or position(row).start_ms <= until_ms]
+        return EventBatch(due[:size], total=len(due))
+
+    async def history(*, limit, before=None, **_filters):
+        return await read_event_history(read, position=position, limit=limit, before=before)
+
+    return history
 
 
 async def graphql_query(app, key: str, query: str) -> dict:

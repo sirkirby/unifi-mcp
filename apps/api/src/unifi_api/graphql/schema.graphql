@@ -3083,7 +3083,9 @@ type NetworkQuery {
   """
   dpiStats(controller: ID!, site: String! = "default"): DpiStats
 
-  """List recent controller events (paginated)."""
+  """
+  List controller events, newest first, as far back as the controller keeps them (paginated).
+  """
   eventLog(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
   """List active alerts (paginated)."""
@@ -3092,7 +3094,9 @@ type NetworkQuery {
   """List recent anomalies (paginated)."""
   anomalies(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
-  """List recent IPS/IDS events (paginated)."""
+  """
+  List IPS/IDS events, newest first, as far back as the controller keeps them (paginated).
+  """
   ipsEvents(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
   """List controller alarms (paginated)."""

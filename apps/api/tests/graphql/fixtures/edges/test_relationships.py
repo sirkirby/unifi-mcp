@@ -30,6 +30,7 @@ Edge inventory (11 edges, all present in schema.graphql):
 from __future__ import annotations
 
 import pytest
+from unifi_core.event_history import EventHistoryPage
 
 from tests.graphql.fixtures._helpers import bootstrap, graphql_query, stub_managers
 
@@ -458,15 +459,18 @@ async def test_edge_access_event_door(tmp_path, monkeypatch):
     stub_managers(
         monkeypatch,
         {
-            ("access", "event_manager", "list_events"): [
-                {
-                    "id": "evt-1",
-                    "type": "access",
-                    "door_id": "door-1",
-                    "user_id": "user-1",
-                    "result": "granted",
-                },
-            ],
+            ("access", "event_manager", "events_history"): EventHistoryPage(
+                [
+                    {
+                        "id": "evt-1",
+                        "type": "access",
+                        "door_id": "door-1",
+                        "user_id": "user-1",
+                        "result": "granted",
+                    },
+                ],
+                None,
+            ),
             ("access", "door_manager", "list_doors"): [
                 {"id": "door-1", "name": "Front Gate", "is_locked": False},
             ],
@@ -503,15 +507,18 @@ async def test_edge_access_event_user(tmp_path, monkeypatch):
     stub_managers(
         monkeypatch,
         {
-            ("access", "event_manager", "list_events"): [
-                {
-                    "id": "evt-2",
-                    "type": "access",
-                    "door_id": "door-1",
-                    "user_id": "user-42",
-                    "result": "denied",
-                },
-            ],
+            ("access", "event_manager", "events_history"): EventHistoryPage(
+                [
+                    {
+                        "id": "evt-2",
+                        "type": "access",
+                        "door_id": "door-1",
+                        "user_id": "user-42",
+                        "result": "denied",
+                    },
+                ],
+                None,
+            ),
             ("access", "system_manager", "list_all_users"): [
                 {"unique_id": "user-42", "full_name": "Bob Jones", "status": "ACTIVE", "roles": [{"name": "employee"}]},
             ],
