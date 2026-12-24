@@ -79,6 +79,13 @@ class Route:
         return asdict(self)
 
 
+def _route_table(value: Any) -> str | None:
+    """The table a route is in, as text: the controller sends a number or a network ID."""
+    if value is None or isinstance(value, bool):
+        return None
+    return str(value)
+
+
 @strawberry.type(description="An active kernel routing-table entry on a gateway.")
 class ActiveRoute:
     """``/stat/routing`` rows. ``primary_key`` is ``target_subnet`` since
@@ -90,6 +97,7 @@ class ActiveRoute:
     distance: int | None
     origin: str | None
     route_type: str | None
+    table: str | None
 
     @classmethod
     def render_hint(cls, kind: str) -> dict:
@@ -113,6 +121,7 @@ class ActiveRoute:
             distance=_get(obj, "metric") or _get(obj, "distance"),
             origin=_get(obj, "origin"),
             route_type=_get(obj, "route_type"),
+            table=_route_table(_get(obj, "table")),
         )
 
     def to_dict(self) -> dict:
