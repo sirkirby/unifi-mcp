@@ -39,6 +39,7 @@ from unifi_core.network.read_views import shape_network_details, shape_network_l
 from unifi_core.redaction import redact_sensitive_fields
 from unifi_core.write_verification import format_tool_payload
 from unifi_network_mcp.runtime import network_manager, server, should_redact_sensitive_fields
+from unifi_network_mcp.utils.arguments import COMMA_SEPARATED
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +85,7 @@ async def list_networks(
                 "Example: fields='_id,name,vlan,purpose' returns only those fields."
             )
         ),
+        COMMA_SEPARATED,
     ] = None,
 ) -> Dict[str, Any]:
     """Lists all networks configured on the UniFi Network controller for the current site using the V1 API structure.
@@ -182,6 +184,7 @@ async def get_network_details(
                 "Sections: basic, dhcp, ipv6, vpn, wan, all."
             )
         ),
+        COMMA_SEPARATED,
     ] = "basic",
     summary: Annotated[
         bool,

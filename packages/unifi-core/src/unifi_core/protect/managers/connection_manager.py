@@ -9,6 +9,7 @@ websocket subscription, and graceful shutdown.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 import re
 import time
@@ -27,6 +28,7 @@ from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError
 from unifi_core.protect.errors import nvr_status
 from unifi_core.protect.managers.id_portability import IdPortabilityReport, compare_id_portability
 from unifi_core.redaction import append_exception_hint, strip_origins_from_methods
+from unifi_core.request_paths import check_sdk_request_path
 from unifi_core.retry import RetryPolicy, retry_with_backoff
 from unifi_core.support_bundle import (
     ConnectivityProbe,
@@ -108,6 +110,23 @@ _NO_CREDENTIALS = "no UniFi Protect credentials are configured; set a username a
 # schedule as the start-up connection's own back-off.
 _STARTUP_IDENTITY_ATTEMPTS = 4
 _STARTUP_IDENTITY_RETRY_DELAY_SECONDS = 2.0
+
+
+def _refuse_retargeted_requests(client: ProtectApiClient) -> None:
+    """Check every path the SDK sends, whichever manager built it.
+
+    The SDK joins the path to the console's address, which resolves dot segments,
+    so an id of ``../cameras/<id>`` would reach another resource family than the
+    policy gate authorized. All of its HTTP calls go through ``request``.
+    """
+    send = client.request
+
+    @functools.wraps(send)
+    async def checked_request(method: str, url: str, *args: Any, **kwargs: Any) -> Any:
+        check_sdk_request_path(url)
+        return await send(method, url, *args, **kwargs)
+
+    client.request = checked_request
 
 
 def protect_api_key_remediation(env_prefix: str | None) -> str:
@@ -483,6 +502,7 @@ class ProtectConnectionManager:
                 if name in tls_options:
                     await tls_options[name].close()
             raise
+        _refuse_retargeted_requests(client)
         # Tools return the SDK's error text to callers; keep the controller's
         # address out of it and keep the path, the status and the class.
         strip_origins_from_methods(client, _SDK_REQUEST_METHODS, (self.host,), on_error=_hint_forbidden)

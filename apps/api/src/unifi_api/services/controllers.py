@@ -11,7 +11,7 @@ import aiohttp
 from sqlalchemy import select
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
-from unifi_core.tls import ssl_setting
+from unifi_core.tls import certificate_safe_middleware, ssl_setting
 
 from unifi_api.db.crypto import ColumnCipher
 from unifi_api.db.models import Controller
@@ -239,9 +239,11 @@ async def probe_capabilities(controller: Controller) -> dict:
     payload["not_probed"] = [p for p in declared if p in SESSION_ONLY_PRODUCTS]
 
     timeout = aiohttp.ClientTimeout(total=5)
-    connector = aiohttp.TCPConnector(ssl=controller.verify_tls)
+    connector = aiohttp.TCPConnector(ssl=ssl_setting(controller.verify_tls, controller.tls_fingerprint))
+    # probe_error goes back to the caller, so a failed certificate check must not name the fingerprints.
+    middlewares = (certificate_safe_middleware(),)
     try:
-        async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
+        async with aiohttp.ClientSession(timeout=timeout, connector=connector, middlewares=middlewares) as session:
             try:
                 async with session.get(f"{controller.base_url}/api/system") as r:
                     if r.status == 200:

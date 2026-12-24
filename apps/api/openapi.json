@@ -249,6 +249,17 @@
             ],
             "title": "Route Type"
           },
+          "table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table"
+          },
           "target_subnet": {
             "anyOf": [
               {

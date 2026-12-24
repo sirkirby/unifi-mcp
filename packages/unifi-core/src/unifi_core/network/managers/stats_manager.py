@@ -3,15 +3,15 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from aiounifi.errors import Forbidden, RequestError
+from aiounifi.errors import Forbidden, RequestError, ResponseError
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.dpi_restriction_app import DPIRestrictionApp  # Import DPIApp model
 from aiounifi.models.dpi_restriction_group import (
     DPIRestrictionGroup,
 )  # Import DPIGroup model
 
-from unifi_core.exceptions import UniFiMalformedResponseError
-from unifi_core.mac import mac_equal, normalize_mac
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError, http_status
+from unifi_core.mac import canonical_mac, mac_equal, normalize_mac
 from unifi_core.network import stats_series
 from unifi_core.network.managers.client_manager import ClientManager  # Needed for get_top_clients
 from unifi_core.network.managers.connection_manager import ConnectionManager, response_status
@@ -123,6 +123,13 @@ class StatsPermissionError(RequestError):
 
     def __init__(self) -> None:
         super().__init__(_STATS_FORBIDDEN)
+
+
+class PortHistoryUnavailableError(RequestError):
+    """The controller cannot provide historical per-port samples."""
+
+    def __init__(self) -> None:
+        super().__init__("Port history requires Network 11 with the portBySiteByDevice.byPort statistics schema.")
 
 
 class AnomaliesUnavailableError(RequestError):
@@ -479,6 +486,8 @@ class StatsManager:
             response = await self._connection.request(stats_series.StatsApiRequest(method="get", path=path))
         except Forbidden:
             raise StatsPermissionError() from None
+        if schema == stats_series.PORT_SCHEMA:
+            stats_series.check_port_rows(response)
         rows = stats_series.series_rows(response)
         if not rows:
             return []
@@ -677,6 +686,63 @@ class StatsManager:
             start_ms=start_ms,
             end_ms=end_ms,
         )
+
+    async def get_port_history(
+        self,
+        device_mac: str,
+        port_indices: List[int],
+        *,
+        start_ms: Optional[int] = None,
+        end_ms: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Read the requested device's native five-minute port samples on this site."""
+        mac = canonical_mac(device_mac)
+        if mac is None:
+            raise UniFiValidationError("A valid device MAC address is required.")
+        if (
+            not isinstance(port_indices, list)
+            or not port_indices
+            or any(type(idx) is not int or idx <= 0 for idx in port_indices)
+        ):
+            raise UniFiValidationError("port_indices must contain positive integer port numbers.")
+        if len(set(port_indices)) != len(port_indices):
+            raise UniFiValidationError("Specify each port index only once.")
+        try:
+            start, end = _window_ms(1, start_ms, end_ms)
+        except ValueError:
+            raise UniFiValidationError("Port history start must be before end.") from None
+        if end - start > 24 * 3_600_000:
+            raise UniFiValidationError("Port history covers at most 24 hours per call. Split longer windows.")
+
+        source = await self._stats_source()
+        if source == _STATS_SOURCE_FORBIDDEN:
+            raise StatsPermissionError()
+        if source is None:
+            raise RequestError("Could not determine the statistics engine. Retry the call.")
+        if source != stats_series.STATS_SOURCE_MODERN:
+            raise PortHistoryUnavailableError()
+        try:
+            schemas = await self._connection.request(stats_series.StatsApiRequest(method="get", path="/schemas"))
+            if not stats_series.supports_port_history(schemas):
+                raise PortHistoryUnavailableError()
+            rows = await self._series_site_rows(
+                stats_series.PORT_SCHEMA, start, end, device_mac=mac, projection="nested(byPort)"
+            )
+        except Forbidden:
+            raise StatsPermissionError() from None
+        except ResponseError as exc:
+            if http_status(exc) == 403:
+                raise StatsPermissionError() from None
+            if http_status(exc) in (404, 405):
+                raise PortHistoryUnavailableError() from None
+            raise
+        return {
+            "site": self._connection.site,
+            "device_mac": mac,
+            "start_ms": start,
+            "end_ms": end,
+            "ports": stats_series.port_history(rows, mac, port_indices, start, end),
+        }
 
     async def get_device_stats(
         self,

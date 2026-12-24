@@ -30,6 +30,7 @@ from unifi_api.services.managers import ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry, ToolEntry
 from unifi_api.services.operation_gate import gate_for
 from unifi_api.services.preview_tokens import PreviewTokenStore, request_digest
+from unifi_api.services.read_errors import explained
 from unifi_api.services.risk_assessments import CORE_REFUSALS, RISK_ASSESSORS, value_free_reason
 
 INCLUDE_SENSITIVE_UNSUPPORTED_ERROR = (
@@ -491,8 +492,12 @@ async def dispatch_action(
                 await _assess(assessor, manager, keyword, entry, args)
             try:
                 result = await _resolve_result(method(*positional, **keyword))
-            except CORE_REFUSALS as e:
-                if assessor is None:
+            except Exception as e:
+                if action_kind == "read":
+                    reason = explained(tool_name, e)
+                    if reason is not None:
+                        raise reason from None
+                if assessor is None or not isinstance(e, CORE_REFUSALS):
                     raise
                 # Core's own recheck refused: the controller changed after the check above.
                 raise CoreRefusal(value_free_reason(str(e), entry.input_schema, args)) from None

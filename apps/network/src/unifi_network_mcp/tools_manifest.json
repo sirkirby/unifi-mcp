@@ -11404,14 +11404,26 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Get live port statistics for a switch. Returns per-port data including link speed, duplex, PoE draw (voltage/current/power), error counters, MAC table count, bytes per second, and enabled state. Use unifi_list_devices to find switch MAC addresses.",
+      "description": "Get switch or gateway port statistics. With mac_address alone, returns the live port table (speed, duplex, PoE, errors, MAC count, rates and enabled state). Pass port_indices for Network 11 history over up to 24 hours. Each port has samples with timestamps, durations and fractional RX/TX bytes, packets, errors and drops where reported. Gaps and absent counters are unknown. The controller may keep no history for a gateway's WAN ports: use unifi_get_gateway_stats for those. Zero traffic alone cannot establish link state or speed.",
       "name": "unifi_get_port_stats",
       "permission_action": "read",
       "schema": {
         "input": {
           "properties": {
+            "end": {
+              "description": "Exclusive end, ISO 8601 with offset or epoch seconds/ms. Defaults to now.",
+              "type": "string"
+            },
             "mac_address": {
-              "description": "MAC address of the switch (from unifi_list_devices)",
+              "description": "Switch or gateway MAC address from unifi_list_devices",
+              "type": "string"
+            },
+            "port_indices": {
+              "description": "For history, a list of distinct port numbers, for example [1, 2].",
+              "type": "array"
+            },
+            "start": {
+              "description": "Inclusive start, ISO 8601 with offset or epoch seconds/ms. Defaults to one hour before end.",
               "type": "string"
             }
           },
@@ -14222,7 +14234,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "List all active routes from the device routing table.\n\nIncludes both user-defined and system routes currently in effect.\nThis shows the actual routing table state on the gateway device.\n\nEach route has target_subnet, gateway, interface and distance. Controllers that serve\nthe table from the V2 API also report origin (Kernel, Static, DHCP, PBR) and route_type\n(unicast, blackhole), and name the interface by network ID (resolve it with\nunifi_list_networks) instead of by interface name.\n\nNote: Returns an empty list if the controller exposes no routing table.",
+      "description": "List all active routes from the device routing table.\n\nIncludes both user-defined and system routes currently in effect.\nThis shows the actual routing table state on the gateway device.\n\nEach route has target_subnet, gateway, interface and distance. Controllers that serve\nthe table from the V2 API also report origin (Kernel, Static, DHCP, PBR) and route_type\n(unicast, blackhole), and name the interface by network ID (resolve it with\nunifi_list_networks) instead of by interface name.\n\ntable is null for routes in the main routing table. A route with a table (a number, or\nthe ID of the WAN network whose policy table it is) applies only to traffic that\npolicy-based routing sends to that table: a default route there is not the gateway's\ndefault route.\n\nNote: Returns an empty list if the controller exposes no routing table.",
       "name": "unifi_list_active_routes",
       "permission_action": "read",
       "schema": {

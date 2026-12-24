@@ -1,6 +1,8 @@
 """Phase 5B PR3 Task 21 — /admin/logs page."""
 
+import html
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -105,6 +107,57 @@ async def test_logs_rows_filter_by_logger(tmp_path: Path, monkeypatch) -> None:
         assert "from-alpha" in r.text
         assert "alpha-2" in r.text
         assert "from-beta" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_logs_rows_load_more_reaches_every_matching_entry(tmp_path: Path, monkeypatch) -> None:
+    """Following "Load more" from the first page reads the whole log, then the button goes away."""
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, log_path = await _bootstrap_app_with_log_reader(tmp_path)
+    _write_log(
+        log_path,
+        [
+            {
+                "ts": "2026-05-01T00:00:00.000Z",
+                "level": "INFO" if i % 2 else "ERROR",
+                "logger": "a",
+                "event": f"entry-{i:03d}",
+            }
+            for i in range(240)
+        ],
+    )
+    headers = {"Authorization": f"Bearer {key}"}
+    url = "/admin/logs/_rows?level=ERROR&limit=50"
+    pages = []
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        while url and len(pages) < 5:
+            r = await c.get(url, headers=headers)
+            assert r.status_code == 200, r.text
+            pages.append(re.findall(r"entry-\d+", r.text))
+            button = re.search(r'hx-get="([^"]+)"', r.text)
+            url = html.unescape(button.group(1)) if button else None
+
+    assert [len(page) for page in pages] == [50, 50, 20]
+    assert [event for page in pages for event in page] == [f"entry-{i:03d}" for i in range(238, -1, -2)]
+
+
+@pytest.mark.asyncio
+async def test_logs_rows_no_load_more_when_the_page_ends_the_log(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, log_path = await _bootstrap_app_with_log_reader(tmp_path)
+    _write_log(
+        log_path,
+        [
+            {"ts": "2026-05-01T00:00:00.000Z", "level": "INFO", "logger": "a", "event": f"entry-{i:03d}"}
+            for i in range(50)
+        ],
+    )
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get("/admin/logs/_rows?limit=50", headers=headers)
+        assert r.status_code == 200
+        assert len(re.findall(r"entry-\d+", r.text)) == 50
+        assert "Load more" not in r.text
 
 
 @pytest.mark.asyncio

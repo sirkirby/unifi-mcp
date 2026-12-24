@@ -575,6 +575,17 @@ def _radio_power_summary(device: dict[str, Any], radio: dict[str, Any]) -> dict[
     return summary
 
 
+def _switch_poe_power(device: dict[str, Any]) -> Any:
+    """Total PoE draw of a switch, in watts.
+
+    Switches report it as ``total_used_power``; the device object carries no
+    ``poe_power`` key (that name is per port, in ``port_table``). The old key
+    is still read first in case a firmware sends it.
+    """
+    power = device.get("poe_power")
+    return power if power is not None else device.get("total_used_power")
+
+
 def _add_device_details(device: dict[str, Any], target: dict[str, Any], *, summary: bool) -> None:
     if device.get("source_api") == "integration":
         return
@@ -615,7 +626,7 @@ def _add_device_details(device: dict[str, Any], target: dict[str, Any], *, summa
                 "ports_up": sum(1 for port in port_table if port.get("up", False)),
                 "ports_poe_enabled": sum(1 for port in port_table if port.get("poe_enable", False)),
                 "num_clients": device.get("user-num_sta", 0) + device.get("guest-num_sta", 0),
-                "poe_power": device.get("poe_power"),
+                "poe_power": _switch_poe_power(device),
                 "poe_voltage": device.get("poe_voltage"),
             }
         )
@@ -653,7 +664,7 @@ def _add_device_details(device: dict[str, Any], target: dict[str, Any], *, summa
                 "num_clients": device.get("user-num_sta", 0) + device.get("guest-num_sta", 0),
                 "poe_info": {
                     "poe_current": device.get("poe_current"),
-                    "poe_power": device.get("poe_power"),
+                    "poe_power": _switch_poe_power(device),
                     "poe_voltage": device.get("poe_voltage"),
                 },
             }

@@ -672,6 +672,9 @@ async def test_a_refused_cold_protect_connection_is_permission_denied_without_nv
             self.session = kwargs.get("session")
             self.public_session = kwargs.get("public_api_session")
 
+        async def request(self, method: str, url: str, **kwargs: object) -> None:
+            raise AssertionError("no request expected")
+
         async def update(self) -> None:
             raise NotAuthorized(
                 f"Request failed: https://controller.invalid/bootstrap - Status: 403 - Reason: {PRIVATE}"

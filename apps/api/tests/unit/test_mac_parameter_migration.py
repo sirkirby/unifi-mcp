@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from unifi_api.services.action_results import ShapedReadResult
 from unifi_api.services.actions import dispatch_action
 from unifi_api.services.dispatch_overrides import DISPATCH_ARG_TRANSLATORS
 from unifi_api.services.manifest import ManifestRegistry, ToolEntry
@@ -28,6 +29,7 @@ DEVICE_TOOLS = (
 )
 CLIENT_TOOLS = ("unifi_get_client_dpi_traffic", "unifi_get_client_sessions", "unifi_get_client_wifi_details")
 EXTRAS = {
+    "unifi_get_port_stats": {"port_indices": [1, 2], "start": "2026-01-01T09:00:00Z", "end": "2026-01-01T10:00:00Z"},
     "unifi_configure_port_aggregation": {"port_overrides": [], "remove_port_idxs": [3]},
     "unifi_configure_port_mirror": {"port_overrides": [], "remove_port_idxs": [3]},
     "unifi_locate_device": {"enabled": True},
@@ -92,6 +94,7 @@ def _registry(tool: str, method: str, *, mutation: bool = False) -> ManifestRegi
     ("tool", "method", "extra", "expected"),
     [
         ("unifi_get_switch_ports", "get_switch_ports", {}, {"device_mac": MAC}),
+        ("unifi_get_port_stats", "get_port_stats", {}, {"device_mac": MAC}),
         (
             "unifi_set_device_led",
             "set_device_led_override",
@@ -122,6 +125,31 @@ async def test_dispatch_uses_new_name_and_rejects_old_name(tool, method, extra, 
     with pytest.raises(ValueError, match=f"unknown argument\\(s\\) {old}"):
         await dispatch_action(args={old: MAC, **extra}, **common)
     factory.get_domain_manager.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_port_history_action_preserves_samples_instead_of_serializing_a_live_table() -> None:
+    manager = MagicMock()
+    manager.get_port_stats = AsyncMock(return_value={"ports": [{"port_idx": 3, "samples": [{"tx_bytes": 0}]}]})
+    factory = MagicMock()
+    factory.get_domain_manager = AsyncMock(return_value=manager)
+    result = await dispatch_action(
+        registry=ManifestRegistry.load(),
+        factory=factory,
+        session=MagicMock(),
+        tool_name="unifi_get_port_stats",
+        controller_id="cid",
+        controller_products=["network"],
+        site="default",
+        confirm=False,
+        args={"mac_address": MAC, "port_indices": [3], "start": "1800000000", "end": "1800000300"},
+    )
+    manager.get_port_stats.assert_awaited_once_with(
+        device_mac=MAC, port_indices=[3], start_ms=1_800_000_000_000, end_ms=1_800_000_300_000
+    )
+    assert result == ShapedReadResult(
+        {"success": True, "data": {"ports": [{"port_idx": 3, "samples": [{"tx_bytes": 0}]}]}}, "data"
+    )
 
 
 @pytest.mark.asyncio

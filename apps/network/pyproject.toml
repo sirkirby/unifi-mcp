@@ -67,7 +67,7 @@ dependencies = [
     # Creating a static DNS record enabled when `enabled` is left out requires Core 0.4.114.
     # Shared 0.6.59 (resources read from the console their URI names) requires Core 0.4.126.
     # Saving and comparing firewall snapshots requires Core 0.4.129.
-    "unifi-core[network]>=0.4.134,<0.5",
+    "unifi-core[network]>=0.4.136,<0.5",
     "aiounifi==95",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security

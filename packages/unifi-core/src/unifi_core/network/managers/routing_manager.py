@@ -24,7 +24,8 @@ def _legacy_active_route(route: Dict[str, Any]) -> Dict[str, Any]:
 
     V2 names the outbound interface by network ID, not by interface name, and
     lists every candidate next hop; only the ones in use are kept, so a route
-    with no hop in use has an empty ``nh``.
+    with no hop in use has an empty ``nh``. ``table`` is present only on
+    rows outside the main routing table (policy-based routing tables).
     """
     nexthops = [hop for hop in route.get("nexthops") or [] if isinstance(hop, dict)]
     in_use = [hop for hop in nexthops if hop.get("in_use")]
@@ -33,7 +34,7 @@ def _legacy_active_route(route: Dict[str, Any]) -> Dict[str, Any]:
         "nh": [{"via": hop.get("gateway"), "intf": hop.get("interface")} for hop in in_use],
         "metric": route.get("distance"),
     }
-    for source, target in (("origin", "origin"), ("type", "route_type")):
+    for source, target in (("origin", "origin"), ("type", "route_type"), ("table", "table")):
         if route.get(source) is not None:
             row[target] = route[source]
     return row
