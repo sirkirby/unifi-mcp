@@ -241,13 +241,16 @@ type AiSettings {
   aiReportingEnabled: Boolean
 }
 
-"""A controller alarm (V1 /list/alarm entry)."""
+"""A controller alarm with the device and text of the alarm itself."""
 type Alarm {
   id: ID
   key: String
   msg: String
   archived: Boolean!
   time: Int
+  mac: String
+  ip: String
+  severity: String
 }
 
 """Triggers, actions and scope schema the Alarm Manager accepts in rules."""

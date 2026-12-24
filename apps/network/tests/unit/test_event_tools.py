@@ -135,7 +135,12 @@ async def test_shared_id_keeps_grouped_event_and_critical_alarm_separate(monkeyp
     detail = (await events_module.list_events(include_affected_devices=True))["events"][0]
     assert detail["affected_devices_truncated"] is False
     assert len(detail["affected_devices"]) == 11
-    assert detail["affected_devices"][0] == {"mac": "aa:bb:cc:00:00:01", "ip": "192.0.2.1", "name": "Switch"}
+    assert detail["affected_devices"][0] == {
+        "mac": "aa:bb:cc:00:00:01",
+        "ip": "192.0.2.1",
+        "name": "Switch",
+        "model": "AP",
+    }
     assert detail["affected_devices"][1] == {"mac": "AA:BB:CC:00:00:02", "name": "Node 2", "model": "AP"}
 
 

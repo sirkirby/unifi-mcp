@@ -294,3 +294,16 @@ def test_group_count_and_list_have_independent_bounds(size):
     assert detail.affected_device_count == min(size, 1000)
     assert len(detail.affected_devices) == min(size, 25)
     assert detail.affected_devices_truncated is (size > 25)
+
+
+def test_duplicate_entries_of_a_device_complete_each_other():
+    raw = {
+        "parameters": {
+            "DEVICE": {"id": "aa:bb:cc:00:00:01", "name": "Switch"},
+            "DEVICES": {
+                "devices": [{"mac": "AA:BB:CC:00:00:01", "name": "Other name", "ip": "192.0.2.1", "model": "USW"}]
+            },
+        }
+    }
+    (device,) = affected_devices_from_controller(raw, include_devices=True).affected_devices
+    assert device.model_dump() == {"mac": "aa:bb:cc:00:00:01", "name": "Switch", "ip": "192.0.2.1", "model": "USW"}

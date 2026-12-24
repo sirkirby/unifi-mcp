@@ -49,6 +49,30 @@ def test_alarm_list_serializer_shape() -> None:
     assert item["time"] == 1714000000
 
 
+def test_alarm_keeps_its_text_device_and_severity() -> None:
+    """Newer alarms carry a template and roles instead of a finished message."""
+    item = Alarm.from_manager_output(
+        {
+            "id": "al2",
+            "key": "DEVICE_UNREACHABLE",
+            "severity": "HIGH",
+            "timestamp": 1786225096952,
+            "message_raw": "{DEVICE} went offline.",
+            "parameters": {"DEVICE": {"id": "aa:bb:cc:00:00:02", "ip": "192.0.2.2", "name": "AP"}},
+        }
+    ).to_dict()
+    assert item == {
+        "id": "al2",
+        "key": "DEVICE_UNREACHABLE",
+        "msg": "AP went offline.",
+        "archived": False,
+        "time": 1786225096952,
+        "mac": "aa:bb:cc:00:00:02",
+        "ip": "192.0.2.2",
+        "severity": "HIGH",
+    }
+
+
 # ---- Backups ----
 
 
