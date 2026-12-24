@@ -36,7 +36,7 @@ If the server starts, run `access_get_support_bundle(probe="summary")` and revie
 1. Verify `UNIFI_ACCESS_API_KEY` is correct and has not been revoked
 2. Confirm port 12445 is reachable from the MCP server: `curl -k https://<HOST>:12445`
 3. Check that the Access application exposes port 12445 (some network configurations or Docker setups may block non-standard ports)
-4. The API key is generated from the UniFi OS Console under Settings > API Keys
+4. Make the key in UniFi Access, under Settings > General > API Token. A key from the console's own Integrations page belongs to other apps, and Access refuses it
 
 ### Proxy session fallback
 

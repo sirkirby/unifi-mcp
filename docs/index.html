@@ -181,7 +181,7 @@
               <p><strong>Worker gateway</strong> exposes the authenticated Cloudflare-hosted MCP endpoint, with agent tokens or opt-in OAuth for ChatGPT and Claude connectors, brokers locations, and is managed by the npm CLI.</p>
               <p><strong>Relay sidecar</strong> discovers configured local servers and maintains the outbound connection.</p>
             </div>
-            <p class="muted">Reads can fan out across consoles; a change names one console and runs only after its own preview.</p>
+            <p class="muted">With more than one console in view, each call names its target. Reads can span several consoles on request. A change names one console and runs only after its own preview.</p>
             <div class="text-links">
               <a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">unifi-mcp-worker</a>
               <a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">unifi-mcp-relay</a>

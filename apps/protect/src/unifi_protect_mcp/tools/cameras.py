@@ -119,9 +119,9 @@ async def protect_list_camera_detection_areas(
     name="protect_get_snapshot",
     permission_action="read",
     description=(
-        "Fetches a JPEG snapshot from a camera. When include_image is True, "
-        "returns the image as a base64-encoded string. When False (default), "
-        "returns a reference URL. Pass a timestamp for a recorded frame."
+        "Fetches a JPEG snapshot from a camera. Set include_image=true to see the "
+        "picture. When false (default), returns a resource URI instead. "
+        "Pass a timestamp for a recorded frame."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -129,9 +129,7 @@ async def protect_get_snapshot(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],
     include_image: Annotated[
         bool,
-        Field(
-            description="When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI."
-        ),
+        Field(description="When true, the answer includes the picture. When false (default), returns a resource URI."),
     ] = False,
     width: Annotated[
         Optional[int],

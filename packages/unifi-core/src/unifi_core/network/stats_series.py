@@ -138,6 +138,19 @@ def supports_port_history(schemas: Any) -> bool:
     return False
 
 
+def check_port_rows(response: Any) -> None:
+    """Refuse a port series response with a row that cannot be placed.
+
+    A row without its site or device would be filtered out as another one's, and
+    the port would then report a gap where the controller sent data.
+    """
+    if not isinstance(response, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("siteId"), str) and isinstance(row.get("deviceMac"), str)
+        for row in response
+    ):
+        raise UniFiMalformedResponseError("Invalid port statistics series response.")
+
+
 def port_history(
     rows: Iterable[Mapping[str, Any]], device_mac: str, port_indices: List[int], start_ms: int, end_ms: int
 ) -> List[Dict[str, Any]]:

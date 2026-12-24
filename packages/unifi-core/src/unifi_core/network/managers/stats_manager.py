@@ -486,10 +486,8 @@ class StatsManager:
             response = await self._connection.request(stats_series.StatsApiRequest(method="get", path=path))
         except Forbidden:
             raise StatsPermissionError() from None
-        if schema == stats_series.PORT_SCHEMA and (
-            not isinstance(response, list) or any(not isinstance(row, dict) for row in response)
-        ):
-            raise UniFiMalformedResponseError("Invalid port statistics series response.")
+        if schema == stats_series.PORT_SCHEMA:
+            stats_series.check_port_rows(response)
         rows = stats_series.series_rows(response)
         if not rows:
             return []

@@ -40,7 +40,7 @@ export function corsHeaders(request: Request, env: Env, oauth = false): Record<s
   const origin = request.headers.get("Origin");
   if (origin && isOriginAllowed(origin, env)) {
     headers["Access-Control-Allow-Origin"] = origin;
-    headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
+    headers["Access-Control-Allow-Methods"] = "GET, POST, PATCH, DELETE, OPTIONS";
     headers["Access-Control-Allow-Headers"] = `Content-Type, Authorization, Mcp-Session-Id, ${MCP_PROTOCOL_VERSION_HEADER}`;
     headers["Access-Control-Expose-Headers"] = oauth ? "Mcp-Session-Id, WWW-Authenticate" : "Mcp-Session-Id";
   }

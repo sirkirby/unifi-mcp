@@ -1,4 +1,6 @@
 import { publicOrigin } from "./config.mjs";
+import { clean } from "./display.mjs";
+import { VERSION, isLater } from "./version.mjs";
 
 // With an id the Worker replaces that location's token whatever the location is
 // called now. A Worker from before ids were accepted goes by the name.
@@ -34,8 +36,7 @@ export async function deleteLocation(workerUrl, adminToken, locationId) {
     const body = (await res.text().catch(() => "")).trim();
     if (body.includes("Location not found")) return false;
     if (body === "Not found") throw new Error("This Worker cannot remove locations yet. Run 'unifi-mcp-worker upgrade' first.");
-    // Anything else is Cloudflare, which does not know a relay everywhere the moment it is deployed.
-    throw Object.assign(new Error("The relay is not reachable yet. Wait a minute, then run the same command again."), { status: 503 });
+    throw notThereYet();
   }
   throw Object.assign(new Error(`Admin API returned ${res.status}`), { status: res.status });
 }
@@ -51,26 +52,42 @@ async function adminRequest(config, path, body) {
   if (res.status === 401) {
     throw Object.assign(new Error("The relay did not accept the saved admin token."), { status: 401 });
   }
+  return fromRelay(res);
+}
+
+const notThereYet = () =>
+  Object.assign(new Error("The relay is not reachable yet. Wait a minute, then run the same command again."), { status: 503 });
+
+/** *res*, if the relay itself gave it. Cloudflare does not know one everywhere the moment it is deployed, and says 404 for it. */
+async function fromRelay(res) {
+  if (res.status === 404 && (await res.clone().text()).startsWith("error code:")) throw notThereYet();
   return res;
 }
 
 // Never put an answer in an error: it can hold a code.
 const failed = (res) => Object.assign(new Error(`The relay answered HTTP ${res.status}.`), { status: res.status });
 
-/** Every location with whether its home is connected. */
-export async function listLocations(config) {
+/** What this version needs the relay's admin API to be. Raise it together with ADMIN_API in the Worker. */
+export const NEEDS_ADMIN_API = 1;
+
+async function locationList(config) {
   const res = await adminRequest(config, "locations");
   if (!res.ok) throw failed(res);
-  return (await res.json()).locations;
+  return res.json();
 }
+
+/** Every location with whether its home is connected. */
+export const listLocations = async (config) => (await locationList(config)).locations;
+
+/** Whether the deployed relay can do everything this version asks of it. One from before it could say so cannot. */
+export const isCurrent = async (config) => (await locationList(config)).admin_api >= NEEDS_ADMIN_API;
 
 /**
  * Ask for a one-time home code. `status` is `created` (with `id`, `code` and `expires_at`), `exists` when
- * the name is taken and `replace` was not asked for, `unsupported` on an older Worker, or `invalid`.
+ * the name is taken and `replace` was not asked for, or `invalid`.
  */
 export async function createHomeCode(config, locationName, replace = false) {
   const res = await adminRequest(config, "home-codes", { location_name: locationName, replace });
-  if (res.status === 404) return { status: "unsupported" };
   if (res.status === 409) return { status: "exists" };
   if (res.status === 400) return { status: "invalid" };
   if (res.status !== 201) throw failed(res);
@@ -80,13 +97,13 @@ export async function createHomeCode(config, locationName, replace = false) {
 
 /**
  * What became of a home code: `open`, `used` (with the home's `location_id`), `void` or `expired`; `unknown`
- * once the relay has let it go, and `unsupported` from a relay that cannot follow codes yet.
+ * once the relay has let it go.
  */
 export async function homeCodeStatus(config, id) {
   const res = await adminRequest(config, `home-codes/${encodeURIComponent(id)}`);
   if (res.status === 404) {
-    const known = (await res.text()).includes("Home code not found");
-    return { state: known ? "unknown" : "unsupported", location_id: null };
+    if (!(await res.text()).includes("Home code not found")) throw notThereYet();
+    return { state: "unknown", location_id: null };
   }
   if (!res.ok) throw failed(res);
   return res.json();
@@ -142,6 +159,16 @@ export async function untilDeployed(isNew) {
   throw new Error("The relay is not answering with the new version yet. Wait a few minutes, then run the same command again.");
 }
 
+/** Nothing while the relay or this computer's connection is away for a moment. Anything lasting is an error. */
+export async function unlessBusy(request) {
+  try {
+    return await request();
+  } catch (err) {
+    if (isTransient(err)) return null;
+    throw err;
+  }
+}
+
 /** Whether trying again can help: no answer at all, or a relay that is busy or restarting. */
 export function isTransient(err) {
   if (err.status !== undefined) return err.status === 429 || err.status >= 500;
@@ -179,11 +206,11 @@ export async function createLocationToken(workerUrl, adminToken, locationName, l
 export async function oauthRequest(config, path, method = "GET", body) {
   const origin = config.oauth.public_origin;
   if (!config.admin_token) throw new Error("OAuth administration requires the deployment's admin token.");
-  const res = await fetch(origin + "/api/oauth/" + path, {
+  const res = await fromRelay(await fetch(origin + "/api/oauth/" + path, {
     method, redirect: "error", signal: AbortSignal.timeout(15_000),
     headers: { Authorization: "Bearer " + config.admin_token, "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }));
   if (!res.ok) {
     const hint = res.status === 409 ? " Run 'unifi-mcp-worker oauth enable' first."
       : res.status === 401 ? " Check the admin token."
@@ -196,6 +223,29 @@ export async function oauthRequest(config, path, method = "GET", body) {
   return res.json().catch(() => { throw new Error("Invalid OAuth admin response."); });
 }
 
+/** Every bot connection the relay remembers, ended ones too. */
+export async function* listGrants(config) {
+  let cursor;
+  do {
+    const page = await oauthRequest(config, cursor ? "grants?cursor=" + encodeURIComponent(cursor) : "grants");
+    yield* page.grants;
+    if (page.cursor && page.cursor <= (cursor ?? "")) throw new Error("Invalid OAuth grant cursor.");
+    cursor = page.cursor;
+  } while (cursor);
+}
+
+/** Change what a connected bot may do. It keeps its sign-in, and the relay applies this from its next call. */
+export async function setAccess(config, key, readOnly) {
+  const now = await oauthRequest(config, "grants/" + key, "PATCH", { read_only: readOnly }).catch(async (err) => {
+    if (err.status !== 404) throw err;
+    throw new Error(await isCurrent(config)
+      ? "The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants'."
+      : "Your relay is too old for this. Run 'unifi-mcp-worker upgrade', then try again.");
+  });
+  if (now?.read_only !== readOnly) throw new Error("The relay did not confirm the change.");
+  return now;
+}
+
 export async function oauthStatus(config) {
   const status = await oauthRequest(config, "status");
   if (typeof status?.enabled !== "boolean") throw new Error("Invalid OAuth status response.");
@@ -204,6 +254,7 @@ export async function oauthStatus(config) {
 
 // Only an installation's saved origin can identify a pre-OAuth deployment
 // by a missing status route. Config-free replacements require a positive answer.
+/** Asked before every deployment: it must not lose the sign-in that is there, or replace a later version. */
 export async function checkRemoteOAuth(config, flags, workerName) {
   let target = config;
   if (!target) {
@@ -225,6 +276,9 @@ export async function checkRemoteOAuth(config, flags, workerName) {
     if (config && err.status === 404) return { enabled: false };
     throw new Error("Cannot verify deployed OAuth state. Check the Worker URL and admin token or restore the deployment config.");
   });
+  if (isLater(status.version, VERSION)) {
+    throw new Error(`Your relay runs a newer version (${clean(status.version)}) than this command (${VERSION}). Use the latest one: 'npx unifi-mcp-worker@latest'.`);
+  }
   if (status.enabled && !(config?.oauth.kv_namespace_id && (config.oauth.enabled || config.oauth.enabling))) {
     throw new Error("Deployed OAuth is enabled. Restore the original config with its OAuth KV namespace before redeploying.");
   }

@@ -213,6 +213,14 @@ class ActiveRoute(CoreModel):
         description="Kernel route type (e.g. unicast, blackhole), when the controller reports it",
         json_schema_extra={"mutable": False},
     )
+    table: Optional[str] = Field(
+        default=None,
+        description=(
+            "Routing table the route is in when that is not the main table: a table number, or the ID of the "
+            "network (WAN) the policy table belongs to. None for main-table routes"
+        ),
+        json_schema_extra={"mutable": False},
+    )
 
 
 ACTIVEROUTE_MUTABLE_FIELDS: frozenset[str] = frozenset()
@@ -220,6 +228,13 @@ ACTIVEROUTE_READ_ONLY_FIELDS: frozenset[str] = frozenset(ActiveRoute.model_field
 
 # Module-level alias (symmetry test fallback)
 MUTABLE_FIELDS = ROUTE_MUTABLE_FIELDS
+
+
+def _route_table(value: Any) -> Optional[str]:
+    """The table a route is in, as text: the controller sends a number or a network ID."""
+    if value is None or isinstance(value, bool):
+        return None
+    return str(value)
 
 
 def active_route_from_controller(raw: Any) -> ActiveRoute:
@@ -243,4 +258,5 @@ def active_route_from_controller(raw: Any) -> ActiveRoute:
         distance=_get(raw, "metric", "distance"),
         origin=_get(raw, "origin"),
         route_type=_get(raw, "route_type"),
+        table=_route_table(_get(raw, "table")),
     )

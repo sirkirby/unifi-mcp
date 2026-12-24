@@ -3092,7 +3092,7 @@
             "type": "boolean"
           },
           "include_image": {
-            "description": "When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI.",
+            "description": "When true, the answer includes the picture. When false (default), returns a resource URI.",
             "type": "boolean"
           },
           "timestamp": {

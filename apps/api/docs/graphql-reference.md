@@ -200,6 +200,7 @@ type ActiveRoute {
   distance: Int
   origin: String
   routeType: String
+  table: String
 }
 
 """Paginated page of active kernel routes."""

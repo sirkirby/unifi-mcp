@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { defineConfig } from "vitest/config";
 
+// These run a real local worker: seconds each, and longer on a busy machine.
+const RUNTIME_TIMEOUT = 20_000;
+
 export default defineConfig(async () => {
   const { cloudflareTest } = await import("@cloudflare/vitest-pool-workers");
   return {
@@ -28,7 +31,7 @@ export default defineConfig(async () => {
               },
             },
           })],
-          test: { name: "runtime", include: ["test/*.integration.ts"], exclude: ["test/unconfigured.integration.ts"] },
+          test: { name: "runtime", testTimeout: RUNTIME_TIMEOUT, include: ["test/*.integration.ts"], exclude: ["test/unconfigured.integration.ts"] },
         },
         {
           plugins: [cloudflareTest({
@@ -36,7 +39,7 @@ export default defineConfig(async () => {
             remoteBindings: false,
             miniflare: { bindings: { ADMIN_TOKEN: randomUUID(), AGENT_TOKEN: randomUUID() } },
           })],
-          test: { name: "unconfigured", include: ["test/unconfigured.integration.ts"] },
+          test: { name: "unconfigured", testTimeout: RUNTIME_TIMEOUT, include: ["test/unconfigured.integration.ts"] },
         },
       ],
     },

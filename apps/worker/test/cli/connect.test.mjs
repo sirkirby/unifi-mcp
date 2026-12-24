@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+const { isLater } = await import("../../src/lib/version.mjs");
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const origin = "https://unifi-mcp-relay.example.workers.dev";
 const homeCode = "HOME-ABCD-EFGH-IJKL-MNOP";
@@ -204,10 +205,9 @@ it("says when a second home would cut bots off from the first", (t) => {
 
 it("replaces a home only when told to, connected or not", (t) => {
   for (const connected of [true, false]) {
-    const start = connected ? [NO] : [];
-    const no = connect(t, { answers: [...start, "Cabin", NO], locations: [home(connected)] });
+    const no = connect(t, { answers: [NO, "Cabin", NO], locations: [home(connected)] });
     assert.ok(!no.events.some((e) => e.body?.replace), "nothing was replaced");
-    const yes = connect(t, { answers: [...start, "Cabin", YES, YES, ...BOT], locations: [home(connected)], ...linked });
+    const yes = connect(t, { answers: [NO, "Cabin", YES, YES, ...BOT], locations: [home(connected)], ...linked });
     assert.equal(yes.body("POST /api/home-codes").replace, true);
     assert.match(yes.stdout, /Grok Bot is connected/);
   }
@@ -227,7 +227,7 @@ it("finds the home by the code it used, whatever the device calls itself", (t) =
 });
 
 it("refuses a device that is not yours", (t) => {
-  for (const [answers, locations] of [[["Home", NO], []], [["Cabin", YES, NO], [home(false)]]]) {
+  for (const [answers, locations] of [[["Home", NO], []], [[NO, "Cabin", YES, NO], [home(false)]]]) {
     const run = connect(t, { answers, locations, ...linked });
     assert.ok(run.steps.includes("POST /api/home-codes/link-2/reject"));
     assert.ok(!run.steps.some((step) => step.endsWith("/confirm") || step.endsWith("/pairings")));
@@ -237,7 +237,7 @@ it("refuses a device that is not yours", (t) => {
 });
 
 it("trusts a device only on an explicit yes", () => {
-  const source = readFileSync(join(root, "src/commands/connect.mjs"), "utf8");
+  const source = readFileSync(join(root, "src/connect/home.mjs"), "utf8");
   assert.match(source, /Does your device say "Connected"\?`, false\)/, "Enter alone must not let a device through");
 });
 
@@ -335,4 +335,93 @@ it("explains a saved admin token the relay does not accept", (t) => {
   const run = connect(t, { answers: [], admin: "another" });
   assert.equal(run.status, 1);
   assert.match(run.stderr, /did not accept the saved admin token/);
+});
+
+const bots = [
+  { key: "aaaa", name: "Old", state: "revoked", read_only: true, created_at: 1 },
+  { key: "bbbb", name: "Grok\u001b[2J Bot", state: "active", read_only: true, created_at: 1 },
+];
+
+it("changes what a connected bot may do without a new sign-in", (t) => {
+  const change = (answers, more = {}) => connect(t, { answers: [YES, ...answers], locations: [home(true)], grants: bots, ...more });
+  const run = change(["change", 0, false, NO]);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(run.steps.filter((step) => step !== "GET /api/oauth/status"), ["PATCH /api/oauth/grants/bbbb"]);
+  assert.deepEqual(run.body("PATCH /api/oauth/grants/bbbb"), { read_only: false });
+  assert.match(run.stdout, /can now make the changes your home device allows/);
+  assert.ok(!run.stdout.includes("\u001b[2J Bot"), "a name cannot move the cursor");
+
+  const same = change(["change", 0, ONLY_LOOK, NO]);
+  assert.deepEqual(same.body("PATCH /api/oauth/grants/bbbb"), { read_only: true }, "it may have changed elsewhere since it was listed");
+  assert.match(same.stdout, /can only look now/);
+
+  const ignored = change(["change", 0, false], { ignoresChange: true });
+  assert.equal(ignored.status, 1);
+  assert.doesNotMatch(ignored.stdout, /can now make/);
+});
+
+it("reaches the bots while no home is connected", (t) => {
+  const run = connect(t, { answers: [YES, "change", 0, true, NO], locations: [home(false)], grants: bots });
+  assert.match(run.stdout, /Not connected now: Cabin/);
+  assert.deepEqual(run.body("PATCH /api/oauth/grants/bbbb"), { read_only: true });
+});
+
+it("asks for one number to know whether the relay can do what it needs", (t) => {
+  // The relay and this version agree on it by hand, in two languages.
+  const read = (file) => readFileSync(join(root, file), "utf8");
+  const [, needs] = read("src/lib/api.mjs").match(/NEEDS_ADMIN_API = (\d+)/);
+  const [, offers] = read("worker/src/types.ts").match(/ADMIN_API = (\d+)/);
+  assert.equal(needs, offers);
+  const old = connect(t, { answers: [], old: true, grants: bots }, { command: "oauth access bbbb look" });
+  assert.equal(old.status, 1);
+  assert.match(old.stderr, /too old for this.*upgrade/s);
+});
+
+it("never puts this version on a newer relay", (t) => {
+  const newer = { version: "999.0.0", locations: [home(true)], signsInAt: 2 };
+  const off = connect(t, { ...newer, answers: [YES, YES, ...BOT] }, { signIn: false });
+  assert.equal(off.status, 1);
+  assert.match(off.stderr, /newer version \(999\.0\.0\) than this command.*@latest/s);
+  assert.ok(!off.steps.includes("deploy"));
+  for (const command of ["upgrade --non-interactive", "oauth enable", "observability --enable --yes"]) {
+    const run = connect(t, { ...newer, answers: [] }, { command });
+    assert.equal(run.status, 1, command);
+    assert.match(run.stderr, /newer version/, command);
+    assert.ok(!run.steps.includes("deploy"), command);
+  }
+  const away = connect(t, { ...newer, statusAway: true, answers: [] }, { command: "upgrade --non-interactive" });
+  assert.equal(away.status, 1, "a relay that cannot be asked is not replaced");
+  assert.ok(!away.steps.includes("deploy"));
+  const cutOff = connect(t, { ...newer, answers: [] }, { command: "oauth disable" });
+  assert.deepEqual(cutOff.steps.filter((step) => !step.startsWith("GET")), ["POST /api/oauth/disable"], "bots are cut off all the same");
+  assert.match(connect(t, { ...newer, answers: [YES, ...BOT] }).stdout, /Grok Bot is connected/, "it can still be used");
+});
+
+it("tells which of two releases came later", () => {
+  for (const [a, b] of [["1.15.0", "1.14.9"], ["2.0.0", "1.99.99"], ["1.15.10", "1.15.9"], ["1.15.0", "1.15.0-rc.2"], ["1.15.0-rc.10", "1.15.0-rc.2"],
+    ["1.15.0-rc.1", "1.14.9"]]) {
+    assert.ok(isLater(a, b) && !isLater(b, a), `${a} after ${b}`);
+  }
+  for (const [a, b] of [["1.15.0", "1.15.0"], [undefined, "1.15.0"], ["x", "1.15.0"]]) assert.ok(!isLater(a, b));
+});
+
+it("waits for a relay Cloudflare does not know everywhere yet", (t) => {
+  const run = connect(t, { answers: ["Home", YES, ...BOT], ...linked, unknown: 2, edgeAnswers: 2 });
+  assert.equal(run.status, 0, run.stderr);
+  assert.match(run.stdout, /Grok Bot is connected/);
+});
+
+it("changes a connection by its key from the command line", (t) => {
+  const run = (command, more = {}) => connect(t, { answers: [], grants: bots, ...more }, { command });
+  const look = run("oauth access bbbb look");
+  assert.equal(look.status, 0, look.stderr);
+  assert.deepEqual(look.body("PATCH /api/oauth/grants/bbbb"), { read_only: true });
+  assert.match(look.stdout, /can only look now/);
+  assert.deepEqual(run("oauth access bbbb change").body("PATCH /api/oauth/grants/bbbb"), { read_only: false });
+  for (const wrong of ["oauth access", "oauth access bbbb", "oauth access bbbb all", "oauth access ../x look", "oauth access bbbb look more", "oauth revoke bbbb look"]) {
+    const refused = run(wrong);
+    assert.equal(refused.status, 1, wrong);
+    assert.deepEqual(refused.steps, [], wrong);
+  }
+  assert.match(run("oauth access aaaa look").stderr, /no active connection with that key/);
 });

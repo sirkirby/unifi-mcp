@@ -70,9 +70,10 @@ globalThis.fetch = async (url, init = {}) => {
     return new Response("", { status: 500 });
   }
   if (looking && s.breaksAt === ticks) return Response.json({ secret: s.homeCode }, { status: 403 });
-  if (!looking && step !== "GET /api/locations" && !step.endsWith("/none")) event(step, { body });
+  if (!looking && !["GET /api/locations", "GET /api/oauth/grants"].includes(step) && !step.endsWith("/none")) event(step, { body });
 
   if (step === "POST /api/home-codes") {
+    if (s.edgeAnswers > 0 && s.edgeAnswers--) return new Response("error code: 1042\n", { status: 404 });
     if (!body.location_name) return Response.json({}, { status: 400 });
     const known = s.locations.find((l) => l.location_name === body.location_name);
     if (known && !body.replace) return Response.json({}, { status: 409 });
@@ -93,8 +94,6 @@ globalThis.fetch = async (url, init = {}) => {
     return new Response(null, { status: 204 });
   }
   if (step.startsWith("GET /api/home-codes/")) {
-    if (s.old) return new Response("Not found", { status: 404 });
-    if (s.updating && s.updating--) return new Response("", { status: 503 });
     if (!s.link || !pathname.endsWith("/" + s.link.id)) return Response.json({ error: "Home code not found" }, { status: 404 });
     if (s.codeEnds) return Response.json({ state: s.codeEnds, location_id: null });
     if (!due(s.usedAt)) return Response.json({ state: "open", location_id: null });
@@ -110,7 +109,12 @@ globalThis.fetch = async (url, init = {}) => {
     if (due(s.connectsAt)) s.locations.find((l) => l.location_id === s.link.used).connected = true;
     return Response.json({ state: "used", location_id: s.link.used });
   }
-  if (step === "GET /api/locations") return Response.json({ locations: s.locations });
+  if (step === "GET /api/locations") {
+    if (s.updating && s.updating--) return new Response("", { status: 503 });
+    if (s.unknown > 0 && s.unknown--) return new Response("error code: 1042\n", { status: 404 });
+    if (s.lagging && !--s.lagging) s.old = false;
+    return Response.json({ locations: s.locations, ...(s.old ? {} : { admin_api: 1 }) });
+  }
   if (step.startsWith("DELETE /api/locations/")) {
     if (s.unknown > 0) {
       s.unknown -= 1;
@@ -118,14 +122,26 @@ globalThis.fetch = async (url, init = {}) => {
     }
     return s.cannotRemove ? new Response("Not found", { status: 404 }) : new Response(null, { status: 204 });
   }
+  if (s.statusAway) return new Response("error code: 1042\n", { status: 404 });
   if (step === "GET /api/oauth/status") {
     if (s.lagging && !--s.lagging) s.old = false;
-    return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging) });
+    return Response.json({ enabled: s.signIn, configured: s.signIn || (Boolean(s.attached) && !s.lagging), version: s.old ? undefined : s.version });
   }
   if (step === "POST /api/oauth/enable") {
     if (!s.attached || s.lagging) return Response.json({ error: "Configure OAUTH_KV first." }, { status: 400 });
     s.signIn = true;
     return Response.json({ enabled: true });
+  }
+  if (step === "GET /api/oauth/grants") return Response.json({ grants: s.grants ?? [], cursor: null });
+  if (step.startsWith("PATCH /api/oauth/grants/")) {
+    const grant = (s.grants ?? []).find((g) => pathname.endsWith("/" + g.key) && g.state === "active");
+    if (s.old) return new Response("Not Found", { status: 404 });
+    if (!grant) return new Response("Not Found", { status: 404 });
+    return Response.json({ key: grant.key, name: grant.name, read_only: s.ignoresChange ? grant.read_only : body.read_only });
+  }
+  if (step === "POST /api/oauth/disable") {
+    s.signIn = false;
+    return Response.json({ enabled: false });
   }
   if (step === "POST /api/oauth/pairings") {
     ticks = 0;

@@ -9,7 +9,7 @@ from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from unifi_mcp_shared.console_resources import unrouted_resource_refusal
-from unifi_mcp_shared.protocol import get_request_protocol_revision
+from unifi_mcp_shared.protocol import get_request_protocol_revision, request_is_from_relay
 from unifi_mcp_shared.response_policy import MCPContentMode
 from unifi_mcp_shared.response_serialization import serialize_call_tool_result
 from unifi_mcp_shared.strict_dispatch import StrictKwargFastMCP
@@ -70,6 +70,8 @@ class UniFiMCPServer(StrictKwargFastMCP):
             mode=self._mcp_content_mode,
             protocol_revision=get_request_protocol_revision(context),
             tool_name=name,
+            # The relay's worker does that, as the last one before the bot.
+            attach_pictures=not request_is_from_relay(context),
         )
 
 
