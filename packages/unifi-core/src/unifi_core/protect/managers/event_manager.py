@@ -11,7 +11,7 @@ import logging
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Any, Callable, NamedTuple
 
 from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction, WSSubscriptionMessage
 
@@ -52,6 +52,16 @@ _VALID_DETECTION_ORDERS = frozenset({"asc", "desc"})
 _RANGELESS_LIMIT_MAX = 100
 _EPOCH = datetime.fromtimestamp(0, tz=timezone.utc)
 
+# One history page reads batches that start small and double up to the largest,
+# so an ordinary page is one cheap request. A filter that matches little stops
+# after this many batches, or starts no more once this many seconds have passed.
+_HISTORY_BATCH_MIN = 100
+_HISTORY_BATCH_MAX = 1000
+_HISTORY_BATCHES = 6
+_HISTORY_SECONDS = 5.0
+
+_SMART_DETECTION_EVENT_TYPES = [EventType.SMART_DETECT.value, EventType.SMART_DETECT_LINE.value]
+
 # Inclusive bounds for the detection-search result limit.
 _DETECTION_LIMIT_MIN = 1
 _DETECTION_LIMIT_MAX = 1000
@@ -59,6 +69,33 @@ _DETECTION_LIMIT_MAX = 1000
 # Inclusive bounds for the detection-search minimum-confidence filter (percent).
 _DETECTION_CONFIDENCE_MIN = 0
 _DETECTION_CONFIDENCE_MAX = 100
+
+
+class EventPosition(NamedTuple):
+    """A place in the event history, which runs newest first by start time and then id."""
+
+    start_ms: int
+    event_id: str
+
+
+class EventHistoryPage(NamedTuple):
+    """Rows of the event history, and where the next page continues.
+
+    ``next_before`` is ``None`` only when the history holds nothing further. A
+    page can be short, or empty, and still have one: the read stopped looking
+    before the filter matched enough rows.
+    """
+
+    rows: list[dict[str, Any]]
+    next_before: EventPosition | None
+
+
+def _position(raw: dict[str, Any]) -> EventPosition:
+    return EventPosition(int(_get(raw, "start") or 0), str(_get(raw, "id") or ""))
+
+
+def _meets_confidence(raw: dict[str, Any], min_confidence: int) -> bool:
+    return (raw.get("score", 100) or 0) >= min_confidence
 
 
 def _range_for_limit(
@@ -757,21 +794,13 @@ class EventManager:
         use_raw_path = bool(camera_id or metadata_fields or nvr_must_filter)
 
         if use_raw_path:
-            params: dict[str, Any] = {
-                "orderDirection": "DESC",
-                "limit": limit,
-                "withoutDescriptions": "true",
-            }
-            if start is not None:
-                params["start"] = int(start.timestamp() * 1000)
-            if end is not None:
-                params["end"] = int(end.timestamp() * 1000)
-            if event_type:
-                params["types"] = [known_type.value if known_type else event_type]
-            if camera_id:
-                params["cameras"] = [camera_id]
-
-            raw_events = await self._cm.client.api_request_list("events", params=params)
+            raw_events = await self._read_raw_events(
+                start_ms=int(start.timestamp() * 1000) if start is not None else None,
+                end_ms=int(end.timestamp() * 1000) if end is not None else None,
+                limit=limit,
+                camera_id=camera_id,
+                types=[known_type.value if known_type else event_type] if event_type else None,
+            )
 
             results: list[dict[str, Any]] = []
             for raw in raw_events:
@@ -801,6 +830,128 @@ class EventManager:
         # uiprotect drops unknown, non-device and low-score events after the NVR
         # applied the limit, so how many rows the NVR returned is unknown.
         return _page(results, raw_count=None, limit=limit, start=start, end=end, post_filtered=True)
+
+    async def _read_raw_events(
+        self,
+        *,
+        limit: int,
+        start_ms: int | None = None,
+        end_ms: int | None = None,
+        camera_id: str | None = None,
+        types: list[str] | None = None,
+        smart_detect_types: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read raw event rows from the NVR in one request, newest first."""
+        params: dict[str, Any] = {
+            "orderDirection": "DESC",
+            "limit": limit,
+            "withoutDescriptions": "true",
+        }
+        if start_ms is not None:
+            params["start"] = start_ms
+        if end_ms is not None:
+            params["end"] = end_ms
+        if types:
+            params["types"] = types
+        if camera_id:
+            params["cameras"] = [camera_id]
+        if smart_detect_types:
+            params["smartDetectTypes"] = smart_detect_types
+        return await self._cm.client.api_request_list("events", params=params)
+
+    async def events_history(
+        self,
+        *,
+        limit: int,
+        before: EventPosition | None = None,
+        event_type: str | None = None,
+        camera_id: str | None = None,
+    ) -> EventHistoryPage:
+        """Read the event history a page at a time, newest first (see :meth:`_history`)."""
+        known_type = library_type(EventType, event_type) if event_type else None
+        return await self._history(
+            limit=limit,
+            before=before,
+            min_confidence=0,
+            camera_id=camera_id,
+            types=[known_type.value if known_type else event_type] if event_type else None,
+        )
+
+    async def smart_detections_history(
+        self,
+        *,
+        limit: int,
+        before: EventPosition | None = None,
+        camera_id: str | None = None,
+        detection_type: str | None = None,
+        min_confidence: int | None = None,
+    ) -> EventHistoryPage:
+        """Read the smart detection history a page at a time, newest first (see :meth:`_history`)."""
+        known_type = library_type(SmartDetectObjectType, detection_type) if detection_type else None
+        return await self._history(
+            limit=limit,
+            before=before,
+            min_confidence=min_confidence if min_confidence is not None else self._min_confidence,
+            camera_id=camera_id,
+            types=_SMART_DETECTION_EVENT_TYPES,
+            smart_detect_types=[known_type.value if known_type else detection_type] if detection_type else None,
+        )
+
+    async def _history(
+        self,
+        *,
+        limit: int,
+        before: EventPosition | None,
+        min_confidence: int,
+        **filters: Any,
+    ) -> EventHistoryPage:
+        """Return the ``limit`` newest matching rows that come after ``before`` in the history.
+
+        Each batch continues from the start time the last one reached. The NVR's
+        ``offset`` is not used: a late-recorded event shifts every offset behind
+        it, and a deep offset is slow. The NVR gives events that share a start
+        time in no fixed order, so the ones at the edge of a batch are left for
+        the next batch, which returns all of them.
+        """
+        if limit <= 0:
+            return EventHistoryPage([], None)
+        reached = before.start_ms if before else None
+        batch = min(max(limit + 1, _HISTORY_BATCH_MIN), _HISTORY_BATCH_MAX)
+        matched: list[dict[str, Any]] = []
+        started = time.monotonic()
+        for _ in range(_HISTORY_BATCHES):
+            if reached is None and batch > _RANGELESS_LIMIT_MAX:
+                reached = int(time.time() * 1000)
+            raw_events = await self._read_raw_events(
+                limit=batch, start_ms=0 if reached is not None else None, end_ms=reached, **filters
+            )
+
+            exhausted = len(raw_events) < batch
+            if not exhausted:
+                edge = _position(raw_events[-1]).start_ms
+                whole = [raw for raw in raw_events if _position(raw).start_ms > edge]
+                # A batch of one single start time cannot be split; step past it.
+                reached = edge if whole else edge - 1
+                raw_events = whole or raw_events
+            matched += [
+                raw
+                for raw in sorted(raw_events, key=_position, reverse=True)
+                if (before is None or _position(raw) < before) and _meets_confidence(raw, min_confidence)
+            ]
+            if exhausted or len(matched) > limit or time.monotonic() - started > _HISTORY_SECONDS:
+                break
+            batch = min(batch * 2, _HISTORY_BATCH_MAX)
+
+        next_before = None
+        if len(matched) > limit:
+            matched = matched[:limit]
+            next_before = _position(matched[-1])
+        elif not exhausted:
+            # Every event from here back, including any that starts at ``reached``.
+            next_before = EventPosition(reached + 1, "")
+        rows = [self._raw_event_to_dict(raw) for raw in matched]
+        await self._apply_known_face_names(rows)
+        return EventHistoryPage(rows, next_before)
 
     async def list_events_raw_page(
         self,
@@ -1035,27 +1186,18 @@ class EventManager:
         use_raw_path = bool(camera_id or metadata_fields or (detection_type and known_type is None))
 
         if use_raw_path:
-            params: dict[str, Any] = {
-                "orderDirection": "DESC",
-                "limit": limit,
-                "withoutDescriptions": "true",
-                "types": ["smartDetectZone", "smartDetectLine"],
-            }
-            if start is not None:
-                params["start"] = int(start.timestamp() * 1000)
-            if end is not None:
-                params["end"] = int(end.timestamp() * 1000)
-            if camera_id:
-                params["cameras"] = [camera_id]
-            if detection_type:
-                params["smartDetectTypes"] = [known_type.value if known_type else detection_type]
-
-            raw_events = await self._cm.client.api_request_list("events", params=params)
+            raw_events = await self._read_raw_events(
+                start_ms=int(start.timestamp() * 1000) if start is not None else None,
+                end_ms=int(end.timestamp() * 1000) if end is not None else None,
+                limit=limit,
+                camera_id=camera_id,
+                types=_SMART_DETECTION_EVENT_TYPES,
+                smart_detect_types=[known_type.value if known_type else detection_type] if detection_type else None,
+            )
 
             results: list[dict[str, Any]] = []
             for raw in raw_events:
-                score = raw.get("score", 100) or 0
-                if score < min_conf:
+                if not _meets_confidence(raw, min_conf):
                     continue
                 results.append(self._raw_event_to_dict(raw, compact=compact, metadata_fields=metadata_fields))
             await self._apply_known_face_names(results)
