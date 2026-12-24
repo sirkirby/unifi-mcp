@@ -10,9 +10,11 @@ Covers 9 endpoint families across 4 route modules:
 
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from uiprotect.api import ProtectApiClient
 from unifi_api.auth.api_key import generate_key, hash_key
 from unifi_api.config import ApiConfig, DbConfig, HttpConfig, LoggingConfig
 from unifi_api.db.crypto import ColumnCipher, derive_key
@@ -120,6 +122,37 @@ async def test_list_smart_detections_happy_path(tmp_path, monkeypatch) -> None:
     assert len(body["items"]) == 3
     assert body["items"][0]["recognized_person_name"] == "Assigned Person"
     assert body["render_hint"]["kind"] == "event_log"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["events", "smart-detections"])
+async def test_event_lists_answer_a_limit_above_100(tmp_path, monkeypatch, path) -> None:
+    """The NVR refuses a limit above 100 without a time range, which these routes don't take."""
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+
+    class Nvr:
+        _minimum_score = 0
+        bootstrap = SimpleNamespace(cameras={})
+        get_events = ProtectApiClient.get_events
+        get_events_raw = ProtectApiClient.get_events_raw
+
+        async def api_request_list(self, url, params):
+            if params["limit"] > 100 and not ("start" in params and "end" in params):
+                raise RuntimeError("`start` and `end` are both required unless a valid `limit` is passed (1-100).")
+            event = {"modelKey": "event", "type": "smartDetectZone", "score": 90, "smartDetectTypes": ["person"]}
+            event |= {"smartDetectEvents": [], "end": None, "camera": "cam-1"}
+            return [{**event, "id": f"e-{i:03}", "start": 1700000000000 + i} for i in range(params["limit"])]
+
+    _stub_connection(app, cid).client = Nvr()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get(
+            f"/v1/sites/default/{path}?controller={cid}&limit=150",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+    assert r.status_code == 200, r.text
+    assert len(r.json()["items"]) == 150
 
 
 # ---------------------------------------------------------------------------
