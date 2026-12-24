@@ -355,18 +355,17 @@ class TestLazyDirectTools:
         assert {tool.name for tool in await server.list_tools()} == listed_initial
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("run_first", [False, True])
-    async def test_loading_a_tool_lists_its_module(self, tool_package, tmp_path, run_first):
-        """A client that asks for a tool gets the same list whether or not anyone ran it before."""
-        server = await _start(tool_package, tmp_path, "lazy", ())
+    @pytest.mark.parametrize("direct", [(), DIRECT])
+    @pytest.mark.parametrize("run_first", [None, "unifi_get_camera", "unifi_list_cameras"])
+    async def test_loading_a_tool_lists_that_tool(self, tool_package, tmp_path, run_first, direct):
+        """What a load lists depends on what was asked for, not on what ran before or was listed at startup."""
+        server = await _start(tool_package, tmp_path, "lazy", direct)
         listed_initial = {tool.name for tool in await server.list_tools()}
         if run_first:
-            await _call(server, "unifi_read", {"tool": "unifi_get_camera", "arguments": {"camera_id": "cam-1"}})
-        assert (await _call(server, "unifi_load_tools", {"tools": ["unifi_get_camera"]}))["loaded"] == [
-            "unifi_get_camera"
-        ]
-        listed = {tool.name for tool in await server.list_tools()} - listed_initial
-        assert listed == {"unifi_get_camera", "unifi_reboot_camera", "unifi_list_cameras"}
+            await _call(server, run_first, {"camera_id": "cam-1"} if run_first == "unifi_get_camera" else {})
+        loaded = await _call(server, "unifi_load_tools", {"tools": ["unifi_list_cameras"]})
+        assert loaded["loaded"] == ["unifi_list_cameras"]
+        assert {tool.name for tool in await server.list_tools()} == listed_initial | {"unifi_list_cameras"}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("mode", ["meta_only", "eager"])

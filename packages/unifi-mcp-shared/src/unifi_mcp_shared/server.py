@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -47,9 +47,9 @@ class UniFiMCPServer(StrictKwargFastMCP):
             raise ValueError(f"{name} must be registered before it is unlisted")
         self._allowed_kwargs.setdefault(name, frozenset(tool.parameters.get("properties", {})))
 
-    def list_again(self, names: Iterable[str]) -> None:
-        """Offer the named tools in tools/list, those that :meth:`unlist_tool` took out of it included."""
-        self._unlisted_tools.difference_update(names)
+    def list_again(self, name: str) -> None:
+        """Offer a tool in tools/list that :meth:`unlist_tool` took out of it."""
+        self._unlisted_tools.discard(name)
 
     @contextmanager
     def registering_unlisted(self) -> Iterator[None]:

@@ -142,7 +142,7 @@ class LazyToolLoader:
         return tool_name in self.loaded_tools
 
     async def load_tool(self, tool_name: str) -> bool:
-        """Load a tool because a client asked for it, and list its module's tools.
+        """Load a tool because a client asked for it, and list that tool.
 
         Args:
             tool_name: Name of the tool to load
@@ -150,10 +150,10 @@ class LazyToolLoader:
         Returns:
             True if tool was loaded successfully, False otherwise
         """
-        loaded = self._register(tool_name)
+        with self.server.registering_unlisted():
+            loaded = self._register(tool_name)
         if loaded:
-            module_path = self.tool_module_map[tool_name]
-            self.server.list_again(name for name, module in self.tool_module_map.items() if module == module_path)
+            self.server.list_again(tool_name)
         return loaded
 
     def _register(self, tool_name: str) -> bool:
@@ -222,7 +222,7 @@ class LazyToolLoader:
 
         self.server.tool = register_named
         try:
-            return [name for name in tool_names if not await self.load_tool(name)]
+            return [name for name in tool_names if not self._register(name)]
         finally:
             self.server.tool = register
 
