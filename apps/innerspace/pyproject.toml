@@ -13,6 +13,7 @@ dependencies = [
     # Resources read from the console their URI names (console_resource) require Shared 0.6.59.
     # The read, change and disrupt dispatchers require Shared 0.7.0.
     # Answering the deprecated tool names with more than one console requires Shared 0.7.1.
+    # Refusing tools above UNIFI_MAX_EFFECT requires Shared 0.7.4; an older one ignores the setting.
     "unifi-mcp-shared>=0.7.4,<0.8",
     # The InnerSpace managers, and an empty InnerSpace host treated as not configured
     # (setup mode without a placeholder host), require Core 0.4.105.

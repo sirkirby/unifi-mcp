@@ -5,6 +5,30 @@ lands. Install steps are in the [agent install guide](agent-install.md);
 prerequisites and verification status are in the
 [plugin support matrix](plugin-support.md).
 
+## More tools count as disruptive
+
+From Network 0.64.0, Protect 0.25.0 and Access 0.16.0, 53 tools that used to run
+through `*_change` run through `*_disrupt`. Each one can cut something off, let
+someone in or lower protection, depending on what it is given.
+
+- **Network (39):** Wi-Fi and networks; routes; DNS, dynamic DNS and mDNS;
+  speed limits; guest access and vouchers; adopting devices and unblocking
+  clients; groups that rules use; content filters; and some gateway, VPN, backup
+  and radio settings.
+- **Protect (13):** camera and sensor settings, moving a camera, alarm rules and
+  their webhooks, known faces and plates, RTSP streams and AI settings.
+- **Access (1):** door device settings. No Access tool is an ordinary change now.
+
+What you may notice:
+
+- **Your client asks again** for these tools if you always allow `*_change`.
+- **A saved prompt or script that runs one of them through `*_change` is
+  refused**, and nothing is sent. The answer names the tool to use in `run_with`.
+- **Previews, confirmation and policy settings are unchanged.**
+
+You can now also limit what a server runs at all: see
+[Effect Limit](permissions.md#effect-limit).
+
 ## Separate read, change and disrupt tools
 
 Each server now lists three general tools in place of `*_execute` and `*_batch`:
