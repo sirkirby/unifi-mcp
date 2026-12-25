@@ -30,6 +30,7 @@ from unifi_mcp_shared.console_targeting import (
     published_consoles,
     targeted_operation,
 )
+from unifi_mcp_shared.effect_limit import LIMIT_MEANING, OVER_LIMIT, effect_limit, within_limit
 from unifi_mcp_shared.preview_token import add_preview_token_property, preview_token_mode_enabled, takes_preview_token
 from unifi_mcp_shared.tool_effect import ToolEffect, tool_effect
 
@@ -330,19 +331,29 @@ def get_tool_index(
     }
     if category or search or name is not None:
         result["filtered"] = True
+    limit = effect_limit()
+    if limit != "disrupt":
+        result["limit"] = f"This server is set to {LIMIT_MEANING[limit]}. Tools marked over_limit are refused."
     consoles = published_consoles()
     if consoles is not None:
         result["consoles"] = consoles
     return result
 
 
-def _run_with(tool: Dict[str, Any]) -> Dict[str, str]:
-    """Name the dispatcher that runs a domain tool; meta-tools declare no action and are called directly."""
+def _run_with(tool: Dict[str, Any]) -> Dict[str, Any]:
+    """Name the dispatcher that runs a domain tool; meta-tools declare no action and are called directly.
+
+    A tool this server's limit refuses says so.
+    """
     action = tool.get("permission_action")
     if not action:
         return {}
     prefix = str(tool["name"]).split("_", 1)[0]
-    return {"run_with": f"{prefix}_{tool_effect(tool.get('annotations'), action, tool.get('risk'))}"}
+    effect = tool_effect(tool.get("annotations"), action, tool.get("risk"))
+    return {
+        "run_with": f"{prefix}_{effect}",
+        **({} if within_limit(effect, effect_limit()) else {OVER_LIMIT: True}),
+    }
 
 
 def load_package_manifest(base_package: str) -> frozenset[ToolEffect]:

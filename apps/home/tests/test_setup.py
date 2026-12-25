@@ -22,6 +22,7 @@ from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotT
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.supervisor import server_environment
 from unifi_mcp_home.terminal import Terminal
+from unifi_mcp_shared.effect_limit import effect_limit
 
 CODE = "HOME-ABCD-EFGH-IJKL-MNOP"
 LINKED = {"url": "https://relay.example", "token": "SENTINEL-token", "location_name": "Home"}
@@ -91,7 +92,7 @@ async def test_the_shortest_path_only_looks(tmp_path):
     saved = home.load(tmp_path)
     assert saved.relay == home.RelaySettings("https://relay.example", "Home", "SENTINEL-token")
     (network,) = saved.products
-    assert (network.product.name, network.changes, network.consoles) == ("network", False, {})
+    assert (network.product.name, network.limit, network.consoles) == ("network", "look", {})
     assert network.login["UNIFI_NETWORK_PASSWORD"] == 'p "a" #1\' ='
     assert network.login["UNIFI_NETWORK_SSL_FINGERPRINT"] == "a" * 64
     assert network.login["UNIFI_NETWORK_CONSOLE_IDENTITY"] == GATEWAY.identity
@@ -108,7 +109,7 @@ async def test_apps_on_separate_consoles_and_one_on_both(tmp_path):
         ("address", "192.0.2.2"),
         ("Password", "other"),
         ("InnerSpace", "y"),
-        ("Allow changes in Access", "y"),
+        ("What may bots do in Access", "2"),
     )
     assert await _setup(person, tmp_path).run() == 0
     assert "You already added that console." in person.heard
@@ -118,23 +119,58 @@ async def test_apps_on_separate_consoles_and_one_on_both(tmp_path):
     assert products["protect"].login["UNIFI_PROTECT_USERNAME"] == "bot", "the last username is suggested"
     assert products["innerspace"].login["UNIFI_INNERSPACE_CONSOLE_NAME"] == "main-house"
     assert products["innerspace"].consoles["recorder"]["UNIFI_HOST"] == "192.0.2.2"
-    assert (products["access"].changes, products["access"].doors) == (True, False)
+    assert (products["access"].limit, products["access"].doors) == ("disrupt", False)
 
 
-@pytest.mark.parametrize(("changes", "doors"), [(False, False), (True, False), (True, True)])
-async def test_unlocking_doors_is_its_own_choice(tmp_path, monkeypatch, changes, doors):
-    answers = [("Allow changes in Access", "y" if changes else "n"), ("unlocking doors", "y" if doors else "n")]
-    person = _first(*answers)
+def _choices(title: str) -> list[str]:
+    """What setup offers for an app, in order. Access has nothing between looking and everything."""
+    return [level for level in home.LEVELS if (title, level) != ("Access", "change")]
+
+
+@pytest.mark.parametrize(("limit", "doors"), [("look", False), ("disrupt", False), ("disrupt", True)])
+async def test_unlocking_doors_is_its_own_choice(tmp_path, monkeypatch, limit, doors):
+    number = str(_choices("Access").index(limit) + 1)
+    person = _first(("What may bots do in Access", number), ("unlocking doors", "y" if doors else "n"))
     person.replies[1] = ("address", "192.0.2.2")
     await _setup(person, tmp_path).run()
-    assert ("lets someone into your home" in person.screen) is changes
+    assert ("lets someone into your home" in person.screen) is (limit == "disrupt")
     access = next(item for item in home.load(tmp_path).products if item.product.name == "access")
     for key, value in server_environment(access, "t", tmp_path).items():
         if key.startswith("UNIFI_"):
             monkeypatch.setenv(key, value)
     gate = PolicyGateChecker("ACCESS", {"door": "doors", "visitor": "visitors"})
     assert gate.check("door", "update") is doors
-    assert gate.check("visitor", "create") is changes
+    assert gate.check("visitor", "create") is (limit != "look")
+    assert effect_limit() == home.LEVELS[limit]
+
+
+async def test_access_has_no_middle_choice(tmp_path):
+    person = _first(("What may bots do in Access", "3"))
+    person.replies[1] = ("address", "192.0.2.2")
+    await _setup(person, tmp_path).run()
+    assert "What may bots do in Access? (1-2)" in person.screen
+    assert "Please answer with a number from 1 to 2." in person.screen
+
+
+async def test_a_level_is_picked_by_its_number(tmp_path):
+    person = _first(*[("What may bots do in Network", answer) for answer in ("y", "4", "2")])
+    assert await _setup(person, tmp_path).run() == 0
+    assert person.heard.count("Please answer with a number from 1 to 3.") == 2
+    assert home.load(tmp_path).products[0].limit == "change"
+    saved = home.read_json(tmp_path / "home.json")["products"]["network"]
+    assert (saved["limit"], saved["changes"]) == ("change", False), "an older container only looks with these"
+
+
+@pytest.mark.parametrize(("changes", "limit"), [(False, "look"), (True, "disrupt")])
+async def test_settings_from_before_there_were_levels_keep_what_they_allowed(tmp_path, changes, limit):
+    await _setup(_first(), tmp_path).run()
+    data = home.read_json(tmp_path / "home.json")
+    del data["products"]["network"]["limit"]
+    data["products"]["network"]["changes"] = changes
+    home.write_private(tmp_path / "home.json", data)
+    assert home.load(tmp_path).products[0].limit == limit
+    await _setup(Person(), tmp_path).run()
+    assert home.load(tmp_path).products[0].limit == limit, "it is the suggestion when setup runs again"
 
 
 async def test_a_wrong_login_can_be_tried_again(tmp_path):
@@ -291,13 +327,13 @@ async def test_running_it_again_keeps_what_you_do_not_change(tmp_path):
     async def never(*_):
         raise AssertionError("nothing should be asked of the relay or the console")
 
-    again = Person(("Allow changes in Network", "y"))
+    again = Person(("What may bots do in Network", "3"))
     assert await _setup(again, tmp_path, link=never, look_at=never, sign_in=never).run() == 0
     assert home.load(tmp_path).products[0].login == before
-    assert home.load(tmp_path).products[0].changes is True
+    assert home.load(tmp_path).products[0].limit == "disrupt"
     third = Person()
     await _setup(third, tmp_path, link=never, look_at=never, sign_in=never).run()
-    assert home.load(tmp_path).products[0].changes is True, "the current choice is the suggestion"
+    assert home.load(tmp_path).products[0].limit == "disrupt", "the current choice is the suggestion"
 
 
 async def test_a_new_set_of_consoles_replaces_the_old_one(tmp_path):
@@ -563,7 +599,7 @@ async def test_answering_again_keeps_the_consoles_that_were_left_out(tmp_path, m
     monkeypatch.setitem(RUNS, RECORDER, ["protect"])
     person = _first(
         *[("another console", "y"), ("address", "192.0.2.2"), ("Password", "x")],
-        *[("    on Recorder", "n"), ("Is that right?", "n"), ("Allow changes in Protect", "n")],
+        *[("    on Recorder", "n"), ("Is that right?", "n"), ("What may bots do in Protect", "1")],
     )
     await _setup(person, tmp_path).run()
     assert person.asked.count("    on Recorder (y/n)") == 2
@@ -588,7 +624,7 @@ async def test_a_saved_key_that_is_refused_or_not_chosen_is_not_dropped_in_silen
 
 
 async def test_it_says_what_an_access_key_must_be_allowed(tmp_path):
-    changes = [("Allow changes in Access", "y"), ("unlocking doors", "y")]
+    changes = [("What may bots do in Access", "2"), ("unlocking doors", "y")]
     person = _first(*changes, ("Add an Access API key?", "y"), ("Access API key", "one"))
     person.replies[1] = ("address", "192.0.2.2")
     await _setup(person, tmp_path).run()
@@ -644,19 +680,19 @@ async def test_the_summary_comes_before_the_code_is_used_and_can_be_put_right(tm
 
     person = Watched(
         *_first().replies,
-        *[("Allow changes in Network", "y"), ("Add a Network API key?", "y"), ("Network API key", "one")],
-        *[("  InnerSpace", "n"), ("Is that right?", "n"), ("  InnerSpace", "y"), ("Allow changes in Network", "n")],
+        *[("What may bots do in Network", "3"), ("Add a Network API key?", "y"), ("Network API key", "one")],
+        *[("  InnerSpace", "n"), ("Is that right?", "n"), ("  InnerSpace", "y"), ("What may bots do in Network", "1")],
     )
     assert await _setup(person, tmp_path, link=link).run() == 0
     shown = [line for line in events if line == "LINK" or " on main-house: " in line]
     assert shown == [
-        "  Network on main-house: can look and change, with an API key",
+        "  Network on main-house: can do everything, including what can disrupt or delete, with an API key",
         "  Network on main-house: can only look, with an API key",
         "  InnerSpace on main-house: can only look",
         "LINK",
     ]
     products = _products(tmp_path)
-    assert products["network"].changes is False and products["network"].key
+    assert products["network"].limit == "look" and products["network"].key
 
 
 async def test_it_says_which_relay_the_pasted_line_named(tmp_path):
@@ -671,6 +707,7 @@ class Anyone(Terminal):
     def __init__(self, chance: random.Random) -> None:
         self.chance, self.heard, self.rounds, self.typed = chance, [], 0, 0
         self.wanted: dict[str, bool] = {}
+        self.levels: dict[str, str] = {}
         self.app, self.placed = "", False
         self.trusts: list[bool] = []
 
@@ -683,6 +720,13 @@ class Anyone(Terminal):
         if "Is that right?" in question:
             self.rounds += 1
             return "y" if self.rounds > 3 else self.chance.choice("yn")
+        if question.startswith("What may bots do in "):
+            title = question.removeprefix("What may bots do in ").partition("?")[0]
+            choices = _choices(title)
+            answer = self.chance.choice([*map(str, range(1, len(choices) + 1)), default, "no"])
+            if answer != "no":
+                self.levels[title] = choices[int(answer) - 1]
+            return answer
         if "(y/n)" not in question:
             return "bot"
         answer = self.chance.choice(["y", "n", default])
@@ -793,6 +837,10 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
             )
     for name, wanted in person.wanted.items():
         assert (name in after["products"]) is bool(wanted), "yes to an app is a yes, and no is a no"
+    for name, options in after["products"].items():
+        level = person.levels[answers.TITLES[name]]
+        assert (options["limit"], options["changes"]) == (level, level == "disrupt")
+        assert not options["doors"] or (name, level) == ("access", "disrupt")
     for (name, identity), (key, pin) in now.items():
         old, old_pin = saved.get((name, identity), ("", ""))
         if not key:
@@ -943,7 +991,7 @@ async def test_new_logins_keep_the_rest_of_what_was_saved(tmp_path):
     await _setup(person, tmp_path).run()
     data = home.read_json(tmp_path / "home.json")
     data["products"]["network"]["login"]["UNIFI_NETWORK_SITE"] = "lake"
-    data["products"]["protect"]["changes"] = True
+    data["products"]["protect"] |= {"limit": "disrupt", "changes": True}
     home.write_private(tmp_path / "home.json", data)
     both = [("address", "192.0.2.1"), ("Password", "new"), ("another console", "y"), ("address", "192.0.2.2")]
     again = Person(("logins again", "y"), ("Username", "bot"), *both, ("Password", "new"))
@@ -971,12 +1019,19 @@ def test_answers_keep_what_they_were_read_from():
     network["UNIFI_NETWORK_CONSOLE_IDENTITY"] = "a"
     products = {
         "network": {
+            "limit": "disrupt",
             "changes": True,
             "doors": False,
             "login": network,
             "consoles": {},
         },
-        "access": {"changes": True, "doors": True, "login": access, "consoles": {"recorder": other}},
+        "access": {
+            "limit": "disrupt",
+            "changes": True,
+            "doors": True,
+            "login": access,
+            "consoles": {"recorder": other},
+        },
     }
     assert answers.write(answers.read(products)) == products
     assert answers.removed(answers.read(products), products) == []
@@ -1230,7 +1285,7 @@ sys.exit(cli.main(["setup"]))
         pass  # The terminal closes when the command ends.
     _, result = os.waitpid(pid, 0)
     assert os.waitstatus_to_exitcode(result) == 1
-    assert b"Stopped." in seen and b"Allow changes" not in seen
+    assert b"Stopped." in seen and b"What may bots do" not in seen
     assert (tmp_path / "home.json").read_bytes() == before
 
 

@@ -398,6 +398,7 @@ def register_meta_tools(
                     "description": "All available category names (use as values for the category filter)",
                 },
                 "filtered": {"type": "boolean", "description": "True when name, category or search filter was applied"},
+                "limit": {"type": "string", "description": "Present when this server refuses tools marked over_limit"},
             },
         },
         annotations=normalize_tool_annotations(read_annotations),

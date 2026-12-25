@@ -51,7 +51,7 @@ class App:
     name: str
     places: list[Place] = field(default_factory=list)
     used: bool = True
-    changes: bool = False
+    limit: str = "look"
     doors: bool = False
 
     @property
@@ -94,7 +94,7 @@ def read(products: dict[str, dict]) -> Answers:
                 place(name, "", options["login"]),
                 *(place(name, handle, login) for handle, login in options.get("consoles", {}).items()),
             ],
-            changes=options["changes"],
+            limit=home.limit_of(name, options),
             doors=options["doors"],
         )
         for name, options in products.items()
@@ -115,7 +115,9 @@ def write(answers: Answers) -> dict[str, dict]:
         main, *others = app.chosen
         prefix = home.PRODUCTS[name].prefix
         products[name] = {
-            "changes": app.changes,
+            "limit": app.limit,
+            # For a container from before there were three levels: it allows less then, never more.
+            "changes": app.limit == "disrupt",
             "doors": app.doors,
             "login": {**login(prefix, main), **({f"{prefix}CONSOLE_NAME": main.handle} if main.handle else {})},
             "consoles": {other.handle: login("UNIFI_", other) for other in others},
@@ -155,7 +157,7 @@ def add_console(
         if old:
             place.login = {**old[0].login, **login}
             place.key, place.key_certificate = old[0].key, old[0].key_certificate
-            answers[name].changes, answers[name].doors = before.changes, before.doors
+            answers[name].limit, answers[name].doors = before.limit, before.doors
         # A console that was there before and not used for this app was left out.
         place.used = bool(old) or not before or console.identity not in known
         answers[name].places.append(place)

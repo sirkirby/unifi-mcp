@@ -1198,6 +1198,10 @@
               "description": "True when name, category or search filter was applied",
               "type": "boolean"
             },
+            "limit": {
+              "description": "Present when this server refuses tools marked over_limit",
+              "type": "string"
+            },
             "tools": {
               "description": "Matching tools with name and description (plus schemas if include_schemas)",
               "type": "array"
