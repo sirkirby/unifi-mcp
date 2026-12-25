@@ -568,7 +568,7 @@ async def protect_rename_camera_detection_area(
         "Requires confirm=True to execute. Use protect_ptz_zoom for zoom movement. "
         "Only works on PTZ-capable cameras."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",
@@ -634,7 +634,7 @@ async def protect_ptz_move(
         "Zooms a PTZ camera using normalized zoom speed. "
         "Requires confirm=True to execute. This is separate from optical zoom settings."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",
@@ -696,7 +696,7 @@ async def protect_ptz_zoom(
         "Returns available presets for the camera. Requires confirm=True to execute. "
         "Only works on PTZ-capable cameras."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",

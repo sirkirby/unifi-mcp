@@ -93,7 +93,7 @@ async def get_dns_record_details(
     permission_category="dns",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_dns_record(
     record_data: Annotated[
@@ -153,7 +153,7 @@ async def create_dns_record(
     permission_category="dns",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_dns_record(
     record_id: Annotated[str, Field(description="The ID of the DNS record to update (from unifi_list_dns_records)")],
