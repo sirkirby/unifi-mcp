@@ -43,6 +43,16 @@ docker exec unifi-mcp status
 docker logs unifi-mcp
 ```
 
+## Update it
+
+```bash
+docker pull ghcr.io/sirkirby/unifi-mcp
+docker rm -f unifi-mcp
+docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
+```
+
+Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay connected. Run `docker exec unifi-mcp status` to check that everything came back.
+
 ## What to know about security
 
 - The `/config` volume holds your console's password, any API keys and this home's relay token, readable only by the container's user. Backups of that volume hold them too.
