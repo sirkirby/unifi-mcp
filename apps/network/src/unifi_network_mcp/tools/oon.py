@@ -105,7 +105,7 @@ async def get_oon_policy_details(
     permission_category="oon_policy",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_oon_policy(
     name: Annotated[str, Field(description="Policy name")],
@@ -194,7 +194,7 @@ async def create_oon_policy(
     permission_category="oon_policy",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_oon_policy(
     policy_id: Annotated[str, Field(description="The ID of the policy to update")],
@@ -251,7 +251,7 @@ async def update_oon_policy(
     permission_category="oon_policy",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_oon_policy(
     policy_id: Annotated[str, Field(description="The ID of the policy to toggle")],

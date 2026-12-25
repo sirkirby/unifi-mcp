@@ -320,7 +320,7 @@ async def protect_alarm_get_catalog(
         "UNIFI_PROTECT_API_KEY, or UNIFI_API_KEY on the UNIFI_HOST console. "
         "Requires confirm=True to apply — otherwise returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
     risk="none",
@@ -429,7 +429,7 @@ async def protect_alarm_get_rule(
         "title, enabled, triggers, actions, and scope. Requires confirm=True to apply — "
         "otherwise returns a preview of the proposed changes."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
     risk="none",
@@ -497,7 +497,7 @@ async def protect_alarm_update_rule(
         "be opened in the Protect UI. "
         "Requires confirm=True to apply — otherwise returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="create",
     risk="none",

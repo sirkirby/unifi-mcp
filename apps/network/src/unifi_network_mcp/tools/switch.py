@@ -880,7 +880,7 @@ async def update_switch_stp(
     permission_category="switch",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_jumbo_frames(
     mac_address: Annotated[str, Field(description="MAC address of the switch")],
