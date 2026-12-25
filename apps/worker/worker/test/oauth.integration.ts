@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { version } from "../../package.json";
 import worker from "../src/index";
 import { OAuthState } from "../src/oauth-state";
+import { approvalPage } from "../src/oauth";
 import { generateToken, hashToken } from "../src/auth";
 import { OAUTH_IDLE_SECONDS, OAUTH_RETENTION_MS, OAUTH_TRANSACTION_MS, type Env } from "../src/types";
 
@@ -291,7 +292,7 @@ describe("pairing and consent", () => {
     const html = await check.text();
     expect(html).not.toContain(code);
     expect(html).not.toContain("<test>");
-    for (const value of ["self-asserted", "127.0.0.1", "local app", "Read only"]) expect(html).toContain(value);
+    for (const value of ["self-asserted", "127.0.0.1", "local app", "Only look"]) expect(html).toContain(value);
     expect((await page.submit("approve", {}, "")).status).toBe(400);
     const denied = await page.submit("deny");
     expect(new URL(denied.headers.get("Location")!).searchParams.get("error")).toBe("access_denied");
@@ -313,7 +314,7 @@ describe("pairing and consent", () => {
     const code = await pair({ read_only: false, name: "test" });
     expect(code).toMatch(/^[A-Z2-7]{4}(-[A-Z2-7]{4}){3,}$/);
     expect((await a.check(code)).status).toBe(200);
-    expect(await (await b.check(code)).text()).toContain("Writes allowed");
+    expect(await (await b.check(code)).text()).toContain("Everything your home device allows, including what can disrupt or delete");
     const results = await Promise.all([a.submit("approve"), b.submit("approve")]);
     expect(results.map(r => r.status).sort()).toEqual([302, 400]);
     expect((await (await c.begin()).check(code)).status).toBe(400);
@@ -491,7 +492,7 @@ describe("grant lifecycle", () => {
     const change = (body: unknown, id = key) => admin("oauth/grants/" + id, "PATCH", body);
     expect(await tools()).not.toContain("unifi_change");
 
-    expect(await json(change({ read_only: false }))).toEqual({ key, name: "bot", read_only: false });
+    expect(await json(change({ read_only: false }))).toEqual({ key, name: "bot", level: "disrupt", read_only: false });
     expect(await tools()).toContain("unifi_change");
     const refreshed = await json(c.refresh(session.refresh_token));
     expect((await json(mcp(refreshed.access_token, "tools/list"))).result.tools.map((t: any) => t.name)).toContain("unifi_change");
@@ -509,6 +510,79 @@ describe("grant lifecycle", () => {
     await admin("oauth/grants/" + key, "DELETE");
     expect((await change({ read_only: false })).status).toBe(404);
     expect((await grants())[0]).toMatchObject({ read_only: true, state: "revoked" });
+  });
+
+  it("takes a level for a connection, and an old CLI saving it again does not raise it", async () => {
+    await enable();
+    const c = await client();
+    const session = await c.login({ name: "bot" });
+    const [{ key }] = await grants();
+    const change = (body: unknown) => admin("oauth/grants/" + key, "PATCH", body);
+    const tools = async () => (await json(mcp(session.access_token, "tools/list"))).result.tools.map((t: any) => t.name);
+    const all = ["unifi_tool_index", "unifi_read", "unifi_change", "unifi_disrupt", "unifi_location_timeline"];
+    const ordinary = { key, name: "bot", level: "change", read_only: false };
+
+    expect(await json(change({ level: "change" }))).toEqual(ordinary);
+    expect(await tools()).toEqual(all.filter(name => name !== "unifi_disrupt"));
+    expect(await sql("SELECT read_only FROM oauth_grants")).toEqual([{ read_only: 2 }]);
+    expect(await json(change({ read_only: false }))).toEqual(ordinary);
+    expect((await grants())[0]).toMatchObject({ level: "change", read_only: false });
+
+    for (const body of [{ level: "change", read_only: false }, { level: "look", read_only: true }, { level: "all" }, { level: null }, { level: 2 }]) {
+      expect((await change(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await grants())[0].level).toBe("change");
+
+    expect(await json(change({ level: "disrupt" }))).toMatchObject({ level: "disrupt", read_only: false });
+    expect(await tools()).toEqual(all);
+    expect(await json(change({ read_only: true }))).toMatchObject({ level: "look", read_only: true });
+    expect(await json(change({ read_only: false }))).toMatchObject({ level: "disrupt" });
+  });
+
+  it("reads a stored level it does not know as one that only looks", async () => {
+    await enable();
+    const session = await (await client()).login({ level: "disrupt" });
+    await sql("UPDATE oauth_grants SET read_only=3");
+    expect((await grants())[0]).toMatchObject({ level: "look", read_only: true });
+    const names = (await json(mcp(session.access_token, "tools/list"))).result.tools.map((t: any) => t.name);
+    expect(names).toEqual(["unifi_tool_index", "unifi_read", "unifi_location_timeline"]);
+  });
+
+  it.each([
+    [{}, "look", "Only look"],
+    [{ read_only: true }, "look", "Only look"],
+    [{ level: "look" }, "look", "Only look"],
+    [{ level: "change" }, "change", "Look and make ordinary changes"],
+    [{ level: "disrupt" }, "disrupt", "Everything your home device allows"],
+    [{ read_only: false }, "disrupt", "Everything your home device allows"],
+  ])("carries %j from the pairing to the approval page and the connection", async (asked, level, shown) => {
+    await enable();
+    const c = await client();
+    const pairing = await json(admin("oauth/pairings", "POST", asked), 201);
+    expect(pairing).toMatchObject({ level, read_only: level === "look" });
+    const page = await c.begin();
+    expect(await (await page.check(pairing.code)).text()).toContain("<strong>" + shown);
+    await page.submit("approve");
+    expect((await json(admin("oauth/pairings/" + pairing.pairing_id))).grant).toMatchObject({ level, read_only: level === "look" });
+    expect((await grants())[0]).toMatchObject({ level, read_only: level === "look" });
+  });
+
+  it("does not ask for approval of a review from before levels", async () => {
+    const details = { clientId: "c", clientName: "C", redirectHost: "example.com", redirectIsLoopback: false };
+    const old = approvalPage("h", { details, readOnly: true, locations: null } as any);
+    expect(old.status).toBe(503);
+    expect(await old.text()).not.toMatch(/Approve|undefined/);
+    const now = approvalPage("h", { details, level: "look", locations: null } as any);
+    expect(now.status).toBe(200);
+    expect(await now.text()).toMatch(/Only look[^]*Approve/);
+  });
+
+  it("refuses a pairing that names its access twice or in words it does not know", async () => {
+    await enable();
+    for (const body of [{ level: "change", read_only: false }, { level: "write" }, { level: true }, { read_only: "false" }]) {
+      expect((await admin("oauth/pairings", "POST", body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect(await sql("SELECT count(*) n FROM oauth_pairings")).toEqual([{ n: 0 }]);
   });
 
   it("leaves a connection that is still being approved as its owner reviewed it", async () => {
@@ -591,7 +665,7 @@ describe("grant lifecycle", () => {
     const rest = await json(admin("oauth/grants?limit=1&cursor=" + page.cursor));
     expect([...page.grants, ...rest.grants]).toEqual(before);
     expect(Object.keys(page.grants[0]).sort()).toEqual(
-      ["key", "name", "client_id", "read_only", "locations", "created_at", "last_used_at", "state", "terminal_at", "pairing_id"].sort(),
+      ["key", "name", "client_id", "level", "read_only", "locations", "created_at", "last_used_at", "state", "terminal_at", "pairing_id"].sort(),
     );
     // Which connection came from which pairing, without the code.
     const third = await json(admin("oauth/pairings", "POST", { name: "first" }), 201);
@@ -601,7 +675,7 @@ describe("grant lifecycle", () => {
     await waiting.submit("approve");
     const status = () => json(admin("oauth/pairings/" + third.pairing_id));
     const added = (await grants()).filter((g: any) => g.pairing_id === third.pairing_id);
-    expect(await status()).toEqual({ state: "used", grant: { key: added[0].key, state: "pending", read_only: true, signed_in: false } });
+    expect(await status()).toEqual({ state: "used", grant: { key: added[0].key, state: "pending", level: "look", read_only: true, signed_in: false } });
     const signedIn = (await grants()).find((g: any) => g.state === "active");
     expect((await json(admin("oauth/pairings/" + signedIn.pairing_id))).grant).toMatchObject({ state: "active", signed_in: true });
     const open = await json(admin("oauth/pairings", "POST", {}), 201);
@@ -627,6 +701,7 @@ describe("grant lifecycle", () => {
     const kept = await grants();
     const old = await json(admin("agent-tokens", "POST", { name: "first" }), 201);
     await json(admin("agent-tokens", "POST", { name: "first", read_only: false }), 201);
+    expect((await admin("agent-tokens", "POST", { name: "first", level: null, read_only: false })).status).toBe(400);
     expect((await mcp(old.token, "initialize", {}, {}, "/mcp")).status).toBe(401);
     expect((await admin("agent-tokens/first", "DELETE")).status).toBe(204);
     await json(admin("agent-tokens", "POST", { name: "first" }), 201);

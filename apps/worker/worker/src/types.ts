@@ -69,10 +69,13 @@ export interface Env {
 // Agent authorization
 // ---------------------------------------------------------------------------
 
+/** look only reads, change also makes ordinary changes, disrupt runs everything the home allows */
+export type AccessLevel = "look" | "change" | "disrupt";
+
 /** What an authenticated /mcp caller may do */
 export interface AgentScope {
-  /** Only tools annotated readOnlyHint=true, and not declared a write, at the target may run */
-  readOnly: boolean;
+  /** How far the tools it runs may reach; `mayRun` in access.ts decides */
+  level: AccessLevel;
   /** Location IDs the caller may see and call; null means every location */
   locations: string[] | null;
   /** Who is calling, for binding worker preview tokens: the agent token's id, or "static" */
@@ -83,7 +86,7 @@ export interface AgentScope {
 export const STATIC_PRINCIPAL = "static";
 
 /** The static AGENT_TOKEN: every tool at every location */
-export const FULL_AGENT_SCOPE: AgentScope = Object.freeze({ readOnly: false, locations: null, principal: STATIC_PRINCIPAL });
+export const FULL_AGENT_SCOPE: AgentScope = Object.freeze({ level: "disrupt", locations: null, principal: STATIC_PRINCIPAL });
 
 export const MAX_AGENT_TOKEN_NAME_LENGTH = 128;
 
@@ -321,7 +324,7 @@ export const OAUTH_TRANSACTION_MS = 10 * 60_000;
 export const OAUTH_RETRY_MS = 60_000;
 /** What the admin API can do, for the CLI to compare with what it needs. Raise it with anything the CLI relies on,
  * together with NEEDS_ADMIN_API there. */
-export const ADMIN_API = 1;
+export const ADMIN_API = 2;
 export const OAUTH_IDLE_SECONDS = 30 * 86400;
 export const OAUTH_RETENTION_MS = 90 * 86400_000;
 export const OAUTH_RATE_LIMITS = {
@@ -346,6 +349,6 @@ export type OAuthDetails = Pick<import("@cloudflare/workers-oauth-provider").Con
   "clientName" | "clientId" | "clientDomain" | "redirectHost" | "redirectIsLoopback">;
 export interface OAuthReview {
   details: OAuthDetails;
-  readOnly: boolean;
+  level: AccessLevel;
   locations: string[] | null;
 }

@@ -1,4 +1,5 @@
 import { version } from "../../package.json";
+import { accessAnswer, levelFrom, requestedLevel, storedLevel } from "./access";
 import { oauthOrigin, pairingCode, pairingHash, timingSafeEqual } from "./auth";
 import type { AgentScope, Env, OAuthAction, OAuthReview } from "./types";
 import {
@@ -118,14 +119,16 @@ export class OAuthState {
       const generation = this.config().generation;
       const body = await request.json<Record<string, unknown>>().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) return error("Invalid JSON body");
-      if (Object.keys(body).some(field => !["name", "read_only", "locations"].includes(field))) {
-        return error("Pairings accept only name, read_only and locations");
+      if (Object.keys(body).some(field => !["name", "level", "read_only", "locations"].includes(field))) {
+        return error("Pairings accept only name, level or read_only, and locations");
       }
-      const { name = null, read_only = true, locations = null } = body;
+      const { name = null, locations = null } = body;
       if (name !== null && (typeof name !== "string" || !name.trim() || name.length > MAX_AGENT_TOKEN_NAME_LENGTH)) {
         return error("Invalid pairing name");
       }
-      if (typeof read_only !== "boolean") return error("read_only must be a boolean");
+      const asked = requestedLevel(body);
+      if ("error" in asked) return error(asked.error);
+      const level = asked.level ?? "look";
       const targets = locations === null ? { ids: null } : resolve(locations);
       if ("error" in targets) return error(targets.error);
       const code = pairingCode();
@@ -136,8 +139,8 @@ export class OAuthState {
       const pairing_id = crypto.randomUUID();
       this.sql.exec(`INSERT INTO oauth_pairings (hash,name,read_only,locations,expires_at,state,id)
         VALUES (?,?,?,?,?,'open',?)`,
-        hash, name, Number(read_only), targets.ids && JSON.stringify(targets.ids), expires_at, pairing_id);
-      return Response.json({ code, pairing_id, expires_at, name, read_only, locations: targets.ids },
+        hash, name, storedLevel(level), targets.ids && JSON.stringify(targets.ids), expires_at, pairing_id);
+      return Response.json({ code, pairing_id, expires_at, name, ...accessAnswer(level), locations: targets.ids },
         { status: 201, headers: { "Cache-Control": "no-store" } });
     }
     const [, pairingId, ending] = url.pathname.match(/^\/api\/oauth\/pairings\/([a-f0-9-]+)(\/end)?$/) ?? [];
@@ -153,20 +156,26 @@ export class OAuthState {
       const rows = this.sql.exec(`SELECT key,client_id,name,read_only,locations,created_at,last_used_at,state,terminal_at,pairing_id
         FROM oauth_grants WHERE key>? ORDER BY key LIMIT ?`, cursor, limit + 1).toArray();
       const grants = rows.slice(0, limit).map(row => ({
-        ...row, read_only: !!row.read_only, locations: locationsOf(row.locations),
+        ...row, ...accessAnswer(levelFrom(row.read_only)), locations: locationsOf(row.locations),
       }));
       return Response.json({ grants, cursor: rows.length > limit ? rows[limit - 1].key : null });
     }
     const key = url.pathname.match(/^\/api\/oauth\/grants\/([a-f0-9-]+)$/)?.[1];
     if (request.method === "PATCH" && key) {
       const body = await request.json<Record<string, unknown>>().catch(() => null);
-      if (!body || typeof body !== "object" || Object.keys(body).join() !== "read_only" || typeof body.read_only !== "boolean") {
-        return error("Send only read_only, true or false");
+      if (!body || typeof body !== "object" || Object.keys(body).some(field => !["level", "read_only"].includes(field))) {
+        return error("Send only level or read_only");
       }
-      // Every call reads this row, so it holds from the bot's next one. A pending grant keeps what its owner reviewed.
-      const [row] = this.sql.exec("UPDATE oauth_grants SET read_only=? WHERE key=? AND state='active' RETURNING key,name,read_only",
-        Number(body.read_only), key).toArray();
-      return row ? Response.json({ ...row, read_only: !!row.read_only }) : missing();
+      // A pending grant keeps what its owner reviewed.
+      const row = this.record(key);
+      const active = row?.state === "active";
+      const asked = requestedLevel(body, active ? levelFrom(row.read_only) : null);
+      if ("error" in asked) return error(asked.error);
+      if (!asked.level) return error("Send level or read_only");
+      if (!active) return missing();
+      // Every call reads this row, so it holds from the bot's next one.
+      this.sql.exec("UPDATE oauth_grants SET read_only=? WHERE key=?", storedLevel(asked.level), key);
+      return Response.json({ key, name: row.name, ...accessAnswer(asked.level) });
     }
     if (request.method === "DELETE" && key) {
       if (!this.record(key)) return missing();
@@ -189,7 +198,7 @@ export class OAuthState {
       state: grant ? "used" : expired ? "expired" : pairing.state,
       // signed_in: the bot has been given its credentials, not only been approved.
       grant: grant
-        ? { key: grant.key, state: grant.state, read_only: !!grant.read_only, signed_in: !!grant.signed_in }
+        ? { key: grant.key, state: grant.state, ...accessAnswer(levelFrom(grant.read_only)), signed_in: !!grant.signed_in }
         : null,
     });
   }
@@ -213,7 +222,7 @@ export class OAuthState {
     if (!row) this.sql.exec("INSERT OR IGNORE INTO oauth_cleanup (key) VALUES (?)", key);
     if (row?.state !== "active") return null;
     this.sql.exec("UPDATE oauth_grants SET last_used_at=? WHERE key=?", Date.now(), key);
-    return { principal: "oauth:" + key, readOnly: !!row.read_only, locations: locationsOf(row.locations) };
+    return { principal: "oauth:" + key, level: levelFrom(row.read_only), locations: locationsOf(row.locations) };
   }
 
   /** Private Worker-to-object commands. No network waits while authorizing. */
@@ -254,7 +263,7 @@ export class OAuthState {
           return location ? location.location_name + " (" + id + ")" : id;
         }) ?? null;
         return Response.json({
-          details: JSON.parse(String(tx.details)), readOnly: !!row.read_only, locations,
+          details: JSON.parse(String(tx.details)), level: levelFrom(row.read_only), locations,
         } satisfies OAuthReview);
       }
       case "deny":

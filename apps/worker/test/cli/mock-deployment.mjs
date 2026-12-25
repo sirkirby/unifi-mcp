@@ -80,7 +80,7 @@ globalThis.fetch = async (url, init) => {
   if (scenario.httpError) return Response.json({ error: scenario.code }, { status: scenario.httpError });
   if (pathname.endsWith("/token") && scenario.invalidLocation) return Response.json({});
   if (pathname.endsWith("/token")) return Response.json({ location_id: "home", token: crypto.randomUUID() });
-  if (pathname.endsWith("/pairings")) return Response.json({ code: scenario.code, expires_at: Date.now() + 600000 }, { status: 201 });
+  if (pathname.endsWith("/pairings")) return Response.json({ level: body.level, read_only: body.read_only, code: scenario.code, expires_at: Date.now() + 600000 }, { status: 201 });
   if (pathname.endsWith("/grants")) return Response.json({
     grants: [{ key: crypto.randomUUID(), name: search ? "second" : "first", client_id: "client.example",
       read_only: true, locations: ["home"], state: "active", created_at: 1000, last_used_at: 2000, token: scenario.code }],

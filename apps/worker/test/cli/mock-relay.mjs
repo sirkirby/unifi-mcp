@@ -53,6 +53,11 @@ syncBuiltinESMExports();
 const timer = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...args) => timer(fn, Math.min(ms, 1), ...args);
 
+// A relay from before there were three levels takes and answers only read_only.
+const takes = (body) => !(s.twoChoices && "level" in body);
+const answer = ({ level, read_only = level === "look" }) =>
+  s.twoChoices ? { read_only } : { level: level ?? (read_only ? "look" : "disrupt"), read_only };
+
 // The clock of this pretend world: one tick for every look the command takes.
 let ticks = 0;
 const due = (at) => at !== undefined && ticks >= at;
@@ -113,7 +118,7 @@ globalThis.fetch = async (url, init = {}) => {
     if (s.updating && s.updating--) return new Response("", { status: 503 });
     if (s.unknown > 0 && s.unknown--) return new Response("error code: 1042\n", { status: 404 });
     if (s.lagging && !--s.lagging) s.old = false;
-    return Response.json({ locations: s.locations, ...(s.old ? {} : { admin_api: 1 }) });
+    return Response.json({ locations: s.locations, ...(s.old ? {} : { admin_api: s.twoChoices ? 1 : 2 }) });
   }
   if (step.startsWith("DELETE /api/locations/")) {
     if (s.unknown > 0) {
@@ -137,16 +142,18 @@ globalThis.fetch = async (url, init = {}) => {
     const grant = (s.grants ?? []).find((g) => pathname.endsWith("/" + g.key) && g.state === "active");
     if (s.old) return new Response("Not Found", { status: 404 });
     if (!grant) return new Response("Not Found", { status: 404 });
-    return Response.json({ key: grant.key, name: grant.name, read_only: s.ignoresChange ? grant.read_only : body.read_only });
+    if (!takes(body)) return Response.json({}, { status: 400 });
+    return Response.json({ key: grant.key, name: grant.name, ...answer(s.ignoresChange ? grant : body) });
   }
   if (step === "POST /api/oauth/disable") {
     s.signIn = false;
     return Response.json({ enabled: false });
   }
   if (step === "POST /api/oauth/pairings") {
+    if (!takes(body)) return Response.json({}, { status: 400 });
     ticks = 0;
     s.pairing = { pairing_id: "pairing-1", ...body };
-    return Response.json({ code: s.botCode, pairing_id: s.pairing.pairing_id, expires_at: Date.now() + (s.botExpires ?? 600_000) }, { status: 201 });
+    return Response.json({ ...answer(s.ignoresChange ? {} : body), code: s.botCode, pairing_id: s.pairing.pairing_id, expires_at: Date.now() + (s.botExpires ?? 600_000) }, { status: 201 });
   }
   if (/^(GET|POST) \/api\/oauth\/pairings\//.test(step)) {
     if (!pathname.includes("/" + s.pairing?.pairing_id)) return new Response("Not Found", { status: 404 });
@@ -157,7 +164,7 @@ globalThis.fetch = async (url, init = {}) => {
       if (s.finishesLate) return Response.json({ state: "used", grant: { key: "a", state: "active", read_only: false, signed_in: true } });
       return Response.json({ state: s.grantStays ? "used" : "void", grant: s.grantStays ? { key: "a", state: "revoked", signed_in: false } : null });
     }
-    const grant = due(s.signsInAt) ? { key: "a", state: s.grantStays ?? "active", read_only: s.pairing.read_only, signed_in: !s.grantStays } : null;
+    const grant = due(s.signsInAt) ? { key: "a", state: s.grantStays ?? "active", ...answer(s.pairing), signed_in: !s.grantStays } : null;
     return Response.json({ state: grant ? "used" : "open", grant });
   }
   throw new Error("unexpected request " + step);

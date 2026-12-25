@@ -111,10 +111,12 @@ export function showOAuthStatus(status) {
 }
 
 /** What a connected bot may do after a change, and what the person may need to do in the bot itself. */
-export function accessNow(name, readOnly) {
-  return readOnly
-    ? `${name} can only look now. That holds from its next request.`
-    : `${name} can now make the changes your home device allows, from its next request.\n` +
-      "If its new tools do not show up, refresh the connector in the bot's settings or start a new conversation.\n" +
-      "The bot's own settings decide which of them it may use without asking you.";
+export function accessNow(name, level) {
+  if (level === "look") return `${name} can only look now. That holds from its next request.`;
+  const allowed = level === "change"
+    ? "look and make ordinary changes your home device allows, from its next request.\nIt cannot do what may disrupt or delete something."
+    : "do everything your home device allows, including what can disrupt or delete, from its next request.";
+  return `${name} can now ${allowed}\n` +
+    "If its new tools do not show up, refresh the connector in the bot's settings or start a new conversation.\n" +
+    "The bot's own settings decide which of them it may use without asking you.";
 }

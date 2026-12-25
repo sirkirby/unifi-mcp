@@ -97,6 +97,8 @@ it("prints a read-only pairing once without persisting it, and supports scoped w
   for (const label of ["ChatGPT", "Claude", "expir", origin + "/oauth/mcp"]) assert.ok(result.stdout.includes(label));
   const write = run("oauth pair --allow-writes --locations home,office --name test");
   assert.deepEqual(write.calls[0].body, { name: "test", read_only: false, locations: ["home", "office"] });
+  assert.deepEqual(run("oauth pair --level disrupt").calls[0].body, { read_only: false });
+  assert.deepEqual(run("oauth pair --level change").calls[0].body, { level: "change" });
   assert.equal(run("oauth pair --locations ,").exit, 1);
   assert.ok(!run("oauth pair", { httpError: 400 }).stderr.includes(code));
 });

@@ -2,6 +2,7 @@ import {
   AuthorizationError, CimdFetchError, OAuthError, OAuthProvider, getOAuthApi, insufficientScope,
   type OAuthHelpers, type OAuthProviderOptions, type OAuthResourceContext,
 } from "@cloudflare/workers-oauth-provider";
+import { LEVEL_MEANING } from "./access";
 import { hashToken, pairingHash } from "./auth";
 import { checkTransport, corsHeaders } from "./cors";
 import { forwardMcp } from "./index";
@@ -165,6 +166,12 @@ function consentHtml(body: string, headers: Headers, status = 200) {
     <h1>Authorize UniFi MCP</h1>${body}`, { status, headers });
 }
 
+/** The page that asks for approval. During an upgrade the state can still come from the version before levels: never ask for an unnamed one. */
+export function approvalPage(handle: string, review: OAuthReview) {
+  if (!(review.level in LEVEL_MEANING)) return new Response("The relay is updating. Start again in a minute.", { status: 503 });
+  return page(handle, new Headers(), review);
+}
+
 function page(handle: string, headers: Headers, review?: OAuthReview) {
   let body = `<label>One-time pairing code <input name="code" autocomplete="off" required></label>
     <button name="decision" value="check">Review access</button>`;
@@ -175,7 +182,7 @@ function page(handle: string, headers: Headers, review?: OAuthReview) {
       <p>Client ID <code>${escape(clientId)}</code></p>
       <p>Redirect to <strong>${escape(redirectHost)}</strong></p>
       ${redirectIsLoopback ? "<p>Access goes to a local app. Continue only if you started sign-in there.</p>" : ""}
-      <p>MCP access (mcp) · <strong>${review.readOnly ? "Read only" : "Writes allowed"}</strong></p>
+      <p>MCP access (mcp) · <strong>${LEVEL_MEANING[review.level]}</strong></p>
       <p>Locations · ${review.locations ? review.locations.map(escape).join(", ") : "All locations"}</p>
       <button name="decision" value="approve">Approve</button>
       <button name="decision" value="deny">Deny</button>`;
@@ -221,7 +228,8 @@ async function authorize(request: Request, env: Env, api: OAuthHelpers, generati
       if (cookies.length !== 1) return invalid();
       const browser = await hashToken(cookies[0]);
       const checked = await state(env, { op: "check", handle: digest, browser, hash: await pairingHash(code) });
-      return checked.ok ? page(handle, new Headers(), await checked.json<OAuthReview>()) : checked;
+      if (!checked.ok) return checked;
+      return approvalPage(handle, await checked.json<OAuthReview>());
     }
     if (decision === "deny") {
       const denied = await api.denyConsent(request, handle);
