@@ -29,6 +29,7 @@ from unifi_mcp_home.console import (
     SignInRefused,
 )
 from unifi_mcp_home.logins import WAIT, Logins
+from unifi_mcp_home.page import access
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.terminal import Terminal, two_lines
 from unifi_mcp_home.web import plain
@@ -59,6 +60,7 @@ class Setup:
     link: Callable[[str, str, str], Awaitable[dict[str, str]]] = relay_link.link
     pause: float = 2
     username: str = ""
+    _own_password: dict[str, str] | None = field(default=None, repr=False)
     logins: Logins = field(init=False)
 
     def __post_init__(self) -> None:
@@ -68,8 +70,10 @@ class Setup:
         self.terminal.say("Let's connect your UniFi home to your bots.\n")
         try:
             data = self._saved()
+            self._nobody_else_came_first(data)
             code = self._relay_choice(data)
             apps = await self._what_and_how(data)
+            self._nobody_else_came_first(data)
             saved_id = await self._link_and_save(code, data.get("id"), apps)
         except (SetupStopped, home.SavedElsewhere, home.Busy, home.CannotSave) as stopped:
             self.terminal.say(f"{stopped}\nThe settings on this device were not changed.")
@@ -84,7 +88,7 @@ class Setup:
             except LinkProblem as problem:
                 link = self._after(problem, link)
                 continue
-            if saved["relay"] is not link:
+            if not linking.is_made(link):
                 name = plain(saved["relay"]["location_name"])
                 self.terminal.say(f'\nLinked. Your relay knows this home as "{name}".')
             return saved["id"]
@@ -96,18 +100,33 @@ class Setup:
         except home.SettingsError:
             return {}
 
+    def _nobody_else_came_first(self, data: dict) -> None:
+        """Until a home is linked, anyone on the network could have chosen the page's password, and would keep it."""
+        try:
+            password = None if data.get("relay") else access.load(self.config_dir).password
+        except home.SettingsError:
+            return
+        if password is None or password == self._own_password:
+            return
+        self.terminal.say("Someone chose the password of this home's page already.")
+        if not self.terminal.yes("Was that you?", False):
+            raise SetupStopped(access.SOMEONE_ELSE)
+        self._own_password = password
+
     # -- 1. the relay ---------------------------------------------------------
 
     def _relay_choice(self, data: dict) -> dict[str, str]:
         """The link to keep, or the relay and code to use once everything else is answered."""
         ui = self.terminal
-        if unfinished := linking.unfinished(self.config_dir):
-            if relay_link.is_attempt(unfinished):
-                ui.say("Carrying on with the home code you gave before.")
-            else:
-                ui.say(f'Carrying on: this device is linked to your relay as "{plain(unfinished["location_name"])}".')
-            return unfinished
         linked = data.get("relay")
+        if unfinished := linking.unfinished(self.config_dir):
+            if linking.is_made(unfinished):
+                ui.say(f'Carrying on: this device is linked to your relay as "{plain(unfinished["location_name"])}".')
+                return unfinished
+            if not linked or ui.yes("A new home code was not finished. Carry on with it? (No forgets it)", True):
+                ui.say("Carrying on with the home code you gave before.")
+                return unfinished
+            linking.forget(self.config_dir, unfinished)
         if linked:
             name = linked["location_name"]
             refused = (self.status() or {}).get("state") == "refused"
@@ -131,7 +150,7 @@ class Setup:
                 self.terminal.say(
                     f"Your relay is {relay.removeprefix('https://')}. The code is used after your last answer."
                 )
-                return linking.attempt(self.config_dir, relay, code)
+                return {"url": relay, "code": code}
             except LinkProblem as problem:
                 self.terminal.say(f"{problem}\n")
         return None
@@ -140,13 +159,14 @@ class Setup:
         """What to try once a code did not work."""
         self.terminal.say(f"\n{problem}\n")
         refused = isinstance(problem, CodeRefused)
+        kept = linking.unfinished(self.config_dir) is not None
         if not refused and self.terminal.yes("Try the same code again? (No asks for another one)", True):
             return attempt
         if (new := self._ask_code()) is not None:
             return new
-        # A code that was not refused is kept: it may have been used, with only the answer lost.
+        # One that was sent and not refused is kept: it may have been used, with only the answer lost.
         raise SetupStopped(
-            "Setup needs a home code that works." if refused else "Run setup again to carry on with the same code."
+            "Run setup again to carry on with the same code." if kept else "Setup needs a home code that works."
         )
 
     # -- 2. the consoles ------------------------------------------------------

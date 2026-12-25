@@ -18,16 +18,16 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestServer
 from test_supervisor import Config, Running, _free_port
-from unifi_mcp_home import answers, logins, setup
+from unifi_mcp_home import answers, linking, logins, setup
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
 from unifi_mcp_home.page import access
 from unifi_mcp_home.page import server as pageserver
-from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
+from unifi_mcp_home.page.door import Door, NeedsCode, NotSignedIn, Refused, Session, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
 from unifi_mcp_home.page.terminal import PageQuestions
-from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
+from unifi_mcp_home.relay_link import CodeRefused, LinkProblem, NotReached
 from unifi_mcp_home.terminal import Terminal
 
 PASSWORD = "SENTINEL the page's own"
@@ -539,7 +539,7 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
     """Random people doing random things. The rules hold after every step, whatever it was."""
     caplog.set_level(logging.DEBUG)
     chance, consoles = random.Random(seed), dict(ANSWER_AT)
-    linked, lost, empty = [], [], seed % 3 == 0
+    linked, lost, empty = [], {}, seed % 3 == 0
     if empty:  # Someone who sets up a new device.
         (folder / "home.json").unlink()
     agreed = {("network", "SENTINEL-network-key"): {GATEWAY}, ("access", "SENTINEL-access-key"): {RECORDER}}
@@ -570,16 +570,19 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
     async def link(relay, code, token):
         now = _settings(folder)
         assert now["id"] == given["link_relay"]["base"], "a code is used only for the settings the person saw"
-        # The answer to the last one was lost, so the relay may have used it: only the same token gets the answer again.
-        assert not lost or lost[-1][0] != code or lost[-1][1] == token
-        lost.clear()
+        # The relay may have used one whose answer was lost: only the same token gets that answer again.
+        assert lost.get(code, token) == token
         linked.append(token)
-        what = chance.choice(["works", "works", "refused", "lost"])
+        what = chance.choice(["works", "refused", "lost", "lost", "not reached"])
         if what == "refused":
+            lost.pop(code, None)
             raise CodeRefused("The relay did not accept that code.")
         if what == "lost":
-            lost.append((code, token))
+            lost[code] = token
             raise LinkProblem("Could not reach the relay.")
+        if what == "not reached":
+            raise NotReached("Could not reach the relay.")
+        lost.clear()
         return {"url": relay, "token": token, "location_name": "Home"}
 
     work = _operations(folder, look_at=look_at, sign_in=sign_in, check_key=check_key, link=link)
@@ -948,7 +951,7 @@ async def test_a_login_saved_at_that_very_moment_still_asks_for_the_code(new_doo
         return real(password)
 
     monkeypatch.setattr(access, "_password", meanwhile)
-    with pytest.raises(Refused, match="in the meantime"):
+    with pytest.raises(NeedsCode):
         await new_door.first_password(PASSWORD, "", True)
     assert access.load(tmp_path).password is None
 
@@ -1035,6 +1038,91 @@ async def test_a_code_whose_answer_was_lost_can_be_carried_on_with(folder):
     assert home.usable(folder)["products"] == json.loads(before)["products"]
     with pytest.raises(Problem, match="Paste the line"):
         await work.call(_someone(), "link_relay", {"base": home.load(folder).id, "code": " "})
+
+
+class Relay:
+    """Uses a code once, and gives the same answer again only for the token it was used with, like the real one."""
+
+    def __init__(self, *happens: str) -> None:
+        self.happens, self.used, self.accepts = list(happens), {}, None
+
+    async def link(self, relay, code, token):
+        what = self.happens.pop(0) if self.happens else "works"
+        if what == "not reached":
+            raise NotReached("Could not reach the relay.")
+        if what == "refused" or self.used.setdefault(code, token) != token:
+            raise CodeRefused("The relay did not accept that code.")
+        self.accepts = token
+        if what == "lost":
+            raise LinkProblem("The answer was lost.")
+        return {"url": relay, "token": token, "location_name": "Home"}
+
+
+async def _link(folder, relay, code, base="first") -> dict:
+    return await _operations(folder, link=relay.link).call(_someone(), "link_relay", {"base": base, "code": code})
+
+
+async def test_another_code_does_not_lose_the_one_before_it(folder):
+    relay = Relay("lost", "refused")
+    for code in (CODES[1], CODES[2]):
+        with pytest.raises(Problem):
+            await _link(folder, relay, code)
+    await _link(folder, relay, CODES[1])
+    assert home.load(folder).relay.token == relay.accepts and not (folder / "link.json").exists()
+
+
+async def test_a_code_given_again_uses_the_link_it_made_before(folder, monkeypatch):
+    relay, real = Relay(), home.parse
+
+    def stopped(_data):
+        raise home.CannotSave("home.json cannot be saved.")
+
+    monkeypatch.setattr(home, "parse", stopped)
+    given, apps = {"url": "https://relay.example", "code": "HOME-A"}, {"products": _products(folder)}
+    with pytest.raises(home.CannotSave):
+        await linking.link_and_save(folder, None, given, apps, relay.link)
+    assert linking.is_made(linking.unfinished(folder))
+    monkeypatch.setattr(home, "parse", real)
+    await linking.link_and_save(folder, "first", given, apps, relay.link)
+    assert home.load(folder).relay.token == relay.accepts and not (folder / "link.json").exists()
+
+
+async def test_two_who_give_a_code_at_once_send_the_same_token(folder):
+    relay = Relay("lost")
+    said = await asyncio.gather(*(_link(folder, relay, CODES[1]) for _ in range(2)), return_exceptions=True)
+    assert sum(isinstance(one, Problem) for one in said) == 1
+    assert home.load(folder).relay.token == relay.accepts
+
+
+async def test_a_relay_that_was_never_reached_leaves_nothing_to_carry_on_with(folder):
+    relay = Relay("not reached", "lost", "not reached")
+    with pytest.raises(Problem):
+        await _link(folder, relay, CODES[1])
+    assert not (folder / "link.json").exists()
+    for _ in range(2):
+        with pytest.raises(Problem):
+            await _link(folder, relay, CODES[1])
+    assert linking.unfinished(folder)["token"] == relay.accepts, "the try before it may have used the code"
+
+
+async def test_setup_that_keeps_its_link_leaves_what_the_page_began(folder):
+    relay, kept = Relay("lost"), home.usable(folder)
+    with pytest.raises(Problem):
+        await _link(folder, relay, CODES[1])
+    await linking.link_and_save(folder, "first", kept["relay"], {"products": kept["products"]})
+    assert linking.unfinished(folder)["token"] == relay.accepts
+
+
+def test_what_an_older_container_left_unfinished_is_carried_on_with(tmp_path):
+    for left in (
+        {"url": "https://relay.example", "code": "HOME-A", "token": "t"},
+        {"url": "https://relay.example", "token": "t", "location_name": "Home"},
+    ):
+        home.write_private(tmp_path / "link.json", left)
+        assert linking.unfinished(tmp_path) == left
+    for broken in ({}, {"url": "x"}, {"before": "no"}, {"url": "https://r.example", "code": 1, "token": "t"}):
+        home.write_private(tmp_path / "link.json", broken)
+        assert linking.unfinished(tmp_path) is None
 
 
 async def test_settings_that_cannot_be_used_are_not_taken_for_a_new_home(folder):
@@ -1271,7 +1359,7 @@ async def test_the_code_for_the_first_password_is_in_the_log_once(browser, folde
         assert (await browser.ask("/way-in"))[1] == {"way": "code"}
     assert caplog.text.count(door.setup_code) == 1
     status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": "0" * 32})
-    assert (status, said["error"]) == (403, "refused")
+    assert (status, said["error"]) == (403, "code")
     status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": door.setup_code})
     browser.token = said["session"]
     assert status == 200 and (await browser.ask("/call/settings"))[0] == 200
@@ -1301,7 +1389,63 @@ async def test_someone_who_is_refused_over_and_over_does_not_fill_the_log(browse
     await asyncio.sleep(0.4)
     said = [line for line in caplog.messages if "refused" in line.lower()]
     assert said[0] == "Someone was refused at the control page (one-time code)"
-    assert re.fullmatch(r"Refused \d+ more times at the control page since then", said[1])
+    assert re.fullmatch(re.escape(said[0]) + r": \d+ more times since then", said[1])
+
+
+async def test_the_code_is_in_the_log_for_someone_who_had_the_page_open_already(browser, folder, door, caplog):
+    """The home was set up, or this process started again, after the page was opened."""
+    caplog.set_level(logging.INFO)
+    home.write_private(folder / "page.json", access._certificate(None))
+    status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": ""})
+    assert (status, said["error"]) == (403, "code") and door.setup_code in caplog.text
+
+
+@pytest.mark.parametrize("path", ["/sign-in", "/sign-in-with-code", "/first-password", "/password", "/call/settings"])
+async def test_what_is_no_text_is_refused_without_a_word_in_the_log(browser, caplog, path):
+    half = "\ud800" * 12
+    given = {
+        "/sign-in": {"password": half},
+        "/sign-in-with-code": {"code": half},
+        "/password": {"current": half, "new": half},
+    }
+    asked = given.get(path, {"password": half, "code": half})
+    for _ in range(3):
+        assert (await browser.ask(path, asked))[0] in (400, 401)
+    # No browser and no library sends such bytes in a header, so they are written by hand.
+    host, port = browser.host, int(browser.base.rpartition(":")[2])
+    reader, writer = await asyncio.open_connection("127.0.0.1", port, ssl=ssl._create_unverified_context())
+    head = f"POST {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: https://{host}\r\nContent-Type: application/json\r\n"
+    writer.write(head.encode() + b"Content-Length: 2\r\nX-Session: \xff\xfe\r\n\r\n{}")
+    assert (await reader.readline()).split()[1] in (b"400", b"401")
+    writer.close()
+    assert not [line for line in caplog.messages if "failed" in line]
+
+
+async def test_a_failure_anyone_can_cause_does_not_fill_the_log(browser, door, caplog, monkeypatch):
+    def broken():
+        raise RuntimeError("SENTINEL")
+
+    monkeypatch.setattr(door, "way_in", broken)
+    for _ in range(20):
+        assert (await browser.ask("/way-in"))[0] == 500
+    assert caplog.messages.count("The control page failed on a request (RuntimeError)") == 1
+    assert "SENTINEL" not in caplog.text
+
+
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "Forwarded"])
+async def test_nobody_comes_first_through_a_proxy(tmp_path, header):
+    page = access.prepare(tmp_path)
+    server = TestServer(make_app(page, Door(tmp_path), _operations(tmp_path)), scheme="https")
+    await server.start_server(ssl=page.tls())
+    browser = Browser(server, page)
+    browser.host, at_home = "192.168.1.50:8443", {"Origin": "https://192.168.1.50:8443"}
+    try:
+        first = {"password": PASSWORD, "code": ""}
+        assert (await browser.ask("/first-password", first, **at_home, **{header: "for=8.8.8.8"}))[0] == 403
+        assert (await browser.ask("/first-password", first, **at_home))[0] == 200
+    finally:
+        await browser.http.close()
+        await server.close()
 
 
 async def test_whoever_holds_connections_open_does_not_keep_others_out(folder, door, caplog, monkeypatch):

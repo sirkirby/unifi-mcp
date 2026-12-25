@@ -23,9 +23,8 @@ class CodeRefused(LinkProblem):
     """The relay answered, and this code will never work."""
 
 
-def is_attempt(saved: dict) -> bool:
-    """Whether this is a code whose use may have started, with no answer kept yet."""
-    return all(isinstance(saved.get(key), str) and saved[key] for key in ("url", "code", "token"))
+class NotReached(LinkProblem):
+    """There was no connection to the relay, so the code was not sent."""
 
 
 def new_token() -> str:
@@ -61,8 +60,9 @@ async def link(relay: str, code: str, token: str) -> dict[str, str]:
                 f"{relay}/enroll", json={"code": code, "token": token}, allow_redirects=False
             ) as answer:
                 status, home = answer.status, await read_object(answer, 16 * 1024)
-    except (aiohttp.ClientError, OSError, TimeoutError):
-        raise LinkProblem(
+    except (aiohttp.ClientError, OSError, TimeoutError) as error:
+        unsent = isinstance(error, aiohttp.ClientConnectorError)
+        raise (NotReached if unsent else LinkProblem)(
             f"Could not reach {relay}. Check the address and this device's internet connection."
         ) from None
     if status == 403:

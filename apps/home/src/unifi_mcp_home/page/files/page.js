@@ -165,8 +165,8 @@ function drawTrouble(problem, ...buttons) {
   screen.replaceChildren(el("main", { class: "wrap" }, brand(), el("p", { class: "note bad", role: "alert" }, problem.message), el("div", { class: "acts gap" }, buttons)));
 }
 
-function drawFirst(withCode) {
-  const wrong = el("p", { class: "wrong", role: "alert" });
+function drawFirst(withCode, message = "") {
+  const wrong = el("p", { class: "wrong", role: "alert" }, message);
   const go = el("button", { class: "btn main" }, "Go on");
   const form = el("form", {
     onsubmit: async (event) => {
@@ -181,6 +181,8 @@ function drawFirst(withCode) {
         sessionStorage.setItem(SESSION, answer.session);
         await open();
       } catch (problem) {
+        // It was set up while this was open, so now there is a code to ask for.
+        if (problem.kind === "code" && !withCode) return drawFirst(true, "This home was set up in the meantime.");
         wrong.textContent = problem.message;
         go.disabled = false;
         go.focus();
@@ -221,7 +223,10 @@ function drawDoor(message = "", withCode = false) {
     el("p", { class: "soft gap" }, withCode ? "On the home device, run this and choose the one-time code:" : "See and change what your bots may do."),
     withCode && el("p", {}, el("code", {}, "docker exec -it unifi-mcp page")),
     form,
-    el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => drawDoor("", !withCode) }, withCode ? "Use the password" : "Use a one-time code"))));
+    el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => drawDoor("", !withCode) }, withCode ? "Use the password" : "Use a one-time code")),
+    el("details", { class: "soft small gap" }, el("summary", {}, "Never chose a password?"),
+      el("p", {}, "Then someone else opened this page first, and may have changed things here. Start again with nothing. On the home device, run these, then the install command:"),
+      ["docker rm -f unifi-mcp", "docker volume rm unifi-mcp"].map((command) => el("p", {}, el("code", {}, command))))));
   input.focus();
 }
 

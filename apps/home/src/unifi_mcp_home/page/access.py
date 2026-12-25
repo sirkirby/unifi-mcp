@@ -42,6 +42,12 @@ RENEW_BEFORE = datetime.timedelta(days=14)
 # Names that only a home network or a tailnet gives out. Any other could be pointed at this device by a stranger's page.
 HOME_NAMES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain", ".localhost", ".ts.net")
 ANYWHERE = f"https://<this device's address>:{PORT}"
+SOMEONE_ELSE = (
+    "Then someone else opened the page first, and may have changed things here. Start again with nothing:\n"
+    "  docker rm -f unifi-mcp\n"
+    "  docker volume rm unifi-mcp\n"
+    "Then run the install command again, and choose the password right away."
+)
 # 32 MB for each guess, so a stolen file is slow to search and a small device can still keep up.
 SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024}
 

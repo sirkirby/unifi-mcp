@@ -335,7 +335,7 @@ class Operations:
             relay, code = relay_link.parse_home_code(code)
             if relay is None:
                 raise Problem("Paste the whole line. It starts with your relay's address, and the code comes after it.")
-            given = await asyncio.to_thread(linking.attempt, self.config_dir, relay, code)
+            given = {"url": relay, "code": code}
         elif (given := await asyncio.to_thread(linking.unfinished, self.config_dir)) is None:
             raise Problem("Paste the line with your home code.")
         apps = {group: data[group] for group in ("products", "off") if group in data}

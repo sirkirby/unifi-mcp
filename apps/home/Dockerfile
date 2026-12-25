@@ -1,6 +1,6 @@
 # Every UniFi MCP server for the home plus the relay, in one container.
-# Needs no published port: the relay dials out, and the servers listen inside only. The control page listens on
-# 8443 once it is turned on, and is reached from outside only if that port is published.
+# The relay dials out, and the servers listen inside only. The page a person sets the home up on listens on 8443, and
+# is reached from outside only if that port is published.
 FROM python:3.15-slim AS build
 WORKDIR /app
 # Each package's own version, from `python3 scripts/package_versions.py --home`.

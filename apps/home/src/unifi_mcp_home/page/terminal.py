@@ -41,7 +41,7 @@ class PageQuestions:
         return {
             "nothing": lambda: 0,
             "code": self._code,
-            "password": self._new_password,
+            "password": lambda: self._new_password(page),
             "address": self._move,
         }[choice]()
 
@@ -111,13 +111,15 @@ class PageQuestions:
         ui.say("On the sign-in screen, choose to use a one-time code. It works once, for 10 minutes.")
         return 0
 
-    def _new_password(self) -> int:
+    def _new_password(self, page: access.PageSettings) -> int:
         if (password := self._password()) is None:
             self.terminal.say("Nothing was changed.")
             return 0
         access.set_password(self.config_dir, password)
         self._show_made(password)
         self.terminal.say("It works now, and everyone who was signed in is signed out.")
+        if page.password:
+            self.terminal.say(f"\nYou never chose the password before this one? {access.SOMEONE_ELSE}")
         return 0
 
     def _move(self) -> int:

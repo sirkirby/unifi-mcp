@@ -41,6 +41,7 @@ CONFIG_DIR = Path("/config")
 MEMORY = Path("/dev/shm")
 HOME_FILE = "home.json"
 LINK_FILE = "link.json"
+RELAY_KEYS = ("url", "token", "location_name")
 
 # The most bots may do in an app, least first, and the effect its server is limited to for it.
 LEVELS = {"look": "read", "change": "change", "disrupt": "disrupt"}
@@ -222,8 +223,7 @@ def _login(given: object, product: Product, where: str) -> dict[str, str]:
 
 
 def relay_from(given: object) -> RelaySettings:
-    keys = ("url", "token", "location_name")
-    if not isinstance(given, dict) or not all(isinstance(given.get(key), str) and given[key] for key in keys):
+    if not isinstance(given, dict) or not all(isinstance(given.get(key), str) and given[key] for key in RELAY_KEYS):
         raise SettingsError("the relay link needs url, token and location_name")
     if not given["url"].startswith("https://"):
         raise SettingsError("the relay link must start with https://")

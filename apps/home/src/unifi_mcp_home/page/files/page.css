@@ -106,6 +106,7 @@ nav{margin-left:-12px;width:calc(100% + 12px)}
 .key{grid-template-columns:minmax(0,1fr)}
 .rows>div{grid-template-columns:minmax(0,1fr) auto}.rows>div>:nth-child(2){grid-column:1/-1;grid-row:2}
 .door{margin-top:6vh}
+summary{cursor:pointer;min-height:24px}details p{margin:8px 0 0}
 .step>div{margin-left:0}
 }
 @media(prefers-reduced-motion:no-preference){.btn,select{transition:border-color .15s}}

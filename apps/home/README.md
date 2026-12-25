@@ -35,13 +35,14 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 
 ## The page
 
-- **It's for your home network.** Do not forward its port in your router. Docker opens a published port past most firewalls on the device itself. To keep it to one of the device's addresses, put that address in front of the port: `-p 192.168.1.50:8443:8443`.
+- **It's for your home network.** Do not forward its port in your router, or put a reverse proxy or Tailscale Funnel in front of it that the internet can reach. Docker opens a published port past most firewalls on the device itself. To keep it to one of the device's addresses, put that address in front of the port: `-p 192.168.1.50:8443:8443`.
 - **Port 8443 is taken?** Another UniFi server on the same device may use it. Put another number first, such as `-p 9443:8443`, and open the page at that one.
-- **A name of your own.** The page answers at the device's addresses and at home names, such as `nas.local` or a Tailscale name. For a name from your own domain, run `docker exec -it unifi-mcp page` and add it.
+- **A name of your own.** The page answers at the device's addresses and at home names, such as `nas.local` or a Tailscale name. For a name from your own domain, run `docker exec -it unifi-mcp page` and set it. It takes one, and the certificate is made for it.
 - **To check the certificate,** compare the SHA-256 fingerprint your browser shows with the one from `docker exec -it unifi-mcp page`.
 - **Bots can't open it.** It has its own password, and nothing your relay or a bot has works there.
 - **You sign in again** after 30 minutes without use, or 12 hours in all.
 - **Lost the password, or locked out?** Run `docker exec -it unifi-mcp page`. It can give you a one-time code or set a new password.
+- <a id="someone-else-chose-the-password"></a>**Someone else chose the password?** If the page asks you to sign in and you never chose a password, somebody else opened it first, and may have linked it to a relay of their own. Do not just reset the password. Start again with nothing: `docker rm -f unifi-mcp`, then `docker volume rm unifi-mcp`, then the install command.
 - **Turning an app off** keeps its login and key, so you can turn it on again. Removing a console deletes them.
 
 What one connected bot may do is set on the relay: run `npx unifi-mcp-worker connect` on your computer.

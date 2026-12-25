@@ -19,6 +19,7 @@ from unifi_core.policy_gate import PolicyGateChecker
 from unifi_mcp_home import answers, console, relay_link, setup
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
+from unifi_mcp_home.page import access
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.supervisor import server_environment
 from unifi_mcp_home.terminal import Terminal
@@ -294,6 +295,51 @@ async def test_a_code_is_not_used_when_the_disk_has_no_room_for_what_comes_after
     assert "No space left on device" in again.screen and "were not changed" in again.screen
     assert (tmp_path / "home.json").read_bytes() == before and taken[0] > len(before)
     assert {path.name for path in _saved_files(tmp_path)} <= {"home.json", "link.json"}
+
+
+async def test_a_linked_home_can_forget_a_code_that_was_not_finished(tmp_path):
+    await _setup(_first(), tmp_path).run()
+    before = home.load(tmp_path)
+    left = {"url": "https://relay.example", "code": CODE, "token": "SENTINEL-other"}
+
+    async def never(*_):
+        raise AssertionError("the code was used")
+
+    home.write_private(tmp_path / "link.json", left)
+    person = Person(("Carry on with it?", "n"), ("Link it again", "n"))
+    assert await _setup(person, tmp_path, link=never).run() == 0
+    assert home.load(tmp_path).relay == before.relay and not (tmp_path / "link.json").exists()
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+async def test_setup_stops_when_someone_else_chose_the_password_of_a_new_home(tmp_path, when):
+    access.prepare(tmp_path)
+
+    def stranger():
+        access.first_password(tmp_path, "a stranger's password", False)
+
+    async def look_at(_address):
+        if when == "during":
+            stranger()
+        return GATEWAY
+
+    if when == "before":
+        stranger()
+    person = _first(("Was that you?", "n"))
+    assert await _setup(person, tmp_path, look_at=look_at).run() == 1
+    assert "docker volume rm unifi-mcp" in person.screen
+    assert not (tmp_path / "home.json").exists() and not (tmp_path / "link.json").exists()
+
+
+async def test_whoever_chose_the_password_themselves_is_asked_once(tmp_path):
+    access.prepare(tmp_path)
+    access.first_password(tmp_path, "a password of my own", False)
+    person = _first(("Was that you?", "y"))
+    assert await _setup(person, tmp_path).run() == 0
+    assert sum("Was that you" in question for question in person.asked) == 1
+    again = Person()
+    assert await _setup(again, tmp_path).run() == 0
+    assert not any("Was that you" in question for question in again.asked)
 
 
 async def test_a_lost_answer_can_be_asked_for_again(tmp_path):

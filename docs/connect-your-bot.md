@@ -29,7 +29,7 @@ docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mc
 
 Then open `https://<that device's address>:8443` in your browser, such as `https://192.168.1.50:8443`. Your browser warns you the first time, because the device signs its own certificate, so choose to go on. The page asks for:
 
-1. **A password for the page.** Whoever opens it first chooses it, so do this right away.
+1. **A password for the page.** Whoever opens it first chooses it, so do this right away. If it asks you to sign in instead, [someone else was first](../apps/home/README.md#someone-else-chose-the-password).
 2. **Your console's address and the login you made.** The page shows which console answered before it asks for the password. If your cameras or files are on a separate recorder or NAS, add that too.
 3. **What your bots may do in each app.** You pick only looking, ordinary changes too, or everything. It's only looking unless you choose more. Unlocking doors is a separate choice. You can also add an API key here; see [API keys](#api-keys).
 4. **Your home code.** Paste the whole line from your computer. It holds your relay's address and the code.

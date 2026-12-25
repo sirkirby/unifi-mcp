@@ -29,6 +29,13 @@ class Refused(Exception):
     """The sign-in was not accepted. The message says what to do."""
 
 
+class NeedsCode(Refused):
+    """This home is set up, so its first password takes the code from the container's log."""
+
+    def __init__(self) -> None:
+        super().__init__("That is not the code. Use the newest one in the container's log.")
+
+
 class Wait(Refused):
     """Too many wrong passwords, so the next one is not looked at yet."""
 
@@ -76,7 +83,7 @@ class Door:
             raise Refused("Someone chose a password already. Reload the page and sign in with it.")
         proven = hmac.compare_digest(code.strip().lower().encode(), self.setup_code.encode())
         if way == "code" and not proven:
-            raise Refused("That is not the code. Use the newest one in the container's log.")
+            raise NeedsCode
         if way == "first" and not at_home:
             raise Refused("The first password can only be chosen from your home network.")
         if problem := access.password_problem(password):
@@ -84,7 +91,8 @@ class Door:
         async with self._one_guess:
             page = await asyncio.to_thread(access.first_password, self.config_dir, password, proven)
         if page is None:
-            raise Refused("This home was set up in the meantime. Reload the page.")
+            # It was set up in the meantime.
+            raise NeedsCode
         return self._start(page)
 
     async def with_password(self, password: str) -> str:
