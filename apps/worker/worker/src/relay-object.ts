@@ -94,7 +94,6 @@ import {
   requestedLevel,
   runsEverything,
   storedLevel,
-  type Registration,
 } from "./access";
 import LOCATION_TIMELINE_TOOL from "./location-timeline-tool.json";
 
@@ -427,11 +426,6 @@ function hasEvidenceTool(slot: ConsoleSlot): boolean {
   return slot.tools.has(EVIDENCE_TOOLS.network) || slot.tools.has(EVIDENCE_TOOLS.protect);
 }
 
-/** One server's own change tool, by where it is registered and which server lists it */
-function changeToolKey(locationId: string, tool: ToolInfo, changeTool: string): string {
-  return JSON.stringify([locationId, toolServerOrigin(tool) ?? null, changeTool]);
-}
-
 /** The request's console, or null when it names none (absent and null alike) */
 function requestedConsole(args: Record<string, unknown>): unknown {
   return Object.prototype.hasOwnProperty.call(args, CONSOLE_ARGUMENT) ? (args[CONSOLE_ARGUMENT] ?? null) : null;
@@ -448,7 +442,7 @@ const EFFECT_MEANING: Record<ToolEffect, string> = {
 };
 
 /** Why a connection's level does not run a tool at these places, and what would */
-function levelDenied(toolName: string, level: AccessLevel, places: Registration[]): Record<string, unknown> {
+function levelDenied(toolName: string, level: AccessLevel, places: ToolInfo[]): Record<string, unknown> {
   const reason = reaches(level, "change")
     ? `${toolName} ${beyondOrdinary(places)}, and this connection may only look and make ordinary changes`
     : `Tool ${toolName} is not read-only and this connection is read-only`;
@@ -460,10 +454,10 @@ function levelDenied(toolName: string, level: AccessLevel, places: Registration[
   };
 }
 
-function beyondOrdinary(places: Registration[]): string {
-  if (places.some(({ tool }) => isServerDispatcher(tool.name))) return "runs other tools";
-  if (toolEffect(places.map(({ tool }) => tool)) === "change") {
-    return "comes from a server or relay too old to say which changes are ordinary (upgrade both there)";
+function beyondOrdinary(places: ToolInfo[]): string {
+  if (places.some((tool) => isServerDispatcher(tool.name))) return "runs other tools";
+  if (toolEffect(places) === "change") {
+    return "is not on this relay's list of ordinary changes (if it should be, upgrade the relay)";
   }
   return EFFECT_MEANING.disrupt;
 }
@@ -514,8 +508,6 @@ function locationNotFound(): Response {
 export class RelayObject extends DurableObject<Env> implements RelayStub {
   /** location_id -> list of tools registered by that location */
   private locationTools = new Map<string, ToolInfo[]>();
-  /** The change tool each server lists for itself, by `changeToolKey` */
-  private changeTools = new Set<string>();
   /** tool_name -> list of location_ids that provide it */
   private toolToLocations = new Map<string, string[]>();
   /** location_id -> active WebSocket for O(1) lookup */
@@ -621,7 +613,6 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   private rebuildInMemoryState(): void {
     this.locationTools.clear();
     this.toolToLocations.clear();
-    this.changeTools = new Set();
 
     // Rebuild WebSocket map from hibernation-managed sockets.
     // getWebSockets() documents no iteration order, so a socket that was
@@ -665,13 +656,6 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       };
       if (row.server_origin) {
         tool.serverOrigin = row.server_origin as string;
-      }
-      // Noted before the names the worker answers itself are left out: Network's change tool is one of them.
-      // A relay without console targeting gives two servers of one product the same name, so the change tool
-      // of one could vouch for the other's labels: there, no server counts as sorting its changes.
-      const tellsServersApart = this.locationServers.get(locationId) != null;
-      if (tellsServersApart && tool.serverOrigin && isServerDispatcher(tool.name) && tool.name.endsWith("_change")) {
-        this.changeTools.add(changeToolKey(locationId, tool, tool.name));
       }
       if (WORKER_OWNED_TOOL_NAMES.has(tool.name)) {
         continue;
@@ -2532,17 +2516,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return this.locationTools.get(locationId)?.find((t) => t.name === toolName);
   }
 
-  /** A tool at one location, with whether its server sorts its own changes */
-  private registration(locationId: string, tool: ToolInfo): Registration {
-    const changeTool = `${tool.name.split("_", 1)[0]}_change`;
-    return { tool, sortsChanges: this.changeTools?.has(changeToolKey(locationId, tool, changeTool)) ?? false };
-  }
-
   /** The tool as registered at each of these locations that has it */
-  private registrations(locationIds: string[], toolName: string): Registration[] {
+  private registrations(locationIds: string[], toolName: string): ToolInfo[] {
     return [...new Set(locationIds)].flatMap((locationId) => {
       const tool = this.toolRecord(locationId, toolName);
-      return tool ? [this.registration(locationId, tool)] : [];
+      return tool ? [tool] : [];
     });
   }
 
@@ -2569,17 +2547,17 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     const inView = [...this.locationTools].filter(([locationId]) => canSeeLocation(scope, locationId));
-    const everywhere = new Map<string, Registration[]>();
+    const everywhere = new Map<string, ToolInfo[]>();
     for (const [locationId, tools] of inView) {
       for (const tool of tools) {
-        everywhere.set(tool.name, [...(everywhere.get(tool.name) ?? []), this.registration(locationId, tool)]);
+        everywhere.set(tool.name, [...(everywhere.get(tool.name) ?? []), tool]);
       }
     }
     const locationTools = new Map<string, ToolInfo[]>();
     const toolToLocations = new Map<string, string[]>();
     for (const [locationId, tools] of inView) {
       const visible = tools.filter((tool) =>
-        mayRun(scope.level, everywhere.get(tool.name)!) && mayRun(scope.level, [this.registration(locationId, tool)]));
+        mayRun(scope.level, everywhere.get(tool.name)!) && mayRun(scope.level, [tool]));
       locationTools.set(locationId, visible);
       for (const tool of visible) {
         const locs = toolToLocations.get(tool.name) ?? [];

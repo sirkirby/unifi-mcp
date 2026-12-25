@@ -4,7 +4,8 @@
 // within one are all decided here, so every way of listing or calling a tool
 // gets the same answer.
 
-import { isServerDispatcher, toolEffect, toolOperation, type ToolEffect } from "./consoles";
+import { toolEffect, toolOperation, type ToolEffect } from "./consoles";
+import ORDINARY_CHANGES from "./ordinary-changes.json";
 import type { AccessLevel, ToolInfo } from "./types";
 
 /** Narrowest first. Each level allows everything the ones before it do. */
@@ -59,27 +60,21 @@ export function requestedLevel(
   return { level: current === "change" ? "change" : "disrupt" };
 }
 
-/** A tool as one location registered it */
-export interface Registration {
-  tool: ToolInfo;
-  /** The server behind it lists a change tool of its own, so its labels tell an ordinary change from the rest */
-  sortsChanges: boolean;
-}
+/**
+ * The changes reviewed as ordinary, by name. A server's label alone is not enough:
+ * servers already installed call changes ordinary that have since been found to cut
+ * someone off or let someone in, and they keep doing so until they are updated.
+ */
+const ORDINARY: ReadonlySet<string> = new Set(ORDINARY_CHANGES);
 
 /**
- * The level it takes to run a tool where it is registered. Labels from servers
- * that did not yet sort their own changes called opening a port or disarming an
- * alarm an ordinary change, so every write there counts as disruptive. So does
- * a server's dispatcher that is not read-only, since it runs whatever it is given,
- * and a tool that does not say outright that it is not destructive.
+ * The level it takes to run a tool as one location registered it. A write is
+ * ordinary only when it is on the list and its server says so too. That leaves
+ * out a server's dispatcher, which runs whatever it is given.
  */
-function levelAt({ tool, sortsChanges }: Registration): AccessLevel {
+function levelAt(tool: ToolInfo): AccessLevel {
   if (tool.annotations?.readOnlyHint === true && toolOperation([tool]) !== "write") return "look";
-  const ordinary =
-    sortsChanges &&
-    tool.annotations?.destructiveHint === false &&
-    !isServerDispatcher(tool.name) &&
-    toolEffect([tool]) === "change";
+  const ordinary = ORDINARY.has(tool.name) && tool.annotations?.destructiveHint === false && toolEffect([tool]) === "change";
   return ordinary ? "change" : "disrupt";
 }
 
@@ -94,18 +89,18 @@ function levelDeclared(tool: ToolInfo): AccessLevel {
   return toolEffect([tool]) === "change" ? "change" : "disrupt";
 }
 
-/** The level that would run a tool at all of these places */
-export const levelNeeded = (places: Registration[]): AccessLevel => widest(places.map(levelAt));
+/** The level that would run a tool at all of these places, each given as it is registered there */
+export const levelNeeded = (places: ToolInfo[]): AccessLevel => widest(places.map(levelAt));
 
 /**
  * Whether a connection may run a tool at one or more of the places it is
  * registered. Ask with every place in view first, then with each place a call
  * would reach.
  */
-export function mayRun(level: AccessLevel, places: Registration[]): boolean {
+export function mayRun(level: AccessLevel, places: ToolInfo[]): boolean {
   if (runsEverything(level)) return true;
   return (
-    covers(level, widest(places.map(({ tool }) => levelDeclared(tool)))) &&
+    covers(level, widest(places.map(levelDeclared))) &&
     places.some((place) => covers(level, levelAt(place)))
   );
 }

@@ -265,11 +265,9 @@ settings still apply on top.
 A tool beyond the level is refused, and the answer says which level it needs.
 Two things need `disrupt` even when they look like ordinary changes:
 
-- A change on a server too old to list a change tool of its own, such as
-  `protect_change`. Older servers called some risky changes ordinary, so the
-  relay does not rely on them. Upgrade the server to use `change` with it. The
-  same goes for a home relay older than 0.4.0, which can't tell two servers of
-  one product apart.
+- A change that isn't on the relay's own list of ordinary changes, even if the
+  server calls it ordinary. Older servers labelled some risky changes that way.
+  If a new server has a change your relay doesn't know, upgrade the relay.
 - A server's own execute or batch tool, because it can run anything.
 
 Set the level with [`connect`](#connect-a-bot-to-your-home),

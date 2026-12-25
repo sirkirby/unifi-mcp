@@ -44,10 +44,10 @@ describe("what a level runs", () => {
   const HINTS = [undefined, true, false];
   const ACTIONS = [undefined, "read", "create", "update", "delete", "odd"];
   const RISKS = [undefined, "none", "reachability", "erases_data", "odd"];
-  const every = ["protect_x", "protect_execute", "protect_read"].flatMap((name) => HINTS.flatMap((readOnlyHint) => HINTS.flatMap((destructiveHint) =>
-    ACTIONS.flatMap((permission_action) => RISKS.flatMap((risk) => [true, false].map((sortsChanges) => ({
-      tool: { name, description: "", annotations: { readOnlyHint, destructiveHint }, permission_action, risk } as ToolInfo, sortsChanges,
-    })))))));
+  const every = ["protect_x", "protect_trigger_chime", "protect_execute"].flatMap((name) => HINTS.flatMap((readOnlyHint) => HINTS.flatMap((destructiveHint) =>
+    ACTIONS.flatMap((permission_action) => RISKS.map((risk) => (
+      { name, description: "", annotations: { readOnlyHint, destructiveHint }, permission_action, risk } as ToolInfo
+    ))))));
 
   it("is never less at a higher level, for any labels and any two places", () => {
     const some = every.filter((_, index) => index % 7 === 0);
@@ -59,7 +59,7 @@ describe("what a level runs", () => {
 
   it("is, for look, what read-only ran", () => {
     for (const place of every) {
-      const { annotations, permission_action: action, risk } = place.tool;
+      const { annotations, permission_action: action, risk } = place;
       const known = risk === undefined || ["none", "reachability", "erases_data"].includes(risk!);
       const write = known && (["create", "update", "delete"].includes(action!) || (action === "read" && risk !== undefined && risk !== "none"));
       expect(mayRun("look", [place]), JSON.stringify(place)).toBe(annotations!.readOnlyHint === true && !write);

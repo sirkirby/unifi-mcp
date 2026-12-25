@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import pytest
+from unifi_mcp_shared.tool_effect import tool_effect
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFESTS = {
@@ -134,3 +135,17 @@ def test_only_reviewed_changes_are_not_destructive(server):
     # The one delete that is not destructive deletes nothing: it explains why it cannot.
     deletes = {tool["name"] for tool in writes if tool["permission_action"] == "delete"}
     assert deletes & ordinary <= {"protect_delete_recording"}
+
+
+def test_the_relay_lists_the_same_ordinary_changes():
+    """The relay goes by its own list, because servers already installed keep the labels they were released with."""
+    path = ROOT / "apps/worker/worker/src/ordinary-changes.json"
+    ordinary = [
+        tool["name"]
+        for server in MANIFESTS
+        for tool in _tools(server)
+        if tool.get("permission_action")
+        and tool_effect(tool["annotations"], tool["permission_action"], tool.get("risk")) == "change"
+    ]
+
+    assert json.loads(path.read_text()) == sorted(ordinary), f"Update {path.relative_to(ROOT)}"
