@@ -102,7 +102,7 @@ async def get_dynamic_dns_entry_details(
     permission_category="dynamic_dns",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_dynamic_dns(
     entry_data: Annotated[

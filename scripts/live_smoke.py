@@ -258,6 +258,7 @@ PREVIEWED_DESTRUCTIVE_NAMES = {
     "unifi_create_ap_group",
     "unifi_create_content_filter",
     "unifi_create_dns_record",
+    "unifi_create_dynamic_dns",
     "unifi_create_firewall_policy",
     "unifi_create_ips_suppression",
     "unifi_create_nat_rule",
