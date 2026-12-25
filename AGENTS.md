@@ -16,7 +16,7 @@ This project is **not**:
 - a UniFi controller replacement or admin dashboard
 - a real-time monitoring or alerting service
 - a CI/CD pipeline runner or deployment tool
-- a web application with a frontend UI (dev consoles are debugging REPLs only)
+- a web application with a frontend UI (dev consoles are debugging REPLs only). One exception: the home container's control page (`apps/home`), which changes that container's own settings and never shows or manages UniFi
 - a database or persistent storage layer (all state lives on UniFi controllers)
 
 ## Architecture Rules

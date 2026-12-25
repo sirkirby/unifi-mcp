@@ -14,6 +14,8 @@ dependencies = [
     "unifi-innerspace-mcp",
     "unifi-mcp-relay",
     "unifi-mcp-shared",
+    "aiohttp",
+    "cryptography",
 ]
 
 [tool.uv.sources]

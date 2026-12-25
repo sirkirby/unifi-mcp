@@ -149,7 +149,9 @@ def test_the_home_container_names_a_version_for_every_package_it_holds() -> None
     """hatch-vcs reads each setting by distribution name, so the package must state the same name."""
     home = tomllib.loads((ROOT / "apps/home/pyproject.toml").read_text())
     listed = {package: folder for _, package, folder in package_versions.HOME_PACKAGES}
-    assert set(home["project"]["dependencies"]) | {"unifi-core"} == set(listed)
+    ours = {name for name, source in home["tool"]["uv"]["sources"].items() if source.get("workspace")}
+    assert ours | {"unifi-core"} == set(listed)
+    assert ours <= set(home["project"]["dependencies"])
     for package, folder in listed.items():
         project = tomllib.loads((ROOT / folder / "pyproject.toml").read_text())
         assert project["project"]["name"] == package

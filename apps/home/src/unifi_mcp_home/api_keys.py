@@ -47,6 +47,38 @@ KEYS = {
 }
 
 
+def takes_key(app: App, place: Place) -> bool:
+    """Whether a key can be added here. A login of only a key, or one that does not say which console it is for,
+    was not made by this container: it is left as it is."""
+    console = place.console
+    return bool(app.name in KEYS and console and console.runs_unifi_os and place.login.get("PASSWORD"))
+
+
+def looks_like_key(text: str) -> bool:
+    """Anything else could not be sent as it is, or read back the same."""
+    return re.fullmatch(r"[\x21\x23-\x26\x28-\x7e]+", text) is not None
+
+
+def what_it_adds(app: App) -> str:
+    about = KEYS[app.name]
+    return about.looks + (f", and {about.more[app.limit]}" if app.limit in about.more else "")
+
+
+def what_it_must_allow(app: App) -> list[str]:
+    """An Access key has permissions of its own, and its server uses it in place of the login."""
+    if app.name != "access":
+        return []
+    edits = app.limit in KEYS[app.name].more
+    more = (", edit visitors" if edits else "") + (", unlock doors" if app.doors else "")
+    said = [
+        f"The key must be allowed to view doors, devices and visitors{more}.",
+        "With a key, bots no longer use the login for those.",
+    ]
+    if edits:
+        said.append("Only viewing is tried here. If a bot is refused a change, check what the key allows.")
+    return said
+
+
 @dataclass
 class KeyQuestions:
     """Asks about one app on one console at a time, and changes nothing but that place's answers."""
@@ -57,9 +89,8 @@ class KeyQuestions:
 
     async def ask(self, app: App, place: Place) -> None:
         """Offer an API key for one app on one console. A kept key and a new one take the same path."""
-        ui, console = self.terminal, place.console
-        # A login of only a key, or one that does not say which console it is for, was not made here: leave it be.
-        if app.name not in KEYS or console is None or not console.runs_unifi_os or not place.login.get("PASSWORD"):
+        ui = self.terminal
+        if not takes_key(app, place):
             return
         what = f"{app.title} API key" + (f" for {place.handle}" if len(app.chosen) > 1 else "")
         if place.key:
@@ -75,17 +106,15 @@ class KeyQuestions:
             await self._new_key(app, place, what)
 
     async def _new_key(self, app: App, place: Place, what: str) -> None:
-        ui, about = self.terminal, KEYS[app.name]
-        more = f", and {about.more[app.limit]}" if app.limit in about.more else ""
-        ui.say(f"An API key is optional. It adds {about.looks}{more}.")
+        ui = self.terminal
+        ui.say(f"An API key is optional. It adds {what_it_adds(app)}.")
         if not ui.yes(f"Add {'an' if app.name == 'access' else 'a'} {what}?", False):
             return
-        ui.say(about.where)
+        ui.say(KEYS[app.name].where)
         self._say_what_it_must_allow(app)
         ui.say("A View Only login does not limit a key. Your answers here do.")
         while key := ui.secret(what).strip():
-            # Anything else could not be sent as it is, or read back the same.
-            if not re.fullmatch(r"[\x21\x23-\x26\x28-\x7e]+", key):
+            if not looks_like_key(key):
                 ui.say("That does not look like an API key. Paste only the key.")
             elif await self._works(app, place, key):
                 place.key, place.use_key = key, True
@@ -93,15 +122,8 @@ class KeyQuestions:
             ui.say("Try another one, or press Enter to go on without a key.")
 
     def _say_what_it_must_allow(self, app: App) -> None:
-        """An Access key has permissions of its own, and its server uses it in place of the login."""
-        if app.name != "access":
-            return
-        edits = app.limit in KEYS[app.name].more
-        more = (", edit visitors" if edits else "") + (", unlock doors" if app.doors else "")
-        self.terminal.say(f"The key must be allowed to view doors, devices and visitors{more}.")
-        self.terminal.say("With a key, bots no longer use the login for those.")
-        if edits:
-            self.terminal.say("Setup only tries viewing. If a bot is refused a change, check what the key allows.")
+        for line in what_it_must_allow(app):
+            self.terminal.say(line)
 
     async def _works(self, app: App, place: Place, key: str) -> bool | None:
         """Whether the console takes *key*, or None when it could not be tried."""

@@ -1,6 +1,6 @@
 # UniFi MCP for home
 
-One container that runs the UniFi MCP servers you choose and the relay that connects them to your bots. It opens no ports: it calls out to your own Cloudflare relay, and your bots talk to that.
+One container that runs the UniFi MCP servers you choose and the relay that connects them to your bots. It needs no open ports: it calls out to your own Cloudflare relay, and your bots talk to that. If you like, you can turn on a [control page](#control-page) for your home network.
 
 [Connect Your Bot](../../docs/connect-your-bot.md) walks through the whole setup. On the device that stays on at home, it comes down to:
 
@@ -36,6 +36,31 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 
 Use a local UniFi account made just for this, and give it the View Only role if your bots will only look.
 
+## Control page
+
+A page in your browser does what setup does: what bots may do in each app, your consoles and your API keys. It is off until you turn it on:
+
+```bash
+docker exec -it unifi-mcp page
+```
+
+It asks for this device's address on your home network, makes a password, and shows the command that makes the container again with the page's port open. Your settings stay. For a device at `192.168.1.50` that is:
+
+```bash
+docker rm -f unifi-mcp
+docker run -d --name unifi-mcp --restart unless-stopped -p 192.168.1.50:8443:8443 -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
+```
+
+Then open `https://192.168.1.50:8443`. Your browser warns you the first time, because the container signs its own certificate. Before you go on, open the certificate there and compare its SHA-256 fingerprint with the one `page` showed you.
+
+- **Only your home network should reach it.** Keep your device's address in front of the port, and do not forward the port on your router. Docker opens a published port past most firewalls on the device itself.
+- **Bots can't open it.** It has its own password, and nothing your relay or a bot has works there.
+- **You sign in again** after 30 minutes without use, or 12 hours in all.
+- **Lost the password, or locked out?** Run `page` again. It can give you a one-time code, set a new password, change the address or turn the page off.
+- **Turning an app off** on the page keeps its login and key, so you can turn it on again. Removing a console deletes them.
+
+What one connected bot may do is set on the relay: run `npx unifi-mcp-worker connect` on your computer.
+
 ## Check on it
 
 ```bash
@@ -51,11 +76,13 @@ docker rm -f unifi-mcp
 docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
 ```
 
+If you use the control page, keep its `-p` part in the last command, or the page can't be reached.
+
 Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay connected. Run `docker exec unifi-mcp status` to check that everything came back.
 
 ## What to know about security
 
-- The `/config` volume holds your console's password, any API keys and this home's relay token, readable only by the container's user. Backups of that volume hold them too.
+- The `/config` volume holds your console's password, any API keys and this home's relay token, readable only by the container's user. Backups of that volume hold them too, so treat one as a key to your home. If you lose one, change the console login, the API keys and the control page's password, and link the home again with a new home code.
 - The container talks only to the console you confirmed, with the certificate it showed then. If you replace the console or its certificate, run setup again.
 - An API key is not limited by a View Only login. What limits your bots is what you allow in setup.
 - Access takes its keys on a port of its own, with another certificate. Setup shows it to you and sends the key only if you agree, then keeps to that certificate.

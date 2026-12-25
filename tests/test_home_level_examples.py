@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from unifi_mcp_home.setup import APPLICATIONS, CHANGES, DISRUPTS
+from unifi_mcp_home.apps import APPLICATIONS, CHANGES, DISRUPTS
 from unifi_mcp_shared.tool_effect import tool_effect
 
 ROOT = Path(__file__).resolve().parents[1]

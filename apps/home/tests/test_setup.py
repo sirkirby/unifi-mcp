@@ -59,6 +59,11 @@ RECORDER = Console("192.0.2.2", 443, "b" * 64, "mac:02:00:00:00:00:0b", "Recorde
 RUNS = {GATEWAY: ["network", "innerspace", "talk"], RECORDER: ["protect", "access", "innerspace"]}
 
 
+def _saved_files(folder) -> list:
+    """Everything but the count of refused logins, which is no setting."""
+    return [path for path in folder.iterdir() if path.name != "logins.json"]
+
+
 def _setup(person: Person, folder, **parts) -> setup.Setup:
     async def look_at(address):
         return {"192.0.2.1": GATEWAY, "192.0.2.2": RECORDER}[address]
@@ -96,7 +101,7 @@ async def test_the_shortest_path_only_looks(tmp_path):
     assert network.login["UNIFI_NETWORK_PASSWORD"] == 'p "a" #1\' ='
     assert network.login["UNIFI_NETWORK_SSL_FINGERPRINT"] == "a" * 64
     assert network.login["UNIFI_NETWORK_CONSOLE_IDENTITY"] == GATEWAY.identity
-    assert [path.name for path in tmp_path.iterdir()] == ["home.json"]
+    assert [path.name for path in _saved_files(tmp_path)] == ["home.json"]
     assert (tmp_path / "home.json").stat().st_mode & 0o077 == 0
     assert 'p "a"' not in person.screen and "SENTINEL" not in person.screen
 
@@ -235,33 +240,60 @@ async def test_stopping_halfway_changes_nothing_and_spends_no_code(tmp_path):
     )
     with pytest.raises(KeyboardInterrupt):
         await _setup(again, tmp_path, link=never, look_at=stop).run()
-    assert [(path.name, path.read_bytes()) for path in tmp_path.iterdir()] == [("home.json", before)]
+    assert [(path.name, path.read_bytes()) for path in _saved_files(tmp_path)] == [("home.json", before)]
 
 
 async def test_a_code_that_was_spent_is_kept_when_the_save_after_it_fails(tmp_path, monkeypatch):
-    real, new = home.write_private, {**LINKED, "token": "SENTINEL-new", "location_name": "New\x1b[2J"}
+    real, new = os.fsync, {**LINKED, "token": "SENTINEL-new", "location_name": "New\x1b[2J"}
     await _setup(_first(), tmp_path).run()
+    before, saves = (tmp_path / "home.json").read_bytes(), []
 
     async def link(*_):
+        saves.append("the code is spent")
         return new
 
-    def full(path, data):
-        if path.name == "home.json":
-            raise OSError(28, "No space left on device")
-        real(path, data)
+    def broken(file):
+        if saves:
+            saves.append("a save after that")
+        if len(saves) == 3:
+            raise OSError(5, "Input/output error")
+        real(file)
 
-    monkeypatch.setattr(home, "write_private", full)
+    monkeypatch.setattr(home.os, "fsync", broken)
     again = Person(("Link it again", "y"), ("Home code", f"relay.example/{CODE}"))
-    with pytest.raises(OSError):
-        await _setup(again, tmp_path, link=link).run()
-    assert "\x1b" not in again.screen
-    monkeypatch.setattr(home, "write_private", real)
+    assert await _setup(again, tmp_path, link=link).run() == 1
+    assert "home.json cannot be saved: Input/output error" in again.screen and "\x1b" not in again.screen
+    assert (tmp_path / "home.json").read_bytes() == before
+    monkeypatch.setattr(home.os, "fsync", real)
 
     third = Person()
     assert await _setup(third, tmp_path).run() == 0
     assert "Carrying on" in third.screen and "\x1b" not in third.screen
     assert home.load(tmp_path).relay == home.RelaySettings("https://relay.example", new["location_name"], new["token"])
     assert not (tmp_path / "link.json").exists()
+
+
+@pytest.mark.parametrize("room", [0, 1, 2])
+async def test_a_code_is_not_used_when_the_disk_has_no_room_for_what_comes_after(tmp_path, monkeypatch, room):
+    """The code cuts off the running home, so a full disk has to be noticed before it."""
+    await _setup(_first(), tmp_path).run()
+    before, real, taken = (tmp_path / "home.json").read_bytes(), os.fsync, []
+
+    async def never(*_):
+        raise AssertionError("the code was used")
+
+    def full(file):
+        taken.append(os.fstat(file).st_size)
+        if len(taken) > room:
+            raise OSError(28, "No space left on device")
+        real(file)
+
+    monkeypatch.setattr(home.os, "fsync", full)
+    again = Person(("Link it again", "y"), ("Home code", f"relay.example/{CODE}"))
+    assert await _setup(again, tmp_path, link=never).run() == 1
+    assert "No space left on device" in again.screen and "were not changed" in again.screen
+    assert (tmp_path / "home.json").read_bytes() == before and taken[0] > len(before)
+    assert {path.name for path in _saved_files(tmp_path)} <= {"home.json", "link.json"}
 
 
 async def test_a_lost_answer_can_be_asked_for_again(tmp_path):
@@ -766,8 +798,14 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
             saved[name, identity] = (login[f"{start}API_KEY"], pin)
     if chance.random() < 0.3:  # Left out of an app before.
         del data["products"]["protect"]["consoles"]["recorder"], saved["protect", RECORDER.identity]
+    if chance.random() < 0.3:  # Turned off on the control page.
+        turned_off = chance.choice(["network", "protect", "access"])
+        data["off"] = {turned_off: data["products"].pop(turned_off)}
     home.write_private(tmp_path / "home.json", data)
-    recorder = RECORDER
+    gateway, recorder = GATEWAY, RECORDER
+    if chance.random() < 0.3:  # It has another certificate since, or something else says it is this console.
+        gateway = dataclasses.replace(GATEWAY, fingerprint="9" * 64)
+        monkeypatch.setitem(RUNS, gateway, RUNS[GATEWAY])
     if chance.random() < 0.3:  # Another device answers at the recorder's address since.
         recorder = dataclasses.replace(RECORDER, identity="mac:02:00:00:00:00:0e")
         monkeypatch.setitem(RUNS, recorder, RUNS[RECORDER])
@@ -780,9 +818,11 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
     )
 
     async def look_at(address):
-        return {"192.0.2.1": GATEWAY, "192.0.2.2": recorder}.get(address) or GATEWAY
+        return {"192.0.2.1": gateway, "192.0.2.2": recorder}.get(address) or gateway
 
     async def check_key(found, application, key, trusted):
+        if key.startswith("old-"):
+            assert found.fingerprint != gateway.fingerprint or gateway == GATEWAY, "a saved key went to another one"
         where, asked = (application, found.identity), len(person.trusts)
         own = {found.fingerprint} | agreed.setdefault(where, set())
         assert trusted in own, "only a certificate someone agreed to is passed on"
@@ -827,7 +867,7 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
     home.load(tmp_path)
     summary = person.heard[max(i for i, line in enumerate(person.heard) if "This is what your bots" in line) :]
     now = {}
-    for name, options in after["products"].items():
+    for name, options in [*after["products"].items(), *after["off"].items()]:
         for start, login in [(home.PRODUCTS[name].prefix, options["login"])] + [
             ("UNIFI_", login) for login in options["consoles"].values()
         ]:
@@ -841,6 +881,8 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
         level = person.levels[answers.TITLES[name]]
         assert (options["limit"], options["changes"]) == (level, level == "disrupt")
         assert not options["doors"] or (name, level) == ("access", "disrupt")
+    for name in after["off"]:
+        assert name in data["off"], "only what was turned off before stays off"
     for (name, identity), (key, pin) in now.items():
         old, old_pin = saved.get((name, identity), ("", ""))
         if not key:
@@ -848,8 +890,10 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
             continue
         assert key == old or (name, identity, key) in worked, "saved for exactly this, or it worked there"
         assert last.get((name, identity, key)) != "refused"
-        console_own = {found.identity: found.fingerprint for found in (GATEWAY, RECORDER, recorder)}[identity]
-        assert pin in agreed[name, identity] | {console_own} if name == "access" else not pin
+        console_own = {
+            found.fingerprint for found in (GATEWAY, gateway, RECORDER, recorder) if found.identity == identity
+        }
+        assert pin in agreed[name, identity] | console_own if name == "access" else not pin
         assert pin or name != "access" or (key == old and not old_pin), "a key that worked keeps its certificate"
     for (name, identity), (key, _) in saved.items():
         handle, title = {GATEWAY.identity: "main-house"}.get(identity, "recorder"), answers.TITLES[name]
@@ -880,7 +924,7 @@ async def test_a_setting_that_cannot_be_used_stops_setup_with_the_code_unused(tm
     monkeypatch.setattr(home, "check_products", refuse)
     person = _first()
     assert await _setup(person, tmp_path, link=_never).run() == 1
-    assert "cannot be used: the network login has no password" in person.screen and not list(tmp_path.iterdir())
+    assert "cannot be used: the network login has no password" in person.screen and not _saved_files(tmp_path)
 
 
 @pytest.mark.parametrize("name", ["SSL_FINGERPRINT", "API_SSL_FINGERPRINT"])
@@ -961,7 +1005,7 @@ async def test_a_relay_that_stays_away_keeps_the_code_for_next_time(tmp_path):
     person = _first(("same code again?", "n"), ("Home code", ""))
     assert await _setup(person, tmp_path, link=away).run() == 1
     assert "carry on with the same code" in person.screen
-    assert [path.name for path in tmp_path.iterdir()] == ["link.json"]
+    assert [path.name for path in _saved_files(tmp_path)] == ["link.json"]
 
 
 async def test_trouble_with_a_second_console_keeps_the_first(tmp_path):
@@ -1004,6 +1048,26 @@ async def test_new_logins_keep_the_rest_of_what_was_saved(tmp_path):
     assert not [line for line in again.heard if "will be removed" in line]
 
 
+async def test_new_logins_keep_an_app_that_was_turned_off(tmp_path, monkeypatch):
+    monkeypatch.setitem(RUNS, GATEWAY, ["network", "protect"])
+    await _setup(_first(), tmp_path).run()
+    data = home.read_json(tmp_path / "home.json")
+    data["off"] = {"network": data["products"].pop("network")}
+    home.write_private(tmp_path / "home.json", data)
+    login = [("logins again", "y"), ("address", "192.0.2.1"), ("Username", "bot"), ("Password", "new")]
+
+    left = Person(*login)
+    await _setup(left, tmp_path).run()
+    after = home.read_json(tmp_path / "home.json")
+    assert "network" not in after["products"], "Enter does not turn it on again"
+    assert after["off"]["network"]["login"]["UNIFI_NETWORK_PASSWORD"] == "new"
+    assert "  Network: stays off, with what is saved for it" in left.heard
+
+    await _setup(Person(*login, ("  Network", "y")), tmp_path).run()
+    after = home.read_json(tmp_path / "home.json")
+    assert "network" in after["products"] and "network" not in after["off"]
+
+
 def test_a_key_is_tried_on_the_port_the_server_uses():
     login = {"HOST": "192.0.2.2", "SSL_FINGERPRINT": "b" * 64, "CONSOLE_IDENTITY": "mac:1"}
     assert answers.Place("recorder", login).console.access_port == 12445
@@ -1033,8 +1097,11 @@ def test_answers_keep_what_they_were_read_from():
             "consoles": {"recorder": other},
         },
     }
-    assert answers.write(answers.read(products)) == products
-    assert answers.removed(answers.read(products), products) == []
+    data = {"products": products, "off": {}}
+    assert answers.write(answers.read(data)) == data
+    assert answers.removed(answers.read(data), data) == []
+    data = {"products": {"network": products["network"]}, "off": {"access": products["access"]}}
+    assert answers.write(answers.read(data)) == data
 
 
 # -- the home code and the relay ----------------------------------------------

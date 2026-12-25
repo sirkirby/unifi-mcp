@@ -89,11 +89,14 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 |---|---|
 | Add another bot, or move to a new home device | `npx unifi-mcp-worker connect` on your computer |
 | Change what one connected bot may do | `npx unifi-mcp-worker connect` on your computer |
-| Change what any bot may do, your consoles or API keys | `docker exec -it unifi-mcp setup` on the home device |
+| Change what any bot may do, your consoles or API keys | `docker exec -it unifi-mcp setup` on the home device, or the control page |
+| Turn on the control page, to do that in a browser | `docker exec -it unifi-mcp page` on the home device |
 | See which bots are connected | `npx unifi-mcp-worker oauth grants` |
 | Cut off one bot | `npx unifi-mcp-worker oauth revoke <key>` |
 | Check the home device | `docker exec unifi-mcp status` |
 | Update the home device | The three commands in [Update it](../apps/home/README.md#update-it) |
+
+The [control page](../apps/home/README.md#control-page) works on your home network, is off until you turn it on, and has its own password.
 
 A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot do more or less, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
 
@@ -119,7 +122,7 @@ Make a key in each app you want one for. Access refuses a key from the console's
 
 An Access key takes the place of the login for doors, devices and visitors, so give it permission to view all three. If you let bots unlock doors or make visitor passes, the key needs permission for those as well.
 
-To add, replace or remove a key later, run `docker exec -it unifi-mcp setup` on the home device. You don't need the console's password for that. Setup tries the key before it saves it.
+To add, replace or remove a key later, use the control page or run `docker exec -it unifi-mcp setup` on the home device. You don't need the console's password for that. The key is tried before it is saved.
 
 A View Only login doesn't limit an API key. What you allow for each app still does.
 

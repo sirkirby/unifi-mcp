@@ -8,6 +8,9 @@
                               "login": {"UNIFI_NETWORK_HOST": ...},
                               "consoles": {"cabin": {"UNIFI_HOST": ...}}}}}
 
+``off`` can stand beside ``products``, with apps in the same form: turned off on the control page, and
+kept so they can be turned on again. Nothing runs from it.
+
 ``limit`` is the most bots may do in an app. ``changes`` is what it was before there were three levels:
 true only when everything is allowed, so an older container allows less with these settings, never more.
 
@@ -17,11 +20,15 @@ written before the home code is used, so a lost answer can be asked for again.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import stat
 import tempfile
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -83,6 +90,18 @@ class SettingsError(Exception):
 
 class NotSetUp(SettingsError):
     """Setup has not finished yet."""
+
+
+class SavedElsewhere(SettingsError):
+    """Someone else saved these settings, so a save from here would undo theirs."""
+
+
+class CannotSave(SettingsError):
+    """The disk does not take it, such as one that is full. What was saved before is still there."""
+
+
+class Busy(SettingsError):
+    """Someone else is saving right now. The same thing works in a moment."""
 
 
 @dataclass(frozen=True)
@@ -165,7 +184,7 @@ def read_json(path: Path) -> dict:
     """One saved file. It holds secrets, so it must be private, and no error quotes it."""
     try:
         data = json.loads(_read_private(path))
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise SettingsError(f"{path.name} cannot be read ({type(error).__name__})") from None
     if not isinstance(data, dict):
         raise SettingsError(f"{path.name} is not a JSON object")
@@ -214,7 +233,12 @@ def parse(data: dict) -> HomeSettings:
     """Check everything setup saved, or say what is wrong."""
     if not isinstance(data.get("id"), str):
         raise SettingsError(f"{HOME_FILE} is not complete")
-    return HomeSettings(data["id"], relay_from(data.get("relay")), parse_products(data.get("products")))
+    products = parse_products(data.get("products"))
+    if off := data.get("off"):
+        both = {item.product.name for item in parse_products(off)} & {item.product.name for item in products}
+        if both:
+            raise SettingsError(f"{HOME_FILE} has {' and '.join(sorted(both))} both on and off")
+    return HomeSettings(data["id"], relay_from(data.get("relay")), products)
 
 
 def limit_of(name: str, options: dict) -> str:
@@ -259,19 +283,84 @@ def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
     return parse(read_json(config_dir / HOME_FILE))
 
 
+def usable(config_dir: Path = CONFIG_DIR) -> dict:
+    """The saved settings as they are in the file, once they are known to be whole."""
+    data = read_json(config_dir / HOME_FILE)
+    parse(data)
+    return data
+
+
+@contextmanager
+def locked(config_dir: Path, wait: float = 5) -> Iterator[None]:
+    """Hold while a saved file is read and replaced. Setup and the control page are two processes."""
+    # The folder itself is the lock, so no file has to be made or cleaned up for it.
+    descriptor = os.open(config_dir, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        until = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    raise Busy("Someone else is saving settings right now. Try again in a moment.") from None
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def saving(config_dir: Path, base: str | None, wait: float = 5) -> Iterator[None]:
+    """Hold while replacing the settings named *base*, or None when there were none that could be used."""
+    with locked(config_dir, wait):
+        try:
+            now = usable(config_dir)["id"]
+        except SettingsError:
+            now = None
+        if now != base:
+            raise SavedElsewhere("The settings were changed somewhere else in the meantime. Start again from those.")
+        yield
+
+
 def write_private(path: Path, data: dict) -> None:
     """Replace a file in one step: a crash or a full disk leaves the one before it."""
-    # A name of its own for every write, private from the start: two at once cannot mix.
-    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    staged = Path(name)
+    with room_for(path) as write:
+        write(data)
+
+
+@contextmanager
+def room_for(path: Path, size: int = 0) -> Iterator[Callable[[dict], None]]:
+    """What replaces *path* in one step, once the disk has *size* bytes for it.
+
+    Whoever does something in between that cannot be undone learns of a full disk before it, not after.
+    """
+    staged = None
     try:
+        # A name of its own for every write, private from the start: two at once cannot mix.
+        descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        staged = Path(name)
         with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            json.dump(data, file, indent=2)
-            file.flush()
-            os.fsync(file.fileno())
-        staged.replace(path)
+
+            def put(text: str) -> None:
+                file.seek(0)
+                file.write(text)
+                file.truncate()
+                file.flush()
+                os.fsync(file.fileno())
+
+            def write(data: dict) -> None:
+                put(json.dumps(data, indent=2))
+                staged.replace(path)
+
+            if size:
+                put(" " * size)
+            yield write
+    except OSError as error:
+        raise CannotSave(f"{path.name} cannot be saved: {error.strerror or type(error).__name__}.") from None
     finally:
-        staged.unlink(missing_ok=True)
+        if staged:
+            staged.unlink(missing_ok=True)
 
 
 MAY = {
