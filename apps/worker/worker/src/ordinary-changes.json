@@ -24,7 +24,6 @@
   "unifi_archive_all_alarms",
   "unifi_create_backup",
   "unifi_create_client_group",
-  "unifi_create_dynamic_dns",
   "unifi_create_firewall_group",
   "unifi_create_firewall_zone",
   "unifi_create_port_profile",
