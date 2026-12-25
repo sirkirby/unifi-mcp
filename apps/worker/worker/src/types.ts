@@ -58,6 +58,8 @@ export interface Env {
   OAUTH_KV?: KVNamespace;
   OAUTH_PUBLIC_ORIGIN?: string;
   RELAY: DurableObjectNamespace;
+  /** One per home: its control page, for someone who is away. */
+  HOME_PAGE: DurableObjectNamespace;
   AGENT_TOKEN: string;
   ADMIN_TOKEN: string;
   TOOL_REGISTRATION_MODE: string;

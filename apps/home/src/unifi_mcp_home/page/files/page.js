@@ -37,7 +37,7 @@ function el(tag, props = {}, ...children) {
 /** *more* can name it for someone who does not see what it stands next to, and give the id that keeps its focus. */
 const button = (text, onclick, kind = "", more = {}) => el("button", { type: "button", class: `btn ${kind}`, onclick, ...more }, text);
 const paragraphs = (texts, kind = "soft") => texts.map((text) => el("p", { class: kind }, text));
-const brand = () => el("div", { class: "brand" }, el("img", { src: "/icon.svg", alt: "" }), "UniFi MCP home");
+const brand = () => el("div", { class: "brand" }, el("img", { src: "icon.svg", alt: "" }), "UniFi MCP home");
 const heading = (text) => el("h1", { tabindex: "-1" }, text);
 const sentence = (words) => words.charAt(0).toUpperCase() + words.slice(1);
 const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join(""));

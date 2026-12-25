@@ -3,9 +3,11 @@ import type { Env } from "./types";
 import { MCP_PROTOCOL_VERSION_HEADER, OAUTH_RESOURCE, OAUTH_METADATA } from "./types";
 import { hashToken, oauthOrigin, extractBearerToken, validateBearerToken } from "./auth";
 import { corsHeaders, checkTransport } from "./cors";
+import { isForHomePage, openHomePage } from "./home-page";
 
 // Re-export the Durable Object class (required by wrangler)
 export { RelayObject } from "./relay-object";
+export { HomePage } from "./home-page";
 
 function jsonResponse(data: unknown, request: Request, env: Env, status = 200): Response {
   return Response.json(data, { status, headers: corsHeaders(request, env) });
@@ -33,6 +35,9 @@ export default {
     if (url.pathname === "/enroll") {
       return enroll(request, env);
     }
+
+    // A home's control page: its own origin only, so never with CORS headers.
+    if (isForHomePage(request, url)) return openHomePage(request, env, url);
 
     // CORS preflight
     if (request.method === "OPTIONS") {

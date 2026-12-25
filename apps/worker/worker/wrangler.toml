@@ -7,7 +7,10 @@ compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 TOOL_REGISTRATION_MODE = "lazy"
 
 [durable_objects]
-bindings = [{ name = "RELAY", class_name = "RelayObject" }]
+bindings = [
+  { name = "RELAY", class_name = "RelayObject" },
+  { name = "HOME_PAGE", class_name = "HomePage" },
+]
 
 # By default the relay object may keep its old code and settings for five
 # minutes after a deployment. Sign-in is turned on right after one, so switch
@@ -18,3 +21,7 @@ mode = "immediate"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayObject"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["HomePage"]

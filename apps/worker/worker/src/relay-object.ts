@@ -730,6 +730,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       const key = request.headers.get("X-OAuth-Grant") ?? "";
       return this.handleMcp(request, this.oauth.scope(key));
     }
+    if (path === "/_home/of" && request.method === "POST") {
+      return jsonResponse({ location_id: this.homeOf(await request.text()) });
+    }
     if (path.startsWith("/api/oauth/")) {
       return this.oauth.admin(request, value => this.resolveLocationIds(value));
     }
@@ -771,6 +774,14 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     }
 
     return new Response("Not found", { status: 404 });
+  }
+
+  /** The home a relay token belongs to, by the token's hash. Null for one that nobody has confirmed yet. */
+  private homeOf(tokenHash: string): string | null {
+    const row = this.ctx.storage.sql.exec(
+      `SELECT location_id FROM locations WHERE relay_token_hash = ? AND pending_link IS NULL`, tokenHash,
+    ).toArray()[0];
+    return row ? String(row.location_id) : null;
   }
 
   // -------------------------------------------------------------------------

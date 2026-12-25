@@ -104,7 +104,7 @@ format-fix:
 	uv run ruff format .
 	uv run ruff check . --fix
 
-generate: manifest support-skills
+generate: manifest support-skills worker-page
 
 manifest:
 	$(MAKE) -C apps/network manifest
@@ -151,7 +151,14 @@ check-plugin-versions:
 check-plugin-tool-refs:
 	python3 scripts/plugin_tool_refs.py
 
-check-generated: check-skill-references check-api-action-catalog check-support-skills
+# The home's control page, which the Worker serves too.
+worker-page:
+	uv run python scripts/generate_worker_page.py
+
+check-worker-page:
+	uv run python scripts/generate_worker_page.py --check
+
+check-generated: check-skill-references check-api-action-catalog check-support-skills check-worker-page
 
 dogfood:
 	uv run --no-project --quiet python scripts/dogfood.py
