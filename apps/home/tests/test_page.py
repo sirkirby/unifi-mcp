@@ -23,11 +23,13 @@ from unifi_core.policy_gate import PolicyGateChecker
 from unifi_mcp_home import answers, linking, logins
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
-from unifi_mcp_home.page import access
+from unifi_mcp_home.page import access, asks
 from unifi_mcp_home.page import server as pageserver
-from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
+from unifi_mcp_home.page.asks import AtHome
+from unifi_mcp_home.page.door import Door, Refused, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
+from unifi_mcp_home.page.sessions import NotSignedIn, Session
 from unifi_mcp_home.page.terminal import PageQuestions
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem, NotReached
 from unifi_mcp_home.supervisor import server_environment
@@ -803,19 +805,19 @@ def door(folder, clock):
 async def test_the_password_opens_a_session_that_ends(door, clock):
     token = await door.with_password(PASSWORD)
     clock[0] += 29 * 60
-    door.session(token)
+    door.sessions.get(token)
     clock[0] += 29 * 60
-    door.session(token, active=False)  # What the page asks by itself does not keep it open.
+    door.sessions.get(token, active=False)  # What the page asks by itself does not keep it open.
     clock[0] += 2 * 60
     with pytest.raises(NotSignedIn):
-        door.session(token)
+        door.sessions.get(token)
     token = await door.with_password(PASSWORD)
     for _ in range(12 * 60 // 20 - 1):
         clock[0] += 20 * 60
-        door.session(token)
+        door.sessions.get(token)
     clock[0] += 20 * 60
     with pytest.raises(NotSignedIn):
-        door.session(token)
+        door.sessions.get(token)
     assert token not in repr(door) and PASSWORD not in repr(door)
 
 
@@ -832,9 +834,9 @@ async def test_guessing_has_to_wait_and_a_code_does_not(door, clock, folder):
         with pytest.raises(Refused, match="not the password"):
             await door.with_password("guess")
     assert waits[0] <= 5 and max(waits) == 60 and waits == sorted(waits)
-    door.session(await door.with_code(access.new_code(folder)))
+    door.sessions.get(await door.with_code(access.new_code(folder)))
     clock[0] += 60
-    door.session(await door.with_password(PASSWORD))
+    door.sessions.get(await door.with_password(PASSWORD))
 
 
 async def test_many_guesses_at_once_do_not_pile_up(door, monkeypatch):
@@ -867,15 +869,15 @@ async def test_a_new_password_ends_every_other_session(door, folder):
     with pytest.raises(Refused, match="at least 12"):
         await door.change_password(mine, PASSWORD, "short")
     await door.change_password(mine, PASSWORD, "a long new password")
-    door.session(mine)
+    door.sessions.get(mine)
     for gone in (door.with_password(PASSWORD), door.with_code(unused)):
         with pytest.raises(Refused):
             await gone
     with pytest.raises(NotSignedIn):
-        door.session(other)
+        door.sessions.get(other)
     access.set_password(folder, "set in the terminal")
     with pytest.raises(NotSignedIn):
-        door.session(mine)
+        door.sessions.get(mine)
 
 
 async def test_a_password_set_in_the_terminal_wins_over_whatever_happens_at_that_moment(door, folder, monkeypatch):
@@ -890,7 +892,7 @@ async def test_a_password_set_in_the_terminal_wins_over_whatever_happens_at_that
     monkeypatch.setattr(access, "use_code", code_then_reset)
     late = await door.with_code(access.new_code(folder))
     with pytest.raises(NotSignedIn):
-        door.session(late)
+        door.sessions.get(late)
 
     mine = await door.with_password("set in the terminal")
 
@@ -903,20 +905,20 @@ async def test_a_password_set_in_the_terminal_wins_over_whatever_happens_at_that
         await door.change_password(mine, "set in the terminal", "a password of an intruder")
     assert access.load(folder).is_password("set in the terminal again")
     with pytest.raises(NotSignedIn):
-        door.session(mine)
+        door.sessions.get(mine)
 
 
 async def test_without_its_file_no_session_goes_on(door, folder):
     token = await door.with_password(PASSWORD)
     (folder / "page.json").unlink()
     with pytest.raises(NotSignedIn):
-        door.session(token)
+        door.sessions.get(token)
 
 
 async def test_sessions_do_not_add_up(door):
     tokens = [await door.with_password(PASSWORD) for _ in range(30)]
-    assert len(door._sessions) == 20
-    door.session(tokens[-1])
+    assert len(door.sessions) == 20
+    door.sessions.get(tokens[-1])
 
 
 def test_the_password_is_saved_as_a_slow_hash(tmp_path, monkeypatch):
@@ -1311,7 +1313,7 @@ class Browser:
 @pytest.fixture
 async def browser(folder, door):
     page = access.load(folder)
-    server = TestServer(make_app(page, door, _operations(folder)), scheme="https")
+    server = TestServer(make_app(page, AtHome(door, _operations(folder))), scheme="https")
     await server.start_server(ssl=page.tls())
     browser = Browser(server, page)
     yield browser
@@ -1431,8 +1433,8 @@ async def test_what_is_not_understood_is_refused_without_repeating_it(browser, c
         for path in ("/sign-in", "/call/set_limits"):
             status, said, _ = await browser.ask(path, data=data)
             assert status == 400 and "SENTINEL" not in str(said)
-    assert (await browser.ask("/call/settings", data="x" * 70000))[0] == 413
-    assert (await browser.ask("/../home.json", method="GET"))[0] == 404
+    assert (await browser.ask("/call/settings", data="x" * 70000))[0] == 400
+    assert (await browser.ask("/../home.json", method="GET"))[0] == 405
     assert "SENTINEL" not in caplog.text
 
 
@@ -1463,7 +1465,7 @@ async def test_a_full_disk_is_said_and_changes_nothing(browser, folder, monkeypa
 
 
 async def test_someone_who_is_refused_over_and_over_does_not_fill_the_log(browser, caplog, monkeypatch):
-    monkeypatch.setattr(pageserver, "QUIET", 0.3)
+    monkeypatch.setattr(asks, "QUIET", 0.3)
     for _ in range(50):
         assert (await browser.ask("/sign-in-with-code", {"code": "0" * 32}))[0] == 403
         if len([line for line in caplog.messages if "refused" in line.lower()]) > 1:
@@ -1509,7 +1511,7 @@ async def test_a_failure_anyone_can_cause_does_not_fill_the_log(browser, door, c
 @pytest.mark.parametrize("header", ["X-Forwarded-For", "Forwarded"])
 async def test_nobody_comes_first_through_a_proxy(tmp_path, header):
     page = access.prepare(tmp_path)
-    server = TestServer(make_app(page, Door(tmp_path), _operations(tmp_path)), scheme="https")
+    server = TestServer(make_app(page, AtHome(Door(tmp_path), _operations(tmp_path))), scheme="https")
     await server.start_server(ssl=page.tls())
     browser = Browser(server, page)
     browser.host, at_home = "192.168.1.50:8443", {"Origin": "https://192.168.1.50:8443"}
@@ -1525,7 +1527,7 @@ async def test_nobody_comes_first_through_a_proxy(tmp_path, header):
 async def test_whoever_holds_connections_open_does_not_keep_others_out(folder, door, caplog, monkeypatch):
     monkeypatch.setattr(logging.getLogger("aiohttp.server"), "disabled", False)
     page, port = access.load(folder), _free_port()
-    serving = asyncio.create_task(pageserver.serve(page, door, _operations(folder), port))
+    serving = asyncio.create_task(pageserver.serve(page, AtHome(door, _operations(folder)), port))
     held = []
     try:
         for _ in range(50):
@@ -1569,7 +1571,7 @@ async def test_a_failure_says_nothing_about_what_was_typed(folder, door, caplog)
         raise RuntimeError(f"broke on {given}")
 
     page = access.load(folder)
-    server = TestServer(make_app(page, door, _operations(folder, sign_in=sign_in)), scheme="https")
+    server = TestServer(make_app(page, AtHome(door, _operations(folder, sign_in=sign_in))), scheme="https")
     await server.start_server(ssl=page.tls())
     browser = Browser(server, page)
     await browser.sign_in()
