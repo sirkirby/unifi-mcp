@@ -1,5 +1,7 @@
 // The control page. Everything a device or person named is put on the screen as text, never as markup.
 
+import { BOTS } from "./bots.js";
+
 // At home this page is all there is at its address. The relay serves it for each home under a name of its own.
 const AWAY = location.pathname.startsWith("/manage/");
 const HOME = AWAY ? location.pathname.slice("/manage/".length) : "";
@@ -27,6 +29,9 @@ let saving = false; // what the dialog sent can no longer be stopped
 let opener = null; // the button that opened the dialog
 let watching = null; // what an open dialog does with each new look at the home
 let question = null; // what a passkey signs next, asked early: a phone shows its passkeys only right after a tap
+let leaving = null; // what still has to be done when the open dialog closes, however it does
+let bots = null; // the bots and keys that reach this home, as the relay has them, or the problem with asking
+let botTurn = 0; // as turn, for those
 let settingUp = false; // from the first look at a home that is not linked until the person goes on
 
 // -- small helpers -----------------------------------------------------------
@@ -49,6 +54,7 @@ const brand = () => el("div", { class: "brand" }, el("img", { src: "icon.svg", a
 const heading = (text) => el("h1", { tabindex: "-1" }, text);
 const sentence = (words) => words.charAt(0).toUpperCase() + words.slice(1);
 const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join(""));
+const day = (time) => new Date(time).toLocaleDateString([], { dateStyle: "medium" });
 const pretty = (fingerprint) => fingerprint.toUpperCase().match(/../g)?.join(":") ?? "";
 
 function meter(level) {
@@ -125,7 +131,8 @@ async function follow() {
       if (problem.kind === "unreachable") status = { state: "stopped", detail: "your home device does not answer" };
     }
     if (JSON.stringify([status, elsewhere, data]) !== before) draw();
-    watching?.();
+    if (watching) watching();
+    else lookAtBots();
   }
   const settled = !watching && status?.away?.state !== "connecting" && status && status.running === status.base && ["connected", "refused", "error", "offline", "waiting"].includes(status.state);
   timer = setTimeout(follow, settled ? 15000 : 2000);
@@ -134,6 +141,7 @@ async function follow() {
 /** After a save: close the dialog and show what the home has now. */
 async function saved(answer) {
   turn += 1;
+  bots = null;
   if (answer.base !== data.base && data.relay) status = { state: "starting", detail: "your servers are starting again" };
   // What is asked from here on is about the settings this made.
   data.base = answer.base;
@@ -154,7 +162,8 @@ function signedOut(message = "", off = false) {
   clearTimeout(timer);
   turn += 1;
   sessionStorage.removeItem(SESSION);
-  [data, edits, status, elsewhere, saving, settingUp] = [null, {}, null, false, false, false];
+  botTurn += 1;
+  [data, edits, status, elsewhere, saving, settingUp, bots, leaving] = [null, {}, null, false, false, false, null, null];
   if (dialog.open) dialog.close();
   if (AWAY && off) drawTrouble({ message: "Access from away is off now. You can turn it on again on the page at home." });
   else if (AWAY) knock(message);
@@ -411,6 +420,7 @@ async function signOut() {
 const VIEWS = new Map([
   ["setup", { title: "Set up", content: drawSetup }],
   ["permissions", { title: "Permissions", content: drawPermissions }],
+  ["connections", { title: "Connections", content: drawConnections }],
   ["consoles", { title: "Consoles", content: drawConsoles }],
   ["relay", { title: "Relay", content: drawRelay }],
   ["signin", { title: "Sign-in", content: drawSignIn }],
@@ -525,7 +535,7 @@ function drawRelay() {
         el("div", {}, el("span", {}, "This page, from away"), el("span", { class: "soft" }, howAway()), link(status?.away ? "See devices" : "Set it up", "signin")))
         : el("p", {}, "This home is not linked yet."),
       data.consoles.length ? relayButtons() : el("p", { class: "soft gap" }, "Add your console first.")),
-    el("p", { class: "note" }, el("strong", {}, "To add a bot, or change what one may do, "), "run ", el("code", {}, "npx unifi-mcp-worker connect"), " on the computer where you set up your relay."),
+    data.relay && el("p", { class: "note" }, el("strong", {}, "To add a bot, or change what one may do, "), "go to ", el("a", { href: "#connections" }, "Connections"), "."),
   ];
 }
 
@@ -574,7 +584,7 @@ function drawPermissions() {
       el("div", {}, meter("look"), el("p", {}, "Sees things and changes nothing.")),
       el("div", {}, meter("change"), el("p", {}, "Also makes everyday changes that lock nobody out, like renaming a device or turning on a light.")),
       el("div", {}, meter("disrupt"), el("p", {}, "Also does things you'd be upset to find done without asking: cutting devices off, lowering protection, or deleting."))),
-    el("p", { class: "note" }, el("strong", {}, "To change what one bot may do, "), "run ", el("code", {}, "npx unifi-mcp-worker@latest connect"), " on the computer where you set up your relay."),
+    data.relay && el("p", { class: "note" }, el("strong", {}, "To change what one bot may do, "), "go to ", el("a", { href: "#connections" }, "Connections"), "."),
   ];
 }
 
@@ -584,6 +594,164 @@ function whatTheyCan(app, level) {
   if (level === "change") return `For example, bots can also ${app.changes}.`;
   const doors = level === "doors" ? ", and lock and unlock doors" : app.name === "access" ? ". They can't unlock doors" : "";
   return `For example, bots can also ${[app.changes, app.disrupts].filter(Boolean).join(", ")}${doors}.`;
+}
+
+// -- the bots and keys that reach this home ----------------------------------
+
+/** Ask the relay what reaches this home, while that is on the screen. */
+async function lookAtBots() {
+  if (!data?.relay || view() !== "connections") return;
+  const mine = ++botTurn;
+  let now;
+  try {
+    now = await call("connections");
+  } catch (problem) {
+    if (problem.kind === "signed_out") return;
+    // A home from before this page does not know the question.
+    now = { problem: problem.kind === "bad_request" ? "This page is newer than your home. To see your bots here, update the container on your home device." : problem.message };
+  }
+  if (mine !== botTurn || JSON.stringify(now) === JSON.stringify(bots)) return;
+  bots = now;
+  draw();
+}
+
+/** What a bot or key at this level can do here: never more than the home allows. */
+function whatItCan(level) {
+  const most = LEVELS[level][1];
+  const apps = data.apps.filter((app) => app.limit && app.limit !== "off");
+  const reach = (app) => Math.max(...app.levels.map((name) => LEVELS[name][1]).filter((bars) => bars <= Math.min(most, LEVELS[levelOf(app)][1])));
+  const at = (bars) => apps.filter((app) => reach(app) === bars).map((app) => app.title);
+  const [change, disrupt] = [at(2), at(3)];
+  const held = apps.every((app) => LEVELS[levelOf(app)][1] < most) && " Your home allows no more.";
+  if (!change.length && !disrupt.length) return ["Can only look.", held];
+  return [disrupt.length > 0 && `Can do everything you allow in ${list(disrupt)}. `, change.length > 0 && `Can make everyday changes in ${list(change)}. `,
+    at(1).length > 0 && "Only looks at the rest.", held];
+}
+
+function drawConnections() {
+  const shown = bots?.connections;
+  const [apps, keys] = ["bot", "key"].map((kind) => (shown ?? []).filter((one) => one.kind === kind));
+  return [
+    el("div", { class: "top" }, el("div", {}, heading("Connections"), el("p", {}, "The bots and apps that can reach this home through your relay. After 30 days without use, one has to be added again.")),
+      shown && bots.address && button("Connect a bot or app", connectBot, "main", { id: "connect" })),
+    !data.relay && el("p", { class: "note first" }, "Your bots reach this home through your relay. ", el("a", { href: "#relay" }, "Link this home to it first"), "."),
+    data.relay && !bots && el("p", { class: "soft", role: "status" }, "Asking your relay…"),
+    bots?.problem && el("div", { class: "note first bad", role: "alert" }, el("p", {}, bots.problem), el("div", { class: "acts gap" }, button("Try again", lookAtBots, "", { id: "ask-again" }))),
+    shown && !bots.address && el("p", { class: "note first" }, "Bots can't sign in to your relay yet. On your computer, run ", el("code", {}, "npx unifi-mcp-worker@latest connect"), "."),
+    shown && bots.address && !apps.length && el("p", { class: "soft" }, "Nothing is connected yet."),
+    apps.map(drawBot),
+    shown && (keys.length > 0 || bots.master_key) && [
+      el("h2", { class: "part" }, "Access keys"), el("p", { class: "soft gap" }, "For scripts and tools that can't sign in. Whoever has a key can use it, so prefer signing in where you can."),
+      el("section", { class: "box gap" }, el("div", { class: "rows" }, keys.map((key) => el("div", {}, el("span", {}, key.name, el("span", { class: "soft small line" }, `Added ${day(key.added)}`)),
+        el("span", { class: "soft" }, whatItCan(key.level), !key.yours && el("span", { class: "line" }, SHARED)),
+        key.yours && button("Remove", () => endConnection(key), "risk", { id: `end-${key.id}`, "aria-label": `Remove ${key.name}` }))),
+      bots.master_key && el("div", {}, el("span", {}, "Master key", el("span", { class: "soft small line" }, "Made with your relay")),
+        el("span", { class: "soft" }, whatItCan("disrupt"), el("span", { class: "line" }, "To replace it, run ", el("code", {}, "npx unifi-mcp-worker rotate-tokens"), " on the computer where you set up your relay.")))))],
+    shown && [el("div", { class: "note" }, el("h2", {}, "Finish in the bot's own settings"), finishing()),
+      el("p", { class: "note" }, el("strong", {}, "Using a UniFi plugin in Claude Code or Codex? "), "It isn't listed here. It runs on that computer and signs in to your console directly, so the limits on this page don't apply to it.")],
+  ].flat(Infinity);
+}
+
+const SHARED = "It reaches your other homes too, so you change it on the computer where you set up your relay.";
+
+const finishing = () => el("ul", { class: "gap" }, el("li", {}, "Set ", el("strong", {}, "Read"), " to always allow, so looking things up doesn't interrupt you."),
+  el("li", {}, "Set ", el("strong", {}, "Change"), " and ", el("strong", {}, "Disrupt"), " to ask first. This page decides what a bot is able to do. Its own settings decide what it checks with you."));
+
+function drawBot(bot) {
+  return el("section", { class: "box bot" },
+    el("div", {}, el("h2", {}, bot.name), el("p", { class: bot.publisher ? "soft small" : "warn small" }, bot.publisher ? `Published by ${bot.publisher}` : "Publisher not verified"),
+      el("p", { class: "soft small" }, `Added ${day(bot.added)}. ${bot.used ? `Last used ${day(bot.used)}` : "Not used yet"}.`)),
+    el("div", {}, bot.yours ? el("select", { id: `bot-${bot.id}`, "aria-label": `What ${bot.name} may do`, onchange: (event) => changeLevel(bot, event.target.value) },
+      ["look", "change", "disrupt"].map((name) => el("option", { value: name, selected: name === bot.level }, LEVELS[name][0]))) : meter(bot.level),
+    el("p", { class: "soft small gap" }, whatItCan(bot.level)), !bot.yours && el("p", { class: "soft small" }, SHARED)),
+    bot.yours && el("div", { class: "acts" }, button("Rename", () => renameBot(bot), "", { id: `rename-${bot.id}`, "aria-label": `Rename ${bot.name}` }),
+      button("Disconnect", () => endConnection(bot), "risk", { id: `end-${bot.id}`, "aria-label": `Disconnect ${bot.name}` })));
+}
+
+/** Have the relay change something, and show what it has then, also when it said no. */
+async function atRelay(name, given) {
+  try {
+    await call(name, given);
+  } finally {
+    await lookAtBots();
+  }
+  return () => dialog.close();
+}
+
+function changeLevel(bot, level) {
+  const more = LEVELS[level][1] > LEVELS[bot.level][1];
+  const now = data.apps.some((app) => app.limit && LEVELS[levelOf(app)][1] === 3);
+  ask(`${more ? "Let" : "Limit"} ${bot.name}${more ? " do more" : ""}?`, [el("p", {}, `From ${LEVELS[bot.level][0]} to ${LEVELS[level][0]}. `, whatItCan(level)),
+    more && level === "disrupt" && el("p", { class: "warn" }, now ? "That includes things you'd be upset to find done without asking." : "If you allow Disrupt for an app later, that includes this bot.",
+      " A bot can be tricked by text it reads, such as the name of a guest's phone.")],
+  "Save", () => atRelay("set_connection_level", { id: bot.id, level }), { saves: true });
+}
+
+function renameBot(bot) {
+  ask(`Rename ${bot.name}`, [field("What to call it here", { name: "name", value: bot.name, maxlength: "60" })], "Save",
+    (form) => atRelay("rename_connection", { id: bot.id, name: form.elements.name.value }), { saves: true });
+}
+
+function endConnection(one) {
+  const bot = one.kind === "bot";
+  ask(`${bot ? "Disconnect" : "Remove"} ${one.name}?`, [el("p", {}, bot ? "It loses access right away. To use it again, you connect it again with a new code." : "Whatever uses this key loses access right away.")],
+    bot ? "Disconnect" : "Remove", () => atRelay("end_connection", { id: one.id }), { saves: true, kind: "risk" });
+}
+
+function connectBot() {
+  let typed = false;
+  const called = (bot) => (bot.id === "other" ? "" : bot.title.split(" (")[0]);
+  const name = field("What to call it here", { name: "name", value: called(BOTS[0]), maxlength: "60", placeholder: "Such as Claude on my phone", oninput: () => { typed = true; } });
+  ask("Connect a bot or app", [
+    el("p", { class: "soft" }, "Anything that takes a remote MCP server and can sign in will work. Your choice only changes the instructions."),
+    el("div", { class: "gap", role: "radiogroup", "aria-label": "What to connect" }, BOTS.map((bot, index) => el("label", { class: "pick" },
+      el("input", { type: "radio", name: "bot", value: bot.id, checked: index === 0, onchange: () => { if (!typed) name.querySelector("input").value = called(bot); } }), el("span", {}, bot.title)))),
+    name, el("p", { class: "soft small gap" }, "It starts with only looking. You can allow more afterwards."),
+  ], "Show me how", async (form) => {
+    const bot = BOTS.find(({ id }) => id === form.elements.bot.value);
+    const called = form.elements.name.value.trim();
+    const made = await call("add_connection", { name: called, level: "look" });
+    return () => showCode(bot, called, made);
+  });
+}
+
+/** Text to take to another app. */
+function toCopy(text, what) {
+  const code = el("code", {}, text);
+  return el("span", { class: "copy" }, code, button("Copy", async (event) => {
+    const pressed = event.currentTarget;
+    try {
+      await navigator.clipboard.writeText(text);
+      pressed.textContent = "Copied";
+      pressed.setAttribute("aria-label", `Copied the ${what}`);
+    } catch {
+      getSelection().selectAllChildren(code);
+    }
+  }, "", { "aria-label": `Copy the ${what}` }));
+}
+
+function showCode(bot, name, { id, address, code }) {
+  const now = el("p", { class: "gap", role: "status" }, "Waiting for it to sign in…");
+  const steps = bot.steps(address).map((step) => (step.includes(address) ? el("li", {}, step.replace(address, "").trim(), toCopy(address, "address")) : el("li", {}, step)));
+  ask(`Connect ${name}`, [el("ol", {}, steps, el("li", {}, "Your browser opens your relay's sign-in page. Check that its address starts with ", el("code", {}, new URL(address).origin + "/"), ". Enter this code there, then approve.", toCopy(code, "code"))),
+    el("p", { class: "soft small" }, "The code works once, for 10 minutes. Enter it only on that page, never in a chat. Keep this open until the bot has signed in: closing it ends the code."), now], "Stop", async () => () => dialog.close(), { only: true, kind: "" });
+  const mine = asked;
+  leaving = () => call("stop_adding", { id }).catch(() => {}).then(lookAtBots);
+  let asking = false;
+  watching = async () => {
+    if (asking) return;
+    asking = true;
+    const { state } = await call("connection_added", { id }).catch(() => ({}));
+    asking = false;
+    if (mine !== asked || !dialog.open) return;
+    if (state === "approved") say(now, "Approved. Waiting for it to finish…");
+    if (state === "over") say(now, "This code does not work any more. Stop, then connect it again.");
+    if (state !== "done") return;
+    leaving = null;
+    await lookAtBots();
+    if (mine === asked && dialog.open) ask(`${name} is connected`, [el("p", {}, "It can only look for now. You can allow more here. Then, in its own settings:"), finishing()], "Done", async () => () => dialog.close(), { only: true });
+  };
+  follow();
 }
 
 function drawConsoles() {
@@ -629,7 +797,7 @@ function drawSignIn() {
         el("div", {}, el("span", {}, "Now"), el("span", { class: away.detail ? "warn" : "soft", role: "status" }, howAway()),
           away.state === "replaced" ? button("Use this one", takeAwayBack, "", { id: "away-again" }) : el("span")),
         away.url && el("div", {}, el("span", {}, "Address"), el("span", {}, el("code", {}, away.url)), el("span")),
-        away.devices.map((device) => el("div", {}, el("span", {}, device.name), el("span", { class: "soft" }, `Added ${new Date(device.added * 1000).toLocaleDateString([], { dateStyle: "medium" })}`),
+        away.devices.map((device) => el("div", {}, el("span", {}, device.name), el("span", { class: "soft" }, `Added ${day(device.added * 1000)}`),
           button("Remove", () => removeDevice(device), "risk", { id: `device-${device.id}`, "aria-label": `Remove ${device.name}` })))),
       away && !away.devices.length && el("p", { class: "soft gap" }, "No device can open it yet."),
       away?.url && el("div", { class: "acts gap" }, button("Add a device", addDevice, away.devices.length ? "" : "main", { id: "add-device" }))),
@@ -765,7 +933,7 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
     },
   }, el("h2", { id: "dialog-title" }, title), content, wrong, el("div", { class: "acts" }, !only && cancel, go));
   dialog.replaceChildren(form);
-  watching = null;
+  watching = leaving = null;
   if (!dialog.open) {
     opener = document.activeElement?.id;
     saving = false;
@@ -783,7 +951,10 @@ dialog.addEventListener("close", () => {
   dialog.replaceChildren();
   saving = false;
   watching = null;
+  const left = leaving;
+  leaving = null;
   if (!data) return;
+  left?.();
   draw();
   focusOn(opener);
 });
@@ -894,6 +1065,7 @@ addEventListener("hashchange", () => {
   if (AWAY && NEW_DEVICE.test(location.hash)) return start();
   draw();
   scrollTo(0, 0);
+  lookAtBots();
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data) follow(); });
 start();

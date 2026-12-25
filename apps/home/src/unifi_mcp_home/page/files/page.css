@@ -65,8 +65,14 @@ select{width:100%;border:1px solid var(--edge);border-radius:10px;background:var
 .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px 24px;margin-bottom:18px}
 .box .head{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:start}
 .rows{margin-top:16px}
+.rows:first-child{margin-top:-10px}.rows:first-child>:first-child{border-top:0}
 .rows>div{display:grid;grid-template-columns:210px minmax(0,1fr) auto;gap:8px 20px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
 a.btn{display:inline-flex;align-items:center;min-height:44px;color:inherit;text-decoration:none}
+.bot{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto;gap:16px 28px;align-items:start}
+.bot h2,.box .rows{overflow-wrap:anywhere}
+.part{margin-top:40px}.line{display:block}
+.copy{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:6px}
+.note a{color:var(--teal);font-weight:600}
 .box ul{margin:0;padding-left:20px}.box li{margin:4px 0}
 .step h2{display:flex;align-items:center;gap:12px}.step>div{margin:12px 0 0 44px}
 .step.later{opacity:.6}.step.later>div{display:none}
@@ -80,7 +86,7 @@ a.btn{display:inline-flex;align-items:center;min-height:44px;color:inherit;text-
 dialog{border:1px solid var(--line);border-radius:18px;background:var(--bg);color:var(--ink);width:min(560px,calc(100vw - 32px));padding:26px}
 dialog::backdrop{background:rgb(0 0 0/.55)}
 dialog h2{margin-bottom:10px}dialog p+p{margin-top:10px}
-dialog ul{padding-left:20px;margin:12px 0}dialog li{margin:8px 0}
+dialog ul,dialog ol{padding-left:20px;margin:12px 0}dialog li{margin:8px 0}
 form .acts{justify-content:flex-end;margin-top:22px}
 label.field{display:block;margin-top:16px;font-weight:600}
 label.field input{display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;border:1px solid var(--edge);border-radius:10px;background:var(--panel);font-weight:400}
@@ -105,7 +111,7 @@ nav{margin-left:-12px;width:calc(100% + 12px)}
 .grid tbody tr:first-child{border-top:0}
 .grid tbody th,.grid tbody td{border:0;padding:0}
 .grid tbody .home{background:none;border:0;padding:12px 0 8px}
-.key{grid-template-columns:minmax(0,1fr)}
+.key,.bot{grid-template-columns:minmax(0,1fr)}
 .rows>div{grid-template-columns:minmax(0,1fr) auto}.rows>div>:nth-child(2){grid-column:1/-1;grid-row:2}
 .door{margin-top:6vh}
 .step>div{margin-left:0}

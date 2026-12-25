@@ -46,7 +46,17 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 - **The page says the saved settings can't be used?** Its message says what is wrong. If trying again doesn't help, start again with nothing, with the same commands.
 - **Turning an app off** keeps its login and key, so you can turn it on again. Removing a console deletes them.
 
-What one connected bot may do is set on the relay: run `npx unifi-mcp-worker connect` on your computer.
+### Your bots
+
+**Connections** lists the bots and access keys that reach this home through your relay. There you can:
+
+- **Connect a bot or app.** The page shows the steps for it, your relay's address and a code that works once, for 10 minutes. A bot you connect here reaches only this home, and starts with only looking.
+- **Choose what each bot may do.** That never goes past what your home allows, and holds from its next request.
+- **Rename or disconnect a bot,** or remove an access key. It loses access right away.
+
+If your relay has several homes, you can change only what reaches this one alone. The rest you change on your computer, with `npx unifi-mcp-worker connect`.
+
+**"Your relay does not know this yet"?** Update the relay with `npx unifi-mcp-worker@latest upgrade`. A bot stays connected through that.
 
 ### From away
 
@@ -87,7 +97,7 @@ Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay co
 
 ## What to know about security
 
-- The `/config` volume holds your console's password, any API keys and this home's relay token, readable only by the container's user. Backups of that volume hold them too, so treat one as a key to your home. If you lose one, change the console login, the API keys and the page's password, and link the home again with a new home code.
+- The `/config` volume holds your console's password, any API keys and this home's relay token, readable only by the container's user. Backups of that volume hold them too, so treat one as a key to your home. If you lose one, change the console login, the API keys and the page's password, and link the home again with a new home code. Then look under **Connections**: whoever has the relay token can connect a bot of their own to this home, and it stays until you disconnect it.
 - The container talks only to the console you confirmed, with the certificate it showed then. If you replace the console or its certificate, sign in to it again on the page.
 - An API key is not limited by a View Only login. What limits your bots is what you allow on the page.
 - Access takes its keys on a port of its own, with another certificate. The page shows it to you and sends the key only if you agree, then keeps to that certificate.

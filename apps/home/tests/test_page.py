@@ -1779,3 +1779,120 @@ async def test_a_page_that_cannot_start_does_not_touch_the_servers(tmp_path, mon
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.status()["page"]["state"] == "error"
+
+
+# -- the bots that reach this home --------------------------------------------
+
+BOT = {
+    "id": "k1",
+    "kind": "bot",
+    "name": "Helper",
+    "publisher": "claude.ai",
+    "level": "look",
+    "added": 1,
+    "used": None,
+    "yours": True,
+}
+ADDRESS = "https://a-relay-with-quite-a-long-name-of-its-own.somebody.workers.dev/oauth/mcp"
+
+
+def _asking(folder, answer) -> tuple[Operations, list]:
+    """Operations for which the relay gives *answer*, and what it was asked."""
+    asked = []
+
+    async def ask_relay(relay, what):
+        asked.append((relay["token"], what))
+        return answer
+
+    return _operations(folder, ask_relay=ask_relay), asked
+
+
+async def test_it_shows_what_the_relay_says_reaches_this_home(folder):
+    work, asked = _asking(
+        folder,
+        {"address": ADDRESS, "master_key": True, "connections": [{**BOT, "name": "A\u202eb" + "c" * 90}], "x": 1},
+    )
+    shown = await work.call(_someone(), "connections", {})
+    assert shown == {
+        "address": ADDRESS,
+        "master_key": True,
+        "connections": [{**BOT, "name": "Ab" + "c" * 58}],
+    }
+    assert asked == [("SENTINEL-relay", {"do": "list"})]
+    assert work.is_passive("connections") and work.is_passive("connection_added")
+    assert not work.is_passive("end_connection")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {},
+        {"connections": {}},
+        {"address": "javascript:alert(1)", "connections": []},
+        {"address": "http://relay.example/oauth/mcp", "connections": []},
+        *({"address": ADDRESS, "connections": [{**BOT, **wrong}]} for wrong in ({"level": "all"}, {"kind": "home"})),
+        *({"address": ADDRESS, "connections": [{**BOT, **wrong}]} for wrong in ({"added": "1"}, {"used": True})),
+        *({"address": ADDRESS, "connections": [{**BOT, **wrong}]} for wrong in ({"id": ""}, {"id": 1}, {"id": "a\n"})),
+        {"address": ADDRESS, "connections": ["bot"]},
+    ],
+)
+async def test_an_answer_it_does_not_understand_is_not_shown(folder, answer):
+    with pytest.raises(Problem, match="does not understand"):
+        await _asking(folder, answer)[0].call(_someone(), "connections", {})
+
+
+async def test_what_is_done_about_a_bot_goes_to_the_relay(folder):
+    before = (folder / "home.json").read_bytes()
+    made = {"id": "p1", "address": ADDRESS, "code": "ABCD-EFGH", "expires_at": 5}
+    work, asked = _asking(folder, made)
+    someone = _someone()
+    shown = await work.call(someone, "add_connection", {"name": " Helper ", "level": "look"})
+    assert shown == {"id": "p1", "address": ADDRESS, "code": "ABCD-EFGH"}
+    assert await work.call(someone, "set_connection_level", {"id": "k1", "level": "disrupt"}) == {}
+    assert await work.call(someone, "rename_connection", {"id": "k1", "name": "Butler"}) == {}
+    assert await work.call(someone, "end_connection", {"id": "k1"}) == {}
+    assert [what for _, what in asked] == [
+        {"do": "add", "name": "Helper", "level": "look"},
+        {"do": "level", "id": "k1", "level": "disrupt"},
+        {"do": "rename", "id": "k1", "name": "Butler"},
+        {"do": "end", "id": "k1"},
+    ]
+    assert (folder / "home.json").read_bytes() == before, "nothing at home changes, so no server restarts"
+
+
+@pytest.mark.parametrize(
+    ("said", "state"),
+    [
+        ({"state": "open", "grant": None}, "open"),
+        ({"state": "used", "grant": {"state": "pending", "signed_in": False}}, "approved"),
+        ({"state": "used", "grant": {"state": "active", "signed_in": True}}, "done"),
+        ({"state": "used", "grant": {"state": "revoked", "signed_in": True}}, "over"),
+        ({"state": "expired", "grant": None}, "over"),
+        ({"state": "void", "grant": None}, "over"),
+        ({}, "over"),
+    ],
+)
+async def test_it_tells_what_became_of_a_code(folder, said, state):
+    work, asked = _asking(folder, said)
+    assert await work.call(_someone(), "connection_added", {"id": "p1"}) == {"state": state}
+    assert await work.call(_someone(), "stop_adding", {"id": "p1"}) == {"state": state}
+    assert [what["do"] for _, what in asked] == ["added", "stop"]
+
+
+async def test_the_relay_is_not_asked_for_what_cannot_be(folder):
+    work, asked = _asking(folder, {})
+    for name, given, kind in [
+        ("add_connection", {"name": " ", "level": "look"}, Problem),
+        ("add_connection", {"name": "x" * 61, "level": "look"}, Problem),
+        ("add_connection", {"name": "Helper", "level": "doors"}, BadRequest),
+        ("set_connection_level", {"id": "k1", "level": "off"}, BadRequest),
+        ("rename_connection", {"id": "k1", "name": ""}, Problem),
+    ]:
+        with pytest.raises(kind):
+            await work.call(_someone(), name, given)
+    settings = home.read_json(folder / "home.json")
+    del settings["relay"]
+    home.write_private(folder / "home.json", settings)
+    with pytest.raises(Problem, match="Link this home"):
+        await work.call(_someone(), "connections", {})
+    assert not asked

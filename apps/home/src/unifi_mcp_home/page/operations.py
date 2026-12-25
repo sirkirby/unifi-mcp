@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import segno
 
-from unifi_mcp_home import api_keys, linking, relay_link
+from unifi_mcp_home import api_keys, connections, linking, relay_link
 from unifi_mcp_home import apps as about
 from unifi_mcp_home import console as consoles
 from unifi_mcp_home import settings as home
@@ -92,6 +92,7 @@ class Operations:
     sign_in: Callable[[Console, str, str], Awaitable[list[str]]] = consoles.sign_in
     check_key: Callable[[Console, str, str, str], Awaitable[str]] = consoles.check_key
     link: linking.Link = relay_link.link
+    ask_relay: Callable[[dict, dict], Awaitable[dict]] = connections.ask
     away: AwayLink | None = None
 
     def __post_init__(self) -> None:
@@ -404,6 +405,52 @@ class Operations:
             logger.info("The settings were changed on the control page")
         return saved
 
+    # -- the bots that reach this home ----------------------------------------
+    # The relay keeps these. Nothing here changes the settings, so none of them names what it started from.
+
+    @_operation(passive=True)
+    async def connections(self, _session: Session) -> dict:
+        return connections.read_list(await self._ask_relay("list"))
+
+    @_operation(name=str, level=str)
+    async def add_connection(self, _session: Session, name: str, level: str) -> dict:
+        """A code that signs in one bot, which then reaches only this home."""
+        made = connections.read_code(await self._ask_relay("add", name=_bot_name(name), level=_bot_level(level)))
+        logger.info("A pairing code for a bot was made on the control page")
+        return made
+
+    @_operation(passive=True, id=str)
+    async def connection_added(self, _session: Session, id: str) -> dict:
+        return connections.read_outcome(await self._ask_relay("added", id=id))
+
+    @_operation(id=str)
+    async def stop_adding(self, _session: Session, id: str) -> dict:
+        """End a code. A bot that signed in with it meanwhile stays."""
+        return connections.read_outcome(await self._ask_relay("stop", id=id))
+
+    @_operation(id=str, level=str)
+    async def set_connection_level(self, _session: Session, id: str, level: str) -> dict:
+        await self._ask_relay("level", id=id, level=_bot_level(level))
+        logger.info("What a bot may do was changed on the control page")
+        return {}
+
+    @_operation(id=str, name=str)
+    async def rename_connection(self, _session: Session, id: str, name: str) -> dict:
+        await self._ask_relay("rename", id=id, name=_bot_name(name))
+        return {}
+
+    @_operation(id=str)
+    async def end_connection(self, _session: Session, id: str) -> dict:
+        await self._ask_relay("end", id=id)
+        logger.info("A bot or access key was shut out on the control page")
+        return {}
+
+    async def _ask_relay(self, what: str, **given: str) -> dict:
+        relay = (await self._saved()).get("relay")
+        if not relay:
+            raise Problem("Link this home to your relay first.")
+        return await self.ask_relay(relay, {"do": what, **given})
+
     # -- the page from away ---------------------------------------------------
 
     @_operation()
@@ -460,6 +507,19 @@ class Operations:
             "url": self.away.door.url if self.away.door else None,
             "devices": [{"id": one.id, "name": one.name, "added": one.added} for one in away.devices],
         }
+
+
+def _bot_name(name: str) -> str:
+    # As much as the page shows of it.
+    if not name.strip() or len(name.strip()) > 60:
+        raise Problem("Give it a name of at most 60 characters.")
+    return name.strip()
+
+
+def _bot_level(level: str) -> str:
+    if level not in home.LEVELS:
+        raise BadRequest("That is not something a bot can be allowed.")
+    return level
 
 
 def _allowed(app: App) -> dict:

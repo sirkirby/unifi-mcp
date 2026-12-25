@@ -1,5 +1,6 @@
 // How to add a custom connector to each bot. These are steps that have been
 // followed to a working connection; keep them to what the person sees.
+// The page and `unifi-mcp-worker connect` both show them. The command has a copy: make worker-page
 export const BOTS = [
   {
     id: "grok",
