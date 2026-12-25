@@ -355,17 +355,21 @@ async function drawNewDevice(code) {
   drawForm("Add this device", [
     el("p", { class: "soft gap" }, "It can then open the page of ", el("strong", {}, name), " from anywhere, with your face, your fingerprint or the code you unlock it with."),
     field("What to call this device", { name: "name", value: thisDevice(), maxlength: "60" })], "Make a passkey", async (form) => {
-    // Safari wants a passkey made right after a tap. When the answer took too long for that, the next tap has it ready.
-    const start = ready && Date.now() - ready.asked < 60 * 1000 ? ready.start : await post("/device", { code });
+    // Safari wants a passkey made right after a tap. When the answer took too long for that, the next tap has it ready,
+    // and the link is tried again while the browser asks: if it is used by then, the browser stops asking.
+    const [stop, asking] = [new AbortController(), post("/device", { code })];
+    let wrong;
+    asking.catch((problem) => { wrong = problem; ready = null; stop.abort(); });
+    const start = ready && Date.now() - ready.asked < 60 * 1000 ? ready.start : await asking;
     ready = { start, asked: Date.now() };
-    const made = await passkey(async () => navigator.credentials.create({ publicKey: {
+    const made = await passkey(async () => navigator.credentials.create({ signal: stop.signal, publicKey: {
       challenge: await challenge("add", start.nonce),
       rp: { name: "UniFi MCP home" },
       user: { id: homeInBytes(), name: start.name, displayName: start.name },
       pubKeyCredParams: [-7, -257, -8].map((alg) => ({ type: "public-key", alg })),
       authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
       excludeCredentials: start.known.map((id) => ({ type: "public-key", id: toBytes(id) })),
-    } }));
+    } })).catch((problem) => { throw wrong ?? problem; });
     ready = null;
     const answer = await post("/add-device", { code, name: form.elements.name.value, nonce: start.nonce, answer: signed(made, "attestationObject") });
     sessionStorage.setItem(SESSION, answer.session);
@@ -613,7 +617,8 @@ function drawSignIn() {
           : status && data.relay && button("Turn on", turnOnAway, "main", { id: "away-on", "aria-label": "Turn on access from away" })),
       !data.relay && el("p", { class: "gap" }, "Link this home to your relay first."),
       away && el("div", { class: "rows" },
-        el("div", {}, el("span", {}, "Now"), el("span", { class: away.detail ? "warn" : "soft", role: "status" }, howAway()), el("span")),
+        el("div", {}, el("span", {}, "Now"), el("span", { class: away.detail ? "warn" : "soft", role: "status" }, howAway()),
+          away.state === "replaced" ? button("Use this one", takeAwayBack, "", { id: "away-again" }) : el("span")),
         away.url && el("div", {}, el("span", {}, "Address"), el("span", {}, el("code", {}, away.url)), el("span")),
         away.devices.map((device) => el("div", {}, el("span", {}, device.name), el("span", { class: "soft" }, `Added ${new Date(device.added * 1000).toLocaleDateString([], { dateStyle: "medium" })}`),
           button("Remove", () => removeDevice(device), "risk", { id: `device-${device.id}`, "aria-label": `Remove ${device.name}` })))),
@@ -639,6 +644,11 @@ function turnOnAway() {
     el("p", {}, "This lets you manage everything through your relay, including limits and console logins. Only devices you add can sign in."),
     el("p", { class: "warn" }, "Whoever controls your Cloudflare account can change the relay and see what you type, so turn on two-step sign-in there."),
   ], "Turn it on", async () => awayIsNow(await call("turn_on_away")), { saves: true });
+}
+
+function takeAwayBack() {
+  ask("Use this device?", [el("p", {}, "Your relay then talks to this one again, and the other one is disconnected. If you don't know the other one, make a new home code and link this home again instead.")],
+    "Use this one", async () => awayIsNow(await call("turn_on_away")), { saves: true });
 }
 
 function turnOffAway() {

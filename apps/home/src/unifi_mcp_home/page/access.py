@@ -155,11 +155,15 @@ def _change(config_dir: Path, instead_of: PageSettings | None = None, **changes:
     with home.locked(config_dir):
         if instead_of and load(config_dir).password != instead_of.password:
             raise home.SavedElsewhere("The password was changed somewhere else in the meantime.")
-        data = {**home.read_json(config_dir / PAGE_FILE), **changes}
-        # Whoever knew the password before keeps their devices. Any other new one leaves them behind, and so turns
-        # access from away off, also when an older version of this container set it.
-        if instead_of and isinstance(data.get("away"), dict):
-            data["away"] = {**data["away"], "password": data["password"]["salt"]}
+        before = home.read_json(config_dir / PAGE_FILE)
+        data, away = {**before, **changes}, before.get("away")
+        # Access from away ends with the password it was turned on with. Whoever knew that one takes it along to the
+        # next. It is gone for good after any other, also one that an older version of this container set.
+        if isinstance(away, dict) and data.get("password") != before.get("password"):
+            if instead_of and away.get("password") == before["password"]["salt"]:
+                data["away"] = {**away, "password": data["password"]["salt"]}
+            else:
+                del data["away"]
         home.write_private(config_dir / PAGE_FILE, data)
         return load(config_dir)
 

@@ -153,10 +153,10 @@ check-plugin-tool-refs:
 
 # The home's control page, which the Worker serves too.
 worker-page:
-	uv run python scripts/generate_worker_page.py
+	uv run --package unifi-mcp-home python scripts/generate_worker_page.py
 
 check-worker-page:
-	uv run python scripts/generate_worker_page.py --check
+	uv run --package unifi-mcp-home python scripts/generate_worker_page.py --check
 
 check-generated: check-skill-references check-api-action-catalog check-support-skills check-worker-page
 

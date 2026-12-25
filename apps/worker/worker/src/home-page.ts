@@ -28,8 +28,6 @@ export const HOME_PAGE_LIMITS = {
   waitMs: 60_000,
   waiting: 16,
   waitingFromOne: 4,
-  perMinute: 120,
-  addresses: 1000,
 };
 const REPLACED = 4000;
 const NOT_THIS_HOME = 4001;
@@ -66,6 +64,8 @@ export async function openHomePage(request: Request, env: Env, url: URL): Promis
   if (request.method !== "POST" || !home || !asked) return nothingHere();
   if (request.headers.get("Origin") !== url.origin) return problem(403, "bad_request", "Only the page itself can ask that.");
   if (request.headers.get("Content-Type") !== "application/json") return problem(415, "bad_request", "Only JSON is understood here.");
+  const address = networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown");
+  if (!await admit(env, `page ${address}`)) return problem(429, "wait", "Too many requests. Wait a minute.");
   const [body, session] = [await read(request), request.headers.get("X-Session") ?? ""];
   if (body === null || session.length > HOME_PAGE_LIMITS.session
     || new TextEncoder().encode(JSON.stringify({ path: asked, body, session })).length > HOME_PAGE_LIMITS.sent) {
@@ -73,15 +73,19 @@ export async function openHomePage(request: Request, env: Env, url: URL): Promis
   }
   const answer = await objectOf(env, home).fetch(new Request("https://home-page/ask", {
     method: "POST",
-    body: JSON.stringify({
-      home, path: asked, body, session,
-      address: networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown"),
-    }),
+    body: JSON.stringify({ home, path: asked, body, session, address }),
   }));
-  return new Response(answer.body, { status: answer.status, headers: { ...HEADERS, "Content-Type": "application/json" } });
+  // Read here first: the object cannot rest, and costs its owner, for as long as someone takes to read an answer.
+  return new Response(await answer.arrayBuffer(), { status: answer.status, headers: { ...HEADERS, "Content-Type": "application/json" } });
 }
 
 const objectOf = (env: Env, home: string) => env.HOME_PAGE.get(env.HOME_PAGE.idFromName(home));
+
+/**
+ * Whether this one has not sent too much within a minute (how much is in wrangler.toml). It is asked before any object
+ * is: anyone can make up a home, and each one is an object the owner's account pays for.
+ */
+const admit = async (env: Env, key: string) => (await env.PAGE_LIMIT.limit({ key })).success;
 
 /** One connection to the internet has 2^64 or more IPv6 addresses, so those count as one. */
 export function networkOf(address: string): string {
@@ -121,6 +125,8 @@ async function read(request: Request): Promise<string | null> {
 async function linkHome(request: Request, env: Env): Promise<Response> {
   if (request.headers.has("Origin")) return new Response("Forbidden", { status: 403 });
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("Expected WebSocket upgrade", { status: 426 });
+  // Apart from the page's count, so someone at that address who asks a lot cannot keep the home itself out.
+  if (!await admit(env, `home ${networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown")}`)) return new Response("Too many requests", { status: 429 });
   const token = extractBearerToken(request);
   const tokenHash = token && await hashToken(token);
   const home = tokenHash && await homeOf(env, tokenHash);
@@ -150,7 +156,6 @@ interface Waiting {
 export class HomePage extends DurableObject<Env> {
   /** Lost when this object rests, which it does only while nothing waits. */
   private waiting = new Map<string, Waiting>();
-  private counts = new Map<string, { asked: number; until: number }>();
 
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/link") {
@@ -169,7 +174,6 @@ export class HomePage extends DurableObject<Env> {
   }
 
   private async ask({ home, address, ...asked }: Asked): Promise<Response> {
-    if (!this.admit(address)) return problem(429, "wait", "Too many requests. Wait a minute.");
     const socket = this.ctx.getWebSockets().find((one) => one.readyState === WebSocket.OPEN && one.deserializeAttachment());
     if (!socket) return notReached();
     const from = [...this.waiting.values()].filter((one) => one.address === address).length;
@@ -248,20 +252,5 @@ export class HomePage extends DurableObject<Env> {
           "The connection to your home was lost. Reload the page to see whether it was done."));
       }
     }
-  }
-
-  /** Count one request; false once this address has sent too many within a minute. */
-  private admit(address: string): boolean {
-    const now = Date.now();
-    const count = this.counts.get(address);
-    if (count && count.until > now) return ++count.asked <= HOME_PAGE_LIMITS.perMinute;
-    if (this.counts.size >= HOME_PAGE_LIMITS.addresses) {
-      for (const [one, { until }] of this.counts) if (until <= now) this.counts.delete(one);
-      // Still full: someone has many addresses. Forgetting the oldest lets nobody be shut out by them.
-      if (this.counts.size >= HOME_PAGE_LIMITS.addresses) this.counts.delete(this.counts.keys().next().value!);
-    }
-    this.counts.delete(address);
-    this.counts.set(address, { asked: 1, until: now + 60_000 });
-    return true;
   }
 }

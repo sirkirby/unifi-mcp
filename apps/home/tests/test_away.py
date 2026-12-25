@@ -275,6 +275,23 @@ async def test_an_add_under_way_does_not_outlast_the_removal(relay, folder, monk
     assert devices.load(folder).devices == ()
 
 
+@pytest.mark.parametrize("older", [False, True])
+async def test_changing_the_password_on_the_page_brings_no_ended_access_back(relay, folder, older):
+    phone = Phone()
+    assert (await relay.add(phone))[0] == 200
+    if older:
+        page = home.read_json(folder / "page.json")
+        home.write_private(folder / "page.json", {**page, **access._password("another long password")})
+    else:
+        access.set_password(folder, "another long password")
+    assert devices.load(folder) is None
+
+    access.set_password(folder, "a third long password", instead_of=access.load(folder))
+
+    assert devices.load(folder) is None and "away" not in home.read_json(folder / "page.json")
+    assert (await relay.sign_in(phone))[0] == 403
+
+
 async def test_a_password_set_by_an_older_container_ends_it_too(relay, folder):
     phone = Phone()
     session = (await relay.add(phone))[1]["session"]
@@ -480,8 +497,47 @@ async def test_it_says_when_another_device_took_its_place(standing):
     await _until(lambda: link.state == "on")
     await relay.sockets[0].close(code=4000)
     await _until(lambda: link.state == "replaced")
-    await asyncio.sleep(0.2)
-    assert len(relay.sockets) == 1, "two devices must not keep pushing each other out"
+    for _ in range(5):
+        link.look_again()
+        await asyncio.sleep(0.05)
+    assert len(relay.sockets) == 1 and link.state == "replaced", "two devices must not keep pushing each other out"
+
+    # Its owner can say that this is the one.
+    await operations.call(Session("", 0, 0), "turn_on_away", {})
+    await _until(lambda: link.state == "on")
+    assert len(relay.sockets) == 2
+
+
+async def test_off_and_on_at_once_is_another_connection(standing, folder):
+    relay, link, operations, url = standing
+    await operations.call(Session("", 0, 0), "turn_on_away", {})
+    await _until(lambda: link.state == "on")
+    first = link.door
+    devices.turn_off(folder)
+    devices.turn_on(folder, url)
+    link.look_again()
+    await _until(lambda: link.door is not None and link.door is not first)
+    assert (await _over(link).add(Phone(origin=url)))[0] == 200
+
+
+async def test_an_answer_that_cannot_be_sent_is_an_ordinary_failure(standing, monkeypatch, caplog):
+    relay, link, operations, _ = standing
+    await operations.call(Session("", 0, 0), "turn_on_away", {})
+    await _until(lambda: link.state == "on")
+
+    async def odd(*_) -> tuple[int, dict]:
+        return 200, {"SENTINEL": {1}}
+
+    monkeypatch.setattr(link.door, "answer", odd)
+    said = []
+
+    class Socket:
+        async def send_str(self, text: str) -> None:
+            said.append(json.loads(text))
+
+    await link._answer({"id": 'a"b', "path": "/x", "session": "", "body": "{}"}, link.door, Socket())
+    assert (said[0]["id"], said[0]["status"], said[0]["body"]["error"]) == ('a"b', 500, "failed")
+    assert "TypeError" in caplog.text and "SENTINEL" not in caplog.text
 
 
 async def test_another_relay_turns_it_off_for_good(standing, folder):

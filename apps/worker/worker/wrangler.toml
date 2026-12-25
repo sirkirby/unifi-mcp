@@ -18,6 +18,13 @@ bindings = [
 [durable_objects.code_update_strategy]
 mode = "immediate"
 
+# What one address may ask of the homes' control pages. The number only has to
+# be one that no other Worker in the account uses for its own limit.
+[[ratelimits]]
+name = "PAGE_LIMIT"
+namespace_id = "844301"
+simple = { limit = 120, period = 60 }
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayObject"]

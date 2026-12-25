@@ -7,6 +7,7 @@ import type { Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
+const PER_MINUTE = 120;
 const nobody = "00000000-0000-4000-8000-000000000000";
 
 afterEach(reset);
@@ -116,18 +117,6 @@ it("says goodbye to a home that hangs up", async () => {
   expect(await closed).toBe(1000);
 });
 
-it("shuts nobody out because someone else has many addresses", async () => {
-  const { token, location_id } = await newHome();
-  await connect(token);
-  const limit = HOME_PAGE_LIMITS.addresses;
-  HOME_PAGE_LIMITS.addresses = 5;
-  try {
-    for (let n = 1; n <= 8; n += 1) expect((await ask(location_id, "/way-in", { "CF-Connecting-IP": `192.0.2.${n}` })).status).toBe(200);
-  } finally {
-    HOME_PAGE_LIMITS.addresses = limit;
-  }
-});
-
 it("connects only a home that has a good token, and never a browser or a bot", async () => {
   const { token } = await newHome();
   expect((await upgrade(token, { Origin: origin })).status).toBe(403);
@@ -216,8 +205,20 @@ it("counts what one address sends", async () => {
   const { token, location_id } = await newHome();
   await connect(token);
   const states: number[] = [];
-  for (let n = 0; n <= HOME_PAGE_LIMITS.perMinute; n += 1) states.push((await ask(location_id)).status);
-  expect(states.lastIndexOf(200)).toBe(HOME_PAGE_LIMITS.perMinute - 1);
+  const [busy, other] = [{ "CF-Connecting-IP": "198.51.100.1" }, { "CF-Connecting-IP": "198.51.100.2" }];
+  for (let n = 0; n <= PER_MINUTE; n += 1) states.push((await ask(location_id, "/way-in", busy)).status);
+  expect(states.lastIndexOf(200)).toBe(PER_MINUTE - 1);
   expect(states.at(-1)).toBe(429);
-  expect((await ask(location_id, "/way-in", { "CF-Connecting-IP": "192.0.2.2" })).status).toBe(200);
+  // Resting forgets nothing, and another home is no way around it. The home itself still gets in from there.
+  await evictDurableObject(env.HOME_PAGE.get(env.HOME_PAGE.idFromName(location_id)));
+  expect((await ask(location_id, "/way-in", busy)).status).toBe(429);
+  expect((await ask(location_id, "/way-in", other)).status).toBe(200);
+  expect((await upgrade(token, busy)).status).toBe(101);
+});
+
+it("counts before it asks a home, so made-up homes cost nothing", async () => {
+  const from = { "CF-Connecting-IP": "198.51.100.3" };
+  const states: number[] = [];
+  for (let n = 0; n <= PER_MINUTE; n += 1) states.push((await ask(crypto.randomUUID(), "/way-in", from)).status);
+  expect([states.lastIndexOf(503), states.at(-1)]).toEqual([PER_MINUTE - 1, 429]);
 });

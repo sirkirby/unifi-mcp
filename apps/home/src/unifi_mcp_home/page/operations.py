@@ -414,6 +414,8 @@ class Operations:
             raise Problem("Link this home to your relay first.")
         await asyncio.to_thread(devices.turn_on, self.config_dir, relay["url"])
         logger.info("Access to the control page through the relay was turned on")
+        if self.away:
+            self.away.take_back()
         return await self._away_changed()
 
     @_operation()

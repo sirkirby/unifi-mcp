@@ -20,7 +20,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import aiohttp
@@ -47,7 +47,8 @@ MOST_ASKED = 32
 MOST_READ = 256 * 1024
 MOST_SAID = 900 * 1024
 
-# What the relay says while it does not connect this home, and how long to leave it alone then.
+REPLACED = 4000
+# What the relay says while it does not connect this home.
 STATES = {
     401: ("refused", "Your relay does not accept this home. Link it again under Relay."),
     404: (
@@ -56,13 +57,23 @@ STATES = {
         "npx unifi-mcp-worker@latest upgrade",
     ),
     409: ("waiting", "Your relay still waits for you to confirm this home. Do that where you made the home code."),
-    4000: (
+    REPLACED: (
         "replaced",
         "Another device connected to your relay as this home. If you did not set one up yourself, make a new home "
         "code and link this home again.",
     ),
 }
 OFFLINE = ("offline", "This home cannot reach your relay right now. It keeps trying.")
+
+
+@dataclass(frozen=True)
+class _Wanted:
+    """What a connection is for. Turned off and on again it is another one, also when nobody saw it off: the home's id
+    is not known yet then."""
+
+    relay: str
+    token: str
+    home_id: str
 
 
 @dataclass(frozen=True)
@@ -215,11 +226,17 @@ class AwayLink:
         self._config_dir = config_dir
         self._look = asyncio.Event()
         self._last: tuple[str, str] | None = None
+        self._lost: _Wanted | None = None
         self._answering: set[asyncio.Task] = set()
 
     def look_again(self) -> None:
         """Something was changed here, so do not wait to notice."""
         self._look.set()
+
+    def take_back(self) -> None:
+        """Its owner wants it here, not on the device that took its place."""
+        self._lost = None
+        self.look_again()
 
     async def run(self, operations: Operations) -> None:
         """Until it is cancelled. Whatever goes wrong here must not take the page at home along."""
@@ -230,11 +247,14 @@ class AwayLink:
                 wanted = await asyncio.to_thread(self._wanted)
                 if wanted is None:
                     self._say("off")
+                    tries, self._lost = 0, None
+                elif wanted == self._lost:
+                    # Connecting again would push the other device out, and it would do the same.
                     tries = 0
                 else:
                     was_on = await self._hold(wanted, operations)
                     tries = 0 if was_on else tries + 1
-                    pause = min(LONGEST_PAUSE, 2**tries) if self.state != "replaced" else LONGEST_PAUSE
+                    pause = min(LONGEST_PAUSE, 2**tries)
             except Exception as error:
                 # Its text could hold an address or a token.
                 logger.warning("The connection for the control page failed (%s)", type(error).__name__)
@@ -257,8 +277,8 @@ class AwayLink:
             logger.info("The control page through the relay: %s", state)
         self.state, self.detail = state, detail
 
-    def _wanted(self) -> tuple[str, str] | None:
-        """The relay to be connected to and this home's token for it, or None while access from away is off."""
+    def _wanted(self) -> _Wanted | None:
+        """What to be connected to, or None while access from away is off."""
         away = devices.load(self._config_dir)
         if away is None:
             return None
@@ -267,18 +287,18 @@ class AwayLink:
             linked = home.relay_from(relay) if relay is not None else None
         except home.SettingsError:
             # Not readable just now. That says nothing about the relay.
-            return self._last if self._last and self._last[0] == away.relay else None
+            return _Wanted(*self._last, away.home) if self._last and self._last[0] == away.relay else None
         if linked is None or linked.url != away.relay:
             devices.turn_off(self._config_dir, unless_for=linked.url if linked else None)
             logger.warning("Access to the control page from away was turned off, because this home has another relay")
             return None
         self._last = (linked.url, linked.token)
-        return self._last
+        return _Wanted(*self._last, away.home)
 
-    async def _hold(self, wanted: tuple[str, str], operations: Operations) -> bool:
+    async def _hold(self, wanted: _Wanted, operations: Operations) -> bool:
         """Stay connected for as long as it lasts and is wanted. Whether there was a connection at all."""
-        relay, token = wanted
-        if self.state in ("off", "on"):
+        relay = wanted.relay
+        if self.state in ("off", "on", "replaced"):
             self._say("connecting")
         try:
             async with (
@@ -287,7 +307,7 @@ class AwayLink:
                 ) as http,
                 http.ws_connect(
                     f"{origin_of(relay)}/manage/link",
-                    headers={"Authorization": f"Bearer {token}"},
+                    headers={"Authorization": f"Bearer {wanted.token}"},
                     heartbeat=PING_EVERY,
                     max_msg_size=MOST_READ,
                     timeout=aiohttp.ClientWSTimeout(ws_close=LAST_WORDS),
@@ -298,6 +318,7 @@ class AwayLink:
                 if not isinstance(home_id, str) or not re.fullmatch(r"[0-9a-f-]{36}", home_id):
                     raise BadRequest("The relay did not say which home this is.")
                 await asyncio.to_thread(devices.only_for, self._config_dir, relay, home_id)
+                wanted = replace(wanted, home_id=home_id)
                 self.door = FromAway(self._config_dir, relay, home_id, operations)
                 self._say("on")
                 watching = asyncio.create_task(self._watch(wanted, socket))
@@ -306,6 +327,8 @@ class AwayLink:
                 finally:
                     self.door = None
                     watching.cancel()
+                if ended == REPLACED:
+                    self._lost = wanted
                 self._say(*STATES.get(ended, OFFLINE))
                 return True
         except aiohttp.WSServerHandshakeError as error:
@@ -327,7 +350,7 @@ class AwayLink:
             elif message.type is not aiohttp.WSMsgType.BINARY:
                 return 0
 
-    async def _watch(self, wanted: tuple[str, str], socket: aiohttp.ClientWebSocketResponse) -> None:
+    async def _watch(self, wanted: _Wanted, socket: aiohttp.ClientWebSocketResponse) -> None:
         """Close the connection once it is no longer wanted, or nobody can tell whether it is."""
         still = True
         while still:
@@ -363,10 +386,14 @@ class AwayLink:
             return as_given(asked["body"])
 
         status, body = await door.answer(asked["path"], Ask(asked["session"], given))
-        said = json.dumps({"type": "answer", "id": asked["id"], "status": status, "body": body})
+        try:
+            said = json.dumps(body)
+        except (TypeError, ValueError) as error:
+            logger.warning("An answer of the control page could not be sent (%s)", type(error).__name__)
+            status, said = 500, json.dumps(problem(500, "failed", "Something went wrong. Reload the page.")[1])
         if len(said) > MOST_SAID:
-            status, body = problem(500, "failed", "That is more than the relay can carry.")
-            said = json.dumps({"type": "answer", "id": asked["id"], "status": status, "body": body})
+            status, said = 500, json.dumps(problem(500, "failed", "That is more than the relay can carry.")[1])
+        said = f'{{"type": "answer", "id": {json.dumps(asked["id"])}, "status": {status}, "body": {said}}}'
         # The connection may be gone. Then the page asks again.
         with contextlib.suppress(aiohttp.ClientError, ConnectionError, RuntimeError):
             await socket.send_str(said)

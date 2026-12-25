@@ -207,7 +207,7 @@ the API allowlist.
 | `/api/oauth/pairings/:id/end` | POST | `ADMIN_TOKEN` | End a pairing nobody finished; a bot that has signed in stays connected |
 | `/enroll` | POST | Home code in the body | Trade a home code for that location's relay token |
 | `/manage/<location id>` | GET | none | The control page of a home that has turned this on. The home itself checks the passkey |
-| `/manage/<location id>/...` | POST | The page's own session | What that page asks its home. Only from the page itself, at most 120 a minute per address |
+| `/manage/<location id>/...` | POST | The page's own session | What that page asks its home. Only from the page itself, about 120 a minute per address |
 | `/manage/link` | GET (WebSocket) | The home's relay token | How a home connects for its control page |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |

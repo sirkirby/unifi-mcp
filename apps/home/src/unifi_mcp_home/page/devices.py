@@ -6,8 +6,8 @@ It is part of ``/config/page.json``, and on while it is there::
              "devices": [{"passkey": "...", "name": "iPhone", "added": 0}]}
 
 It belongs to the relay it was turned on for, and the devices to the home (the relay's id for it) they were added to.
-It ends with the
-page's password, unless that was changed on the page. A passkey is only its public half, so it opens nothing by itself.
+It ends with the page's password, unless that was changed on the page. A passkey is only its public half, so it opens
+nothing by itself.
 """
 
 from __future__ import annotations
