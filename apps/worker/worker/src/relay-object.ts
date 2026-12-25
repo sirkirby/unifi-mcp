@@ -2102,7 +2102,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         error: `${toolName} runs other tools. Call the tool you want directly; unifi_tool_index lists it.`,
       };
     }
-    const effect = toolEffect(candidates.map((slot) => this.toolRecord(slot.locationId, toolName)!));
+    // From the places this connection may run it, as the index works out run_with.
+    const effect = toolEffect(places.filter((place) => mayRun(scope.level, [place])));
     if (through !== undefined && effect !== through) return wrongEffectTool(toolName, through, effect);
     if (hasLocation(args)) {
       const targetLocation = args.__location;

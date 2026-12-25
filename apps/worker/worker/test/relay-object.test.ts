@@ -3158,6 +3158,10 @@ describe("access levels", () => {
         const read = (console: unknown) => relay.handleToolCall("protect_list_cameras", { console }, scopeOf(level));
         expect(await read("*")).toMatchObject({ success: false });
         expect(await read("home")).toMatchObject({ success: true });
+        const index = await relay.handleToolCall("unifi_tool_index", {}, scopeOf(level));
+        expect(index.data.tools).toMatchObject([{ name: "protect_list_cameras", run_with: "unifi_read" }]);
+        expect(await relay.handleToolCall("unifi_read", { tool: "protect_list_cameras", arguments: { console: "home" } }, scopeOf(level)))
+          .toMatchObject({ success: true });
       }
       expect(relay.fanOutToolCall).not.toHaveBeenCalled();
     });

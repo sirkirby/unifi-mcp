@@ -34,6 +34,5 @@
   "unifi_set_device_led",
   "unifi_set_site_leds",
   "unifi_trigger_speedtest",
-  "unifi_update_firewall_zone",
-  "unifi_update_vpn_server_alternate_address"
+  "unifi_update_firewall_zone"
 ]
