@@ -29,6 +29,11 @@ class Place:
     key_certificate: str = ""
 
     @property
+    def console_id(self) -> str:
+        """Which console this is. A login made by hand may not say, and then only its address does."""
+        return self.login.get("CONSOLE_IDENTITY") or self.login.get("HOST", "")
+
+    @property
     def console(self) -> Console | None:
         """Its console, when the login says which one that is."""
         host, port, fingerprint, identity = (
@@ -53,6 +58,8 @@ class App:
     used: bool = True
     limit: str = "look"
     doors: bool = False
+    # Turned off on the control page. What is saved for it stays, so it can be turned on again.
+    off: bool = False
 
     @property
     def title(self) -> str:
@@ -77,7 +84,7 @@ TITLES = {
 }
 
 
-def read(products: dict[str, dict]) -> Answers:
+def read(data: dict) -> Answers:
     """The answers that saved settings came from."""
 
     def place(name: str, handle: str, given: dict[str, str]) -> Place:
@@ -94,27 +101,32 @@ def read(products: dict[str, dict]) -> Answers:
                 place(name, "", options["login"]),
                 *(place(name, handle, login) for handle, login in options.get("consoles", {}).items()),
             ],
+            used=group == "products",
             limit=home.limit_of(name, options),
             doors=options["doors"],
+            off=group == "off",
         )
-        for name, options in products.items()
+        for group in ("products", "off")
+        for name, options in data.get(group, {}).items()
     }
 
 
 def write(answers: Answers) -> dict[str, dict]:
-    """The settings for what was chosen, each app's main console first."""
+    """The settings for what was chosen, and for what is turned off. Each app's main console comes first."""
 
     def login(prefix: str, place: Place) -> dict[str, str]:
         key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.has_key else {}
         return {prefix + name: value for name, value in {**place.login, **key}.items() if value}
 
-    products = {}
+    groups = {"products": {}, "off": {}}
     for name, app in answers.items():
-        if not app.chosen:
+        off = app.off and not app.used
+        places = app.places if off else app.chosen
+        if not places:
             continue
-        main, *others = app.chosen
+        main, *others = places
         prefix = home.PRODUCTS[name].prefix
-        products[name] = {
+        groups["off" if off else "products"][name] = {
             "limit": app.limit,
             # For a container from before there were three levels: it allows less then, never more.
             "changes": app.limit == "disrupt",
@@ -122,12 +134,12 @@ def write(answers: Answers) -> dict[str, dict]:
             "login": {**login(prefix, main), **({f"{prefix}CONSOLE_NAME": main.handle} if main.handle else {})},
             "consoles": {other.handle: login("UNIFI_", other) for other in others},
         }
-    return products
+    return groups
 
 
 def start(saved: Answers, suggested: dict[str, bool]) -> Answers:
     """Answers for a new set of consoles. What was chosen before is the suggestion."""
-    return {name: App(name, used=name in saved if saved else suggested[name]) for name in TITLES}
+    return {name: App(name, used=name in saved and saved[name].used if saved else suggested[name]) for name in TITLES}
 
 
 def consoles_in(answers: Answers) -> dict[str, str]:
@@ -140,17 +152,8 @@ def add_console(
 ) -> None:
     """Put a console the person signed in to on every app it runs, with what was saved for that very console."""
     known = consoles_in(saved)
-    # Bots know a console by its short name, so it keeps the one it had, and no other console gets it.
-    others = {name for identity, name in {**known, **consoles_in(answers)}.items() if identity != console.identity}
-    handle = known.get(console.identity) or _handle(console, others)
-    login = {
-        "HOST": console.host,
-        "PORT": str(console.port),
-        "USERNAME": username,
-        "PASSWORD": password,
-        "SSL_FINGERPRINT": console.fingerprint,
-        "CONSOLE_IDENTITY": console.identity,
-    }
+    handle = _handle_for(console, {**known, **consoles_in(answers)}, known.get(console.identity, ""))
+    login = _login_to(console, username, password)
     for name in applications:
         place, before = Place(handle, login, label=console.label), saved.get(name)
         old = [old for old in before.places if old.login.get("CONSOLE_IDENTITY") == console.identity] if before else []
@@ -161,6 +164,62 @@ def add_console(
         # A console that was there before and not used for this app was left out.
         place.used = bool(old) or not before or console.identity not in known
         answers[name].places.append(place)
+
+
+def _login_to(console: Console, username: str, password: str) -> dict[str, str]:
+    return {
+        "HOST": console.host,
+        "PORT": str(console.port),
+        "USERNAME": username,
+        "PASSWORD": password,
+        "SSL_FINGERPRINT": console.fingerprint,
+        "CONSOLE_IDENTITY": console.identity,
+    }
+
+
+def _handle_for(console: Console, names: dict[str, str], before: str) -> str:
+    """Bots know a console by its short name, so it keeps the one it had, and no other console gets it."""
+    return before or _handle(console, {name for identity, name in names.items() if identity != console.identity})
+
+
+def moved(place: Place, console: Console) -> bool:
+    """Whether the console is reached another way than before, so a saved key would go somewhere new."""
+    before = (place.login.get("HOST"), place.login.get("PORT") or "443", place.login.get("SSL_FINGERPRINT"))
+    return before != (console.host, str(console.port), console.fingerprint)
+
+
+def put_console(answers: Answers, console: Console, username: str, password: str, applications: list[str]) -> None:
+    """Use a console for exactly *applications*, with the login the person just gave.
+
+    A key saved for it is kept only while the console is reached the same way. A console says itself which one it
+    is, so without that a device that claims to be this one would be sent the key.
+    """
+    names = consoles_in(answers)
+    handle = _handle_for(console, names, names.get(console.identity, ""))
+    login = _login_to(console, username, password)
+    for name in TITLES:
+        app = answers.get(name) or App(name)
+        place = next((place for place in app.places if place.console_id == console.identity), None)
+        if name not in applications:
+            app.places = [other for other in app.places if other is not place]
+        elif place is None:
+            app.places.append(Place(handle, login))
+        else:
+            if moved(place, console):
+                place.key = place.key_certificate = ""
+            place.handle, place.login = handle, {**place.login, **login}
+        if app.places:
+            answers[name] = app
+        else:
+            answers.pop(name, None)
+
+
+def take_out(answers: Answers, console_id: str) -> None:
+    """Stop using a console, and forget its login and keys."""
+    for name, app in list(answers.items()):
+        app.places = [place for place in app.places if place.console_id != console_id]
+        if not app.places:
+            del answers[name]
 
 
 def _handle(console: Console, taken: set[str]) -> str:
@@ -174,9 +233,9 @@ def _handle(console: Console, taken: set[str]) -> str:
     return handle
 
 
-def removed(saved: Answers, products: dict[str, dict]) -> list[str]:
-    """Everything in *saved* that the settings in *products* no longer have, whatever the reason."""
-    now, gone = read(products), []
+def removed(saved: Answers, data: dict) -> list[str]:
+    """Everything in *saved* that the settings in *data* no longer have, whatever the reason."""
+    now, gone = read(data), []
     for name, app in saved.items():
         left = {place.login.get("CONSOLE_IDENTITY"): place for place in now[name].places} if name in now else {}
         for place in app.places:

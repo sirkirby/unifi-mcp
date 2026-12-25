@@ -19,6 +19,7 @@ from unifi_mcp_relay.discovery import McpHttpClient
 from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
 
 from unifi_mcp_home import settings as home
+from unifi_mcp_home.page import access
 from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSettings, SettingsError
 
 logger = logging.getLogger("unifi-mcp-home")
@@ -28,6 +29,9 @@ RUN_DIR = home.MEMORY / "unifi-mcp-home"
 STATUS_FILE = RUN_DIR / "status.json"
 # Docker allows a container 10 seconds to stop; leave it time to finish after the last child.
 STOP_GRACE = 5
+# How the page's own process is told where things are. Nothing in them is secret.
+PAGE_CONFIG, PAGE_STATUS, PAGE_PORT = "UNIFI_HOME_CONFIG_DIR", "UNIFI_HOME_STATUS_FILE", "UNIFI_HOME_PAGE_PORT"
+STALE_AFTER = 30  # seconds without news before a status no longer counts
 MAX_BACKOFF = 60
 STEADY_AFTER = 60  # seconds a process must stay up before its next restart is quick again
 # What a child gets from the container. Nothing else is passed on, so a
@@ -51,6 +55,15 @@ def _module(name: str) -> list[str]:
 
 def _base_environment() -> dict[str, str]:
     return {name: os.environ[name] for name in PASSED_ON if name in os.environ}
+
+
+def read_status(path: Path | None = None) -> dict | None:
+    """What the supervisor said last, unless that is too long ago to be true."""
+    try:
+        status = json.loads((path or STATUS_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+    return status if time.time() - status["updated"] < STALE_AFTER else None
 
 
 def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[str, str]:
@@ -167,6 +180,7 @@ class Supervisor:
         command: Command = _module,
         ready: Ready = offers_tools,
         poll: float = 2,
+        page_port: int = access.PORT,
     ) -> None:
         self._config_dir = config_dir
         self._run_dir = run_dir
@@ -176,6 +190,9 @@ class Supervisor:
         self._ready = ready
         self._poll = poll
         self._said = ""
+        self._page_port = page_port
+        # The control page, while it is on: what it says about itself, for the status.
+        self._page: Callable[[], dict | None] = lambda: None
 
     def _say(self, state: str, detail: str = "", children: list[Child] = (), saved: HomeSettings | None = None) -> None:
         """Publish the state for ``status`` and the health check, and log it when it changes."""
@@ -190,6 +207,7 @@ class Supervisor:
             if saved
             else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
+            "page": self._page(),
             # Which save this is about, so setup does not mistake an earlier one for its own.
             "settings": saved.id if saved else None,
             "updated": int(time.time()),
@@ -214,6 +232,58 @@ class Supervisor:
         """Wait for setup, run what it chose, and start over when it changes."""
         shutil.rmtree(self._run_dir, ignore_errors=True)
         self._run_dir.mkdir(mode=0o700, parents=True)
+        # The page goes on while the servers start again, so the person who saved stays signed in.
+        # A group waits for both to clean up when it is stopped; gather would leave with the first.
+        async with asyncio.TaskGroup() as group:
+            group.create_task(self._run_servers())
+            group.create_task(self._run_page())
+
+    async def _run_page(self) -> None:
+        """Keep the control page running while it is on, whatever happens to the servers."""
+        child, task, runs = None, None, None
+        try:
+            while True:
+                try:
+                    page = access.load(self._config_dir)
+                    wanted, self._page = page.listens_as, lambda: None
+                except NotSetUp:
+                    page, wanted, self._page = None, None, lambda: None
+                except (SettingsError, OSError) as error:
+                    page, wanted = None, None
+                    said = {"state": "error", "detail": str(error)}
+                    self._page = lambda: said
+                if wanted != runs:
+                    if child is not None:
+                        await self._end(child, task)
+                        child = task = None
+                    if page is not None:
+                        child = Child("page", self._command("unifi_mcp_home.page"), self._page_environment())
+                        task = asyncio.create_task(child.keep_running())
+                    runs = wanted
+                if child is not None:
+                    running, url = child, page.url
+                    self._page = lambda: {"state": running.state, "restarts": running.restarts, "url": url}
+                await asyncio.sleep(self._poll)
+        finally:
+            if child is not None:
+                await self._end(child, task)
+
+    def _page_environment(self) -> dict[str, str]:
+        """It reads the settings file itself, like setup. No login or token is handed to it."""
+        return {
+            **_base_environment(),
+            PAGE_CONFIG: str(self._config_dir),
+            PAGE_STATUS: str(self._status_file),
+            PAGE_PORT: str(self._page_port),
+        }
+
+    @staticmethod
+    async def _end(child: Child, task: asyncio.Task) -> None:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await child.stop()
+
+    async def _run_servers(self) -> None:
         while True:
             seen = home.fingerprint(self._config_dir)
             try:

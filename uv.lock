@@ -2765,6 +2765,8 @@ name = "unifi-mcp-home"
 version = "0.0.0"
 source = { editable = "apps/home" }
 dependencies = [
+    { name = "aiohttp" },
+    { name = "cryptography" },
     { name = "unifi-access-mcp" },
     { name = "unifi-drive-mcp" },
     { name = "unifi-innerspace-mcp" },
@@ -2783,6 +2785,8 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aiohttp" },
+    { name = "cryptography" },
     { name = "unifi-access-mcp", editable = "apps/access" },
     { name = "unifi-drive-mcp", editable = "apps/drive" },
     { name = "unifi-innerspace-mcp", editable = "apps/innerspace" },

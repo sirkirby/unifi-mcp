@@ -8,6 +8,9 @@
                               "login": {"UNIFI_NETWORK_HOST": ...},
                               "consoles": {"cabin": {"UNIFI_HOST": ...}}}}}
 
+``off`` can stand beside ``products``, with apps in the same form: turned off on the control page, and
+kept so they can be turned on again. Nothing runs from it.
+
 ``limit`` is the most bots may do in an app. ``changes`` is what it was before there were three levels:
 true only when everything is allowed, so an older container allows less with these settings, never more.
 
@@ -17,11 +20,15 @@ written before the home code is used, so a lost answer can be asked for again.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import stat
 import tempfile
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -83,6 +90,10 @@ class SettingsError(Exception):
 
 class NotSetUp(SettingsError):
     """Setup has not finished yet."""
+
+
+class SavedElsewhere(SettingsError):
+    """Someone else saved these settings, or is saving them now, so a save from here would undo theirs."""
 
 
 @dataclass(frozen=True)
@@ -214,7 +225,12 @@ def parse(data: dict) -> HomeSettings:
     """Check everything setup saved, or say what is wrong."""
     if not isinstance(data.get("id"), str):
         raise SettingsError(f"{HOME_FILE} is not complete")
-    return HomeSettings(data["id"], relay_from(data.get("relay")), parse_products(data.get("products")))
+    products = parse_products(data.get("products"))
+    if off := data.get("off"):
+        both = {item.product.name for item in parse_products(off)} & {item.product.name for item in products}
+        if both:
+            raise SettingsError(f"{HOME_FILE} has {' and '.join(sorted(both))} both on and off")
+    return HomeSettings(data["id"], relay_from(data.get("relay")), products)
 
 
 def limit_of(name: str, options: dict) -> str:
@@ -257,6 +273,46 @@ def check_products(given: object) -> None:
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
     return parse(read_json(config_dir / HOME_FILE))
+
+
+def usable(config_dir: Path = CONFIG_DIR) -> dict:
+    """The saved settings as they are in the file, once they are known to be whole."""
+    data = read_json(config_dir / HOME_FILE)
+    parse(data)
+    return data
+
+
+@contextmanager
+def locked(config_dir: Path, wait: float = 5) -> Iterator[None]:
+    """Hold while a saved file is read and replaced. Setup and the control page are two processes."""
+    # The folder itself is the lock, so no file has to be made or cleaned up for it.
+    descriptor = os.open(config_dir, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        until = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    raise SavedElsewhere("Someone else is saving settings right now. Try again in a moment.") from None
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def saving(config_dir: Path, base: str | None, wait: float = 5) -> Iterator[None]:
+    """Hold while replacing the settings named *base*, or None when there were none that could be used."""
+    with locked(config_dir, wait):
+        try:
+            now = usable(config_dir)["id"]
+        except SettingsError:
+            now = None
+        if now != base:
+            raise SavedElsewhere("The settings were changed somewhere else in the meantime. Start again from those.")
+        yield
 
 
 def write_private(path: Path, data: dict) -> None:

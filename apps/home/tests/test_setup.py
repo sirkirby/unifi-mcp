@@ -1033,8 +1033,11 @@ def test_answers_keep_what_they_were_read_from():
             "consoles": {"recorder": other},
         },
     }
-    assert answers.write(answers.read(products)) == products
-    assert answers.removed(answers.read(products), products) == []
+    data = {"products": products, "off": {}}
+    assert answers.write(answers.read(data)) == data
+    assert answers.removed(answers.read(data), data) == []
+    data = {"products": {"network": products["network"]}, "off": {"access": products["access"]}}
+    assert answers.write(answers.read(data)) == data
 
 
 # -- the home code and the relay ----------------------------------------------

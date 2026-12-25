@@ -23,46 +23,16 @@ from unifi_mcp_home.answers import (
     write,
 )
 from unifi_mcp_home.api_keys import KeyQuestions
+from unifi_mcp_home.apps import APPLICATIONS, CHANGES, DISRUPTS, levels
 from unifi_mcp_home.console import (
     Console,
     ConsoleProblem,
-    SignInPaused,
     SignInRefused,
 )
+from unifi_mcp_home.logins import WAIT, Logins
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.terminal import Terminal, two_lines
 from unifi_mcp_home.web import plain
-
-# What each application is to a person, and whether setup suggests including it.
-APPLICATIONS = {
-    "network": ("devices, Wi-Fi, clients", True),
-    "protect": ("cameras and sensors", True),
-    "access": ("doors and who uses them", True),
-    "drive": ("files on a UniFi NAS", False),
-    "innerspace": ("floor plans of your home", False),
-}
-# Examples of what the servers' tools do at each level above looking. Every change in Access can decide
-# who gets in, so it has no middle choice.
-CHANGES = {
-    "network": "rename devices, blink their lights, run speed tests, make backups",
-    "protect": "turn lights on, ring chimes, change what a screen shows, arm the alarm",
-    "drive": "create a shared drive",
-    "innerspace": "draw walls, rename floor plans",
-}
-DISRUPTS = {
-    "network": "change firewall rules, Wi-Fi and DNS, limit speeds, block devices, restart equipment, delete things",
-    "protect": "move cameras, change their settings and alarm rules, disarm the alarm, stop recording, delete things",
-    "access": "add or remove PINs and cards, make visitor passes, change doors and who may use them",
-    "drive": "change which computers can reach your files",
-    "innerspace": "remove walls, change a plan's scale",
-}
-
-
-# A console locks out someone who keeps guessing, so setup stops well before that.
-TRIES = 3
-WAIT = (
-    "To keep the console from locking you out, check the login in UniFi, wait 15 minutes, then run setup again for it."
-)
 
 
 class SetupStopped(Exception):
@@ -89,32 +59,35 @@ class Setup:
     check_key: Callable[[Console, str, str, str], Awaitable[str]] = consoles.check_key
     link: Callable[[str, str, str], Awaitable[dict[str, str]]] = relay_link.link
     pause: float = 2
-    refusals: dict[str, int] = field(default_factory=dict)
     username: str = ""
+    logins: Logins = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.logins = Logins(self.sign_in)
 
     async def run(self) -> int:
         self.terminal.say("Let's connect your UniFi home to your bots.\n")
         try:
             data = self._saved()
             code = self._relay_choice(data)
-            products = await self._what_and_how(data.get("products", {}))
-            # A code cuts off the device it replaces, so it is used only now that the rest is ready to save.
-            relay = code if "location_name" in code else await self._use(code)
-        except SetupStopped as stopped:
+            apps = await self._what_and_how(data)
+            # Nobody else can save from here on, so nothing they changed is lost and the code is not used in vain.
+            with home.saving(self.config_dir, data.get("id")):
+                # A code cuts off the device it replaces, so it is used only now that the rest is ready to save.
+                relay = code if "location_name" in code else await self._use(code)
+                saved = {"id": uuid.uuid4().hex, "relay": relay, **apps}
+                home.parse(saved)
+                home.write_private(self.config_dir / home.HOME_FILE, saved)
+                (self.config_dir / home.LINK_FILE).unlink(missing_ok=True)
+        except (SetupStopped, home.SavedElsewhere) as stopped:
             self.terminal.say(f"{stopped}\nThe settings on this device were not changed.")
             return 1
-        saved = {"id": uuid.uuid4().hex, "relay": relay, "products": products}
-        home.parse(saved)
-        home.write_private(self.config_dir / home.HOME_FILE, saved)
-        (self.config_dir / home.LINK_FILE).unlink(missing_ok=True)
         return await self._wait_until_connected(saved["id"])
 
     def _saved(self) -> dict:
         """The settings in use, when they are whole."""
         try:
-            data = home.read_json(self.config_dir / home.HOME_FILE)
-            home.parse(data)
-            return data
+            return home.usable(self.config_dir)
         except home.SettingsError:
             return {}
 
@@ -188,9 +161,9 @@ class Setup:
 
     # -- 2. the consoles ------------------------------------------------------
 
-    async def _what_and_how(self, products: dict[str, dict]) -> dict[str, dict]:
+    async def _what_and_how(self, data: dict) -> dict[str, dict]:
         """Which apps, on which consoles, and what bots may do there, once the person agrees with the whole."""
-        ui, saved, answers = self.terminal, read(products), read(products)
+        ui, saved, answers = self.terminal, read(data), read(data)
         keys, anew = KeyQuestions(ui, self.check_key), False
         if not saved or ui.yes("\nSet up your consoles and logins again? (No keeps them)", False):
             new = start(saved, {name: suggested for name, (_, suggested) in APPLICATIONS.items()})
@@ -204,23 +177,28 @@ class Setup:
         while True:
             if anew:
                 await self._choose(answers, saved)
+            for app in answers.values():
+                if app.off:
+                    app.used = ui.yes(f"\n{app.title} is turned off. Let bots see it again?", app.used)
             chosen = [app for app in answers.values() if app.chosen]
             for app in chosen:
                 self._what_bots_may_do(app)
                 for place in app.chosen:
                     await keys.ask(app, place)
-            products = write(answers)
+            apps = write(answers)
             try:
-                home.check_products(products)
+                home.check_products(apps["products"])
             except home.SettingsError as problem:
                 raise SetupStopped(f"These settings cannot be used: {problem}") from None
             ui.say("\nThis is what your bots will get:")
             for app in chosen:
                 ui.say(f"  {_what_they_get(app)}")
-            for gone in removed(saved, products):
+            for name in apps["off"]:
+                ui.say(f"  {TITLES[name]}: stays off, with what is saved for it")
+            for gone in removed(saved, apps):
                 ui.say(f"  {gone} will be removed.")
             if ui.yes("Is that right? (No asks again)", True):
-                return products
+                return apps
 
     async def _sign_in_to_consoles(self, answers: Answers, saved: Answers) -> None:
         ui = self.terminal
@@ -264,7 +242,7 @@ class Setup:
             if console.identity in consoles_in(answers):
                 ui.say("You already added that console.")
                 continue
-            if self.refusals.get(console.identity, 0) >= TRIES:
+            if self.logins.paused(console):
                 ui.say(WAIT)
                 continue
             ui.say(f"\nFound {console.label}{f' ({console.model})' if console.name and console.model else ''}")
@@ -291,19 +269,10 @@ class Setup:
                 ui.say("That has a character this container cannot save. Choose another one in UniFi.")
                 continue
             try:
-                applications = await self.sign_in(console, username, password)
+                applications = await self.logins(console, username, password)
             except SignInRefused as problem:
                 ui.say(str(problem))
-                # Counted for the console, so typing its address again does not start over.
-                self.refusals[console.identity] = self.refusals.get(console.identity, 0) + 1
-                if self.refusals[console.identity] >= TRIES:
-                    ui.say(f"That was the third time. {WAIT}")
-                    return None
                 continue
-            except SignInPaused as problem:
-                ui.say(str(problem))
-                self.refusals[console.identity] = TRIES
-                return None
             except ConsoleProblem as problem:
                 ui.say(str(problem))
                 return None
@@ -324,14 +293,13 @@ class Setup:
     def _what_bots_may_do(self, app: App) -> None:
         ui, title = self.terminal, app.title
         ui.say(f"\n{title}: bots can")
-        levels = {
+        words = {
             "look": "Only look",
             "change": f"Look and make ordinary changes: {CHANGES.get(app.name)}",
             "disrupt": f"Do everything, including what can disrupt or delete: {DISRUPTS[app.name]}",
         }
-        if app.name not in CHANGES:
-            del levels["change"]
-        app.limit = ui.choose(f"What may bots do in {title}?", levels, app.limit if app.limit in levels else "look")
+        offered = {level: words[level] for level in levels(app.name)}
+        app.limit = ui.choose(f"What may bots do in {title}?", offered, app.limit if app.limit in offered else "look")
         if app.name == "access" and app.limit == "disrupt":
             ui.say("Unlocking a door lets someone into your home. A bot can be tricked by text it reads,")
             ui.say("such as a visitor's name. Allow this only if you accept that.")
@@ -358,6 +326,8 @@ class Setup:
             return 0
         if status["settings"] == saved_id and status["state"] == "connected":
             ui.say("Connected. Go back to your computer to add your bot.")
+            if not status.get("page"):
+                ui.say("To change these settings in a browser later, run: docker exec -it unifi-mcp page")
             return 0
         waiting = status["settings"] != saved_id
         ui.say(f"Not connected yet: {'still starting' if waiting else status['detail'] or status['state']}.")

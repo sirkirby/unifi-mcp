@@ -7,9 +7,11 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - `setup.py`: the order of the questions, and which apps and consoles there are. No requests, no settings names.
 - `api_keys.py`: the questions about one app's API key on one console.
 - `answers.py`: the record of what was answered, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what would be removed.
+- `apps.py`: what each app is, and examples of what bots can do in it at each level. `logins.py`: counts refused sign-ins, for setup and the page alike.
 - `terminal.py`: how questions look. Tests answer through the same class.
 - `console.py` and `relay_link.py`: every request setup sends. They ask nothing and save nothing.
 - `settings.py`: the saved file, checked strictly. `supervisor.py`: running the servers from it.
+- `page/`: the control page. `access.py` is how it is opened, `door.py` who gets in, `operations.py` what they can do, `server.py` HTTP, `terminal.py` the `page` command, `files/` what the browser gets.
 
 ## Rules
 
@@ -20,4 +22,14 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - A kept value and a new one MUST take the same path. Do not add a flag to skip a check for one of them.
 - Send a password or key only over a connection with a certificate the person agreed to. Pass that certificate in; do not look one up where it is used.
 - Every question MUST have an answer that goes on or back, also after a mistaken yes. Ctrl-C is not one.
+- Setup and the page MUST save through `settings.saving`, naming the settings they started from.
+- Something a person can change belongs in one place that setup and the page both use. Do not write it twice.
 - When a review finds a way to lose or leak something, extend the test that tries random answers, not only a test for that way.
+
+## The Control Page
+
+- An operation MUST NOT know how a request arrived. Host, Origin, sessions and status codes belong in `server.py` and `door.py`.
+- A password or key goes in and never comes out: not in an answer, an error, the log or a `repr`. An unexpected error is logged by its type alone.
+- A saved key MUST NOT follow a console whose address or certificate changed, because a console says itself which one it is.
+- `files/` is served as it is, under a policy that allows nothing inline and nothing from elsewhere. Put text on the screen with `textContent` or `append`, never as markup.
+- Never send `Strict-Transport-Security`: browsers then refuse the certificate the container signs itself, with no way past it.

@@ -1,5 +1,6 @@
 # Every UniFi MCP server for the home plus the relay, in one container.
-# Publishes no ports: the relay dials out, and the servers listen inside only.
+# Needs no published port: the relay dials out, and the servers listen inside only. The control page listens on
+# 8443 once it is turned on, and is reached from outside only if that port is published.
 FROM python:3.15-slim AS build
 WORKDIR /app
 # Each package's own version, from `python3 scripts/package_versions.py --home`.
@@ -22,7 +23,7 @@ FROM python:3.15-slim
 COPY --from=build /app/.venv /app/.venv
 RUN useradd --uid 1000 --create-home unifi \
  && install -d -o unifi -g unifi -m 0700 /config \
- && for command in setup status; do \
+ && for command in setup page status; do \
       printf '#!/bin/sh\nexec /app/.venv/bin/unifi-mcp-home %s\n' "$command" >"/usr/local/bin/$command"; \
       chmod 755 "/usr/local/bin/$command"; \
     done \

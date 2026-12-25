@@ -1,0 +1,999 @@
+"""The control page: who gets in, what they can change, and what never comes out."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import json
+import logging
+import random
+import re
+import ssl
+import sys
+import time
+
+import aiohttp
+import pytest
+from aiohttp.test_utils import TestServer
+from test_supervisor import Config, Running, _free_port
+from unifi_mcp_home import answers, logins, setup
+from unifi_mcp_home import settings as home
+from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInRefused
+from unifi_mcp_home.page import access
+from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
+from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
+from unifi_mcp_home.page.server import make_app
+from unifi_mcp_home.page.terminal import PageQuestions
+from unifi_mcp_home.terminal import Terminal
+
+PASSWORD = "SENTINEL the page's own"
+REAL_COST = access.SCRYPT
+GATEWAY = Console("192.0.2.1", 443, "a" * 64, "mac:02:00:00:00:00:0a", "Main House", "UDMPROSE")
+RECORDER = Console("192.0.2.2", 443, "b" * 64, "mac:02:00:00:00:00:0b", "Recorder", "UNVR")
+CABIN = Console("192.0.2.3", 443, "c" * 64, "mac:02:00:00:00:00:0c", "Cabin", "UCG")
+ANSWER_AT = {console.host: console for console in (GATEWAY, RECORDER, CABIN)}
+RUNS = {
+    GATEWAY.identity: ["network", "innerspace"],
+    RECORDER.identity: ["protect", "access"],
+    CABIN.identity: ["network", "protect"],
+}
+
+
+@pytest.fixture(autouse=True)
+def quick_passwords(monkeypatch):
+    """The real cost is tested once. Everything else only needs the hash to be a hash."""
+    monkeypatch.setattr(access, "SCRYPT", {"n": 2, "r": 1, "p": 1})
+
+
+@pytest.fixture
+def folder(tmp_path):
+    """A home with a gateway and a recorder, a key for each kind, and the page turned on."""
+    saved = answers.start({}, dict.fromkeys(answers.TITLES, True))
+    for console in (GATEWAY, RECORDER):
+        answers.add_console(saved, {}, console, "bot", f"SENTINEL-{console.name}", RUNS[console.identity])
+    saved["network"].places[0].key = "SENTINEL-network-key"
+    saved["access"].places[0].key, saved["access"].places[0].key_certificate = "SENTINEL-access-key", "d" * 64
+    saved["protect"].limit = "disrupt"
+    relay = {"url": "https://relay.example", "token": "SENTINEL-relay", "location_name": "Home"}
+    home.write_private(tmp_path / "home.json", {"id": "first", "relay": relay, **answers.write(saved)})
+    access.turn_on(tmp_path, "192.0.2.50:8443", PASSWORD)
+    return tmp_path
+
+
+def _operations(folder, **parts) -> Operations:
+    async def look_at(address):
+        return ANSWER_AT[address]
+
+    async def sign_in(console, _username, password):
+        if password == "wrong":
+            raise SignInRefused("The console did not accept that username and password.")
+        return RUNS[console.identity]
+
+    async def check_key(_console, application, _key, trusted):
+        return trusted if application == "access" else ""
+
+    return Operations(folder, **{"look_at": look_at, "sign_in": sign_in, "check_key": check_key, **parts})
+
+
+def _someone() -> Session:
+    return Session("", 0, 0)
+
+
+def _products(folder) -> dict:
+    return home.read_json(folder / "home.json")["products"]
+
+
+# -- what can be changed ------------------------------------------------------
+
+
+async def test_it_shows_everything_but_the_secrets(folder):
+    shown = await _operations(folder).call(_someone(), "settings", {})
+    assert "SENTINEL" not in json.dumps(shown)
+    apps = {app["name"]: app for app in shown["apps"]}
+    assert {name: app["limit"] for name, app in apps.items()} == {
+        "network": "look",
+        "protect": "disrupt",
+        "access": "look",
+        "drive": None,
+        "innerspace": "look",
+    }
+    assert apps["access"]["levels"] == ["look", "disrupt"] and apps["network"]["levels"] == list(home.LEVELS)
+    gateway, recorder = shown["consoles"]
+    assert (gateway["name"], gateway["address"], gateway["username"]) == ("main-house", "192.0.2.1", "bot")
+    assert [(app["name"], app["key"] and app["key"]["saved"]) for app in recorder["apps"]] == [
+        ("protect", False),
+        ("access", True),
+    ]
+
+
+async def test_a_level_is_saved_and_the_rest_stays(folder):
+    before = home.read_json(folder / "home.json")
+    work = _operations(folder)
+    done = await work.call(
+        _someone(), "set_limits", {"base": "first", "apps": {"access": {"limit": "disrupt", "doors": True}}}
+    )
+    after = home.read_json(folder / "home.json")
+    assert after["id"] == done["base"] != "first" and done["removed"] == []
+    assert after["relay"] == before["relay"]
+    access_now = after["products"].pop("access")
+    assert (access_now["limit"], access_now["doors"], access_now["changes"]) == ("disrupt", True, True)
+    del before["products"]["access"]
+    assert after["products"] == before["products"]
+
+
+async def test_saving_what_is_already_so_restarts_nothing(folder):
+    file = (folder / "home.json").read_bytes()
+    given = {"base": "first", "apps": {"network": {"limit": "look", "doors": False}}}
+    assert (await _operations(folder).call(_someone(), "set_limits", given))["base"] == "first"
+    assert (folder / "home.json").read_bytes() == file
+
+
+@pytest.mark.parametrize(
+    "apps",
+    [
+        {"access": {"limit": "change", "doors": False}},
+        {"access": {"limit": "look", "doors": True}},
+        {"network": {"limit": "disrupt", "doors": True}},
+        {"network": {"limit": "everything", "doors": False}},
+        {"network": {"limit": "look"}},
+        {"network": {"limit": "look", "doors": 0}},
+        {"network": "look"},
+        {"talk": {"limit": "look", "doors": False}},
+    ],
+)
+async def test_what_an_app_cannot_be_set_to_is_refused(folder, apps):
+    with pytest.raises(BadRequest):
+        await _operations(folder).call(_someone(), "set_limits", {"base": "first", "apps": apps})
+    assert home.load(folder).id == "first"
+
+
+async def test_an_app_can_be_turned_off_and_on_without_its_key(folder):
+    work, someone = _operations(folder), _someone()
+    off = await work.call(
+        someone, "set_limits", {"base": "first", "apps": {"access": {"limit": "off", "doors": False}}}
+    )
+    assert "access" not in _products(folder), "no server runs for it"
+    assert [item.product.name for item in home.load(folder).products] == ["network", "protect", "innerspace"]
+    shown = await work.call(someone, "settings", {})
+    assert next(app for app in shown["apps"] if app["name"] == "access")["limit"] == "off"
+    await work.call(someone, "set_limits", {"base": off["base"], "apps": {"access": {"limit": "look", "doors": False}}})
+    assert _products(folder)["access"]["login"]["UNIFI_ACCESS_API_KEY"] == "SENTINEL-access-key"
+
+
+async def test_bots_keep_at_least_one_app(folder):
+    everything = {name: {"limit": "off", "doors": False} for name in ("network", "innerspace", "protect", "access")}
+    with pytest.raises(Problem, match="at least one app"):
+        await _operations(folder).call(_someone(), "set_limits", {"base": "first", "apps": everything})
+    assert home.load(folder).id == "first"
+
+
+async def test_a_change_made_from_old_settings_is_not_saved(folder):
+    work = _operations(folder)
+    await work.call(
+        _someone(), "set_limits", {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+    )
+    now = (folder / "home.json").read_bytes()
+    for name, more in {
+        "set_limits": {"apps": {"protect": {"limit": "look", "doors": False}}},
+        "remove_console": {"console": GATEWAY.identity},
+        "remove_key": {"console": GATEWAY.identity, "app": "network"},
+        "save_key": {"console": GATEWAY.identity, "app": "network", "key": "new", "trust": ""},
+        "look_at_console": {"address": "192.0.2.3"},
+    }.items():
+        with pytest.raises(Outdated):
+            await work.call(_someone(), name, {"base": "first", **more})
+    assert (folder / "home.json").read_bytes() == now
+
+
+async def test_a_new_console_joins_the_apps_that_were_chosen(folder):
+    work, someone = _operations(folder), _someone()
+    found = await work.call(someone, "look_at_console", {"base": "first", "address": "192.0.2.3"})
+    assert (found["label"], found["known_as"], found["new_certificate"]) == ("Cabin", None, False)
+    login = {"base": "first", "draft": found["draft"], "username": "bot", "password": "SENTINEL-cabin"}
+    signed = await work.call(someone, "sign_in_to_console", login)
+    assert [(app["name"], app["use"]) for app in signed["apps"]] == [("network", True), ("protect", True)]
+    done = await work.call(someone, "save_console", {"base": "first", "draft": found["draft"], "apps": ["protect"]})
+    products = _products(folder)
+    assert products["protect"]["consoles"]["cabin"]["UNIFI_PASSWORD"] == "SENTINEL-cabin"
+    assert products["protect"]["limit"] == "disrupt" and "cabin" not in products["network"]["consoles"]
+    assert done["removed"] == [] and someone.draft is None
+    home.check_products(products)
+
+
+async def _sign_in_again(folder, console: Console, apps: list[str]) -> dict:
+    async def look_at(_address):
+        return console
+
+    work, someone = _operations(folder, look_at=look_at), _someone()
+    found = await work.call(someone, "look_at_console", {"base": "first", "address": console.host})
+    login = {"base": "first", "draft": found["draft"], "username": "new", "password": "SENTINEL-new"}
+    signed = await work.call(someone, "sign_in_to_console", login)
+    saved = await work.call(someone, "save_console", {"base": "first", "draft": found["draft"], "apps": apps})
+    return {**found, **signed, **saved}
+
+
+async def test_a_new_password_keeps_the_keys_and_the_name(folder):
+    done = await _sign_in_again(folder, RECORDER, ["protect", "access"])
+    assert (done["known_as"], done["removed"]) == ("recorder", [])
+    products = _products(folder)
+    for name in ("protect", "access"):
+        assert products[name]["login"][f"UNIFI_{name.upper()}_PASSWORD"] == "SENTINEL-new"
+    assert products["access"]["login"]["UNIFI_ACCESS_API_KEY"] == "SENTINEL-access-key"
+    assert products["access"]["login"]["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == "d" * 64
+
+
+@pytest.mark.parametrize("change", [{"host": "192.0.2.9"}, {"port": 8443}, {"fingerprint": "e" * 64}])
+async def test_a_saved_key_never_follows_a_console_that_is_reached_another_way(folder, change):
+    """A console says itself which one it is, so one that lies about it must not be sent a key nobody typed again."""
+    done = await _sign_in_again(folder, dataclasses.replace(RECORDER, **change), ["protect", "access"])
+    assert next(app for app in done["apps"] if app["name"] == "access")["loses_key"] is True
+    assert done["removed"] == ["The Access API key on recorder"]
+    assert "SENTINEL-access-key" not in (folder / "home.json").read_text()
+
+
+async def test_leaving_an_app_out_removes_it_with_its_key(folder):
+    done = await _sign_in_again(folder, RECORDER, ["protect"])
+    assert done["removed"] == ["Access on recorder and its API key"]
+    assert "access" not in _products(folder)
+
+
+async def test_a_console_can_be_removed_but_not_the_last(folder):
+    work = _operations(folder)
+    done = await work.call(_someone(), "remove_console", {"base": "first", "console": RECORDER.identity})
+    assert list(_products(folder)) == ["network", "innerspace"]
+    assert done["removed"] == ["Protect on recorder", "Access on recorder and its API key"]
+    with pytest.raises(Problem, match="at least one app"):
+        await work.call(_someone(), "remove_console", {"base": done["base"], "console": GATEWAY.identity})
+
+
+async def test_the_page_stops_before_a_console_locks_you_out(folder):
+    tries = []
+
+    async def sign_in(*_):
+        tries.append(1)
+        raise SignInRefused("The console did not accept that username and password.")
+
+    work = _operations(folder, sign_in=sign_in)
+    for someone in (_someone(), _someone()):  # Another browser does not start over.
+        found = await work.call(someone, "look_at_console", {"base": "first", "address": "192.0.2.3"})
+        for _ in range(2):
+            with pytest.raises(Problem):
+                await work.call(
+                    someone,
+                    "sign_in_to_console",
+                    {"base": "first", "draft": found["draft"], "username": "bot", "password": "x"},
+                )
+    assert len(tries) == logins.TRIES
+    with pytest.raises(Problem, match="15 minutes"):
+        await work.call(_someone(), "look_at_console", {"base": "first", "address": "192.0.2.3"})
+
+
+async def test_refusals_are_forgotten_after_the_console_would_have():
+    now = [0.0]
+
+    async def sign_in(*_):
+        raise SignInRefused("No.")
+
+    guarded = logins.Logins(sign_in, now=lambda: now[0])
+    for _ in range(logins.TRIES):
+        with pytest.raises(ConsoleProblem):
+            await guarded(CABIN, "bot", "x")
+    assert guarded.paused(CABIN) and not guarded.paused(GATEWAY)
+    now[0] += logins.PAUSE
+    assert not guarded.paused(CABIN)
+
+
+async def test_a_key_waits_for_its_port_to_be_trusted(folder):
+    sent = []
+
+    async def check_key(_console, _application, key, trusted):
+        if trusted != "e" * 64:
+            raise PortNotTrusted("e" * 64)
+        sent.append(key)
+        return trusted
+
+    work = _operations(folder, check_key=check_key)
+    given = {"base": "first", "console": RECORDER.identity, "app": "access", "key": "SENTINEL-second", "trust": ""}
+    answer = await work.call(_someone(), "save_key", given)
+    assert answer == {"trust": "e" * 64, "port": 12445, "first": False} and not sent
+    assert home.load(folder).id == "first"
+    await work.call(_someone(), "save_key", {**given, "trust": "e" * 64})
+    login = _products(folder)["access"]["login"]
+    assert (login["UNIFI_ACCESS_API_KEY"], login["UNIFI_ACCESS_API_SSL_FINGERPRINT"]) == ("SENTINEL-second", "e" * 64)
+
+
+async def test_a_replaced_key_goes_only_to_the_port_that_was_trusted_before(folder):
+    trusted = []
+
+    async def check_key(_console, _application, _key, certificate):
+        trusted.append(certificate)
+        return certificate
+
+    given = {"base": "first", "console": RECORDER.identity, "app": "access", "key": "SENTINEL-second", "trust": ""}
+    await _operations(folder, check_key=check_key).call(_someone(), "save_key", given)
+    assert trusted == ["d" * 64]
+
+
+async def test_what_a_server_would_not_read_is_not_saved(folder, monkeypatch):
+    def refuse(_products):
+        raise home.SettingsError("the network login cannot be used")
+
+    monkeypatch.setattr(home, "check_products", refuse)
+    given = {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+    with pytest.raises(Problem, match="cannot be used"):
+        await _operations(folder).call(_someone(), "set_limits", given)
+    assert home.load(folder).id == "first"
+
+
+async def test_a_key_that_does_not_work_is_not_saved(folder):
+    async def check_key(*_):
+        raise KeyRefused("The console did not accept that key.")
+
+    work = _operations(folder, check_key=check_key)
+    given = {"base": "first", "console": GATEWAY.identity, "app": "network", "key": "SENTINEL-bad", "trust": ""}
+    with pytest.raises(Problem, match="did not accept that key"):
+        await work.call(_someone(), "save_key", given)
+    with pytest.raises(Problem, match="does not look like"):
+        await work.call(_someone(), "save_key", {**given, "key": "two words"})
+    with pytest.raises(BadRequest):
+        await work.call(_someone(), "save_key", {**given, "app": "innerspace"})
+    assert _products(folder)["network"]["login"]["UNIFI_NETWORK_API_KEY"] == "SENTINEL-network-key"
+
+
+async def test_settings_from_an_older_container_can_be_changed(folder):
+    data = home.read_json(folder / "home.json")
+    del data["off"]
+    for options in data["products"].values():
+        del options["limit"]
+        options["login"] = {key: value for key, value in options["login"].items() if "CONSOLE" not in key}
+    home.write_private(folder / "home.json", data)
+    work = _operations(folder)
+    shown = await work.call(_someone(), "settings", {})
+    assert [console["name"] for console in shown["consoles"]] == ["Your console", "Your console"]
+    assert all(app["key"] is None for console in shown["consoles"] for app in console["apps"])
+    await work.call(
+        _someone(), "set_limits", {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+    )
+    home.load(folder)
+
+
+@pytest.mark.parametrize("given", [{}, {"base": 1, "apps": {}}, {"base": "first", "apps": {}, "more": 1}, {"apps": {}}])
+async def test_an_operation_takes_exactly_what_it_says(folder, given):
+    with pytest.raises(BadRequest):
+        await _operations(folder).call(_someone(), "set_limits", given)
+
+
+@pytest.mark.parametrize("name", ["", "call", "_save", "config_dir", "sign_in", "check_key", "is_passive", "__init__"])
+async def test_only_operations_can_be_called(folder, name):
+    with pytest.raises(BadRequest):
+        await _operations(folder).call(_someone(), name, {})
+
+
+@pytest.mark.parametrize("seed", range(150))
+async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settings_are_saved(folder, caplog, seed):
+    """Random people doing random things. The rules hold after every step, whatever it was."""
+    caplog.set_level(logging.DEBUG)
+    chance, consoles = random.Random(seed), dict(ANSWER_AT)
+    agreed = {("network", "SENTINEL-network-key"): {GATEWAY}, ("access", "SENTINEL-access-key"): {RECORDER}}
+
+    async def look_at(address):
+        found = consoles[address]
+        if chance.random() < 0.3:  # Something else answers there now, and may claim to be the same console.
+            found = consoles[address] = dataclasses.replace(
+                found, fingerprint=chance.choice("abcde") * 64, identity=chance.choice([found, GATEWAY]).identity
+            )
+        return found
+
+    async def sign_in(_console, _username, password):
+        assert password.startswith("SENTINEL")
+        if chance.random() < 0.2:
+            raise SignInRefused("The console did not accept that username and password.")
+        return chance.choice([["network", "protect", "access"], ["innerspace"], ["talk"], []])
+
+    async def check_key(console, application, key, trusted):
+        what = chance.choice(["works", "works", "refused", "moved"])
+        if what == "refused":
+            raise KeyRefused("The console did not accept that key.")
+        if application == "access" and what == "moved" and trusted != "f" * 64:
+            raise PortNotTrusted("f" * 64)
+        agreed.setdefault((application, key), set()).add(console)
+        return trusted if application == "access" else ""
+
+    work = _operations(folder, look_at=look_at, sign_in=sign_in, check_key=check_key)
+    people = [_someone(), _someone()]
+    drafts, bases, said = ["none"], ["first"], []
+    for number in range(40):
+        someone, base = chance.choice(people), chance.choice([bases[-1]] * 6 + bases)
+        identity = chance.choice([*(c.identity for c in ANSWER_AT.values()), "nobody"])
+        app = chance.choice(list(answers.TITLES))
+        some = lambda options: chance.sample(options, chance.randint(0, len(options)))  # noqa: E731
+        given = {
+            "settings": {},
+            "status_now": {},
+            "set_limits": {
+                "base": base,
+                "apps": {
+                    name: {"limit": chance.choice(["off", *home.LEVELS]), "doors": chance.random() < 0.2}
+                    for name in some(list(answers.TITLES))
+                },
+            },
+            "look_at_console": {"base": base, "address": chance.choice(list(ANSWER_AT))},
+            "sign_in_to_console": {
+                "base": base,
+                "draft": drafts[-1],
+                "username": "bot",
+                "password": f"SENTINEL-{number}",
+            },
+            "save_console": {"base": base, "draft": drafts[-1], "apps": some(list(answers.TITLES))},
+            "remove_console": {"base": base, "console": identity},
+            "save_key": {
+                "base": base,
+                "console": identity,
+                "app": app,
+                "key": f"SENTINEL-key-{number}",
+                "trust": chance.choice(["", "f" * 64]),
+            },
+            "remove_key": {"base": base, "console": identity, "app": app},
+        }
+        name = chance.choice(list(given))
+        before = home.read_json(folder / "home.json")
+        try:
+            answer = await work.call(someone, name, given[name])
+        except (BadRequest, Problem) as problem:
+            said.append(str(problem))
+            assert home.read_json(folder / "home.json") == before, "a refusal changes nothing"
+            continue
+        said.append(json.dumps(answer))
+        drafts.append(answer.get("draft", drafts[-1]))
+        after = home.read_json(folder / "home.json")
+        assert after["relay"] == before["relay"]
+        if after != before:
+            assert after["id"] == answer["base"] and before["id"] == given[name]["base"]
+            bases.append(after["id"])
+            home.load(folder)
+            home.check_products(after["products"])
+            for group in ("products", "off"):
+                for product, options in after[group].items():
+                    prefix = home.PRODUCTS[product].prefix
+                    for start, login in [(prefix, options["login"])] + [
+                        ("UNIFI_", login) for login in options["consoles"].values()
+                    ]:
+                        if key := login.get(f"{start}API_KEY"):
+                            where = (login[f"{start}HOST"], login[f"{start}SSL_FINGERPRINT"])
+                            assert where in {(c.host, c.fingerprint) for c in agreed[product, key]}, (
+                                "a key is used only where it was tried"
+                            )
+    assert "SENTINEL" not in "".join(said) + caplog.text + "".join(map(repr, people))
+
+
+def test_setup_and_the_page_never_undo_each_other(folder):
+    data = home.usable(folder)
+    with home.saving(folder, "first"):
+        started = time.monotonic()
+        with pytest.raises(home.SavedElsewhere), home.saving(folder, "first", wait=0.1):
+            raise AssertionError("two at once")
+        assert time.monotonic() - started < 2
+        home.write_private(folder / "home.json", {**data, "id": "second"})
+    with pytest.raises(home.SavedElsewhere), home.saving(folder, "first"):
+        raise AssertionError("saved over the second")
+    with home.saving(folder, "second"):
+        pass
+
+
+async def test_setup_does_not_use_a_code_when_the_page_saved_meanwhile(folder):
+    class Slow(Terminal):
+        heard = []
+
+        def say(self, text=""):
+            self.heard.append(text)
+
+        def ask(self, question, default=""):
+            if "Link it again" in question:
+                return "y"
+            if "Home code" in question:
+                return "relay.example/HOME-ABCD-EFGH-IJKL-MNOP"
+            if "Is that right" in question:
+                home.write_private(folder / "home.json", {**home.usable(folder), "id": "second"})
+            return default
+
+    async def never(*_):
+        raise AssertionError("the code cuts off the running home")
+
+    async def works(_console, application, _key, trusted):
+        return trusted if application == "access" else ""
+
+    assert await setup.Setup(Slow(), folder, link=never, check_key=works, pause=0).run() == 1
+    assert "changed somewhere else" in "\n".join(Slow.heard)
+    assert home.load(folder).id == "second"
+
+
+async def test_setup_keeps_what_the_page_turned_off_and_can_turn_it_on(folder):
+    await _operations(folder).call(
+        _someone(), "set_limits", {"base": "first", "apps": {"access": {"limit": "off", "doors": False}}}
+    )
+
+    class Agrees(Terminal):
+        def __init__(self, on):
+            self.on, self.heard = on, []
+
+        def say(self, text=""):
+            self.heard.append(text)
+
+        def ask(self, question, default=""):
+            return self.on if "Let bots see it again" in question else default
+
+    async def works(_console, application, _key, trusted):
+        return trusted if application == "access" else ""
+
+    for on in ("n", "y"):
+        person = Agrees(on)
+        await setup.Setup(person, folder, check_key=works, pause=0).run()
+        assert not any("removed" in line for line in person.heard)
+        assert ("access" in _products(folder)) is (on == "y")
+        assert "SENTINEL-access-key" in (folder / "home.json").read_text()
+
+
+# -- who gets in --------------------------------------------------------------
+
+
+@pytest.fixture
+def clock():
+    return [1000.0]
+
+
+@pytest.fixture
+def door(folder, clock):
+    return Door(folder, now=lambda: clock[0])
+
+
+async def test_the_password_opens_a_session_that_ends(door, clock):
+    token = await door.with_password(PASSWORD)
+    clock[0] += 29 * 60
+    door.session(token)
+    clock[0] += 29 * 60
+    door.session(token, active=False)  # What the page asks by itself does not keep it open.
+    clock[0] += 2 * 60
+    with pytest.raises(NotSignedIn):
+        door.session(token)
+    token = await door.with_password(PASSWORD)
+    for _ in range(12 * 60 // 20 - 1):
+        clock[0] += 20 * 60
+        door.session(token)
+    clock[0] += 20 * 60
+    with pytest.raises(NotSignedIn):
+        door.session(token)
+    assert token not in repr(door) and PASSWORD not in repr(door)
+
+
+async def test_guessing_has_to_wait_and_a_code_does_not(door, clock, folder):
+    for _ in range(5):
+        with pytest.raises(Refused, match="not the password"):
+            await door.with_password("guess")
+    waits = []
+    for _ in range(8):
+        with pytest.raises(Wait) as wait:
+            await door.with_password(PASSWORD)  # Not even the right one is looked at yet.
+        waits.append(wait.value.seconds)
+        clock[0] += wait.value.seconds
+        with pytest.raises(Refused, match="not the password"):
+            await door.with_password("guess")
+    assert waits[0] <= 5 and max(waits) == 60 and waits == sorted(waits)
+    door.session(await door.with_code(access.new_code(folder)))
+    clock[0] += 60
+    door.session(await door.with_password(PASSWORD))
+
+
+async def test_many_guesses_at_once_do_not_pile_up(door, monkeypatch):
+    looked_at = []
+    monkeypatch.setattr(access.PageSettings, "is_password", lambda _page, given: looked_at.append(given))
+    results = await asyncio.gather(*(door.with_password("guess") for _ in range(50)), return_exceptions=True)
+    assert len(looked_at) == 5, "each one takes time and memory"
+    assert all(isinstance(result, Refused) for result in results)
+
+
+async def test_a_code_works_once_and_not_for_long(door, folder, monkeypatch):
+    code = access.new_code(folder)
+    assert code.replace("-", "") not in (folder / "page.json").read_text()
+    with pytest.raises(Refused):
+        await door.with_code("0" * 32)
+    results = await asyncio.gather(*(door.with_code(f" {code.upper()} ") for _ in range(5)), return_exceptions=True)
+    assert sum(isinstance(result, str) for result in results) == 1
+    late = access.new_code(folder)
+    now = time.time()
+    monkeypatch.setattr(access.time, "time", lambda: now + 601)
+    with pytest.raises(Refused, match="works once"):
+        await door.with_code(late)
+
+
+async def test_a_new_password_ends_every_other_session(door, folder):
+    mine, other = await door.with_password(PASSWORD), await door.with_password(PASSWORD)
+    unused = access.new_code(folder)
+    with pytest.raises(Refused, match="not the password"):
+        await door.change_password(mine, "guess", "a long new password")
+    with pytest.raises(Refused, match="at least 12"):
+        await door.change_password(mine, PASSWORD, "short")
+    await door.change_password(mine, PASSWORD, "a long new password")
+    door.session(mine)
+    for gone in (door.with_password(PASSWORD), door.with_code(unused)):
+        with pytest.raises(Refused):
+            await gone
+    with pytest.raises(NotSignedIn):
+        door.session(other)
+    access.set_password(folder, "set in the terminal")
+    with pytest.raises(NotSignedIn):
+        door.session(mine)
+
+
+async def test_turning_the_page_off_ends_sessions_at_once(door, folder):
+    token = await door.with_password(PASSWORD)
+    access.turn_off(folder)
+    with pytest.raises(NotSignedIn):
+        door.session(token)
+    assert not (folder / "page.json").exists()
+
+
+async def test_sessions_do_not_add_up(door):
+    tokens = [await door.with_password(PASSWORD) for _ in range(30)]
+    assert len(door._sessions) == 20
+    door.session(tokens[-1])
+
+
+def test_the_password_is_saved_as_a_slow_hash(tmp_path, monkeypatch):
+    monkeypatch.undo()
+    access.turn_on(tmp_path, "192.0.2.50:8443", PASSWORD)
+    text = (tmp_path / "page.json").read_text()
+    assert "SENTINEL" not in text and (tmp_path / "page.json").stat().st_mode & 0o077 == 0
+    page = access.load(tmp_path)
+    assert page.is_password(PASSWORD) and not page.is_password(PASSWORD + " ")
+    assert access.SCRYPT["n"] * access.SCRYPT["r"] * 128 >= 32 * 1024 * 1024
+    assert page.key not in repr(page) and page.password["hash"] not in repr(page)
+
+
+def test_a_made_password_is_one_a_person_could_have_been_asked_for():
+    made = {access.new_password() for _ in range(50)}
+    assert len(made) == 50 and not any(access.password_problem(password) for password in made)
+
+
+# -- the address --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "address", "url"),
+    [
+        ("192.168.1.50", "192.168.1.50:8443", "https://192.168.1.50:8443"),
+        (" https://192.168.1.50:9443/ ", "192.168.1.50:9443", "https://192.168.1.50:9443"),
+        ("192.168.1.50:443", "192.168.1.50:443", "https://192.168.1.50"),
+        ("NAS.home", "nas.home:8443", "https://nas.home:8443"),
+        ("fd00::50", "[fd00::50]:8443", "https://[fd00::50]:8443"),
+        ("[fd00:0::50]:9000", "[fd00::50]:9000", "https://[fd00::50]:9000"),
+    ],
+)
+def test_an_address_is_kept_as_a_browser_names_it(tmp_path, text, address, url):
+    assert access.parse_address(text) == address
+    access.turn_on(tmp_path, address, PASSWORD)
+    page = access.load(tmp_path)
+    assert page.url == url
+    assert page.tls().minimum_version == ssl.TLSVersion.TLSv1_2
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["", "http://192.168.1.50", "192.168.1", "192.168.1.500", "a b", "me@nas", "nas/path", "nas:0", "nas:x", "nä"],
+)
+def test_an_address_that_cannot_work_is_refused(text):
+    with pytest.raises(access.PageProblem):
+        access.parse_address(text)
+
+
+def test_an_address_on_the_internet_is_noticed():
+    assert access.is_public("8.8.8.8:8443")
+    assert not any(map(access.is_public, ("192.168.1.50:8443", "nas.home:8443", "[fd00::50]:8443", "100.64.0.1:8443")))
+
+
+# -- over the network ---------------------------------------------------------
+
+
+class Browser:
+    """Asks as the page does, over real TLS, unless told otherwise."""
+
+    def __init__(self, server, page) -> None:
+        self.base, self.page = f"https://127.0.0.1:{server.port}", page
+        # The server is on another port here, so the address the page was set up with is named by hand.
+        self.host = page.url.removeprefix("https://")
+        self.http = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(ssl=aiohttp.Fingerprint(bytes.fromhex(page.fingerprint)))
+        )
+        self.token = ""
+
+    async def ask(self, path, body=None, method="POST", data=None, **headers) -> tuple[int, dict, dict]:
+        sent = {"Host": self.host, "Origin": self.page.url, "Content-Type": "application/json", "X-Session": self.token}
+        sent = {
+            key: value
+            for key, value in {**sent, **{k.replace("_", "-"): v for k, v in headers.items()}}.items()
+            if value
+        }
+        data = json.dumps(body or {}) if data is None else data
+        async with self.http.request(
+            method,
+            self.base + path,
+            data=data if method == "POST" else None,
+            headers=sent,
+            skip_auto_headers=["Content-Type"],
+        ) as answer:
+            text = await answer.text()
+            return (
+                answer.status,
+                json.loads(text) if answer.content_type == "application/json" else text,
+                answer.headers,
+            )
+
+    async def sign_in(self) -> None:
+        self.token = (await self.ask("/sign-in", {"password": PASSWORD}))[1]["session"]
+
+
+@pytest.fixture
+async def browser(folder, door):
+    page = access.load(folder)
+    server = TestServer(make_app(page, door, _operations(folder)), scheme="https")
+    await server.start_server(ssl=page.tls())
+    browser = Browser(server, page)
+    yield browser
+    await browser.http.close()
+    await server.close()
+
+
+async def test_the_page_is_served_locked_down(browser):
+    for path, kind in {"/": "text/html", "/page.js": "text/javascript", "/page.css": "text/css"}.items():
+        status, text, headers = await browser.ask(path, method="GET")
+        assert status == 200 and headers["Content-Type"].startswith(kind) and text
+        assert "default-src 'none'" in headers["Content-Security-Policy"]
+        assert "unsafe" not in headers["Content-Security-Policy"]
+        assert headers["Cache-Control"] == "no-store" and headers["X-Frame-Options"] == "DENY"
+        assert not {"Set-Cookie", "Strict-Transport-Security", "Access-Control-Allow-Origin"} & set(headers)
+    page = (await browser.ask("/", method="GET"))[1]
+    script = (await browser.ask("/page.js", method="GET"))[1]
+    assert not re.search(r"<script(?![^>]*src=)|<style|\son\w+=|\sstyle=", page)
+    assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", page + script), "nothing comes from anywhere else"
+    assert not re.search(r"innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|localStorage|\bcookie", script)
+
+
+async def test_someone_who_signed_in_can_work_and_sign_out(browser, folder):
+    await browser.sign_in()
+    status, shown, _ = await browser.ask("/call/settings")
+    assert (status, shown["base"]) == (200, "first")
+    change = {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+    assert (await browser.ask("/call/set_limits", change))[0] == 200
+    assert (await browser.ask("/call/set_limits", change))[:2][0] == 409
+    assert _products(folder)["network"]["limit"] == "change"
+    assert (await browser.ask("/sign-out"))[0] == 200
+    assert (await browser.ask("/call/settings"))[0] == 401
+
+
+@pytest.mark.parametrize(
+    "path", ["/call/settings", "/call/status_now", "/call/set_limits", "/call/nothing", "/password"]
+)
+@pytest.mark.parametrize("token", ["", "x", "Bearer x"])
+async def test_nothing_works_without_a_session(browser, path, token):
+    browser.token = token
+    status, said, _ = await browser.ask(path, {"current": "x", "new": "y"} if path == "/password" else {})
+    assert (status, said["error"]) == (401, "signed_out")
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({"Host": "evil.example"}, 421),
+        ({"Host": "192.0.2.50"}, 421),
+        ({"Host": "192.0.2.50:8444"}, 421),
+        ({"Origin": "https://evil.example"}, 403),
+        ({"Origin": "https://192.0.2.50:8444"}, 403),
+        ({"Origin": "http://192.0.2.50:8443"}, 403),
+        ({"Origin": "null"}, 403),
+        ({"Origin": ""}, 403),
+        ({"Content_Type": "text/plain"}, 415),
+        ({"Content_Type": "application/x-www-form-urlencoded"}, 415),
+        ({"Content_Type": ""}, 415),
+    ],
+)
+async def test_what_the_page_did_not_send_is_refused_before_it_counts(browser, door, headers, expected):
+    for _ in range(7):
+        assert (await browser.ask("/sign-in", {"password": "guess"}, **headers))[0] == expected
+    assert door._wrong == 0
+    await browser.sign_in()
+    assert (await browser.ask("/call/settings", **headers))[0] == expected
+
+
+async def test_another_name_for_the_device_gets_no_page_either(browser):
+    assert (await browser.ask("/", method="GET", Host="evil.example"))[0] == 421
+    assert (await browser.ask("/", method="OPTIONS"))[0] in (403, 405)
+
+
+async def test_what_is_not_understood_is_refused_without_repeating_it(browser, caplog):
+    await browser.sign_in()
+    for data in ("", "[]", "{", '"SENTINEL"', "[" * 50000, '{"password": 1}'):
+        for path in ("/sign-in", "/call/set_limits"):
+            status, said, _ = await browser.ask(path, data=data)
+            assert status == 400 and "SENTINEL" not in str(said)
+    assert (await browser.ask("/call/settings", data="x" * 70000))[0] == 413
+    assert (await browser.ask("/../home.json", method="GET"))[0] == 404
+    assert "SENTINEL" not in caplog.text
+
+
+async def test_a_failure_says_nothing_about_what_was_typed(folder, door, caplog):
+    async def sign_in(*given):
+        raise RuntimeError(f"broke on {given}")
+
+    page = access.load(folder)
+    server = TestServer(make_app(page, door, _operations(folder, sign_in=sign_in)), scheme="https")
+    await server.start_server(ssl=page.tls())
+    browser = Browser(server, page)
+    await browser.sign_in()
+    found = (await browser.ask("/call/look_at_console", {"base": "first", "address": "192.0.2.3"}))[1]
+    login = {"base": "first", "draft": found["draft"], "username": "bot", "password": "SENTINEL-typed"}
+    status, said, _ = await browser.ask("/call/sign_in_to_console", login)
+    await browser.http.close()
+    await server.close()
+    assert (status, said["error"]) == (500, "failed")
+    assert "SENTINEL" not in str(said) + caplog.text and "RuntimeError" in caplog.text
+
+
+# -- the terminal and the supervisor ------------------------------------------
+
+
+class Person(Terminal):
+    def __init__(self, *replies) -> None:
+        self.replies, self.heard = list(replies), []
+
+    def say(self, text: str = "") -> None:
+        self.heard.append(text)
+
+    def ask(self, question: str, default: str = "") -> str:
+        for reply in self.replies:
+            if reply[0] in question:
+                self.replies.remove(reply)
+                return reply[1]
+        return default
+
+    def secret(self, question: str) -> str:
+        return self.ask(question)
+
+    @property
+    def screen(self) -> str:
+        return "\n".join(self.heard)
+
+
+def test_the_page_is_off_until_someone_turns_it_on(folder):
+    access.turn_off(folder)
+    assert PageQuestions(Person(), folder).run() == 0
+    assert not (folder / "page.json").exists(), "going on without reading turns nothing on"
+    person = Person(
+        ("Turn it on", "y"),
+        ("address", "192.168.1.500"),
+        ("address", "8.8.8.8"),
+        ("Use it anyway", "n"),
+        ("address", "192.168.1.50"),
+    )
+    assert PageQuestions(person, folder).run() == 0
+    page = access.load(folder)
+    assert page.url == "https://192.168.1.50:8443" and page.url in person.screen
+    assert "-p 192.168.1.50:8443:8443" in person.screen
+    assert page.fingerprint[:32] in person.screen and page.fingerprint[32:] in person.screen
+    assert page.is_password(re.search(r"Password:  (\S+)", person.screen)[1])
+
+
+def test_an_own_password_has_to_be_long_and_typed_twice(folder):
+    access.turn_off(folder)
+    person = Person(
+        ("Turn it on", "y"),
+        ("address", "nas.home"),
+        ("strong password", "n"),
+        ("Password", "short"),
+        ("Password", "long enough by far"),
+        ("again", "something else"),
+        ("Password", "long enough by far"),
+        ("again", "long enough by far"),
+    )
+    PageQuestions(person, folder).run()
+    assert access.load(folder).is_password("long enough by far")
+    assert "long enough by far" not in person.screen
+    assert "<this device's IP address>:8443:8443" in person.screen
+
+
+async def test_the_terminal_always_gets_you_back_in(folder, door):
+    person = Person(("like to do", "2"))
+    PageQuestions(person, folder).run()
+    await door.with_code(re.search(r"One-time code:  (\S+)", person.screen)[1])
+    person = Person(("like to do", "3"))
+    PageQuestions(person, folder).run()
+    await door.with_password(re.search(r"Password:  (\S+)", person.screen)[1])
+    before = access.load(folder)
+    PageQuestions(Person(("like to do", "4"), ("address", "192.168.1.60:9443")), folder).run()
+    after = access.load(folder)
+    assert after.url == "https://192.168.1.60:9443" and after.fingerprint != before.fingerprint
+    assert after.password == before.password
+    PageQuestions(Person(("like to do", "5")), folder).run()
+    assert not (folder / "page.json").exists()
+
+
+def test_a_page_file_that_cannot_be_used_can_be_cleared(folder):
+    home.write_private(folder / "page.json", {"address": "192.0.2.50:8443"})
+    with pytest.raises(home.SettingsError, match="not complete"):
+        access.load(folder)
+    PageQuestions(Person(), folder).run()
+    assert not (folder / "page.json").exists()
+
+
+def test_the_page_waits_for_setup(tmp_path):
+    person = Person()
+    assert PageQuestions(person, tmp_path).run() == 1
+    assert "Set up this device first" in person.screen
+
+
+async def test_the_supervisor_runs_the_page_while_it_is_on(tmp_path, monkeypatch):
+    """The real page process, beside servers that are only pretended."""
+    monkeypatch.setattr(access, "SCRYPT", REAL_COST)
+    monkeypatch.setattr(
+        home, "PRODUCTS", {k: dataclasses.replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()}
+    )
+    (tmp_path / "config").mkdir()
+    config = Config(tmp_path / "config")
+    port = _free_port()
+    async with Running(config, tmp_path) as running:
+        fake = running.supervisor._command
+        running.supervisor._command = lambda module: (
+            [sys.executable, "-m", module] if module == "unifi_mcp_home.page" else fake(module)
+        )
+        running.supervisor._page_port = port
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert running.status()["page"] is None
+        with pytest.raises(OSError):
+            await asyncio.open_connection("127.0.0.1", port)
+
+        access.turn_on(config.folder, f"127.0.0.1:{port}", PASSWORD)
+        page = access.load(config.folder)
+        pin = aiohttp.Fingerprint(bytes.fromhex(page.fingerprint))
+        token = ""
+
+        async def ask(path: str, body: dict) -> dict:
+            headers = {"Origin": page.url, "X-Session": token}
+            async with aiohttp.ClientSession() as http:
+                async with http.post(page.url + path, json=body, headers=headers, ssl=pin) as answer:
+                    return await answer.json()
+
+        async with asyncio.timeout(20):
+            while not token:
+                try:
+                    token = (await ask("/sign-in", {"password": PASSWORD}))["session"]
+                except aiohttp.ClientError:
+                    await asyncio.sleep(0.1)
+        await running.until(lambda: (running.status()["page"] or {}).get("state") == "running")
+        assert running.status()["page"]["url"] == page.url
+        change = {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+        saved = await ask("/call/set_limits", change)
+        await running.until(
+            lambda: running.status()["settings"] == saved["base"] and running.status()["state"] == "connected"
+        )
+        now = await ask("/call/status_now", {})
+        assert (now["base"], now["running"], now["state"]) == (saved["base"], saved["base"], "connected")
+
+        access.turn_off(config.folder)
+        await running.until(lambda: running.status()["page"] is None)
+        with pytest.raises(OSError):
+            await asyncio.open_connection("127.0.0.1", port)
+        config.file.unlink()
+        access.turn_on(config.folder, f"127.0.0.1:{port}", PASSWORD)
+        await running.until(lambda: running.status()["state"] == "waiting" and running.status()["page"])
+    with pytest.raises(OSError):
+        await asyncio.open_connection("127.0.0.1", port)
+
+
+async def test_a_page_that_cannot_start_does_not_touch_the_servers(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        home, "PRODUCTS", {k: dataclasses.replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()}
+    )
+    (tmp_path / "config").mkdir()
+    config = Config(tmp_path / "config")
+    home.write_private(config.folder / "page.json", {"address": "x"})
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert running.status()["page"]["state"] == "error"

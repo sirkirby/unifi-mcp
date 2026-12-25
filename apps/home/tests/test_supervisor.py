@@ -13,6 +13,7 @@ from dataclasses import replace
 
 import pytest
 from unifi_mcp_home import settings as home
+from unifi_mcp_home import supervisor
 from unifi_mcp_home.supervisor import Supervisor, offers_tools, server_environment
 from unifi_mcp_shared.console_settings import load_console_registry
 from unifi_mcp_shared.settings_file import apply_settings_file
@@ -407,7 +408,7 @@ def test_two_saves_at_once_leave_one_whole_file(config):
 def test_the_status_command_works_before_anything_has_started(tmp_path, monkeypatch, capsys, processes):
     from unifi_mcp_home import __main__ as cli
 
-    monkeypatch.setattr(cli, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(supervisor, "STATUS_FILE", tmp_path / "status.json")
     status = {
         "state": "error",
         "detail": "x",
@@ -499,7 +500,7 @@ async def test_consoles_the_server_would_refuse_are_refused_before_it_starts(con
 def test_health_fails_when_bots_cannot_reach_the_servers(tmp_path, monkeypatch, state, code):
     from unifi_mcp_home import __main__ as cli
 
-    monkeypatch.setattr(cli, "STATUS_FILE", tmp_path / "status.json")
+    monkeypatch.setattr(supervisor, "STATUS_FILE", tmp_path / "status.json")
     assert cli.main(["health"]) == 1
 
     def health(state: str, age: int = 0, restarts: int = 0) -> int:

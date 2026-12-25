@@ -196,9 +196,7 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
             if status == 499:
                 raise SignInRefused("That account asks for a second step at sign-in, which this container cannot do.")
             if status == 429:
-                raise SignInPaused(
-                    "The console is refusing sign-ins for now. Wait 15 minutes, then run setup again for it."
-                )
+                raise SignInPaused("The console is refusing sign-ins for now. Wait 15 minutes before the next try.")
             if status in (400, 401, 403):
                 raise SignInRefused("The console did not accept that username and password.")
             if status != 200:
@@ -260,7 +258,7 @@ async def check_key(console: Console, application: str, key: str, trusted: str) 
     except aiohttp.ServerFingerprintMismatch:
         raise ConsoleProblem(
             "The certificate at that address is not the one this container knows. Nothing was sent. If you just "
-            "updated or replaced the console, run setup again and enter its login again."
+            "updated or replaced the console, enter its address and login again."
         ) from None
     except (aiohttp.ClientError, OSError, TimeoutError):
         port = f" on port {console.access_port}, where Access takes its keys" if application == "access" else ""
@@ -286,7 +284,7 @@ def _accept(status: int, expected: bool, application: str, what: str = "") -> No
         )
     if status == 429:
         raise ConsoleProblem("The console is refusing requests for now. Wait a minute.")
-    raise ConsoleProblem(f"The console gave an answer setup does not understand ({status}).")
+    raise ConsoleProblem(f"The console gave an answer this container does not understand ({status}).")
 
 
 async def _try_key(session: aiohttp.ClientSession, url: str, pin: object, headers: dict[str, str]) -> tuple[int, dict]:
