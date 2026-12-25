@@ -50,8 +50,12 @@ export class HomeConnections {
     private readonly masterKey: boolean,
   ) {}
 
-  /** *home* is asked for right before anything is done, so a token that was replaced meanwhile does nothing. */
-  async answer(home: () => { location_id: string; waiting: boolean } | null, asked: unknown): Promise<Response> {
+  /**
+   * *homeOf* finds the home a token belongs to. That is asked after every wait, right before anything is done or told,
+   * so a token that was replaced meanwhile does nothing and learns nothing.
+   */
+  async answer(tokenHash: string, homeOf: (hash: string) => { location_id: string; waiting: boolean } | null,
+    asked: unknown): Promise<Response> {
     if (!asked || typeof asked !== "object" || Array.isArray(asked)) return malformed();
     const { do: what, ...given } = asked as Record<string, unknown>;
     const fields = typeof what === "string" && Object.hasOwn(FIELDS, what) ? FIELDS[what] : null;
@@ -65,7 +69,7 @@ export class HomeConnections {
     const code = what === "add" ? await this.bots.newCode() : null;
 
     // Nothing waits from here to what is done.
-    const at = home();
+    const at = homeOf(tokenHash);
     if (!at) return refuse(401, "unknown_home");
     if (at.waiting) return refuse(409, "not_confirmed");
     const here = at.location_id;
@@ -73,7 +77,7 @@ export class HomeConnections {
       return Response.json({ ...this.bots.address(), master_key: this.masterKey, connections: this.connections(here) });
     }
     if (code) {
-      const made = this.bots.openPairing(code, name.trim(), wanted.level!, [here]);
+      const made = this.bots.openPairing(code, name.trim(), wanted.level!, [here], tokenHash);
       return made ? Response.json({ ...this.bots.address(), id: made.pairing_id, code: made.code, expires_at: made.expires_at })
         : refuse(409, "sign_in_off");
     }
@@ -95,6 +99,7 @@ export class HomeConnections {
     } else {
       this.bots.setLevel(id, wanted.level!);
     }
+    if (homeOf(tokenHash)?.location_id !== here) return refuse(401, "unknown_home");
     return Response.json({ connections: this.connections(here) });
   }
 

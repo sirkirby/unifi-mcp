@@ -728,7 +728,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (path === "/_home/connections" && request.method === "POST") {
       const tokenHash = request.headers.get("X-Token-Hash") ?? "";
       return new HomeConnections(this.ctx.storage.sql, this.oauth, this.agentTokens, !!this.env.AGENT_TOKEN)
-        .answer(() => this.homeOf(tokenHash), await request.json().catch(() => null));
+        .answer(tokenHash, hash => this.homeOf(hash), await request.json().catch(() => null));
     }
     if (path.startsWith("/api/oauth/")) {
       return this.oauth.admin(request, value => this.resolveLocationIds(value));

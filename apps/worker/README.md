@@ -405,12 +405,12 @@ This uses a second Durable Object class, `HomePage`, with one object for each ho
 
 A home can ask the relay, with its own relay token, which bots and access keys reach it. It can change what a bot may do, rename it, shut a bot or key out, and make a pairing code for a new bot. This is for its owner, on the home's control page.
 
-- **One home on the relay:** it has a say in every connection.
+- **One home on the relay:** it has a say in every connection. A level it sets for one that reaches all homes also counts for a home you add later. Each home still has its own limit, and starts with only looking.
 - **Several homes:** each has a say only in the connections that reach it alone. It sees the ones it shares with other homes, and only the admin API changes those.
 - **What a home adds reaches only that home.**
 - **Not from there:** other homes, `AGENT_TOKEN`, turning sign-in on or off, and anything else the admin API does.
 
-So keep a home's relay token as safe as a key to that home. Someone who has it can connect a bot of their own to it, within the limits set on the home itself. If one leaks, replace it, and remove the connections you do not know: they stay when the token is replaced.
+So keep a home's relay token as safe as a key to that home. Someone who has it can connect a bot of their own to it, within the limits set on the home itself. If one leaks, replace it. That also ends the codes it made and any bot still signing in with one. Then remove the connections you do not know: those stay.
 
 ### Homes Without Console Names
 

@@ -3,11 +3,14 @@ import { reset, runInDurableObject, SELF } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import { afterEach, expect, it } from "vitest";
 import { generateToken } from "../src/auth";
+import { OAuthState } from "../src/oauth-state";
 import type { Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
 const address = `${origin}/oauth/mcp`;
+// The same as the limit in wrangler.toml.
+const PER_MINUTE = 120;
 const CLIENT = "https://app.example/client.json";
 
 afterEach(reset);
@@ -35,6 +38,13 @@ const idOf = async (token: string, name: string) => (await ask(token, { do: "lis
 
 /** A bot signs in with a pairing code, as a person would do it. */
 async function signIn(code: string): Promise<{ access_token: string }> {
+  const answer = await (await approve(code)).finish();
+  expect(answer.status).toBe(200);
+  return answer.json();
+}
+
+/** A bot on the sign-in page: the code is checked and the person approves, and the bot still has to finish. */
+async function approve(code: string, meanwhile = async () => {}): Promise<{ finish: () => Promise<Response>; status: number }> {
   const verifier = generateToken();
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
   const code_challenge = btoa(String.fromCharCode(...digest)).replaceAll("+", "-").replaceAll("/", "_").slice(0, -1);
@@ -47,11 +57,11 @@ async function signIn(code: string): Promise<{ access_token: string }> {
   const cookie = first.headers.get("Set-Cookie")!.split(";")[0];
   const handle = (await first.text()).match(/name="handle" value="([^"]+)"/)![1];
   expect((await form("/authorize", { handle, decision: "check", code }, cookie)).status).toBe(200);
+  await meanwhile();
   const approved = await form("/authorize", { handle, decision: "approve" }, cookie);
-  const given = new URL(approved.headers.get("Location")!).searchParams.get("code")!;
-  const answer = await form("/token", { client_id: CLIENT, grant_type: "authorization_code", redirect_uri, code_verifier: verifier, code: given, resource: address });
-  expect(answer.status).toBe(200);
-  return answer.json();
+  const given = approved.status === 302 ? new URL(approved.headers.get("Location")!).searchParams.get("code") ?? "" : "";
+  const finish = () => form("/token", { client_id: CLIENT, grant_type: "authorization_code", redirect_uri, code_verifier: verifier, code: given, resource: address });
+  return { finish, status: approved.status };
 }
 const works = async (access: string) => (await post("/oauth/mcp", access, { jsonrpc: "2.0", id: 1, method: "ping" })).status;
 const pairing = async (body: unknown) => (await (await admin("oauth/pairings", body)).json<{ code: string }>()).code;
@@ -142,6 +152,65 @@ it("answers only a home, with the token it has now", async () => {
   const now = await newHome("Home");
   expect(await ask(home.token, { do: "list" })).toEqual([401, "unknown_home"]);
   expect(await names(now.token)).toEqual(["Bot", "Script"]);
+});
+
+it("ends what a home left open once its token is replaced, and nothing else", async () => {
+  await admin("oauth/enable");
+  const home = await newHome("Home");
+  const code = async (token: string) => (await ask(token, { do: "add", name: "Helper", level: "look" })).code as string;
+  const refused = (made: string) => expect(approve(made)).rejects.toThrow();
+  const done = await signIn(await code(home.token));
+  const [unused, checked, approved] = [await code(home.token), await code(home.token), await approve(await code(home.token))];
+  const byAdmin = await pairing({ name: "By admin", locations: ["Home"] });
+  let now = home;
+  // Replaced while one is on the page, checked and not approved yet.
+  const late = await approve(checked, async () => { now = await newHome("Home"); });
+  expect(late.status).not.toBe(302);
+  expect((await late.finish()).status).not.toBe(200);
+  await refused(unused);
+  expect((await approved.finish()).status).toBe(400);
+  expect(await works(done.access_token)).toBe(200);
+  expect(await works((await signIn(byAdmin)).access_token)).toBe(200);
+  expect(await works((await signIn(await code(now.token))).access_token)).toBe(200);
+  expect(await names(now.token)).toEqual(["Helper", "By admin", "Helper"]);
+
+  // The same when the home is removed.
+  const left = await code(now.token);
+  await admin(`locations/${now.location_id}`, undefined, "DELETE");
+  await refused(left);
+});
+
+it("tells a token nothing that was replaced while a bot was being shut out", async () => {
+  await admin("oauth/enable");
+  const home = await newHome("Home");
+  await signIn(await pairing({ name: "Bot" }));
+  const id = await idOf(home.token, "Bot");
+  const real = OAuthState.prototype.reconcile;
+  OAuthState.prototype.reconcile = async function (key) {
+    await sql("UPDATE locations SET relay_token_hash='another'");
+    return real.call(this, key);
+  };
+  try {
+    expect(await ask(home.token, { do: "end", id })).toEqual([401, "unknown_home"]);
+  } finally {
+    OAuthState.prototype.reconcile = real;
+  }
+  expect(await sql("SELECT state FROM oauth_grants")).toEqual([{ state: "revoked" }]);
+});
+
+it("counts what one address asks, apart from the page and its connection", async () => {
+  const home = await newHome("Home");
+  const from = (address: string) => post("/manage/connections", home.token, { do: "list" }, "POST", { "CF-Connecting-IP": address });
+  const answers: Response[] = [];
+  for (let n = 0; n <= PER_MINUTE; n += 1) answers.push(await from("198.51.100.7"));
+  expect(answers.map(({ status }) => status).lastIndexOf(200)).toBe(PER_MINUTE - 1);
+  const last = answers.at(-1)!;
+  expect([last.status, last.headers.get("Retry-After"), await last.json()]).toEqual([429, "60", { error: "wait" }]);
+  expect((await from("198.51.100.8")).status).toBe(200);
+  const link = await send("/manage/link", { headers: { Upgrade: "websocket", Authorization: `Bearer ${home.token}`, "CF-Connecting-IP": "198.51.100.7" } });
+  expect(link.status).toBe(101);
+  link.webSocket!.accept();
+  link.webSocket!.close();
 });
 
 it("takes nothing it does not know, and says no token", async () => {

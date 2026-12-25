@@ -37,7 +37,10 @@ export class OAuthState {
     // if their records disappear, without ever enumerating provider KV.
     this.sql.exec("CREATE TABLE IF NOT EXISTS oauth_cleanup (key TEXT PRIMARY KEY)");
     // Which pairing a grant came from: an id that is not the code, so the CLI can tell its own connection apart.
-    for (const [table, column] of [["oauth_pairings", "id"], ["oauth_grants", "pairing_id"]]) {
+    // And which home made it, by the hash of the token it used then.
+    for (const [table, column] of [
+      ["oauth_pairings", "id"], ["oauth_grants", "pairing_id"], ["oauth_pairings", "made_by"], ["oauth_grants", "made_by"],
+    ]) {
       if (!this.sql.exec(`PRAGMA table_info(${table})`).toArray().some(row => row.name === column)) {
         this.sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
       }
@@ -131,7 +134,7 @@ export class OAuthState {
       const level = asked.level ?? "look";
       const targets = locations === null ? { ids: null } : resolve(locations);
       if ("error" in targets) return error(targets.error);
-      const made = this.openPairing({ ...await this.newCode(), generation }, name, level, targets.ids);
+      const made = this.openPairing({ ...await this.newCode(), generation }, name, level, targets.ids, null);
       if (!made) return error("Enable OAuth first", 409);
       return Response.json({ ...made, name, ...accessAnswer(level), locations: targets.ids },
         { status: 201, headers: { "Cache-Control": "no-store" } });
@@ -219,16 +222,19 @@ export class OAuthState {
     return { code, hash: await pairingHash(code), generation };
   }
 
-  /** Let the code sign in one bot. Null when sign-in is off, or was turned off since the code was made. */
+  /**
+   * Let the code sign in one bot. Null when sign-in is off, or was turned off since the code was made.
+   * *madeBy* is the hash of the token of the home that asked, or null for the admin API.
+   */
   openPairing({ code, hash, generation }: { code: string; hash: string; generation: number }, name: string | null,
-    level: AccessLevel, locations: string[] | null) {
+    level: AccessLevel, locations: string[] | null, madeBy: string | null) {
     const current = this.config();
     if (!oauthOrigin(this.env) || !current.enabled || current.generation !== generation) return null;
     const expires_at = Date.now() + OAUTH_TRANSACTION_MS;
     const pairing_id = crypto.randomUUID();
-    this.sql.exec(`INSERT INTO oauth_pairings (hash,name,read_only,locations,expires_at,state,id)
-      VALUES (?,?,?,?,?,'open',?)`,
-      hash, name, storedLevel(level), locations && JSON.stringify(locations), expires_at, pairing_id);
+    this.sql.exec(`INSERT INTO oauth_pairings (hash,name,read_only,locations,expires_at,state,id,made_by)
+      VALUES (?,?,?,?,?,'open',?,?)`,
+      hash, name, storedLevel(level), locations && JSON.stringify(locations), expires_at, pairing_id, madeBy);
     return { code, pairing_id, expires_at };
   }
 
@@ -241,6 +247,7 @@ export class OAuthState {
 
   /** What became of a pairing code. Local records only: this is asked every few seconds while someone adds a bot. */
   pairing(id: string): Response {
+    this.dropOrphans();
     const pairing = this.sql.exec("SELECT state,expires_at FROM oauth_pairings WHERE id=?", id).toArray()[0];
     const grant = this.sql.exec(`SELECT key,state,read_only,
       EXISTS(SELECT 1 FROM oauth_issued i WHERE i.key=oauth_grants.key) signed_in
@@ -265,6 +272,18 @@ export class OAuthState {
     });
   }
 
+  /**
+   * End what a home began with a token it no longer has: codes nobody used, and bots that have not finished signing in.
+   * Whoever replaces a token shuts out everything its last holder left open, however it was replaced.
+   */
+  private dropOrphans(): void {
+    const orphaned = "made_by IS NOT NULL AND made_by NOT IN (SELECT relay_token_hash FROM locations)";
+    this.sql.exec(`UPDATE oauth_pairings SET state='void' WHERE state='open' AND ${orphaned}`);
+    for (const { key } of this.sql.exec(`SELECT key FROM oauth_grants WHERE state='pending' AND ${orphaned}`).toArray()) {
+      this.finish(String(key), "revoked");
+    }
+  }
+
   private record(key: string) {
     return this.sql.exec("SELECT * FROM oauth_grants WHERE key=?", key).toArray()[0];
   }
@@ -282,6 +301,7 @@ export class OAuthState {
   command(input: OAuthAction): Response {
     const config = this.config();
     if (!oauthOrigin(this.env) || !config.enabled) return missing();
+    this.dropOrphans();
     const now = Date.now();
     switch (input.op) {
       case "enabled":
@@ -331,8 +351,8 @@ export class OAuthState {
             WHERE hash=? AND state='open' AND expires_at>? RETURNING *`, tx.pairing, now).toArray()[0];
           if (!row) return refused();
           const key = crypto.randomUUID();
-          this.sql.exec(`INSERT INTO oauth_grants (key,client_id,name,read_only,locations,created_at,state,pairing_id)
-            VALUES (?,?,?,?,?,?,'pending',?)`, key, input.clientId, row.name, row.read_only, row.locations, now, row.id);
+          this.sql.exec(`INSERT INTO oauth_grants (key,client_id,name,read_only,locations,created_at,state,pairing_id,made_by)
+            VALUES (?,?,?,?,?,?,'pending',?,?)`, key, input.clientId, row.name, row.read_only, row.locations, now, row.id, row.made_by);
           this.sql.exec("INSERT INTO oauth_cleanup (key) VALUES (?)", key);
           return Response.json({ key });
         });

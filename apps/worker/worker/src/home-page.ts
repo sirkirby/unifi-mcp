@@ -130,7 +130,9 @@ async function read(request: Request): Promise<string | null> {
 async function askAboutConnections(request: Request, env: Env): Promise<Response> {
   if (request.headers.has("Origin")) return new Response("Forbidden", { status: 403 });
   if (request.method !== "POST") return nothingHere();
-  if (!await admit(env, `connections ${networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown")}`)) return new Response("Too many requests", { status: 429 });
+  if (!await admit(env, `connections ${networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown")}`)) {
+    return Response.json({ error: "wait" }, { status: 429, headers: { "Retry-After": "60" } });
+  }
   const [token, body] = [extractBearerToken(request), await read(request)];
   if (!token) return Response.json({ error: "unknown_home" }, { status: 401 });
   if (body === null) return Response.json({ error: "bad_request" }, { status: 413 });
