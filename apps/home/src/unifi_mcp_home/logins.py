@@ -28,7 +28,7 @@ WAIT = "To keep the console from locking you out, check the login in UniFi and w
 class Logins:
     """Signs in to one console at a time and counts refusals for each.
 
-    A console adds up all refusals, so setup, run once or often, and the page share one line and one count:
+    A console adds up all refusals, so every try shares one line and one count, also after a restart:
     ``/config/logins.json``. Whoever signs in holds that file from the look at the count until the new count is in it.
     A try counts as refused from before it is sent until the console says otherwise, so one that is stopped halfway,
     or a full disk, cannot hide it.

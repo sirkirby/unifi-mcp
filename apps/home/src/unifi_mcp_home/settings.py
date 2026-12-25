@@ -1,4 +1,4 @@
-"""What setup saved in the volume, read back strictly.
+"""What was saved in the volume, read back strictly.
 
 ``/config/home.json`` holds everything, so it can only change as a whole::
 
@@ -14,7 +14,7 @@ kept so they can be turned on again. Nothing runs from it.
 ``limit`` is the most bots may do in an app. ``changes`` is what it was before there were three levels:
 true only when everything is allowed, so an older container allows less with these settings, never more.
 
-``/config/link.json`` is a relay link whose setup has not finished; nothing runs from it. It is
+``/config/link.json`` is a relay link that was not finished; nothing runs from it. It is
 written before the home code is used, so a lost answer can be asked for again.
 """
 
@@ -90,7 +90,7 @@ class SettingsError(Exception):
 
 
 class NotSetUp(SettingsError):
-    """Setup has not finished yet."""
+    """Nothing was saved yet."""
 
 
 class SavedElsewhere(SettingsError):
@@ -142,7 +142,7 @@ class ProductSettings:
         apply_settings_file(read)
         del read[SETTINGS_FILE_VAR]
         if read != self.login:
-            raise SettingsError(f"the {self.product.name} login cannot be used; run setup again")
+            raise SettingsError(f"the {self.product.name} login cannot be used")
         own = _short_names(self.login, self.product)
         try:
             _, consoles = load_console_registry(
@@ -157,7 +157,7 @@ class ProductSettings:
         except ConsoleSettingsError as error:
             raise SettingsError(str(error)) from None
         if {console.path.stem: dict(console.values) for console in consoles} != self.consoles:
-            raise SettingsError(f"another {self.product.name} console cannot be used; run setup again")
+            raise SettingsError(f"another {self.product.name} console cannot be used")
 
 
 @dataclass(frozen=True)
@@ -174,7 +174,7 @@ def _read_private(path: Path) -> str:
         with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), encoding="utf-8") as file:
             info = os.fstat(file.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-                raise SettingsError(f"{path.name} can be opened by others; run setup again, or chmod 600 it")
+                raise SettingsError(f"{path.name} can be opened by others; chmod 600 it")
             return file.read()
     except FileNotFoundError:
         raise NotSetUp(f"{path.name} is not there yet") from None
@@ -231,7 +231,7 @@ def relay_from(given: object) -> RelaySettings:
 
 
 def parse(data: dict) -> HomeSettings:
-    """Check everything setup saved, or say what is wrong."""
+    """Check everything that was saved, or say what is wrong."""
     if not isinstance(data.get("id"), str):
         raise SettingsError(f"{HOME_FILE} is not complete")
     products = parse_products(data.get("products"))
@@ -248,12 +248,12 @@ def limit_of(name: str, options: dict) -> str:
     changes = options["changes"]
     limit = options.get("limit", "disrupt" if changes else "look")
     if limit not in tuple(LEVELS) or changes is not (limit == "disrupt"):
-        raise SettingsError(f"{name} has a limit this container does not know; run setup again")
+        raise SettingsError(f"{name} has a limit this container does not know; update the container")
     return limit
 
 
 def parse_products(given: object) -> tuple[ProductSettings, ...]:
-    """The apps alone, for setup to check before it uses a home code."""
+    """The apps alone."""
     if not isinstance(given, dict) or not given:
         raise SettingsError(f"{HOME_FILE} is not complete")
     products = []
@@ -294,7 +294,7 @@ def usable(config_dir: Path = CONFIG_DIR) -> dict:
 
 @contextmanager
 def locked(config_dir: Path, wait: float = 5) -> Iterator[None]:
-    """Hold while a saved file is read and replaced. Setup and the control page are two processes."""
+    """Hold while a saved file is read and replaced. The page and the ``page`` command are two processes."""
     # The folder itself is the lock, so no file has to be made or cleaned up for it.
     descriptor = os.open(config_dir, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -373,7 +373,7 @@ MAY = {
 
 
 def allowed(name: str, *, limit: str, doors: bool, key: str) -> str:
-    """What bots may do in one app, in the words setup and ``status`` share."""
+    """What bots may do in one app, in the words of ``status``."""
     text = MAY[limit]
     if name == "access" and limit == "disrupt":
         text += ", and unlock doors" if doors else ", but not unlock doors"

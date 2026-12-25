@@ -158,13 +158,17 @@ async function knock() {
     else if (way === "first") drawFirst();
     else drawInTerminal();
   } catch (problem) {
-    drawTrouble(problem, button("Try again", knock));
+    drawTrouble(problem, el("div", { class: "acts gap" }, button("Try again", knock)));
   }
 }
 
-function drawTrouble(problem, ...buttons) {
-  screen.replaceChildren(el("main", { class: "wrap" }, brand(), el("p", { class: "note bad", role: "alert" }, problem.message), el("div", { class: "acts gap" }, buttons)));
+function drawTrouble(problem, ...content) {
+  screen.replaceChildren(el("main", { class: "wrap" }, brand(), el("p", { class: "note bad", role: "alert" }, problem.message), content));
 }
+
+const startAgain = (why) => [
+  el("p", {}, `${why} Start again with nothing. On the home device, run these, then the install command:`),
+  ["docker rm -f unifi-mcp", "docker volume rm unifi-mcp"].map((command) => el("p", {}, el("code", {}, command)))];
 
 /** A home that holds logins already is not for whoever opens its page first. */
 function drawInTerminal() {
@@ -229,8 +233,7 @@ function drawDoor(message = "", withCode = false) {
     form,
     el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => drawDoor("", !withCode) }, withCode ? "Use the password" : "Use a one-time code")),
     el("details", { class: "soft small gap" }, el("summary", {}, "Never chose a password?"),
-      el("p", {}, "Then someone else opened this page first, and may have changed things here. Start again with nothing. On the home device, run these, then the install command:"),
-      ["docker rm -f unifi-mcp", "docker volume rm unifi-mcp"].map((command) => el("p", {}, el("code", {}, command))))));
+      startAgain("Then someone else opened this page first, and may have changed things here."))));
   input.focus();
 }
 
@@ -238,7 +241,10 @@ async function open() {
   try {
     await load();
   } catch (problem) {
-    if (problem.kind !== "signed_out") drawTrouble(problem, button("Try again", open), button("Sign out", signOut));
+    if (problem.kind === "signed_out") return;
+    drawTrouble(problem, el("div", { class: "acts gap" }, button("Try again", open), button("Sign out", signOut)),
+      // The one thing the home itself says no to here: its own settings.
+      problem.kind === "problem" && el("div", { class: "soft gap" }, startAgain("If this doesn't go away, the settings saved on the home device can't be used. Starting again deletes them, with the logins and keys in them.")));
     return;
   }
   draw();

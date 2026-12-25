@@ -7,6 +7,7 @@ import contextlib
 import dataclasses
 import json
 import logging
+import os
 import random
 import re
 import ssl
@@ -18,7 +19,8 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestServer
 from test_supervisor import Config, Running, _free_port
-from unifi_mcp_home import answers, linking, logins, setup
+from unifi_core.policy_gate import PolicyGateChecker
+from unifi_mcp_home import answers, linking, logins
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
 from unifi_mcp_home.page import access
@@ -28,7 +30,9 @@ from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Pro
 from unifi_mcp_home.page.server import make_app
 from unifi_mcp_home.page.terminal import PageQuestions
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem, NotReached
+from unifi_mcp_home.supervisor import server_environment
 from unifi_mcp_home.terminal import Terminal
+from unifi_mcp_shared.effect_limit import effect_limit
 
 PASSWORD = "SENTINEL the page's own"
 REAL_COST = access.SCRYPT
@@ -52,9 +56,9 @@ def quick_passwords(monkeypatch):
 @pytest.fixture
 def folder(tmp_path):
     """A home with a gateway and a recorder, a key for each kind, and the page turned on."""
-    saved = answers.start({}, dict.fromkeys(answers.TITLES, True))
+    saved = {}
     for console in (GATEWAY, RECORDER):
-        answers.add_console(saved, {}, console, "bot", f"SENTINEL-{console.name}", RUNS[console.identity])
+        answers.put_console(saved, console, "bot", f"SENTINEL-{console.name}", RUNS[console.identity])
     saved["network"].places[0].key = "SENTINEL-network-key"
     saved["access"].places[0].key, saved["access"].places[0].key_certificate = "SENTINEL-access-key", "d" * 64
     saved["protect"].limit = "disrupt"
@@ -168,7 +172,7 @@ async def test_an_app_can_be_turned_off_and_on_without_its_key(folder):
         someone, "set_limits", {"base": "first", "apps": {"access": {"limit": "off", "doors": False}}}
     )
     assert "access" not in _products(folder), "no server runs for it"
-    assert [item.product.name for item in home.load(folder).products] == ["network", "protect", "innerspace"]
+    assert [item.product.name for item in home.load(folder).products] == ["network", "innerspace", "protect"]
     shown = await work.call(someone, "settings", {})
     assert next(app for app in shown["apps"] if app["name"] == "access")["limit"] == "off"
     await work.call(someone, "set_limits", {"base": off["base"], "apps": {"access": {"limit": "look", "doors": False}}})
@@ -289,8 +293,8 @@ async def test_the_page_stops_before_a_console_locks_you_out(folder):
         await work.call(_someone(), "look_at_console", {"base": "first", "address": "192.0.2.3"})
 
 
-async def test_setup_and_the_page_count_the_same_refusals(tmp_path):
-    """The console does not care which of them asked, or how often setup was started."""
+async def test_everyone_who_signs_in_shares_one_count(tmp_path):
+    """The console does not care which of them asked, or how often this container was started."""
     tries = []
 
     async def sign_in(*_):
@@ -654,7 +658,7 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
     assert "SENTINEL" not in told and "EFGH" not in told and not any(token in told for token in linked)
 
 
-def test_setup_and_the_page_never_undo_each_other(folder):
+def test_two_who_save_never_undo_each_other(folder):
     data = home.usable(folder)
     with home.saving(folder, "first"):
         started = time.monotonic()
@@ -668,88 +672,119 @@ def test_setup_and_the_page_never_undo_each_other(folder):
         pass
 
 
-async def test_setup_does_not_use_a_code_when_the_page_saved_meanwhile(folder):
-    class Slow(Terminal):
-        heard = []
+async def _add(folder, console: Console, apps: list[str], password="SENTINEL-new") -> dict:
+    """Add a console, or sign in to one again, from whatever is saved now."""
 
-        def say(self, text=""):
-            self.heard.append(text)
+    async def look_at(_address):
+        return console
 
-        def ask(self, question, default=""):
-            if "Link it again" in question:
-                return "y"
-            if "Home code" in question:
-                return "relay.example/HOME-ABCD-EFGH-IJKL-MNOP"
-            if "Is that right" in question:
-                home.write_private(folder / "home.json", {**home.usable(folder), "id": "second"})
-            return default
+    async def sign_in(*_):
+        return apps
 
-    async def never(*_):
-        raise AssertionError("the code cuts off the running home")
-
-    async def works(_console, application, _key, trusted):
-        return trusted if application == "access" else ""
-
-    assert await setup.Setup(Slow(), folder, link=never, check_key=works, pause=0).run() == 1
-    assert "changed somewhere else" in "\n".join(Slow.heard)
-    assert home.load(folder).id == "second"
+    work, someone = _operations(folder, look_at=look_at, sign_in=sign_in), _someone()
+    base = _settings(folder)["id"]
+    found = await work.call(someone, "look_at_console", {"base": base, "address": console.host})
+    login = {"base": base, "draft": found["draft"], "username": "bot", "password": password}
+    await work.call(someone, "sign_in_to_console", login)
+    return await work.call(someone, "save_console", {"base": base, "draft": found["draft"], "apps": apps})
 
 
-async def test_setup_does_not_keep_the_page_waiting_while_it_asks(folder):
-    """A code that does not work is asked for again. Whoever walks away then must not block the page."""
-    asked = []
-
-    class Away(Terminal):
-        def say(self, text=""):
-            pass
-
-        def ask(self, question, default=""):
-            if "Link it again" in question:
-                return "y"
-            if "Home code" in question:
-                asked.append(question)
-                if len(asked) > 1:
-                    with home.saving(folder, "first", wait=0):
-                        return ""
-                return "relay.example/HOME-ABCD-EFGH-IJKL-MNOP"
-            return default
-
-    async def refused(*_):
-        with pytest.raises(home.Busy), home.locked(folder, wait=0):
-            raise AssertionError("nobody else can save while the code is used")
-        raise CodeRefused("That code was used.")
-
-    async def works(_console, application, _key, trusted):
-        return trusted if application == "access" else ""
-
-    assert await setup.Setup(Away(), folder, link=refused, check_key=works, pause=0).run() == 1
-    assert len(asked) == 2 and home.load(folder).id == "first"
+async def _set(folder, name: str, limit: str, doors: bool = False) -> None:
+    given = {"base": _settings(folder)["id"], "apps": {name: {"limit": limit, "doors": doors}}}
+    await _operations(folder).call(_someone(), "set_limits", given)
 
 
-async def test_setup_keeps_what_the_page_turned_off_and_can_turn_it_on(folder):
-    await _operations(folder).call(
-        _someone(), "set_limits", {"base": "first", "apps": {"access": {"limit": "off", "doors": False}}}
-    )
+@pytest.mark.parametrize(("limit", "doors"), [("look", False), ("disrupt", False), ("disrupt", True)])
+async def test_unlocking_doors_is_its_own_choice(folder, monkeypatch, limit, doors):
+    """From the choice on the page to what the server then refuses."""
+    await _set(folder, "access", limit, doors)
+    saved = next(item for item in home.load(folder).products if item.product.name == "access")
+    for key, value in server_environment(saved, "t", folder).items():
+        if key.startswith("UNIFI_"):
+            monkeypatch.setenv(key, value)
+    gate = PolicyGateChecker("ACCESS", {"door": "doors", "visitor": "visitors"})
+    assert gate.check("door", "update") is doors
+    assert gate.check("visitor", "create") is (limit != "look")
+    assert effect_limit() == home.LEVELS[limit]
 
-    class Agrees(Terminal):
-        def __init__(self, on):
-            self.on, self.heard = on, []
 
-        def say(self, text=""):
-            self.heard.append(text)
+@pytest.mark.parametrize(("changes", "limit"), [(False, "look"), (True, "disrupt")])
+async def test_settings_from_before_there_were_levels_keep_what_they_allowed(folder, changes, limit):
+    data = home.read_json(folder / "home.json")
+    del data["products"]["network"]["limit"]
+    data["products"]["network"]["changes"] = changes
+    home.write_private(folder / "home.json", data)
+    await _set(folder, "protect", "look")
+    saved = _products(folder)["network"]
+    assert (saved["limit"], saved["changes"]) == (limit, changes)
 
-        def ask(self, question, default=""):
-            return self.on if "Let bots see it again" in question else default
 
-    async def works(_console, application, _key, trusted):
-        return trusted if application == "access" else ""
+async def test_the_servers_can_read_what_was_saved_on_two_consoles(tmp_path):
+    """An app on two consoles keeps a key for each, in the names its server reads."""
+    odd = 'p "a" #1\' ='
+    for console in (GATEWAY, RECORDER):
+        await _add(tmp_path, console, ["protect", "access"], odd)
+    work = _operations(tmp_path)
+    for console, app, key in ((GATEWAY, "protect", "one"), (RECORDER, "protect", "two"), (RECORDER, "access", "three")):
+        given = {"base": home.load(tmp_path).id, "console": console.identity, "app": app, "key": key, "trust": ""}
+        await work.call(_someone(), "save_key", given)
+    saved = {item.product.name: item for item in home.load(tmp_path).products}
+    assert saved["protect"].login["UNIFI_PROTECT_API_KEY"] == "one"
+    assert saved["protect"].consoles["recorder"]["UNIFI_API_KEY"] == "two"
+    assert saved["access"].consoles["recorder"]["UNIFI_API_SSL_FINGERPRINT"] == RECORDER.fingerprint
+    assert (saved["protect"].key, saved["access"].key) == ("an API key", "an API key on some consoles")
+    assert saved["protect"].login["UNIFI_PROTECT_PASSWORD"] == odd
+    for item in saved.values():
+        item.write_to(tmp_path / "run" / item.product.name)
+    assert (tmp_path / "home.json").stat().st_mode & 0o077 == 0
 
-    for on in ("n", "y"):
-        person = Agrees(on)
-        await setup.Setup(person, folder, check_key=works, pause=0).run()
-        assert not any("removed" in line for line in person.heard)
-        assert ("access" in _products(folder)) is (on == "y")
-        assert "SENTINEL-access-key" in (folder / "home.json").read_text()
+
+async def test_consoles_with_one_name_keep_their_short_names(tmp_path):
+    twin = dataclasses.replace(RECORDER, name=GATEWAY.name)
+
+    def names():
+        saved = _products(tmp_path)["protect"]
+        main = {saved["login"]["UNIFI_PROTECT_CONSOLE_IDENTITY"]: saved["login"]["UNIFI_PROTECT_CONSOLE_NAME"]}
+        return main | {login["UNIFI_CONSOLE_IDENTITY"]: name for name, login in saved["consoles"].items()}
+
+    for console in (GATEWAY, twin):
+        await _add(tmp_path, console, ["protect"])
+    before = names()
+    assert before == {GATEWAY.identity: "main-house", twin.identity: "main-house-2"}
+    for console in (twin, GATEWAY, dataclasses.replace(twin, name="Lodge")):
+        assert (await _add(tmp_path, console, ["protect"]))["removed"] == []
+        assert names() == before
+
+
+async def test_signing_in_again_keeps_the_rest_of_what_was_saved(folder):
+    data = home.read_json(folder / "home.json")
+    data["products"]["network"]["login"]["UNIFI_NETWORK_SITE"] = "lake"
+    data["off"] = {"innerspace": data["products"].pop("innerspace")}
+    home.write_private(folder / "home.json", data)
+    assert (await _add(folder, GATEWAY, ["network", "innerspace"]))["removed"] == []
+    after = home.read_json(folder / "home.json")
+    data["products"]["network"]["login"]["UNIFI_NETWORK_PASSWORD"] = "SENTINEL-new"
+    data["off"]["innerspace"]["login"]["UNIFI_INNERSPACE_PASSWORD"] = "SENTINEL-new"
+    assert (after["products"], after["off"]) == (data["products"], data["off"]), "and what was off stays off"
+
+
+async def test_a_self_hosted_controller_is_not_offered_a_key(tmp_path):
+    await _add(tmp_path, Console("192.0.2.1", 8443, "a" * 64, "controller:0a1b2c3d", "", ""), ["network"])
+    (shown,) = (await _operations(tmp_path).call(_someone(), "settings", {}))["consoles"]
+    assert [app["key"] for app in shown["apps"]] == [None]
+
+
+async def test_it_says_what_an_access_key_must_be_allowed(folder):
+    async def needs():
+        shown = (await _operations(folder).call(_someone(), "settings", {}))["consoles"]
+        apps = {app["name"]: app for console in shown for app in console["apps"]}
+        return apps["access"]["key"]["must_allow"][0]
+
+    assert await needs() == "The key must be allowed to view doors, devices and visitors."
+    await _set(folder, "access", "disrupt", True)
+    assert (
+        await needs() == "The key must be allowed to view doors, devices and visitors, edit visitors, unlock doors."
+    ), "a key made for looking may not be allowed what is turned on later"
 
 
 # -- who gets in --------------------------------------------------------------
@@ -1103,12 +1138,56 @@ async def test_a_relay_that_was_never_reached_leaves_nothing_to_carry_on_with(fo
     assert linking.unfinished(folder)["token"] == relay.accepts, "the try before it may have used the code"
 
 
-async def test_setup_that_keeps_its_link_leaves_what_the_page_began(folder):
-    relay, kept = Relay("lost"), home.usable(folder)
-    with pytest.raises(Problem):
-        await _link(folder, relay, CODES[1])
-    await linking.link_and_save(folder, "first", kept["relay"], {"products": kept["products"]})
-    assert linking.unfinished(folder)["token"] == relay.accepts
+async def test_a_code_that_was_spent_is_kept_when_the_save_after_it_fails(folder, monkeypatch):
+    before, real, saves = (folder / "home.json").read_bytes(), os.fsync, []
+
+    async def link(relay, _code, token):
+        saves.append("the code is spent")
+        return {"url": relay, "token": token, "location_name": "New\x1b[2J"}
+
+    def broken(file):
+        if saves:
+            saves.append("a save after that")
+        if len(saves) == 3:
+            raise OSError(5, "Input/output error")
+        real(file)
+
+    monkeypatch.setattr(home.os, "fsync", broken)
+    work = _operations(folder, link=link)
+    with pytest.raises(Problem, match="home.json cannot be saved: Input/output error"):
+        await work.call(_someone(), "link_relay", {"base": "first", "code": CODES[1]})
+    assert (folder / "home.json").read_bytes() == before
+    monkeypatch.setattr(home.os, "fsync", real)
+
+    async def never(*_):
+        raise AssertionError("the code was used already")
+
+    work = _operations(folder, link=never)
+    assert (await work.call(_someone(), "settings", {}))["unfinished_link"] is True
+    await work.call(_someone(), "link_relay", {"base": "first", "code": ""})
+    assert home.load(folder).relay.location_name == "New\x1b[2J" and not (folder / "link.json").exists()
+    assert "\x1b" not in (await work.call(_someone(), "settings", {}))["relay"]["location"]
+
+
+@pytest.mark.parametrize("room", [0, 1, 2])
+async def test_a_code_is_not_used_when_the_disk_has_no_room_for_what_comes_after(folder, monkeypatch, room):
+    """The code cuts off the running home, so a full disk has to be noticed before it."""
+    before, real, taken = (folder / "home.json").read_bytes(), os.fsync, []
+
+    async def never(*_):
+        raise AssertionError("the code was used")
+
+    def full(file):
+        taken.append(os.fstat(file).st_size)
+        if len(taken) > room:
+            raise OSError(28, "No space left on device")
+        real(file)
+
+    monkeypatch.setattr(home.os, "fsync", full)
+    with pytest.raises(Problem, match="No space left on device"):
+        await _operations(folder, link=never).call(_someone(), "link_relay", {"base": "first", "code": CODES[1]})
+    assert (folder / "home.json").read_bytes() == before and taken[0] > len(before)
+    assert {path.name for path in folder.iterdir()} <= {"home.json", "link.json", "page.json", "logins.json"}
 
 
 def test_what_an_older_container_left_unfinished_is_carried_on_with(tmp_path):

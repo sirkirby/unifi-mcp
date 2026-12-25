@@ -202,8 +202,7 @@ class Operations:
                 if (app := answers.get(name)) is None:
                     raise Problem(f"{TITLES[name]} is not on any of your consoles.")
                 app.off = choice["limit"] == "off"
-                app.used = not app.off
-                if app.used:
+                if not app.off:
                     app.limit = choice["limit"]
                 app.doors = choice["doors"]
 
@@ -370,7 +369,7 @@ class Operations:
         return read(await self._current(base))
 
     async def _save(self, base: str, change: Callable[[Answers], None]) -> dict:
-        """Change the answers and save what they make. The servers are started again from it a moment later."""
+        """Change the record and save what they make. The servers are started again from it a moment later."""
 
         def save() -> dict:
             with home.saving(self.config_dir, base or None):

@@ -208,7 +208,7 @@ class Supervisor:
             else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
             "page": self._page(),
-            # Which save this is about, so setup does not mistake an earlier one for its own.
+            # Which save this is about, so the page does not mistake an earlier one for its own.
             "settings": saved.id if saved else None,
             "updated": int(time.time()),
         }
@@ -229,7 +229,7 @@ class Supervisor:
         return report["state"] if current or report["state"] == "refused" else "connecting"
 
     async def run(self) -> None:
-        """Wait for setup, run what it chose, and start over when it changes."""
+        """Wait for settings, run what they say, and start over when it changes."""
         shutil.rmtree(self._run_dir, ignore_errors=True)
         self._run_dir.mkdir(mode=0o700, parents=True)
         # The page goes on while the servers start again, so the person who saved stays signed in.
@@ -267,7 +267,7 @@ class Supervisor:
                 await self._end(child, task)
 
     def _page_environment(self) -> dict[str, str]:
-        """It reads the settings file itself, like setup. No login or token is handed to it."""
+        """It reads the settings file itself, like the page. No login or token is handed to it."""
         return {
             **_base_environment(),
             PAGE_CONFIG: str(self._config_dir),

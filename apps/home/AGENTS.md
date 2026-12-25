@@ -5,26 +5,20 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 ## Where things belong
 
 - `page/`: how a person sets up and manages the home. It is always there, and every feature for people goes there first. `access.py` is how it is opened, `door.py` who gets in, `operations.py` what they can do, `server.py` HTTP, `terminal.py` the `page` command for someone who is locked out, `files/` what the browser gets.
-- `linking.py`: using a home code and saving everything with it in one step, for setup and the page together.
-- `setup.py`: the same setup as questions in a terminal: the order of the questions, and which apps and consoles there are. No requests, no settings names.
-- `api_keys.py`: the questions about one app's API key on one console.
-- `answers.py`: the record of what was answered, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what would be removed.
-- `apps.py`: what each app is, and examples of what bots can do in it at each level. `logins.py`: counts refused sign-ins in one file, for setup and the page together.
-- `terminal.py`: how questions look. Tests answer through the same class.
-- `console.py` and `relay_link.py`: every request setup sends. They ask nothing and save nothing.
+- `linking.py`: using a home code and saving everything with it in one step.
+- `api_keys.py`: what an API key adds to each app, where to make one, and what it must allow.
+- `answers.py`: the record of what was chosen, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what was removed.
+- `apps.py`: what each app is, and examples of what bots can do in it at each level. `logins.py`: counts refused sign-ins in one file, so a restart does not forget them.
+- `terminal.py`: how the questions of the `page` command look. Tests answer through the same class.
+- `console.py` and `relay_link.py`: every request to a console or the relay while setting up. They ask nothing and save nothing.
 - `settings.py`: the saved file, checked strictly. `supervisor.py`: running the servers from it.
 
 ## Rules
 
-- A question MUST only change the answers. Never take a saved value out to put it back later, and never build settings while asking.
-- Mark what is not wanted as not used; do not delete it. Answering again MUST start from the answers before.
-- Compare the result with what was saved, and show every app, console and key that will be removed before the person agrees.
-- Use the home code, and write `home.json`, only after the settings were checked and the person agreed. The code cuts off the running home, so nothing may fail after it. Stopping earlier MUST change nothing.
-- A kept value and a new one MUST take the same path. Do not add a flag to skip a check for one of them.
+- There is one way to set up and manage a home: the page. The terminal only helps someone open it. `setup` stays as a name for `page`, because older instructions name it.
+- Use the home code only after everything else is saved or ready to save. The code cuts off the device it replaces, so nothing may fail after it.
 - Send a password or key only over a connection with a certificate the person agreed to. Pass that certificate in; do not look one up where it is used.
-- Every question MUST have an answer that goes on or back, also after a mistaken yes. Ctrl-C is not one.
-- Setup and the page MUST save through `settings.saving`, naming the settings they started from. Never ask the person anything while holding it.
-- Something a person can change belongs in one place that setup and the page both use. Do not write it twice.
+- Save through `settings.saving`, naming the settings the change started from. Never ask the person anything while holding it.
 - When a review finds a way to lose or leak something, extend the test that tries random answers, not only a test for that way.
 
 ## The Control Page
