@@ -4,7 +4,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 
 ## Where things belong
 
-- `page/`: how a person sets up and manages the home. It is always there, and every feature for people goes there first. `access.py` is how it is opened, `door.py` who gets in, `operations.py` what they can do, `server.py` HTTP, `terminal.py` the `page` command for someone who is locked out, `files/` what the browser gets.
+- `page/`: how a person sets up and manages the home. It is always there, and every feature for people goes there first. `access.py` is how it is opened, `door.py` who gets in at home, `sessions.py` who is signed in, `asks.py` what can be asked however it arrives, `operations.py` what a signed-in person can do, `server.py` HTTP, `away.py` the connection to the relay and who gets in over it, with `devices.py` and `passkeys.py`, `terminal.py` the `page` command for someone who is locked out, `files/` what the browser gets.
 - `linking.py`: using a home code and saving everything with it in one step.
 - `api_keys.py`: what an API key adds to each app, where to make one, and what it must allow.
 - `answers.py`: the record of what was chosen, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what was removed.
@@ -33,4 +33,6 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - `files/` is served as it is, under a policy that allows nothing inline and nothing from elsewhere. Put text on the screen with `textContent` or `append`, never as markup.
 - An answer that arrives late MUST NOT act on whatever is on the screen by then. A dialog's `act` returns what comes next, and `ask` runs that only while the same question is open. Save what the dialog showed, not what the page holds when the button is pressed.
 - Anyone on the network can reach the sign-in screen. Whatever someone who is not signed in can make the page hold, wait for or log MUST have a limit.
+- The page can be opened through the relay too, once its owner turns that on, and then it can do the same as at home, except choose a password. What lets someone in from away (questions, codes, sessions) MUST NOT outlive the connection it was made over, and MUST NOT work at home, or the other way round.
+- The relay serves a copy of `page/files/` (`make worker-page`), which can be newer or older than the home. Keep the operations a released page uses. When the page needs something new from a home, raise `API` in both `away.py` and `page.js`.
 - Never send `Strict-Transport-Security`: browsers then refuse the certificate the container signs itself, with no way past it.

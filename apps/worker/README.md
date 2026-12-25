@@ -206,6 +206,9 @@ the API allowlist.
 | `/api/oauth/pairings/:id` | GET | `ADMIN_TOKEN` | Whether a pairing code was used, and the connection it made |
 | `/api/oauth/pairings/:id/end` | POST | `ADMIN_TOKEN` | End a pairing nobody finished; a bot that has signed in stays connected |
 | `/enroll` | POST | Home code in the body | Trade a home code for that location's relay token |
+| `/manage/<location id>` | GET | none | The control page of a home that has turned this on. The home itself checks the passkey |
+| `/manage/<location id>/...` | POST | The page's own session | What that page asks its home. Only from the page itself, at most 120 a minute per address |
+| `/manage/link` | GET (WebSocket) | The home's relay token | How a home connects for its control page |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |
 | `/api/agent-tokens/<token_id or name>` | DELETE | `ADMIN_TOKEN` | Revoke a scoped agent token |
@@ -388,6 +391,12 @@ curl -X POST https://your-worker.workers.dev/api/home-codes/<id>/confirm -H "Aut
 If it was someone else's device, send `reject` in place of `confirm`. The device is cut off, and a location the code added is removed. `unifi-mcp-worker connect` does all of this for you.
 
 The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `location_name` and `token` once. A device can bring its own `token`, 32 random bytes in URL-safe base64: asking again with the same code and token gets the same answer until you confirm the home, so a lost answer costs nothing. A code that is wrong, used or expired gets the same `403`. Each address may try 10 times a minute, and all addresses together 100. Browsers are refused.
+
+### The Home's Page From Away
+
+A [home container](../home/README.md#from-away) can let its owner open its control page through this relay, with a passkey. The owner turns that on at home. The Worker serves the page and passes on what it asks; the home decides who gets in, and nothing that signs in to the relay works there: no agent token, connected app or admin token.
+
+This uses a second Durable Object class, `HomePage`, with one object for each home. The upgrade adds it, and Cloudflare does not roll a Worker back past that: to use an earlier release again, you would have to remove the relay and set it up anew.
 
 ### Homes Without Console Names
 
