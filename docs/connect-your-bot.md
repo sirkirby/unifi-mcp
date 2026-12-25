@@ -93,6 +93,7 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 | See which bots are connected | `npx unifi-mcp-worker oauth grants` |
 | Cut off one bot | `npx unifi-mcp-worker oauth revoke <key>` |
 | Check the home device | `docker exec unifi-mcp status` |
+| Update the home device | The three commands in [Update it](../apps/home/README.md#update-it) |
 
 A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot do more or less, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
 
