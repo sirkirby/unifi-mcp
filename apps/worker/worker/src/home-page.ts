@@ -9,6 +9,7 @@ import page from "./page-files.json";
  *
  * The home's page process connects here by itself, while its owner has turned that on, and answers what the page asks.
  * The Worker brings the page's files and passes questions on. It decides nothing: the home checks who is asking.
+ * What the home then wants to know or change about its bots, it asks the relay itself, with its own token.
  *
  * This has its own object for each home, apart from the one bots use, so the page stays reachable while the home's
  * servers start again, and only as many strangers as may wait here can ask anything of the one for bots.
@@ -53,6 +54,7 @@ function file(name: string): Response {
 export async function openHomePage(request: Request, env: Env, url: URL): Promise<Response> {
   const path = url.pathname;
   if (path === "/manage/link") return linkHome(request, env);
+  if (path === "/manage/connections") return askAboutConnections(request, env);
   const [, home, asked] = HOME.exec(path) ?? [];
   if (request.method === "GET" || request.method === "HEAD") {
     // The same page whether or not there is such a home. What it asks tells.
@@ -119,6 +121,27 @@ async function read(request: Request): Promise<string | null> {
     text += decoder.decode(chunk, { stream: true });
   }
   return text + decoder.decode();
+}
+
+/**
+ * A home asking about the bots that reach it, with its own token. A browser never does this: its page asks the home.
+ * An error is a word for the home to explain, and a relay from before this answers 404.
+ */
+async function askAboutConnections(request: Request, env: Env): Promise<Response> {
+  if (request.headers.has("Origin")) return new Response("Forbidden", { status: 403 });
+  if (request.method !== "POST") return nothingHere();
+  if (!await admit(env, `connections ${networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown")}`)) {
+    return Response.json({ error: "wait" }, { status: 429, headers: { "Retry-After": "60" } });
+  }
+  const [token, body] = [extractBearerToken(request), await read(request)];
+  if (!token) return Response.json({ error: "unknown_home" }, { status: 401 });
+  if (body === null) return Response.json({ error: "bad_request" }, { status: 413 });
+  const answer = await env.RELAY.get(env.RELAY.idFromName("singleton")).fetch(new Request("https://relay-do/_home/connections", {
+    method: "POST", headers: { "X-Token-Hash": await hashToken(token) }, body,
+  }));
+  return new Response(await answer.arrayBuffer(), {
+    status: answer.status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
 }
 
 /** A home connecting. A browser never does this. */

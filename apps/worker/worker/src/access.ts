@@ -37,6 +37,9 @@ export const storedLevel = (level: AccessLevel): number => STORED[level];
 /** The level a stored number stands for. One this version does not know only looks. */
 export const levelFrom = (stored: unknown): AccessLevel => LEVELS.find((level) => STORED[level] === stored) ?? "look";
 
+/** The locations a stored connection reaches, by id. Null is every one, also those added later. */
+export const locationsOf = (stored: unknown): string[] | null => (stored === null ? null : (JSON.parse(String(stored)) as string[]));
+
 /** A level as the admin API answers it. `read_only` is for a CLI from before there were three. */
 export const accessAnswer = (level: AccessLevel) => ({ level, read_only: level === "look" });
 
