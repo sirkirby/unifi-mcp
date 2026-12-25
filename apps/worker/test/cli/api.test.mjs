@@ -52,4 +52,15 @@ describe("what the relay confirms", () => {
     assert.equal((await createPairing(config, "disrupt")).code, "c");
     await assert.rejects(createPairing(config, "look"), /did not confirm/);
   });
+
+  it("blames the key, not the relay, when a relay that can hold a bot to looking has no such connection", async (t) => {
+    const relay = (admin_api) => t.mock.method(globalThis, "fetch", async (_url, init) =>
+      init?.method === "PATCH" ? new Response("{}", { status: 404 }) : Response.json({ locations: [], admin_api }));
+    const config = { admin_token: "x", worker_url: "https://relay.example", oauth: { public_origin: "https://relay.example" } };
+    relay(1);
+    await assert.rejects(setAccess(config, "k", "look"), /no active connection with that key/);
+    await assert.rejects(setAccess(config, "k", "change"), /upgrade/i);
+    relay(undefined);
+    await assert.rejects(setAccess(config, "k", "look"), /upgrade/i);
+  });
 });

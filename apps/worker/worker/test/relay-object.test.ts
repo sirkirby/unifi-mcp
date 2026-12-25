@@ -3021,7 +3021,9 @@ describe("access levels", () => {
     [labelled("protect_reboot_camera", false, true, "update", "none"), "unifi_disrupt", "disrupt"],
     [labelled("protect_open_stream", false, false, "update", "reachability"), "unifi_disrupt", "disrupt"],
     [labelled("protect_delete_clip", false, false, "delete", "none"), "unifi_disrupt", "disrupt"],
-    [labelled("protect_risky_read", true, false, "read", "erases_data"), "unifi_read", "disrupt"],
+    [labelled("protect_risky_read", true, false, "read", "erases_data"), "unifi_disrupt", "disrupt"],
+    // A risk this relay does not know yet, from a newer server that also calls the tool a read.
+    [labelled("protect_new_risk", true, false, "update", "future_risk"), "unifi_disrupt", "disrupt"],
   ] as const;
   const WAYS: Record<string, (tool: string, through: string) => [string, object]> = {
     "by its own name": (tool) => [tool, {}],

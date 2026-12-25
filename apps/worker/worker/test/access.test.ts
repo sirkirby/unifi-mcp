@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessAnswer, levelFrom, levelNeeded, mayRun, requestedLevel, storedLevel } from "../src/access";
+import { accessAnswer, levelFrom, levelNeeded, mayRun, requestedLevel, reviewedEffect, storedLevel } from "../src/access";
 import type { AccessLevel, ToolInfo } from "../src/types";
 
 const LEVELS: AccessLevel[] = ["look", "change", "disrupt"];
@@ -57,13 +57,17 @@ describe("what a level runs", () => {
     }
   });
 
-  it("is, for look, what read-only ran", () => {
+  it("is, for look, only what says it reads and declares nothing else", () => {
     for (const place of every) {
       const { annotations, permission_action: action, risk } = place;
-      const known = risk === undefined || ["none", "reachability", "erases_data"].includes(risk!);
-      const write = known && (["create", "update", "delete"].includes(action!) || (action === "read" && risk !== undefined && risk !== "none"));
-      expect(mayRun("look", [place]), JSON.stringify(place)).toBe(annotations!.readOnlyHint === true && !write);
+      const reads = annotations!.readOnlyHint === true && (action === undefined || action === "read") && (risk === undefined || risk === "none");
+      expect(mayRun("look", [place]), JSON.stringify(place)).toBe(reads);
     }
+  });
+
+  it("matches the run tool a client asks about to the level", () => {
+    const runs = { read: "look", change: "change", disrupt: "disrupt" } as const;
+    for (const place of every) expect(levelNeeded([[place]]), JSON.stringify(place)).toBe(runs[reviewedEffect([place])]);
   });
 
   it("names the least level that passes every check", () => {

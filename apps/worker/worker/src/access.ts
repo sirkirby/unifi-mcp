@@ -4,7 +4,7 @@
 // within one are all decided here, so every way of listing or calling a tool
 // gets the same answer.
 
-import { toolEffect, toolOperation, type ToolEffect } from "./consoles";
+import { toolEffect, type ToolEffect } from "./consoles";
 import ORDINARY_CHANGES from "./ordinary-changes.json";
 import type { AccessLevel, ToolInfo } from "./types";
 
@@ -13,6 +13,7 @@ const LEVELS: readonly AccessLevel[] = ["look", "change", "disrupt"];
 
 /** The level that allows tools with each effect */
 const LEVEL_FOR: Record<ToolEffect, AccessLevel> = { read: "look", change: "change", disrupt: "disrupt" };
+const EFFECT_AT: Record<AccessLevel, ToolEffect> = { look: "read", change: "change", disrupt: "disrupt" };
 
 /**
  * The number each level has in a `read_only` column. An earlier Worker reads
@@ -68,17 +69,27 @@ export function requestedLevel(
 const ORDINARY: ReadonlySet<string> = new Set(ORDINARY_CHANGES);
 
 /**
- * What a tool does, by its labels and the list: a write is ordinary only when it
- * is on the list and every server says so too. That leaves out a server's
- * dispatcher, which runs whatever it is given. This decides both the level a
- * tool takes and the relay tool that runs it, since a client may always allow
- * `unifi_change`.
+ * Whether a tool only reads: its server says so, and nothing else it declares says otherwise. A risk or an
+ * action this version does not know counts as saying otherwise.
  */
-export function reviewedEffect(records: readonly ToolInfo[]): ToolEffect {
-  const effect = toolEffect(records);
-  const ordinary = records.every((tool) => listedAsOrdinary(tool.name) && tool.annotations?.destructiveHint === false);
-  return effect === "change" && !ordinary ? "disrupt" : effect;
+const onlyReads = ({ annotations, permission_action: action, risk }: ToolInfo): boolean =>
+  annotations?.readOnlyHint === true && (action ?? "read") === "read" && (risk ?? "none") === "none";
+
+function effectAt(tool: ToolInfo): ToolEffect {
+  if (onlyReads(tool)) return "read";
+  const ordinary = listedAsOrdinary(tool.name) && tool.annotations?.destructiveHint === false && toolEffect([tool]) === "change";
+  return ordinary ? "change" : "disrupt";
 }
+
+/**
+ * What a tool does, by its labels and the list; the widest answer of any place
+ * wins. A write is ordinary only when it is on the list and its server says so
+ * too. That leaves out a server's dispatcher, which runs whatever it is given.
+ * This decides both the level a tool takes and the relay tool that runs it,
+ * since a client may always allow `unifi_change`.
+ */
+export const reviewedEffect = (records: readonly ToolInfo[]): ToolEffect =>
+  EFFECT_AT[records.length ? widest(records.map(levelAt)) : "disrupt"];
 
 /** Whether a change was reviewed as ordinary, whatever the server that registered it says */
 export const listedAsOrdinary = (toolName: string): boolean => ORDINARY.has(toolName);
@@ -95,10 +106,7 @@ export function withReviewedHints(tool: ToolInfo, records: readonly ToolInfo[]):
 }
 
 /** The level it takes to run a tool as one location registered it */
-function levelAt(tool: ToolInfo): AccessLevel {
-  if (tool.annotations?.readOnlyHint === true && toolOperation([tool]) !== "write") return "look";
-  return reviewedEffect([tool]) === "change" ? "change" : "disrupt";
-}
+const levelAt = (tool: ToolInfo): AccessLevel => LEVEL_FOR[effectAt(tool)];
 
 /**
  * The least a tool's declared writes ask for. One location's declaration holds at every other, as it
@@ -107,7 +115,7 @@ function levelAt(tool: ToolInfo): AccessLevel {
 function levelDeclared(tool: ToolInfo): AccessLevel {
   const { readOnlyHint, destructiveHint } = tool.annotations ?? {};
   if (destructiveHint === true && readOnlyHint !== true) return "disrupt";
-  if (toolOperation([tool]) !== "write") return "look";
+  if ((tool.permission_action ?? "read") === "read" && (tool.risk ?? "none") === "none") return "look";
   return toolEffect([tool]) === "change" ? "change" : "disrupt";
 }
 

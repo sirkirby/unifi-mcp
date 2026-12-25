@@ -80,8 +80,11 @@ async function locationList(config) {
 /** Every location with whether its home is connected. */
 export const listLocations = async (config) => (await locationList(config)).locations;
 
-/** Whether the deployed relay can do everything this version asks of it. One from before it could say so cannot. */
-export const isCurrent = async (config) => (await locationList(config)).admin_api >= NEEDS_ADMIN_API;
+/** Whether the deployed relay's admin API is at least this version. One from before it could say so is not. */
+const hasAdminApi = async (config, version) => (await locationList(config)).admin_api >= version;
+
+/** Whether the deployed relay can do everything this version asks of it. */
+export const isCurrent = (config) => hasAdminApi(config, NEEDS_ADMIN_API);
 
 /**
  * Ask for a one-time home code. `status` is `created` (with `id`, `code` and `expires_at`), `exists` when
@@ -261,7 +264,8 @@ export async function setAccess(config, key, level) {
   const access = level === "look" ? { read_only: true } : { level };
   const now = await oauthRequest(config, "grants/" + key, "PATCH", access).catch(async (err) => {
     if (err.status !== 404 && err.status !== 400) throw err;
-    if (!await isCurrent(config)) throw new Error(TOO_OLD);
+    // Changing a connected bot came with the first version, the levels above looking with a later one.
+    if (!await hasAdminApi(config, level === "look" ? 1 : NEEDS_ADMIN_API)) throw new Error(TOO_OLD);
     if (err.status === 400) throw err;
     throw new Error("The relay has no active connection with that key. Check 'unifi-mcp-worker oauth grants'.");
   });
