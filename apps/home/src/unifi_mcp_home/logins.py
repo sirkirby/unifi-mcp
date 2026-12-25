@@ -8,7 +8,7 @@ import json
 import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TextIO
@@ -30,6 +30,8 @@ class Logins:
 
     A console adds up all refusals, so setup, run once or often, and the page share one line and one count:
     ``/config/logins.json``. Whoever signs in holds that file from the look at the count until the new count is in it.
+    A try counts as refused from before it is sent until the console says otherwise, so one that is stopped halfway,
+    or a full disk, cannot hide it.
     """
 
     sign_in: Callable[[Console, str, str], Awaitable[list[str]]]
@@ -44,7 +46,7 @@ class Logins:
         try:
             saved = home.read_json(self.config_dir / LOGINS_FILE)
             counted = {identity: (int(count), float(since)) for identity, (count, since) in saved.items()}
-        except (home.SettingsError, TypeError, ValueError):
+        except (home.SettingsError, TypeError, ValueError, OverflowError):
             return {}
         # A clock that was set back must not make a pause longer.
         return {identity: one for identity, one in counted.items() if 0 <= self.now() - one[1] < PAUSE}
@@ -53,7 +55,11 @@ class Logins:
     async def _alone(self) -> AsyncIterator[TextIO]:
         """Wait in line for the file, without keeping anything else in this process waiting."""
         flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
-        with open(os.open(self.config_dir / LOGINS_FILE, flags, 0o600), "r+", encoding="utf-8") as file:
+        try:
+            opened = os.open(self.config_dir / LOGINS_FILE, flags, 0o600)
+        except OSError as error:
+            raise _uncounted(error) from None
+        with open(opened, "r+", encoding="utf-8") as file:
             until = time.monotonic() + LONGEST_LINE
             while True:
                 try:
@@ -70,24 +76,41 @@ class Logins:
     async def __call__(self, console: Console, username: str, password: str) -> list[str]:
         """The applications on *console*, or SignInPaused once another password would only make it worse."""
         async with self._alone() as file:
-            counted = self._counted()
-            count = counted.pop(console.identity, (0, 0))[0]
+            before = self._counted()
+            count = before.get(console.identity, (0, 0))[0]
             if count >= TRIES:
                 raise SignInPaused(WAIT)
             try:
+                self._save(file, {**before, console.identity: (count + 1, self.now())})
+            except OSError as error:
+                raise _uncounted(error) from None
+            try:
                 applications = await self.sign_in(console, username, password)
-            except (SignInRefused, SignInPaused) as problem:
-                count = count + 1 if isinstance(problem, SignInRefused) else TRIES
-                self._save(file, {**counted, console.identity: (count, self.now())})
-                if count >= TRIES and isinstance(problem, SignInRefused):
+            except SignInPaused:
+                self._correct(file, {**before, console.identity: (TRIES, self.now())})
+                raise
+            except SignInRefused as problem:
+                if count + 1 >= TRIES:
                     raise SignInPaused(f"{problem} That was the third time. {WAIT}") from None
                 raise
-            self._save(file, counted)
+            except ConsoleProblem:
+                self._correct(file, before)
+                raise
+            self._correct(file, {identity: one for identity, one in before.items() if identity != console.identity})
             return applications
 
     def _save(self, file: TextIO, counted: dict[str, tuple[int, float]]) -> None:
-        # In place, because the lock is on this very file. If it is cut short, nothing is counted.
+        # In place, because the lock is on this very file.
         file.seek(0)
+        file.write(json.dumps(counted))
         file.truncate()
-        json.dump(counted, file)
         file.flush()
+
+    def _correct(self, file: TextIO, counted: dict[str, tuple[int, float]]) -> None:
+        """What the console said, after all. If that cannot be saved the try stays counted, which is safe."""
+        with suppress(OSError):
+            self._save(file, counted)
+
+
+def _uncounted(error: OSError) -> ConsoleProblem:
+    return ConsoleProblem(f"Sign-ins cannot be counted on this device, so none was tried: {error.strerror}.")

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from unifi_mcp_home import settings as home
@@ -16,6 +16,7 @@ IMAGE = "ghcr.io/sirkirby/unifi-mcp"
 class PageQuestions:
     terminal: Terminal
     config_dir: Path = home.CONFIG_DIR
+    _made: str = field(default="", repr=False)
 
     def run(self) -> int:
         ui = self.terminal
@@ -65,6 +66,7 @@ class PageQuestions:
             ui.say("It stays off.")
             return 0
         access.turn_on(self.config_dir, address, password)
+        self._show_made(password)
         self._how_to_open(started=True)
         return 0
 
@@ -88,9 +90,8 @@ class PageQuestions:
     def _password(self) -> str | None:
         ui = self.terminal
         if ui.yes("\nMake a strong password for you?", True):
-            password = access.new_password()
-            ui.say(f"\n  Password:  {password}\n\nSave it in your password manager. It is not shown again.")
-            return password
+            self._made = access.new_password()
+            return self._made
         while password := ui.secret("Password (Enter alone goes back)"):
             if problem := access.password_problem(password):
                 ui.say(problem)
@@ -99,6 +100,11 @@ class PageQuestions:
             else:
                 return password
         return None
+
+    def _show_made(self, password: str) -> None:
+        """Only once it is saved: one that is shown and then not saved would be written down for nothing."""
+        if password == self._made:
+            self.terminal.say(f"\n  Password:  {password}\n\nSave it in your password manager. It is not shown again.")
 
     def _how_to_open(self, started: bool) -> None:
         ui, page = self.terminal, access.load(self.config_dir)
@@ -126,6 +132,7 @@ class PageQuestions:
             self.terminal.say("The password stays as it is.")
             return 0
         access.set_password(self.config_dir, password)
+        self._show_made(password)
         self.terminal.say("The new password works now. Everyone who was signed in is signed out.")
         return 0
 

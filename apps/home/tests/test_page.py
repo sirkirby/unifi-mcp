@@ -20,7 +20,7 @@ from aiohttp.test_utils import TestServer
 from test_supervisor import Config, Running, _free_port
 from unifi_mcp_home import answers, logins, setup
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInRefused
+from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
 from unifi_mcp_home.page import access
 from unifi_mcp_home.page import server as pageserver
 from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
@@ -308,6 +308,37 @@ async def test_only_a_refusal_counts(tmp_path):
             await guarded(CABIN, "bot", "x")
     assert await guarded(CABIN, "bot", "right") == ["network"]
     assert home.read_json(tmp_path / logins.LOGINS_FILE) == {}, "nothing is left to remember"
+
+
+async def test_a_sign_in_that_is_stopped_halfway_counts(tmp_path):
+    """The console may have counted it, and nobody heard."""
+    reached = []
+
+    async def silent(*_):
+        reached.append(1)
+        await asyncio.sleep(60)
+
+    login = logins.Logins(silent, tmp_path)
+    for _ in range(logins.TRIES):
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(login(GATEWAY, "bot", "x"), 0.05)
+    with pytest.raises(SignInPaused):
+        await login(GATEWAY, "bot", "x")
+    assert len(reached) == logins.TRIES and login.paused(GATEWAY)
+
+
+async def test_no_password_is_sent_when_its_refusal_could_not_be_counted(tmp_path, monkeypatch):
+    async def never(*_):
+        raise AssertionError("a password was sent")
+
+    login = logins.Logins(never, tmp_path)
+
+    def full(*_):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(logins.json, "dumps", full)
+    with pytest.raises(ConsoleProblem, match="none was tried: No space left"):
+        await login(GATEWAY, "bot", "x")
 
 
 async def test_a_login_that_works_does_not_hide_a_refusal_at_the_same_moment(tmp_path):
@@ -1179,6 +1210,15 @@ async def test_the_terminal_always_gets_you_back_in(folder, door):
     assert after.password == before.password
     PageQuestions(Person(("like to do", "5")), folder).run()
     assert not (folder / "page.json").exists()
+
+
+def test_a_password_that_was_not_saved_is_not_shown(folder, monkeypatch):
+    before, held = (folder / "page.json").read_bytes(), home.locked
+    monkeypatch.setattr(home, "locked", lambda config_dir, wait=5: held(config_dir, 0.05))
+    person = Person(("like to do", "3"))
+    with held(folder), pytest.raises(home.Busy):
+        PageQuestions(person, folder).run()
+    assert "Password:" not in person.screen and (folder / "page.json").read_bytes() == before
 
 
 def test_going_back_changes_nothing(folder):
