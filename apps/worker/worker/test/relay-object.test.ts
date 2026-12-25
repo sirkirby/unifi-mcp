@@ -3174,6 +3174,16 @@ describe("access levels", () => {
       expect(await relay.handleToolCall(entry.run_with, args, scope)).toMatchObject({ success: true });
     });
 
+    it("offers only the homes where the level runs a tool", async () => {
+      const relay = createScopedRelay();
+      await home(relay, "home", "home", [rename]);
+      await home(relay, "cabin", "cabin", [{ ...rename, annotations: { readOnlyHint: false } }]);
+      const offered = async (level: "change" | "disrupt") =>
+        (await relay.getToolList("eager", scopeOf(level))).find((tool: any) => tool.name === rename.name).inputSchema.properties.console.enum;
+      expect(await offered("change")).toEqual(["home"]);
+      expect((await offered("disrupt")).sort()).toEqual(["cabin", "home"]);
+    });
+
     it("refuses a read across homes when one of them does not label it a read", async () => {
       const relay = createScopedRelay();
       await home(relay, "home", "home", [list]);

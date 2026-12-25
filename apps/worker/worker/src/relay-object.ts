@@ -2516,7 +2516,9 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       if (!presented.has(tool.name)) {
         const slots = view.slots.filter((slot) => slot.tools.has(tool.name));
         const operation = toolOperation(slots.map((slot) => this.toolRecord(slot.locationId, tool.name)!));
-        presented.set(tool.name, withConsoleArgument(tool, [...new Set(slots.map((slot) => slot.console))], operation));
+        // Only the consoles where this connection's level runs it; the rest would be refused.
+        const open = slots.filter((slot) => mayRun(scope.level, [this.toolRecord(slot.locationId, tool.name)!]));
+        presented.set(tool.name, withConsoleArgument(tool, [...new Set(open.map((slot) => slot.console))], operation));
       }
       return presented.get(tool.name)!;
     };
