@@ -79,7 +79,7 @@ async def get_mdns_settings() -> Dict[str, Any]:
     permission_category="system",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_mdns_settings(
     update_data: Annotated[
