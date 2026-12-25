@@ -258,7 +258,13 @@ function drawDoor(message = "", withCode = false) {
 
 const toBytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
 const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-const homeInBytes = () => Uint8Array.from(HOME.replaceAll("-", "").match(/../g), (pair) => parseInt(pair, 16));
+
+/**
+ * Whose passkey it is: this home, then something random. A password manager keeps one passkey for each of these, so with
+ * the home alone a second device that shares it would throw away the first one's.
+ */
+const newUser = () => Uint8Array.from([...HOME.replaceAll("-", "").match(/../g).map((pair) => parseInt(pair, 16)), ...crypto.getRandomValues(new Uint8Array(16))]);
+const homeOf = (user) => Array.from(new Uint8Array(user ?? []).slice(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
 /** What this device signs. It names the home in this page's address, so another home cannot use it. */
 const challenge = (purpose, nonce) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(`unifi-mcp-home|${purpose}|${HOME}|${nonce}`));
@@ -325,7 +331,7 @@ function drawWhichHome() {
   if (!window.PublicKeyCredential) return drawNoPasskeys();
   drawForm("Find your home", el("p", { class: "soft gap" }, "Your passkey knows which home it opens. Keep the address you get to, and you can skip this."), "Use your passkey", async () => {
     const { response } = await passkey(() => navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: "required" } }));
-    const hex = Array.from(new Uint8Array(response.userHandle ?? []), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const hex = homeOf(response.userHandle);
     if (hex.length !== 32) throw new Problem("passkey", "That passkey does not open a home.");
     location.assign(`/manage/${hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-")}`);
   }, howToAdd());
@@ -338,9 +344,8 @@ function thisDevice() {
 }
 
 /**
- * Someone opened the link that adds a device. A new passkey takes the place of this home's old one on a device, so the
- * link is tried again right before one is made: it may have been used meanwhile, in another tab or by a try whose
- * answer was lost.
+ * Someone opened the link that adds a device. The link is tried again right before a passkey is made: it may have been
+ * used meanwhile, in another tab or by a try whose answer was lost, and then the new passkey would open nothing.
  */
 async function drawNewDevice(code) {
   if (!window.PublicKeyCredential) return drawNoPasskeys();
@@ -362,10 +367,12 @@ async function drawNewDevice(code) {
     asking.catch((problem) => { wrong = problem; ready = null; stop.abort(); });
     const start = ready && Date.now() - ready.asked < 60 * 1000 ? ready.start : await asking;
     ready = { start, asked: Date.now() };
+    // What a password manager lists it as.
+    const label = [start.name, form.elements.name.value.trim()].filter(Boolean).join(" - ");
     const made = await passkey(async () => navigator.credentials.create({ signal: stop.signal, publicKey: {
       challenge: await challenge("add", start.nonce),
       rp: { name: "UniFi MCP home" },
-      user: { id: homeInBytes(), name: start.name, displayName: start.name },
+      user: { id: newUser(), name: label, displayName: label },
       pubKeyCredParams: [-7, -257, -8].map((alg) => ({ type: "public-key", alg })),
       authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
       excludeCredentials: start.known.map((id) => ({ type: "public-key", id: toBytes(id) })),
@@ -659,7 +666,8 @@ function turnOffAway() {
 
 function removeDevice(device) {
   const last = status.away.devices.length === 1;
-  ask(`Remove ${device.name}?`, [el("p", {}, "It can no longer open this page from away. You can also delete its passkey in that device's own password settings."),
+  ask(`Remove ${device.name}?`, [el("p", {}, "The passkey it was added with no longer opens this page. You can also delete it in that device's own password settings."),
+    !last && el("p", { class: "gap" }, "Did you lose this device? If it shares a password manager with another one here, it has that one's passkey too. Remove both."),
     AWAY && el("p", { class: "warn" }, last ? "It is the only one. You are signed out, and can add a device again only at home." : "If it is the one you are using now, you are signed out.")],
   "Remove", async () => awayIsNow(await call("remove_device", { device: device.id })), { saves: true, kind: "risk" });
 }
