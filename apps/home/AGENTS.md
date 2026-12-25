@@ -10,7 +10,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - `answers.py`: the record of what was chosen, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what was removed.
 - `apps.py`: what each app is, and examples of what bots can do in it at each level. `logins.py`: counts refused sign-ins in one file, so a restart does not forget them.
 - `terminal.py`: how the questions of the `page` command look. Tests answer through the same class.
-- `console.py` and `relay_link.py`: every request to a console or the relay while setting up. They ask nothing and save nothing.
+- `console.py`, `relay_link.py` and `connections.py`: every request to a console or the relay. They ask the person nothing and save nothing. `connections.py` is about the bots that reach this home: the relay keeps those and decides what this home has a say in, and nothing about them is saved here.
 - `settings.py`: the saved file, checked strictly. `supervisor.py`: running the servers from it.
 
 ## Rules
@@ -34,5 +34,6 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - An answer that arrives late MUST NOT act on whatever is on the screen by then. A dialog's `act` returns what comes next, and `ask` runs that only while the same question is open. Save what the dialog showed, not what the page holds when the button is pressed.
 - Anyone on the network can reach the sign-in screen. Whatever someone who is not signed in can make the page hold, wait for or log MUST have a limit.
 - The page can be opened through the relay too, once its owner turns that on, and then it can do the same as at home, except choose a password. What lets someone in from away (questions, codes, sessions) MUST NOT outlive the connection it was made over, and MUST NOT work at home, or the other way round.
-- The relay serves a copy of `page/files/` (`make worker-page`), which can be newer or older than the home. Keep the operations a released page uses. When the page needs something new from a home, raise `API` in both `away.py` and `page.js`.
+- The relay serves a copy of `page/files/` (`make worker-page`), which can be newer or older than the home. Keep the operations a released page uses. When a part of the page needs something new from a home, have that part say that the home needs an update, so the rest still works. Raise `API` in both `away.py` and `page.js` only when nothing works without it: that shuts every older home out.
+- `files/bots.js` holds the steps for each bot. `make worker-page` copies it into the relay's command, which shows the same ones.
 - Never send `Strict-Transport-Security`: browsers then refuse the certificate the container signs itself, with no way past it.

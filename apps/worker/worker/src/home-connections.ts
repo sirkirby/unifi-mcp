@@ -35,6 +35,7 @@ const FIELDS: Record<string, readonly string[]> = {
   add: ["name", "level"],
   added: ["id"],
   stop: ["id"],
+  stop_all: [],
 };
 
 const refuse = (status: number, error: string) => Response.json({ error }, { status });
@@ -85,6 +86,10 @@ export class HomeConnections {
       if (this.bots.madeFor(id)?.join() !== here) return gone();
       if (what === "stop") this.bots.endPairing(id);
       return this.bots.pairing(id);
+    }
+    if (what === "stop_all") {
+      this.bots.endMadeBy(tokenHash);
+      return Response.json({});
     }
     const connection = this.connections(here).find((one) => one.id === id);
     if (!connection) return gone();

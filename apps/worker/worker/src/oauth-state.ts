@@ -263,25 +263,37 @@ export class OAuthState {
     });
   }
 
-  /** Close a pairing nobody finished, in one step: a bot that signed in just before keeps its connection. */
+  /** Close a pairing nobody finished. A bot that signed in just before keeps its connection. */
   endPairing(id: string): void {
-    this.storage.transactionSync(() => {
-      this.sql.exec("UPDATE oauth_pairings SET state='void' WHERE id=? AND state='open'", id);
-      const pending = this.sql.exec("SELECT key FROM oauth_grants WHERE pairing_id=? AND state='pending'", id).toArray()[0];
-      if (pending) this.finish(String(pending.key), "revoked");
-    });
+    this.endUnfinished("id=?", "pairing_id=?", id);
+  }
+
+  /** Close everything a home began with this token and nobody finished. */
+  endMadeBy(tokenHash: string): void {
+    this.endUnfinished("made_by=?", "made_by=?", tokenHash);
   }
 
   /**
-   * End what a home began with a token it no longer has: codes nobody used, and bots that have not finished signing in.
-   * Whoever replaces a token shuts out everything its last holder left open, however it was replaced.
+   * End what a home began with a token it no longer has. Whoever replaces a token shuts out everything its last holder
+   * left open, however it was replaced.
    */
   private dropOrphans(): void {
     const orphaned = "made_by IS NOT NULL AND made_by NOT IN (SELECT relay_token_hash FROM locations)";
-    this.sql.exec(`UPDATE oauth_pairings SET state='void' WHERE state='open' AND ${orphaned}`);
-    for (const { key } of this.sql.exec(`SELECT key FROM oauth_grants WHERE state='pending' AND ${orphaned}`).toArray()) {
-      this.finish(String(key), "revoked");
-    }
+    this.endUnfinished(orphaned, orphaned);
+  }
+
+  /**
+   * End the unused codes and the unfinished sign-ins these conditions name, in one step. A bot has finished once a
+   * credential of its own is on record. Until then it may have been let in already, with the answer still on its way:
+   * that answer is refused when the record is made.
+   */
+  private endUnfinished(pairings: string, grants: string, ...given: string[]): void {
+    this.storage.transactionSync(() => {
+      this.sql.exec(`UPDATE oauth_pairings SET state='void' WHERE state='open' AND ${pairings}`, ...given);
+      const unfinished = this.sql.exec(`SELECT key FROM oauth_grants WHERE ${grants} AND (state='pending' OR
+        (state='active' AND NOT EXISTS(SELECT 1 FROM oauth_issued i WHERE i.key=oauth_grants.key)))`, ...given).toArray();
+      for (const { key } of unfinished) this.finish(String(key), "revoked");
+    });
   }
 
   private record(key: string) {

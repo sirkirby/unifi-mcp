@@ -82,20 +82,20 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 
 ## Change your mind later
 
-| To | Run |
+| To | Do this |
 |---|---|
-| Change what any bot may do, your consoles or API keys | Nothing: open your home device's page |
+| Change what any bot may do, your consoles or API keys | Open your home device's page |
 | Get back into that page without its password | `docker exec -it unifi-mcp page` on the home device |
-| Add another bot, or move to a new home device | `npx unifi-mcp-worker connect` on your computer |
-| Change what one connected bot may do | `npx unifi-mcp-worker connect` on your computer |
-| See which bots are connected | `npx unifi-mcp-worker oauth grants` |
-| Cut off one bot | `npx unifi-mcp-worker oauth revoke <key>` |
+| Add another bot | **Connections** on your home's page |
+| Change what one connected bot may do | **Connections** on your home's page |
+| See which bots are connected, or cut one off | **Connections** on your home's page |
+| Move to a new home device | `npx unifi-mcp-worker connect` on your computer |
 | Check the home device | `docker exec unifi-mcp status` |
 | Update the home device | The three commands in [Update it](../apps/home/README.md#update-it) |
 
 Your home device's [page](../apps/home/README.md#the-page) works on your home network and has its own password.
 
-A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot do more or less, run `connect`, go to your bots and choose to change a connected one. It stays signed in. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
+A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot do more or less, change it under **Connections** on your home's page. It stays signed in. `connect` can do the same on your computer. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
 
 If a bot is told a change isn't on the relay's list of ordinary changes, update your relay with `npx unifi-mcp-worker@latest upgrade`.
 

@@ -217,6 +217,7 @@ One container for people who connect a bot to their home: the Network, Protect, 
   - `answers.py`, `api_keys.py`, `apps.py`, `logins.py` -- what the control page works with: the record of what was chosen and the settings made from it, API keys, what each app can do at each level, and stopping before a console locks someone out
   - `console.py` -- looks at a console, then signs in over the certificate the person confirmed, and lists its apps
   - `relay_link.py` -- trades a home code for this home's relay token
+  - `connections.py` -- asks the relay about the bots and keys that reach this home, and has it change them
   - `page/` -- how a home is set up and managed: a web page for the home network, in a process of its own that the supervisor always keeps running: `access.py` (the names it answers to, certificate, password, one-time codes), `door.py` (sign-in), `sessions.py` (who is signed in), `asks.py` (every request and its answer, however it arrives), `operations.py` (what a signed-in person can do, as named operations), `server.py` (HTTP over TLS), `away.py`, `devices.py` and `passkeys.py` (the same page through the relay, once its owner turned that on: a connection of its own, and which passkeys open it), `terminal.py` (the `page` command, for someone who is locked out) and `files/` (what the browser gets)
   - `__main__.py` -- `run`, `page` (also as `setup`, which older instructions name), `status` and `health`
 - `tests/` -- run the supervisor against real child processes

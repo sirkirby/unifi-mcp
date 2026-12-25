@@ -180,6 +180,43 @@ it("ends what a home left open once its token is replaced, and nothing else", as
   await refused(left);
 });
 
+it("stops a bot that was let in and has not got its credential yet", async () => {
+  await admin("oauth/enable");
+  const home = await newHome("Home");
+  const real = OAuthState.prototype.command;
+  for (const stop of ["stop", "stop_all"]) {
+    const made = await ask(home.token, { do: "add", name: "Helper", level: "look" });
+    const bot = await approve(made.code);
+    // The exchange was admitted, and what the provider made is about to be put on record.
+    OAuthState.prototype.command = function (input) {
+      if (input.op === "accepted") {
+        if (stop === "stop") this.endPairing(made.id);
+        else this.endMadeBy(String(this["sql"].exec("SELECT relay_token_hash FROM locations").one().relay_token_hash));
+      }
+      return real.call(this, input);
+    };
+    try {
+      expect((await bot.finish()).status).toBe(400);
+    } finally {
+      OAuthState.prototype.command = real;
+    }
+    expect(await ask(home.token, { do: "added", id: made.id })).toMatchObject({ grant: { state: "revoked", signed_in: false } });
+    expect(await names(home.token)).toEqual([]);
+  }
+});
+
+it("ends every code of one home at once, and no finished bot", async () => {
+  await admin("oauth/enable");
+  const [home, lake] = [await newHome("Home"), await newHome("Lake")];
+  const add = (token: string, name: string) => ask(token, { do: "add", name, level: "look" });
+  const [first, second, other] = [await add(home.token, "One"), await add(home.token, "Two"), await add(lake.token, "Boat")];
+  const { access_token } = await signIn((await add(home.token, "Done")).code);
+  expect(await ask(home.token, { do: "stop_all" })).toEqual({});
+  for (const { id } of [first, second]) expect(await ask(home.token, { do: "added", id })).toEqual({ state: "void", grant: null });
+  expect(await ask(lake.token, { do: "added", id: other.id })).toEqual({ state: "open", grant: null });
+  expect(await works(access_token)).toBe(200);
+});
+
 it("tells a token nothing that was replaced while a bot was being shut out", async () => {
   await admin("oauth/enable");
   const home = await newHome("Home");
