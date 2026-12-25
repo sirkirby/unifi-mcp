@@ -55,10 +55,10 @@ export async function openHomePage(request: Request, env: Env, url: URL): Promis
   const [, home, asked] = HOME.exec(path) ?? [];
   if (request.method === "GET" || request.method === "HEAD") {
     // The same page whether or not there is such a home. What it asks tells.
-    if (path === "/") return new Response(null, { status: 302, headers: { ...HEADERS, Location: "/manage" } });
-    if (path === "/manage" || (home && !asked)) return file("/");
+    if (path === "/" || path === "/manage") return new Response(null, { status: 302, headers: { ...HEADERS, Location: "/manage/" } });
+    if (path === "/manage/" || (home && !asked)) return file("/");
     const name = path.slice("/manage".length);
-    return name !== "/" && Object.hasOwn(FILES, name) ? file(name) : nothingHere();
+    return Object.hasOwn(FILES, name) ? file(name) : nothingHere();
   }
   if (request.method !== "POST" || !home || !asked) return nothingHere();
   if (request.headers.get("Origin") !== url.origin) return problem(403, "bad_request", "Only the page itself can ask that.");
@@ -69,7 +69,7 @@ export async function openHomePage(request: Request, env: Env, url: URL): Promis
     method: "POST",
     body: JSON.stringify({
       home, path: asked, body, session: request.headers.get("X-Session") ?? "",
-      address: request.headers.get("CF-Connecting-IP") ?? "unknown",
+      address: networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown"),
     }),
   }));
   return new Response(answer.body, { status: answer.status, headers: { ...HEADERS, "Content-Type": "application/json" } });
@@ -77,12 +77,26 @@ export async function openHomePage(request: Request, env: Env, url: URL): Promis
 
 const objectOf = (env: Env, home: string) => env.HOME_PAGE.get(env.HOME_PAGE.idFromName(home));
 
-/** The home a relay token's hash belongs to now, if someone has confirmed it. */
-async function homeOf(env: Env, tokenHash: string): Promise<string | null> {
+/** One connection to the internet has 2^64 or more IPv6 addresses, so those count as one. */
+export function networkOf(address: string): string {
+  if (!address.includes(":") || address.includes(".")) return address;
+  const [start, end] = address.toLowerCase().split("::").map((part) => (part ? part.split(":") : []));
+  const all = end ? [...start, ...Array(Math.max(0, 8 - start.length - end.length)).fill("0"), ...end] : start;
+  return all.slice(0, 4).map((part) => part.replace(/^0+(?=.)/, "")).join(":");
+}
+
+interface Home {
+  location_id: string;
+  /** Nobody has confirmed it yet. */
+  waiting: boolean;
+}
+
+/** The home a relay token's hash belongs to now. */
+async function homeOf(env: Env, tokenHash: string): Promise<Home | null> {
   const answer = await env.RELAY.get(env.RELAY.idFromName("singleton")).fetch(
     new Request("https://relay-do/_home/of", { method: "POST", body: tokenHash }),
   );
-  return (await answer.json<{ location_id: string | null }>()).location_id;
+  return answer.json<Home | null>();
 }
 
 /** What was sent along, or null when it is too much. */
@@ -105,8 +119,9 @@ async function linkHome(request: Request, env: Env): Promise<Response> {
   const tokenHash = token && await hashToken(token);
   const home = tokenHash && await homeOf(env, tokenHash);
   if (!home) return new Response("Unauthorized", { status: 401 });
-  return objectOf(env, home).fetch(new Request("https://home-page/link", {
-    headers: { Upgrade: "websocket", "X-Home": home, "X-Token-Hash": tokenHash },
+  if (home.waiting) return new Response("Not confirmed yet", { status: 409 });
+  return objectOf(env, home.location_id).fetch(new Request("https://home-page/link", {
+    headers: { Upgrade: "websocket", "X-Home": home.location_id, "X-Token-Hash": tokenHash },
   }));
 }
 
@@ -149,10 +164,11 @@ export class HomePage extends DurableObject<Env> {
 
   private async ask({ home, address, ...asked }: Asked): Promise<Response> {
     if (!this.admit(address)) return problem(429, "wait", "Too many requests. Wait a minute.");
-    const socket = this.ctx.getWebSockets().find((one) => one.readyState === WebSocket.OPEN);
+    const socket = this.ctx.getWebSockets().find((one) => one.readyState === WebSocket.OPEN && one.deserializeAttachment());
     if (!socket) return notReached();
     // Asked every time, so a home that was removed or got another token is out at once, whoever forgot to say so.
-    if (await homeOf(this.env, (socket.deserializeAttachment() as Link).tokenHash) !== home) {
+    const now = await homeOf(this.env, (socket.deserializeAttachment() as Link).tokenHash);
+    if (now?.location_id !== home || now.waiting) {
       this.drop(socket, NOT_THIS_HOME, "this token is no longer this home's");
       return notReached();
     }
@@ -207,6 +223,8 @@ export class HomePage extends DurableObject<Env> {
 
   private drop(socket: WebSocket, code: number, reason: string): void {
     this.forget(socket);
+    // It can stay in the list for a while after this.
+    socket.serializeAttachment(null);
     try {
       socket.close(code, reason);
     } catch {

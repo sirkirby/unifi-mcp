@@ -308,8 +308,12 @@ def move(config_dir: Path, address: str) -> None:
 
 
 def set_password(config_dir: Path, password: str, instead_of: PageSettings | None = None) -> PageSettings:
-    """A new password. It ends every session and any code, because both came from someone who knew the old way in."""
-    return _change(config_dir, instead_of, **_password(password), code=None)
+    """A new password. It ends every session and any code, because both came from someone who knew the old way in.
+
+    One from the terminal is for whoever lost their page to someone else, so it also turns off access from away: a
+    device that was added there would still get in.
+    """
+    return _change(config_dir, instead_of, **_password(password), code=None, **({} if instead_of else {"away": None}))
 
 
 def new_code(config_dir: Path) -> str:

@@ -731,7 +731,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return this.handleMcp(request, this.oauth.scope(key));
     }
     if (path === "/_home/of" && request.method === "POST") {
-      return jsonResponse({ location_id: this.homeOf(await request.text()) });
+      return jsonResponse(this.homeOf(await request.text()));
     }
     if (path.startsWith("/api/oauth/")) {
       return this.oauth.admin(request, value => this.resolveLocationIds(value));
@@ -776,12 +776,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return new Response("Not found", { status: 404 });
   }
 
-  /** The home a relay token belongs to, by the token's hash. Null for one that nobody has confirmed yet. */
-  private homeOf(tokenHash: string): string | null {
+  /** The home a relay token belongs to, by the token's hash. It is waiting until someone confirms it. */
+  private homeOf(tokenHash: string): { location_id: string; waiting: boolean } | null {
     const row = this.ctx.storage.sql.exec(
-      `SELECT location_id FROM locations WHERE relay_token_hash = ? AND pending_link IS NULL`, tokenHash,
+      `SELECT location_id, pending_link IS NOT NULL AS waiting FROM locations WHERE relay_token_hash = ?`, tokenHash,
     ).toArray()[0];
-    return row ? String(row.location_id) : null;
+    return row ? { location_id: String(row.location_id), waiting: Boolean(row.waiting) } : null;
   }
 
   // -------------------------------------------------------------------------

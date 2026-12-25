@@ -2,7 +2,7 @@
 import { evictDurableObject, reset, SELF } from "cloudflare:test";
 import { env as bindings } from "cloudflare:workers";
 import { afterEach, expect, it } from "vitest";
-import { HOME_PAGE_LIMITS } from "../src/home-page";
+import { HOME_PAGE_LIMITS, networkOf } from "../src/home-page";
 import type { Env } from "../src/types";
 
 const env = bindings as unknown as Required<Env>;
@@ -47,7 +47,7 @@ const ask = (home: string, path = "/way-in", { body = "{}", method = "POST", ...
   });
 
 it("serves the page, locked down, whether or not there is such a home", async () => {
-  for (const [path, type] of [["/manage", "text/html"], [`/manage/${nobody}`, "text/html"], ["/manage/page.js", "text/javascript"],
+  for (const [path, type] of [["/manage/", "text/html"], [`/manage/${nobody}`, "text/html"], ["/manage/page.js", "text/javascript"],
     ["/manage/page.css", "text/css"], ["/manage/icon.svg", "image/svg+xml"], ["/manage/icon.png", "image/png"]]) {
     const answer = await SELF.fetch(origin + path);
     expect([answer.status, answer.headers.get("Content-Type")!.split(";")[0]]).toEqual([200, type]);
@@ -58,12 +58,14 @@ it("serves the page, locked down, whether or not there is such a home", async ()
   }
   const picture = new Uint8Array(await (await SELF.fetch(`${origin}/manage/icon.png`)).arrayBuffer());
   expect([...picture.slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]);
-  const root = await SELF.fetch(origin, { redirect: "manual" });
-  expect([root.status, root.headers.get("Location")]).toEqual([302, "/manage"]);
+  for (const path of ["/", "/manage"]) {
+    const root = await SELF.fetch(origin + path, { redirect: "manual" });
+    expect([root.status, root.headers.get("Location")]).toEqual([302, "/manage/"]);
+  }
 });
 
 it("knows no other address", async () => {
-  for (const path of ["/manage/", "/manage/x", "/manage/constructor", "/manage/index.html", `/manage/${nobody}/way-in`, `/manage/${nobody.replace("4", "A")}`]) {
+  for (const path of ["/manage//", "/manage/x", "/manage/constructor", "/manage/index.html", `/manage/${nobody}/way-in`, `/manage/${nobody.replace("4", "A")}`]) {
     expect((await SELF.fetch(origin + path)).status, path).toBe(404);
   }
   expect((await SELF.fetch(origin, { method: "POST" })).status).toBe(404);
@@ -107,7 +109,7 @@ it("connects only a home that has a good token, and never a browser or a bot", a
 it("does not connect a home that nobody has confirmed", async () => {
   const code = (await (await admin("home-codes", { location_name: "New" })).json<any>());
   const home = await (await SELF.fetch(`${origin}/enroll`, { method: "POST", body: JSON.stringify({ code: code.code }) })).json<any>();
-  expect((await upgrade(home.token)).status).toBe(401);
+  expect((await upgrade(home.token)).status).toBe(409);
   expect((await admin(`home-codes/${code.id}/confirm`)).ok).toBe(true);
   expect((await upgrade(home.token)).status).toBe(101);
 });
@@ -173,6 +175,12 @@ it("holds only so many questions at once, and so many from one address", async (
   expect((await from(99)).status).toBe(429);
   for (const { id } of asked) ws.send(JSON.stringify({ id, status: 200, body: {} }));
   expect((await Promise.all([...one, ...others])).every(({ status }) => status === 200)).toBe(true);
+});
+
+it("counts all addresses of one IPv6 network as one", () => {
+  const same = ["2001:db8:1:2::1", "2001:0DB8:1:2:aaaa:bbbb:cccc:dddd", "2001:db8:1:2:3::"].map(networkOf);
+  expect(new Set(same)).toEqual(new Set(["2001:db8:1:2"]));
+  expect(["2001:db8:1:3::1", "::1", "192.0.2.1", "unknown"].map(networkOf)).toEqual(["2001:db8:1:3", "0:0:0:0", "192.0.2.1", "unknown"]);
 });
 
 it("counts what one address sends", async () => {

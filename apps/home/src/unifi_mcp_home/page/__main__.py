@@ -11,6 +11,7 @@ from pathlib import Path
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.page import access
 from unifi_mcp_home.page.asks import AtHome
+from unifi_mcp_home.page.away import AwayLink
 from unifi_mcp_home.page.door import Door
 from unifi_mcp_home.page.operations import Operations
 from unifi_mcp_home.page.server import serve
@@ -22,14 +23,23 @@ def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s: %(message)s")
     config_dir = Path(os.environ.get(PAGE_CONFIG, home.CONFIG_DIR))
     status_file = Path(os.environ.get(PAGE_STATUS, STATUS_FILE))
-    operations = Operations(config_dir, status=lambda: read_status(status_file))
     try:
         page = access.load(config_dir)
     except home.SettingsError as problem:
         print(problem, file=sys.stderr)
         return 1
-    asyncio.run(serve(page, AtHome(Door(config_dir), operations), int(os.environ.get(PAGE_PORT, access.PORT))))
+    asyncio.run(_run(page, config_dir, status_file))
     return 0
+
+
+async def _run(page: access.PageSettings, config_dir: Path, status_file: Path) -> None:
+    link = AwayLink(config_dir)
+    operations = Operations(config_dir, status=lambda: read_status(status_file), away=link)
+    away = asyncio.create_task(link.run(operations))
+    try:
+        await serve(page, AtHome(Door(config_dir), operations), int(os.environ.get(PAGE_PORT, access.PORT)))
+    finally:
+        away.cancel()
 
 
 if __name__ == "__main__":
