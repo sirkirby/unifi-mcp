@@ -217,7 +217,7 @@ One container for people who connect a bot to their home: the Network, Protect, 
   - `answers.py`, `api_keys.py`, `apps.py`, `logins.py` -- what the control page works with: the record of what was chosen and the settings made from it, API keys, what each app can do at each level, and stopping before a console locks someone out
   - `console.py` -- looks at a console, then signs in over the certificate the person confirmed, and lists its apps
   - `relay_link.py` -- trades a home code for this home's relay token
-  - `page/` -- how a home is set up and managed: a web page for the home network, in a process of its own that the supervisor always keeps running: `access.py` (the names it answers to, certificate, password, one-time codes), `door.py` (sign-in), `sessions.py` (who is signed in), `asks.py` (every request and its answer, however it arrives), `operations.py` (what a signed-in person can do, as named operations), `server.py` (HTTP over TLS), `terminal.py` (the `page` command, for someone who is locked out) and `files/` (what the browser gets)
+  - `page/` -- how a home is set up and managed: a web page for the home network, in a process of its own that the supervisor always keeps running: `access.py` (the names it answers to, certificate, password, one-time codes), `door.py` (sign-in), `sessions.py` (who is signed in), `asks.py` (every request and its answer, however it arrives), `operations.py` (what a signed-in person can do, as named operations), `server.py` (HTTP over TLS), `away.py`, `devices.py` and `passkeys.py` (the same page through the relay, once its owner turned that on: a connection of its own, and which passkeys open it), `terminal.py` (the `page` command, for someone who is locked out) and `files/` (what the browser gets)
   - `__main__.py` -- `run`, `page` (also as `setup`, which older instructions name), `status` and `health`
 - `tests/` -- run the supervisor against real child processes
 - `Dockerfile` -- image build; `scripts/smoke-home-image.sh` starts it and checks it
@@ -226,7 +226,7 @@ Each server gets only its own login and token, and the Relay gets no console log
 
 ### apps/worker
 
-The Cloudflare Worker gateway is the authenticated edge MCP endpoint and broker used by remote MCP clients. The TypeScript Worker receives MCP JSON-RPC over HTTPS on `/mcp` (Streamable HTTP, with an agent token) and, when OAuth is enabled, on `/oauth/mcp` for connectors that sign in with OAuth. It routes tool calls and resource reads through a Durable Object, resolves the console each call names, and forwards them to connected local Relay sidecars over WebSocket. The plain ESM CLI deploys and manages the Worker with Wrangler.
+The Cloudflare Worker gateway is the authenticated edge MCP endpoint and broker used by remote MCP clients. The TypeScript Worker receives MCP JSON-RPC over HTTPS on `/mcp` (Streamable HTTP, with an agent token) and, when OAuth is enabled, on `/oauth/mcp` for connectors that sign in with OAuth. It routes tool calls and resource reads through a Durable Object, resolves the console each call names, and forwards them to connected local Relay sidecars over WebSocket. It also serves a home container's control page to its owner who is away, through a second Durable Object class with one object per home; the home decides who gets in. The plain ESM CLI deploys and manages the Worker with Wrangler.
 
 - `bin/cli.mjs` -- npm CLI entry point
 - `src/commands/` -- install, upgrade, token rotation, location management, status, observability, OAuth, and destroy commands

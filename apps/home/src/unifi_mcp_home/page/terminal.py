@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.page import access
+from unifi_mcp_home.page import access, devices
 from unifi_mcp_home.terminal import Terminal, two_lines
 
 IMAGE = "ghcr.io/sirkirby/unifi-mcp"
@@ -122,12 +122,15 @@ class PageQuestions:
         if (password := self._password()) is None:
             self.terminal.say("Nothing was changed.")
             return 0
+        was_on = devices.load(self.config_dir) is not None
         access.set_password(self.config_dir, password)
         self._show_made(password)
         if not page.password:
             self.terminal.say("It works now. Sign in with it on the page.")
         else:
             self.terminal.say("It works now, and everyone who was signed in is signed out.")
+            if was_on:
+                self.terminal.say("Access from away is off now. Turn it on again on the page, under Sign-in.")
             self.terminal.say(f"\nYou never chose the password before this one? {access.SOMEONE_ELSE}")
         return 0
 

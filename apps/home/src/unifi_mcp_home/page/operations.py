@@ -13,6 +13,9 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+import segno
 
 from unifi_mcp_home import api_keys, linking, relay_link
 from unifi_mcp_home import apps as about
@@ -33,9 +36,13 @@ from unifi_mcp_home.answers import (
 )
 from unifi_mcp_home.console import Console, ConsoleProblem, PortNotTrusted
 from unifi_mcp_home.logins import WAIT, Logins
+from unifi_mcp_home.page import devices
 from unifi_mcp_home.page.sessions import Session
 from unifi_mcp_home.relay_link import LinkProblem
 from unifi_mcp_home.web import plain
+
+if TYPE_CHECKING:
+    from unifi_mcp_home.page.away import AwayLink
 
 logger = logging.getLogger("unifi-mcp-home")
 LONGEST_TEXT = 1000
@@ -85,6 +92,7 @@ class Operations:
     sign_in: Callable[[Console, str, str], Awaitable[list[str]]] = consoles.sign_in
     check_key: Callable[[Console, str, str, str], Awaitable[str]] = consoles.check_key
     link: linking.Link = relay_link.link
+    away: AwayLink | None = None
 
     def __post_init__(self) -> None:
         self._logins = Logins(self.sign_in, self.config_dir)
@@ -124,10 +132,11 @@ class Operations:
             saved = (await self._saved())["id"]
         except home.SettingsError:
             saved = None
+        away = {"away": await asyncio.to_thread(self._away)}
         if status is None:
-            return {"base": saved, "running": None, "state": "stopped", "detail": "the container is stopping"}
+            return {"base": saved, "running": None, "state": "stopped", "detail": "the container is stopping", **away}
         running = status["settings"] or NOTHING_YET
-        return {"base": saved, "running": running, "state": status["state"], "detail": status["detail"]}
+        return {"base": saved, "running": running, "state": status["state"], "detail": status["detail"], **away}
 
     @_operation(passive=True)
     async def settings(self, _session: Session) -> dict:
@@ -345,6 +354,8 @@ class Operations:
 
         saved = await asyncio.to_thread(save)
         logger.info("This home was linked to a relay on the control page")
+        if self.away:
+            self.away.look_again()
         return {"base": saved["id"], "removed": []}
 
     # -- saving ---------------------------------------------------------------
@@ -392,6 +403,63 @@ class Operations:
         if saved["base"] != base:
             logger.info("The settings were changed on the control page")
         return saved
+
+    # -- the page from away ---------------------------------------------------
+
+    @_operation()
+    async def turn_on_away(self, _session: Session) -> dict:
+        """Let the page be opened through the relay, by the devices that are added next."""
+        relay = (await self._saved()).get("relay")
+        if not relay:
+            raise Problem("Link this home to your relay first.")
+        await asyncio.to_thread(devices.turn_on, self.config_dir, relay["url"])
+        logger.info("Access to the control page through the relay was turned on")
+        if self.away:
+            self.away.take_back()
+        return await self._away_changed()
+
+    @_operation()
+    async def turn_off_away(self, _session: Session) -> dict:
+        await asyncio.to_thread(devices.turn_off, self.config_dir)
+        logger.info("Access to the control page through the relay was turned off")
+        return await self._away_changed()
+
+    @_operation()
+    async def add_device(self, _session: Session) -> dict:
+        """A link that adds one device, and the same as a picture for a phone's camera: rows of 0 and 1."""
+        door = self.away and self.away.door
+        if not door:
+            raise Problem("This home is not connected to your relay for this yet. Try again in a moment.")
+        url = f"{door.url}#add={door.new_code()}"
+        rows = ["".join("1" if dark else "0" for dark in row) for row in segno.make(url, micro=False).matrix]
+        return {"url": url, "picture": rows}
+
+    @_operation(device=str)
+    async def remove_device(self, _session: Session, device: str) -> dict:
+        await asyncio.to_thread(devices.remove, self.config_dir, device)
+        logger.info("A device can no longer open the control page through the relay")
+        return await self._away_changed()
+
+    async def _away_changed(self) -> dict:
+        if self.away:
+            self.away.look_again()
+        return {"away": await asyncio.to_thread(self._away)}
+
+    def _away(self) -> dict | None:
+        """Access from away, or None while it is off."""
+        try:
+            away = devices.load(self.config_dir)
+        except home.SettingsError:
+            return None
+        if away is None or self.away is None:
+            return None
+        return {
+            # One that was only just turned on is not off, whatever the connection says about it so far.
+            "state": "connecting" if self.away.state == "off" else self.away.state,
+            "detail": self.away.detail,
+            "url": self.away.door.url if self.away.door else None,
+            "devices": [{"id": one.id, "name": one.name, "added": one.added} for one in away.devices],
+        }
 
 
 def _allowed(app: App) -> dict:

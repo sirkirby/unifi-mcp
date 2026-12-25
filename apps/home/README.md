@@ -35,11 +35,11 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 
 ## The page
 
-- **It's for your home network.** Do not forward its port in your router, or put a reverse proxy or Tailscale Funnel in front of it that the internet can reach. Docker opens a published port past most firewalls on the device itself. To keep it to one of the device's addresses, put that address in front of the port: `-p 192.168.1.50:8443:8443`.
+- **Port 8443 is for your home network.** To open the page from elsewhere, use [your relay](#from-away). Do not forward its port in your router, or put a reverse proxy or Tailscale Funnel in front of it that the internet can reach. Docker opens a published port past most firewalls on the device itself. To keep it to one of the device's addresses, put that address in front of the port: `-p 192.168.1.50:8443:8443`.
 - **Port 8443 is taken?** Another UniFi server on the same device may use it. Put another number first, such as `-p 9443:8443`, and open the page at that one.
 - **A name of your own.** The page answers at the device's addresses and at home names, such as `nas.local` or a Tailscale name. For a name from your own domain, run `docker exec -it unifi-mcp page` and set it. It takes one, and the certificate is made for it.
 - **To check the certificate,** compare the SHA-256 fingerprint your browser shows with the one from `docker exec -it unifi-mcp page`.
-- **Bots can't open it.** It has its own password, and nothing your relay or a bot has works there.
+- **Bots can't open it.** It has its own ways to sign in, and nothing a bot or connected app has works there.
 - **You sign in again** after 30 minutes without use, or 12 hours in all.
 - **Lost the password, or locked out?** Run `docker exec -it unifi-mcp page`. It can give you a one-time code or set a new password.
 - <a id="someone-else-chose-the-password"></a>**Someone else chose the password?** If the page asks you to sign in and you never chose a password, somebody else opened it first, and may have linked it to a relay of their own. Do not just reset the password. Start again with nothing: `docker rm -f unifi-mcp`, then `docker volume rm unifi-mcp`, then the install command.
@@ -47,6 +47,23 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 - **Turning an app off** keeps its login and key, so you can turn it on again. Removing a console deletes them.
 
 What one connected bot may do is set on the relay: run `npx unifi-mcp-worker connect` on your computer.
+
+### From away
+
+You can open the same page from anywhere, through your own relay. It is off until you turn it on:
+
+1. On the page at home, go to **Sign-in** and turn on **Away from home**.
+2. Choose **Add a device** and point your phone's camera at the picture. On a computer, open the link instead. Each link adds one device, within 10 minutes.
+3. The device makes a passkey, which you use with your face, your fingerprint or the code that unlocks it.
+
+After that, open the address shown there, such as `https://unifi-mcp-relay.your-name.workers.dev/manage/...`, and keep it as a bookmark. The relay's own address works too: your passkey knows which home it opens.
+
+- **It gives full access,** including what bots may do and console logins. Whoever controls your Cloudflare account can change the relay and see what you type, so turn on two-step sign-in there.
+- **Lost a device?** Remove it under **Sign-in**. It is signed out right away, and a link it made to add another one stops working.
+- **You may have to sign in again** when the connection between your home and the relay was interrupted, such as after an update.
+- **It turns itself off** when you link this home to another relay, or set a new password with `docker exec -it unifi-mcp page`. Turn it on again and add your devices again.
+- **"Your relay does not know this yet"?** Update the relay with `npx unifi-mcp-worker@latest upgrade`.
+- **Another device took this home's place?** Two devices are using the same relay token, such as a copy of the `/config` volume. If you did not do that, make a new [home code](../worker/README.md#home-codes) and link this home again.
 
 ## Check on it
 
@@ -76,6 +93,7 @@ Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay co
 - The servers share one user inside the container. That limits mistakes; it does not isolate a server that has been broken into from the others.
 - Names on your network, such as a guest's device or a visitor, are text a bot reads. Someone could put instructions in one. Let bots only look in apps where that would matter.
 - Whoever controls your Cloudflare account or the relay's admin token controls everything this container exposes.
+- If you open the page from away, whoever has this home's relay token could show you a false page there. Such a page can't sign in here, but it could ask you for a console's password. Only the page's own password never belongs there: from away you sign in with a passkey, and nothing asks for it.
 
 ## Build it yourself
 

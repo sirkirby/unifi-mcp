@@ -16,6 +16,8 @@ dependencies = [
     "unifi-mcp-shared",
     "aiohttp",
     "cryptography",
+    "fido2>=2.3.0",
+    "segno>=1.6.6",
 ]
 
 [tool.uv.sources]
