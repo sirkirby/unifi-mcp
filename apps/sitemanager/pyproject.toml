@@ -10,7 +10,8 @@ dependencies = [
     # Reading tool modules as UTF-8 regardless of the system locale requires Shared 0.6.41.
     # The read, change and disrupt dispatchers require Shared 0.7.0.
     # Answering the deprecated tool names with more than one console requires Shared 0.7.1.
-    "unifi-mcp-shared>=0.7.1,<0.8",
+    # Refusing tools above UNIFI_MAX_EFFECT requires Shared 0.7.4; an older one ignores the setting.
+    "unifi-mcp-shared>=0.7.4,<0.8",
     # Key scrubbing in errors and the validated read inputs require Core 0.4.90.
     # Keeping Literal choices (enum/const) in inferred tool input schemas requires Core 0.4.99.
     # The shared operation gate it runs on requires Core 0.4.103.
