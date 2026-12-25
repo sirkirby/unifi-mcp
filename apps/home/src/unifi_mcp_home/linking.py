@@ -23,7 +23,7 @@ from unifi_mcp_home.relay_link import CodeRefused, NotReached
 
 # More than a relay's address, a token and the name it gives this home ever take, for each one that is kept.
 ROOM_FOR_LINK = 4 * 1024
-MOST_KEPT = 5
+MOST_KEPT = 20
 Link = Callable[[str, str, str], Awaitable[dict[str, str]]]
 
 
@@ -44,14 +44,21 @@ def forget(config_dir: Path, link: dict[str, str]) -> None:
 
 
 async def link_and_save(
-    config_dir: Path, base: str | None, given: dict[str, str], apps: dict[str, dict], link: Link = relay_link.link
+    config_dir: Path,
+    base: str | None,
+    given: dict[str, str],
+    apps: dict[str, dict],
+    link: Link = relay_link.link,
+    check: Callable[[], None] = lambda: None,
 ) -> dict:
     """Save *apps* with a link that was made, or with the one a code gives: *given* is either. The new settings.
 
     Nobody else can save meanwhile, so nothing they changed is lost and a code is not used in vain. Never ask the
-    person anything in here: whoever else wants to save would wait for someone who walked away.
+    person anything in here: whoever else wants to save would wait for someone who walked away. *check* can stop it
+    with an error, for what must still be so at the moment of saving.
     """
     with home.saving(config_dir, base):
+        check()
         # A code cuts off the device it replaces, so it is used only now that the rest is ready to save and the disk
         # has room for it.
         with home.room_for(config_dir / home.HOME_FILE, len(json.dumps(apps, indent=2)) + ROOM_FOR_LINK) as save:
@@ -73,7 +80,7 @@ async def _use(config_dir: Path, given: dict[str, str], link: Link) -> dict[str,
     others = [one for one in before if one is not known]
     # Saved first: if the answer is lost, or this stops, the same code and token work again.
     _keep(config_dir, [trying, *others])
-    with home.room_for(config_dir / home.LINK_FILE, MOST_KEPT * ROOM_FOR_LINK) as save:
+    with home.room_for(config_dir / home.LINK_FILE, ROOM_FOR_LINK) as save:
         try:
             made = {**await link(trying["url"], trying["code"], trying["token"]), "code": trying["code"]}
         except CodeRefused:

@@ -43,7 +43,8 @@ RENEW_BEFORE = datetime.timedelta(days=14)
 HOME_NAMES = (".local", ".lan", ".home", ".internal", ".home.arpa", ".localdomain", ".localhost", ".ts.net")
 ANYWHERE = f"https://<this device's address>:{PORT}"
 SOMEONE_ELSE = (
-    "Then someone else opened the page first, and may have changed things here. Start again with nothing:\n"
+    "Then someone else opened the page first, and may have changed things here. Start again with nothing.\n"
+    "This deletes everything saved on this device:\n"
     "  docker rm -f unifi-mcp\n"
     "  docker volume rm unifi-mcp\n"
     "Then run the install command again, and choose the password right away."

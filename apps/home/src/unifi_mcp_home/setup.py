@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -49,6 +50,10 @@ def _what_they_get(app: App) -> str:
     return f"{app.title} on {where}: {home.allowed(app.name, limit=app.limit, doors=app.doors, key=key)}"
 
 
+class _SomeoneCame(Exception):
+    """Someone chose the page's password while setup was asking."""
+
+
 @dataclass
 class Setup:
     terminal: Terminal
@@ -61,6 +66,8 @@ class Setup:
     pause: float = 2
     username: str = ""
     _own_password: dict[str, str] | None = field(default=None, repr=False)
+    # A code to forget once everything is saved, and not before: whoever stops halfway changed nothing.
+    _given_up: dict[str, str] | None = field(default=None, repr=False)
     logins: Logins = field(init=False)
 
     def __post_init__(self) -> None:
@@ -73,24 +80,35 @@ class Setup:
             self._nobody_else_came_first(data)
             code = self._relay_choice(data)
             apps = await self._what_and_how(data)
-            self._nobody_else_came_first(data)
-            saved_id = await self._link_and_save(code, data.get("id"), apps)
+            saved_id = await self._link_and_save(code, data, apps)
         except (SetupStopped, home.SavedElsewhere, home.Busy, home.CannotSave) as stopped:
             self.terminal.say(f"{stopped}\nThe settings on this device were not changed.")
             return 1
         return await self._wait_until_connected(saved_id)
 
-    async def _link_and_save(self, link: dict[str, str], base: str | None, apps: dict[str, dict]) -> str:
+    async def _link_and_save(self, link: dict[str, str], data: dict, apps: dict[str, dict]) -> str:
         """Use the home code, if there is one, and save everything in one step. The new settings' id."""
+
+        def check() -> None:
+            if self._strange_password(data) is not None:
+                raise _SomeoneCame
+
         while True:
             try:
-                saved = await linking.link_and_save(self.config_dir, base, link, apps, self.link)
+                saved = await linking.link_and_save(self.config_dir, data.get("id"), link, apps, self.link, check)
+            except _SomeoneCame:
+                self._nobody_else_came_first(data)
+                continue
             except LinkProblem as problem:
                 link = self._after(problem, link)
                 continue
             if not linking.is_made(link):
                 name = plain(saved["relay"]["location_name"])
                 self.terminal.say(f'\nLinked. Your relay knows this home as "{name}".')
+            if self._given_up:
+                # Everything is saved by now. Left there, it is only offered once more.
+                with contextlib.suppress(home.Busy, home.CannotSave):
+                    linking.forget(self.config_dir, self._given_up)
             return saved["id"]
 
     def _saved(self) -> dict:
@@ -100,14 +118,20 @@ class Setup:
         except home.SettingsError:
             return {}
 
-    def _nobody_else_came_first(self, data: dict) -> None:
-        """Until a home is linked, anyone on the network could have chosen the page's password, and would keep it."""
+    def _strange_password(self, data: dict) -> dict[str, str] | None:
+        """The page's password, while this person did not say it is theirs. Until a home is linked, anyone on the
+        network could have chosen it, and would keep it."""
         try:
             password = None if data.get("relay") else access.load(self.config_dir).password
         except home.SettingsError:
+            return None
+        return None if password == self._own_password else password
+
+    def _nobody_else_came_first(self, data: dict) -> None:
+        if (password := self._strange_password(data)) is None:
             return
-        if password is None or password == self._own_password:
-            return
+        if not data and (self.config_dir / home.HOME_FILE).exists():
+            self.terminal.say("The settings saved on this device cannot be used, so setup starts from the beginning.")
         self.terminal.say("Someone chose the password of this home's page already.")
         if not self.terminal.yes("Was that you?", False):
             raise SetupStopped(access.SOMEONE_ELSE)
@@ -123,14 +147,22 @@ class Setup:
             if linking.is_made(unfinished):
                 ui.say(f'Carrying on: this device is linked to your relay as "{plain(unfinished["location_name"])}".')
                 return unfinished
-            if not linked or ui.yes("A new home code was not finished. Carry on with it? (No forgets it)", True):
+            if not linked:
                 ui.say("Carrying on with the home code you gave before.")
                 return unfinished
-            linking.forget(self.config_dir, unfinished)
+            ui.say("Another home code was given before, and its answer was lost. If your relay used it, the link this")
+            ui.say("device has now no longer works.")
+            if ui.yes("Carry on with that code? (No forgets it when you save)", True):
+                ui.say("Carrying on with the home code you gave before.")
+                return unfinished
+            self._given_up = unfinished
         if linked:
             name = linked["location_name"]
             refused = (self.status() or {}).get("state") == "refused"
-            if not ui.yes(f'This device is linked to your relay as "{plain(name)}". Link it again?', refused):
+            if not ui.yes(
+                f'This device is linked to {linked["url"].removeprefix("https://")} as "{plain(name)}". Link it again?',
+                refused,
+            ):
                 return linked
         ui.say("On your computer, run:  npx unifi-mcp-worker connect")
         ui.say("It shows one line that holds your relay's address and a one-time home code.\n")
@@ -159,7 +191,7 @@ class Setup:
         """What to try once a code did not work."""
         self.terminal.say(f"\n{problem}\n")
         refused = isinstance(problem, CodeRefused)
-        kept = linking.unfinished(self.config_dir) is not None
+        kept = (linking.unfinished(self.config_dir) or {}).get("code") == attempt["code"]
         if not refused and self.terminal.yes("Try the same code again? (No asks for another one)", True):
             return attempt
         if (new := self._ask_code()) is not None:
