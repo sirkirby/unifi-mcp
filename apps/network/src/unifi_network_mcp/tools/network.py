@@ -1338,7 +1338,7 @@ async def get_ap_group_details(
     permission_category="wlans",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_ap_group(
     group_data: Annotated[

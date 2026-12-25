@@ -166,7 +166,7 @@ async def create_dynamic_dns(
     permission_category="dynamic_dns",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_dynamic_dns(
     entry_id: Annotated[
