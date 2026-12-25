@@ -18,7 +18,7 @@ dependencies = [
     # Resources read from the console their URI names (console_resource) require Shared 0.6.59.
     # The read, change and disrupt dispatchers require Shared 0.7.0.
     # Answering the deprecated tool names with more than one console requires Shared 0.7.1.
-    "unifi-mcp-shared>=0.7.1,<0.8",
+    "unifi-mcp-shared>=0.7.4,<0.8",
     # Access managers in unifi-core import unifi_access_api (PyPI name
     # py-unifi-access); pull it in via the [access] extra rather than
     # declaring py-unifi-access here directly. Access system-log event
