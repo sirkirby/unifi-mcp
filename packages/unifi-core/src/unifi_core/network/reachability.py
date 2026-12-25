@@ -611,15 +611,18 @@ def _override_touches(entry: Dict[str, Any], previous: Optional[Dict[str, Any]])
     """Ports an override entry reconfigures: its own, LAG members and mirror target.
 
     An entry that matches ``previous`` apart from cosmetic keys reconfigures nothing, so it touches no port: a client
-    that writes back the whole list must not be refused for a LAG uplink or a mirror it left as it was.
+    that writes back the whole list must not be refused for a LAG uplink or a mirror it left as it was. The same
+    holds for a new entry carrying only cosmetic keys: naming a port that has no override yet is a rename, not a
+    reconfiguration.
     """
     ports: Set[int] = set()
     port = entry.get("port_idx")
     before = previous or {}
     changed = _changed_port_keys(before, entry) - {"port_idx"}
-    if previous is not None and not changed:
-        # An entry sent back unchanged (a client that writes the whole list) or only renamed reconfigures nothing:
-        # not its own port, and not the LAG members or mirror target it names.
+    if not changed:
+        # An entry sent back unchanged (a client that writes the whole list), only renamed, or newly added with
+        # nothing but a name reconfigures nothing: not its own port, and not the LAG members or mirror target it
+        # names.
         return ports
     if isinstance(port, int):
         ports.add(port)
@@ -703,9 +706,13 @@ def assess_port_overrides(topology: Topology, switch: Dict[str, Any], plan: Dict
     current = {e.get("port_idx"): e for e in plan.get("current") or [] if isinstance(e, dict)}
     merged = {e.get("port_idx"): e for e in plan.get("merged") or [] if isinstance(e, dict)}
     removed: Set[int] = set(plan.get("removed_ports") or [])
-    touched: Set[int] = set(removed)
+    touched: Set[int] = set()
     for port in removed:
         entry = current.get(port) or {}
+        if port in current and not _changed_port_keys({}, entry) - {"port_idx"}:
+            # Removing an entry that only ever named the port reconfigures nothing, like renaming it.
+            continue
+        touched.add(port)
         touched |= _linked_ports(effective_port(topology, entry) or entry)
     linked = set(touched)
     # A LAG or mirror already set on another port reconfigures with its members, sent or not.

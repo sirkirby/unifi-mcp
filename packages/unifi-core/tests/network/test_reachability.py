@@ -968,3 +968,22 @@ async def test_device_ip_and_radio_writes_refuse_before_writing():
     preview = await mgr.preview_device_ip_settings(AP, "static", ip="192.168.1.30", netmask="24", gateway="192.168.1.1")
     assert preview["reachability"]["management_address"]["new"] == "192.168.1.30"
     assert writes == []
+
+
+@pytest.mark.parametrize("port", [1, 2, 5, 6])
+def test_naming_a_protected_port_with_no_override_yet_passes(port):
+    # A name-only entry added for a port that has no override yet reconfigures
+    # nothing, exactly like renaming an existing entry.
+    plan = _plan([], [{"port_idx": port, "name": "uplink"}], added=[port])
+    assert assess_port_overrides(_topology(), _device(SW), plan)["affected_ports"] == []
+
+
+def test_removing_a_name_only_override_from_an_uplink_passes():
+    plan = _plan([{"port_idx": 1, "name": "to gateway"}], [], removed=[1])
+    assert assess_port_overrides(_topology(), _device(SW), plan)["affected_ports"] == []
+
+
+def test_removing_an_override_with_settings_from_an_uplink_is_still_refused():
+    plan = _plan([{"port_idx": 1, "name": "to gateway", "portconf_id": "pp-ap"}], [], removed=[1])
+    with pytest.raises(ReachabilityRefusal, match="this switch's uplink"):
+        assess_port_overrides(_topology(), _device(SW), plan)
