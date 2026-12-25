@@ -89,6 +89,9 @@ def make_app(page: access.PageSettings, asks: Asks) -> web.Application:
             response = _refusal(request) or await handler(request)
         except web.HTTPException as error:
             response = _problem(error.status, "bad_request", "There is nothing here.")
+        except Exception as error:
+            asks.log.warn(f"The control page failed on a request ({type(error).__name__})")
+            response = _problem(500, "failed", "Something went wrong. Reload the page.")
         response.headers.update(HEADERS)
         return response
 

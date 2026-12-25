@@ -25,11 +25,11 @@ from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
 from unifi_mcp_home.page import access, asks
 from unifi_mcp_home.page import server as pageserver
-from unifi_mcp_home.page.asks import AtHome
+from unifi_mcp_home.page.asks import Ask, Asks, AtHome
 from unifi_mcp_home.page.door import Door, Refused, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
-from unifi_mcp_home.page.sessions import NotSignedIn, Session
+from unifi_mcp_home.page.sessions import NotSignedIn, Session, Sessions
 from unifi_mcp_home.page.terminal import PageQuestions
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem, NotReached
 from unifi_mcp_home.supervisor import server_environment
@@ -1420,6 +1420,42 @@ async def test_what_the_page_did_not_send_is_refused_before_it_counts(browser, d
     assert door._wrong == 0
     await browser.sign_in()
     assert (await browser.ask("/call/settings", **headers))[0] == expected
+
+
+async def test_an_answer_that_cannot_be_sent_is_an_ordinary_failure(browser, monkeypatch, caplog):
+    await browser.sign_in()
+
+    async def odd(*_) -> dict:
+        return {"SENTINEL": {1, 2}}
+
+    monkeypatch.setattr(Operations, "call", odd)
+    status, said, headers = await browser.ask("/call/settings")
+    assert (status, said["error"], headers["X-Frame-Options"]) == (500, "failed", "DENY")
+    assert "TypeError" in caplog.text and "SENTINEL" not in caplog.text + str(said)
+
+
+async def test_an_address_that_is_not_there_costs_nothing(browser, door, caplog):
+    for _ in range(2):
+        assert [(await browser.ask(path))[0] for path in ("/nothing", "/page.css", "/call")] == [404] * 3
+        await browser.sign_in()
+    assert door._wrong == 0 and not [one for one in caplog.records if one.levelno >= logging.WARNING]
+
+
+async def test_each_way_in_has_its_own_requests_and_sessions(folder):
+    """What every way in shares lets nobody in by itself, and a session from one is nothing to another."""
+
+    async def unread() -> dict:
+        raise AssertionError("nobody should read what a stranger sends")
+
+    async def nothing() -> dict:
+        return {}
+
+    one, other = Sessions(lambda _: True), Sessions(lambda _: True)
+    asks, token = Asks(one, _operations(folder)), one.start("")
+    for path in ("/way-in", "/first-password", "/sign-in", "/sign-in-with-code", "/password", "/nothing"):
+        assert (await asks.answer(path, Ask(token, unread)))[0] == 404
+    assert (await asks.answer("/call/settings", Ask(other.start(""), unread)))[0] == 401
+    assert (await asks.answer("/call/settings", Ask(token, nothing)))[0] == 200
 
 
 async def test_another_name_for_the_device_gets_no_page_either(browser):
