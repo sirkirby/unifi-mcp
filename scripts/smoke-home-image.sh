@@ -90,7 +90,10 @@ async def main():
 
 asyncio.run(main())
 PAGE
-[[ "$(docker exec "$name" status)" == *"control page: running, https://127.0.0.1:8443"* ]] || { echo "status does not show the page"; exit 1; }
+# The supervisor writes its status every two seconds, so it can be a little behind the page.
+shows_page() { [[ "$(docker exec "$name" status)" == *"control page: running, https://127.0.0.1:8443"* ]]; }
+for _ in $(seq 1 15); do shows_page && break; sleep 1; done
+shows_page || { echo "status does not show the page"; exit 1; }
 
 docker stop "$name" >/dev/null
 [[ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" == 0 ]] || { echo "did not stop cleanly"; exit 1; }

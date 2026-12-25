@@ -298,7 +298,46 @@ async def test_only_a_refusal_counts(tmp_path):
         with pytest.raises(ConsoleProblem):
             await guarded(CABIN, "bot", "x")
     assert await guarded(CABIN, "bot", "right") == ["network"]
-    assert not list(tmp_path.iterdir()), "nothing is left to remember"
+    assert home.read_json(tmp_path / logins.LOGINS_FILE) == {}, "nothing is left to remember"
+
+
+async def test_a_login_that_works_does_not_hide_a_refusal_at_the_same_moment(tmp_path):
+    tries = []
+
+    async def sign_in(_console, _username, password):
+        tries.append(password)
+        await asyncio.sleep(0.01)
+        if password == "wrong":
+            raise SignInRefused("No.")
+        return ["network"]
+
+    page, terminal = logins.Logins(sign_in, tmp_path), logins.Logins(sign_in, tmp_path)
+    await asyncio.gather(
+        page(CABIN, "bot", "right"), *(terminal(CABIN, "bot", "wrong") for _ in range(8)), return_exceptions=True
+    )
+    in_a_row = "".join("." if one == "wrong" else "|" for one in tries).split("|")
+    assert max(map(len, in_a_row)) == logins.TRIES and len(tries) <= 1 + 2 * logins.TRIES - 1
+
+
+async def test_waiting_in_line_to_sign_in_keeps_nobody_else_waiting(tmp_path):
+    """Setup may be signing in, in another process. The page still answers meanwhile."""
+    release = asyncio.Event()
+
+    async def slow(*_):
+        await release.wait()
+        return ["network"]
+
+    first = asyncio.create_task(logins.Logins(slow, tmp_path)(CABIN, "bot", "x"))
+    await asyncio.sleep(0)
+    second = asyncio.create_task(logins.Logins(slow, tmp_path)(CABIN, "bot", "x"))
+    longest = 0.0
+    for _ in range(20):
+        before = time.monotonic()
+        await asyncio.sleep(0.01)
+        longest = max(longest, time.monotonic() - before)
+    assert longest < 0.5 and not second.done()
+    release.set()
+    assert await first == await second == ["network"]
 
 
 async def test_a_login_is_tried_once(folder):

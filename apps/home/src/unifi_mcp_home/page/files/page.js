@@ -72,9 +72,10 @@ async function post(path, body = {}) {
 
 const call = (name, input) => post(`/call/${name}`, input);
 
-async function load() {
+async function load(kept = {}) {
   data = await call("settings");
-  edits = {};
+  // Of the choices not saved yet, those that still change something.
+  edits = Object.fromEntries(data.apps.filter((app) => app.limit && app.name in kept && kept[app.name] !== levelOf(app)).map((app) => [app.name, kept[app.name]]));
   elsewhere = false;
 }
 
@@ -103,10 +104,11 @@ async function follow() {
   timer = setTimeout(follow, settled ? 15000 : 2000);
 }
 
-async function saved(answer) {
+// What was chosen on another page and not saved yet stays, unless this saved just that.
+async function saved(answer, kept = edits) {
   dialog.close();
   if (answer.base !== data.base) status = { state: "starting", detail: "your servers are starting again" };
-  await load();
+  await load(kept);
   draw();
   follow();
 }
@@ -280,7 +282,7 @@ function review() {
   });
   ask(lines.length === 1 ? "Save this change?" : "Save these changes?", [el("ul", {}, lines), el("p", { class: "soft" }, "Your bots lose their connection for a moment while the servers start again.")], "Save", async () => {
     const apps = Object.fromEntries(Object.entries(edits).map(([name, level]) => [name, { limit: level === "doors" ? "disrupt" : level, doors: level === "doors" }]));
-    await saved(await call("set_limits", { base: data.base, apps }));
+    await saved(await call("set_limits", { base: data.base, apps }), {});
   });
 }
 

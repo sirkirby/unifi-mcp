@@ -59,6 +59,11 @@ RECORDER = Console("192.0.2.2", 443, "b" * 64, "mac:02:00:00:00:00:0b", "Recorde
 RUNS = {GATEWAY: ["network", "innerspace", "talk"], RECORDER: ["protect", "access", "innerspace"]}
 
 
+def _saved_files(folder) -> list:
+    """Everything but the count of refused logins, which is no setting."""
+    return [path for path in folder.iterdir() if path.name != "logins.json"]
+
+
 def _setup(person: Person, folder, **parts) -> setup.Setup:
     async def look_at(address):
         return {"192.0.2.1": GATEWAY, "192.0.2.2": RECORDER}[address]
@@ -96,7 +101,7 @@ async def test_the_shortest_path_only_looks(tmp_path):
     assert network.login["UNIFI_NETWORK_PASSWORD"] == 'p "a" #1\' ='
     assert network.login["UNIFI_NETWORK_SSL_FINGERPRINT"] == "a" * 64
     assert network.login["UNIFI_NETWORK_CONSOLE_IDENTITY"] == GATEWAY.identity
-    assert [path.name for path in tmp_path.iterdir()] == ["home.json"]
+    assert [path.name for path in _saved_files(tmp_path)] == ["home.json"]
     assert (tmp_path / "home.json").stat().st_mode & 0o077 == 0
     assert 'p "a"' not in person.screen and "SENTINEL" not in person.screen
 
@@ -235,7 +240,7 @@ async def test_stopping_halfway_changes_nothing_and_spends_no_code(tmp_path):
     )
     with pytest.raises(KeyboardInterrupt):
         await _setup(again, tmp_path, link=never, look_at=stop).run()
-    assert [(path.name, path.read_bytes()) for path in tmp_path.iterdir()] == [("home.json", before)]
+    assert [(path.name, path.read_bytes()) for path in _saved_files(tmp_path)] == [("home.json", before)]
 
 
 async def test_a_code_that_was_spent_is_kept_when_the_save_after_it_fails(tmp_path, monkeypatch):
@@ -892,7 +897,7 @@ async def test_a_setting_that_cannot_be_used_stops_setup_with_the_code_unused(tm
     monkeypatch.setattr(home, "check_products", refuse)
     person = _first()
     assert await _setup(person, tmp_path, link=_never).run() == 1
-    assert "cannot be used: the network login has no password" in person.screen and not list(tmp_path.iterdir())
+    assert "cannot be used: the network login has no password" in person.screen and not _saved_files(tmp_path)
 
 
 @pytest.mark.parametrize("name", ["SSL_FINGERPRINT", "API_SSL_FINGERPRINT"])
@@ -973,7 +978,7 @@ async def test_a_relay_that_stays_away_keeps_the_code_for_next_time(tmp_path):
     person = _first(("same code again?", "n"), ("Home code", ""))
     assert await _setup(person, tmp_path, link=away).run() == 1
     assert "carry on with the same code" in person.screen
-    assert [path.name for path in tmp_path.iterdir()] == ["link.json"]
+    assert [path.name for path in _saved_files(tmp_path)] == ["link.json"]
 
 
 async def test_trouble_with_a_second_console_keeps_the_first(tmp_path):
