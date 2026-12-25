@@ -59,8 +59,8 @@ it("goes from nothing to a connected bot", (t) => {
   assert.equal(run.status, 0, run.stderr);
   assert.deepEqual(run.steps.filter((step) => step !== "GET /api/oauth/status"), ["deploy", "secret AGENT_TOKEN", "secret ADMIN_TOKEN", "deploy",
     "POST /api/oauth/enable", "POST /api/home-codes", "POST /api/home-codes/link-2/confirm", "POST /api/oauth/pairings"]);
-  assert.ok(run.stdout.includes("docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp\n"));
-  assert.ok(run.stdout.includes("docker exec -it unifi-mcp setup"));
+  assert.ok(run.stdout.includes("docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp\n"));
+  assert.ok(run.stdout.includes("https://<device address>:8443\n"));
   assert.ok(run.stdout.includes(`unifi-mcp-relay.example.workers.dev/#${homeCode}`));
   assert.ok(run.stdout.includes(`${origin}/oauth/mcp`) && run.stdout.includes(botCode));
   assert.ok(run.stdout.includes(`starts with exactly ${origin}/\n`), "the slash ends the host name");
@@ -238,7 +238,7 @@ it("refuses a device that is not yours", (t) => {
 
 it("trusts a device only on an explicit yes", () => {
   const source = readFileSync(join(root, "src/connect/home.mjs"), "utf8");
-  assert.match(source, /Does your device say "Connected"\?`, false\)/, "Enter alone must not let a device through");
+  assert.match(source, /Does its page say "Connected"\?`, false\)/, "Enter alone must not let a device through");
 });
 
 it("asks about a held home first, even on a computer that never saw the code", (t) => {

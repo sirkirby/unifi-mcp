@@ -1,4 +1,4 @@
-"""The page's own process. The supervisor starts it while the page is on."""
+"""The page's own process, which the supervisor keeps running."""
 
 from __future__ import annotations
 

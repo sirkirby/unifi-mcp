@@ -1,4 +1,4 @@
-"""Serve the page and its operations over TLS, to a browser that opened it at its own address and to nothing else."""
+"""Serve the page and its operations over TLS, to a browser that opened it at this device and to nothing else."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from importlib import resources
 from aiohttp import web
 
 from unifi_mcp_home.page import access
-from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Wait
+from unifi_mcp_home.page.door import Door, NeedsCode, NotSignedIn, Refused, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 
 logger = logging.getLogger("unifi-mcp-home")
@@ -82,31 +82,28 @@ class Listener(socket.socket):
         return connection, address
 
 
-class Refusals:
-    """Says in the log that someone was refused, once a minute at most: anyone on the network can cause it."""
+class Sparingly:
+    """Says each thing in the log once a minute at most, for what anyone on the network can cause."""
 
     def __init__(self) -> None:
-        self._more: int | None = None
+        self._more: dict[str, int] = {}
 
-    def add(self, how: str) -> None:
-        if self._more is not None:
-            self._more += 1
+    def warn(self, what: str) -> None:
+        if what in self._more:
+            self._more[what] += 1
             return
-        logger.warning("Someone was refused at the control page (%s)", how)
-        self._more = 0
-        asyncio.get_running_loop().call_later(QUIET, self._sum_up)
+        logger.warning("%s", what)
+        self._more[what] = 0
+        asyncio.get_running_loop().call_later(QUIET, self._sum_up, what)
 
-    def _sum_up(self) -> None:
-        if self._more:
-            logger.warning("Refused %s more times at the control page since then", self._more)
-        self._more = None
+    def _sum_up(self, what: str) -> None:
+        if more := self._more.pop(what):
+            logger.warning("%s: %s more times since then", what, more)
 
 
 def make_app(page: access.PageSettings, door: Door, operations: Operations) -> web.Application:
-    """The page at one address. Another address needs another app."""
-    own_origin = page.url
-    own_host = own_origin.removeprefix("https://")
-    refusals = Refusals()
+    log = Sparingly()
+    said_code = False
 
     @web.middleware
     async def guard(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]):
@@ -118,6 +115,9 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
             response = _problem(401, "signed_out", "You were signed out. Sign in again.")
         except Wait as problem:
             response = _problem(429, "wait", str(problem), seconds=problem.seconds)
+        except NeedsCode as problem:
+            say_code()
+            response = _problem(403, "code", str(problem))
         except Refused as problem:
             response = _problem(403, "refused", str(problem))
         except BadRequest as problem:
@@ -132,19 +132,25 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
             response = _problem(408, "bad_request", "The request did not arrive.")
         except Exception as error:
             # Its text could hold what was typed.
-            logger.error("The control page failed on a request (%s)", type(error).__name__)
+            log.warn(f"The control page failed on a request ({type(error).__name__})")
             response = _problem(500, "failed", "Something went wrong. Nothing was saved. Reload the page.")
         response.headers.update(HEADERS)
         return response
 
     def _refusal(request: web.Request) -> web.Response | None:
         """Turn away whatever this page did not send itself, before it is read or counted as a guess."""
-        if request.headers.getall("Host", []) != [own_host]:
+        hosts = request.headers.getall("Host", [])
+        if len(hosts) != 1 or not page.answers_to(hosts[0]):
             # Another name for this device may belong to someone else's page.
-            return _problem(421, "bad_request", "Open the page at the address it was set up with.")
+            return _problem(
+                421,
+                "bad_request",
+                "Open the page at this device's own address, such as https://192.168.1.50:8443. To use a name of your "
+                "own, add it with: docker exec -it unifi-mcp page",
+            )
         if request.method in ("GET", "HEAD"):
             return None
-        if request.headers.getall("Origin", []) != [own_origin]:
+        if request.headers.getall("Origin", []) != [f"https://{hosts[0]}"]:
             return _problem(403, "bad_request", "Only the page itself can ask that.")
         if request.headers.getall("Content-Type", []) != ["application/json"]:
             return _problem(415, "bad_request", "Only JSON is understood here.")
@@ -155,6 +161,8 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
             raw = await request.read()
         try:
             given = json.loads(raw)
+            # JSON can hold halves of characters, which are no text and cannot be hashed or saved.
+            json.dumps(given, ensure_ascii=False).encode()
         except (ValueError, RecursionError):
             given = None
         if not isinstance(given, dict):
@@ -178,10 +186,37 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
         try:
             token = await entering
         except Refused:
-            refusals.add(how)
+            log.warn(f"Someone was refused at the control page ({how})")
             raise
         logger.info("Someone signed in to the control page (%s)", how)
         return _answer(200, {"session": token})
+
+    def say_code() -> None:
+        nonlocal said_code
+        if not said_code:
+            said_code = True
+            # Whoever can read the log can read the settings too, so this tells them nothing they could not take.
+            logger.info("To choose the control page's first password, use this code: %s", door.setup_code)
+
+    async def way_in(_request: web.Request) -> web.Response:
+        way = await asyncio.to_thread(door.way_in)
+        if way == "code":
+            say_code()
+        return _answer(200, {"way": way})
+
+    def session_of(request: web.Request) -> str:
+        """The token that was sent. Every real one is plain letters."""
+        token = request.headers.get(SESSION, "")
+        if not token.isascii():
+            raise NotSignedIn
+        return token
+
+    async def first_password(request: web.Request) -> web.Response:
+        given = texts(await body(request), "password", "code")
+        # Behind a proxy, whoever is asking cannot be seen. This helps where it can: what counts is to be first.
+        passed_on = any(name in request.headers for name in ("Forwarded", "X-Forwarded-For"))
+        at_home = not passed_on and not access.is_public(request.remote or "")
+        return await let_in(door.first_password(*given, at_home), "first password")
 
     async def with_password(request: web.Request) -> web.Response:
         return await let_in(door.with_password(*texts(await body(request), "password")), "password")
@@ -190,24 +225,26 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
         return await let_in(door.with_code(*texts(await body(request), "code")), "one-time code")
 
     async def change_password(request: web.Request) -> web.Response:
-        token = request.headers.get(SESSION, "")
+        token = session_of(request)
         door.session(token)
         await door.change_password(token, *texts(await body(request), "current", "new"))
         logger.info("The control page's password was changed")
         return _answer(200, {})
 
     async def sign_out(request: web.Request) -> web.Response:
-        door.sign_out(request.headers.get(SESSION, ""))
+        door.sign_out(session_of(request))
         return _answer(200, {})
 
     async def call(request: web.Request) -> web.Response:
         name = request.match_info["name"]
-        session = door.session(request.headers.get(SESSION, ""), active=not operations.is_passive(name))
+        session = door.session(session_of(request), active=not operations.is_passive(name))
         return _answer(200, await operations.call(session, name, await body(request)))
 
     app = web.Application(middlewares=[guard], client_max_size=MAX_BODY)
     for path, (name, kind) in FILES.items():
         app.router.add_get(path, file(name, kind))
+    app.router.add_post("/way-in", way_in)
+    app.router.add_post("/first-password", first_password)
     app.router.add_post("/sign-in", with_password)
     app.router.add_post("/sign-in-with-code", with_code)
     app.router.add_post("/sign-out", sign_out)

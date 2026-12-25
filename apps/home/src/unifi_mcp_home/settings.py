@@ -41,6 +41,7 @@ CONFIG_DIR = Path("/config")
 MEMORY = Path("/dev/shm")
 HOME_FILE = "home.json"
 LINK_FILE = "link.json"
+RELAY_KEYS = ("url", "token", "location_name")
 
 # The most bots may do in an app, least first, and the effect its server is limited to for it.
 LEVELS = {"look": "read", "change": "change", "disrupt": "disrupt"}
@@ -162,7 +163,8 @@ class ProductSettings:
 @dataclass(frozen=True)
 class HomeSettings:
     id: str
-    relay: RelaySettings
+    # None until the home is linked, which is the last step of setting it up.
+    relay: RelaySettings | None
     products: tuple[ProductSettings, ...]
 
 
@@ -221,8 +223,7 @@ def _login(given: object, product: Product, where: str) -> dict[str, str]:
 
 
 def relay_from(given: object) -> RelaySettings:
-    keys = ("url", "token", "location_name")
-    if not isinstance(given, dict) or not all(isinstance(given.get(key), str) and given[key] for key in keys):
+    if not isinstance(given, dict) or not all(isinstance(given.get(key), str) and given[key] for key in RELAY_KEYS):
         raise SettingsError("the relay link needs url, token and location_name")
     if not given["url"].startswith("https://"):
         raise SettingsError("the relay link must start with https://")
@@ -238,7 +239,8 @@ def parse(data: dict) -> HomeSettings:
         both = {item.product.name for item in parse_products(off)} & {item.product.name for item in products}
         if both:
             raise SettingsError(f"{HOME_FILE} has {' and '.join(sorted(both))} both on and off")
-    return HomeSettings(data["id"], relay_from(data.get("relay")), products)
+    relay = relay_from(data["relay"]) if data.get("relay") is not None else None
+    return HomeSettings(data["id"], relay, products)
 
 
 def limit_of(name: str, options: dict) -> str:

@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from unifi_mcp_home import api_keys
+from unifi_mcp_home import api_keys, linking, relay_link
 from unifi_mcp_home import apps as about
 from unifi_mcp_home import console as consoles
 from unifi_mcp_home import settings as home
@@ -34,10 +34,13 @@ from unifi_mcp_home.answers import (
 from unifi_mcp_home.console import Console, ConsoleProblem, PortNotTrusted
 from unifi_mcp_home.logins import WAIT, Logins
 from unifi_mcp_home.page.door import Session
+from unifi_mcp_home.relay_link import LinkProblem
 from unifi_mcp_home.web import plain
 
 logger = logging.getLogger("unifi-mcp-home")
 LONGEST_TEXT = 1000
+# What the settings are called before there are any.
+NOTHING_YET = ""
 
 
 class Problem(Exception):
@@ -81,6 +84,7 @@ class Operations:
     look_at: Callable[[str], Awaitable[Console]] = consoles.look_at
     sign_in: Callable[[Console, str, str], Awaitable[list[str]]] = consoles.sign_in
     check_key: Callable[[Console, str, str, str], Awaitable[str]] = consoles.check_key
+    link: linking.Link = relay_link.link
 
     def __post_init__(self) -> None:
         self._logins = Logins(self.sign_in, self.config_dir)
@@ -107,7 +111,7 @@ class Operations:
             return await method(session, **given)
         except home.SavedElsewhere as problem:
             raise Outdated(str(problem)) from None
-        except (ConsoleProblem, home.SettingsError) as problem:
+        except (ConsoleProblem, LinkProblem, home.SettingsError) as problem:
             raise Problem(str(problem)) from None
 
     # -- reading --------------------------------------------------------------
@@ -117,22 +121,29 @@ class Operations:
         """What the servers are doing, and which settings the file holds now."""
         status = self.status()
         try:
-            saved = (await asyncio.to_thread(home.usable, self.config_dir))["id"]
+            saved = (await self._saved())["id"]
         except home.SettingsError:
             saved = None
         if status is None:
             return {"base": saved, "running": None, "state": "stopped", "detail": "the container is stopping"}
-        return {"base": saved, "running": status["settings"], "state": status["state"], "detail": status["detail"]}
+        running = status["settings"] or NOTHING_YET
+        return {"base": saved, "running": running, "state": status["state"], "detail": status["detail"]}
 
     @_operation(passive=True)
     async def settings(self, _session: Session) -> dict:
         """Everything the page shows."""
-        data = await asyncio.to_thread(home.usable, self.config_dir)
-        answers = read(data)
+        data = await self._saved()
+        answers, relay = read(data), data.get("relay")
         return {
             "base": data["id"],
-            "location": plain(data["relay"]["location_name"]),
-            "relay": plain(data["relay"]["url"].removeprefix("https://")),
+            "relay": {
+                "location": plain(relay["location_name"]),
+                "address": plain(relay["url"].removeprefix("https://")),
+            }
+            if relay
+            else None,
+            # A home code whose answer was lost, or a link that was made and not saved: it can be carried on with.
+            "unfinished_link": await asyncio.to_thread(linking.unfinished, self.config_dir) is not None,
             "apps": [self._app(name, answers.get(name)) for name in TITLES],
             "consoles": [self._console(answers, console_id) for console_id in _console_ids(answers)],
         }
@@ -312,20 +323,58 @@ class Operations:
 
         return await self._save(base, change)
 
+    # -- the relay ------------------------------------------------------------
+
+    @_operation(base=str, code=str)
+    async def link_relay(self, _session: Session, base: str, code: str) -> dict:
+        """Link this home with a home code, or, without one, carry on with the link that was not finished."""
+        data = await self._current(base)
+        if not data.get("products"):
+            raise Problem("Add your console first.")
+        if code.strip():
+            relay, code = relay_link.parse_home_code(code)
+            if relay is None:
+                raise Problem("Paste the whole line. It starts with your relay's address, and the code comes after it.")
+            given = {"url": relay, "code": code}
+        elif (given := await asyncio.to_thread(linking.unfinished, self.config_dir)) is None:
+            raise Problem("Paste the line with your home code.")
+        apps = {group: data[group] for group in ("products", "off") if group in data}
+
+        def save() -> dict:
+            # In a thread with a loop of its own: it waits for the lock and the disk, and the page goes on meanwhile.
+            return asyncio.run(linking.link_and_save(self.config_dir, base, given, apps, self.link))
+
+        saved = await asyncio.to_thread(save)
+        logger.info("This home was linked to a relay on the control page")
+        return {"base": saved["id"], "removed": []}
+
     # -- saving ---------------------------------------------------------------
 
-    async def _answers(self, base: str) -> Answers:
-        data = await asyncio.to_thread(home.usable, self.config_dir)
+    async def _saved(self) -> dict:
+        return await asyncio.to_thread(self._read)
+
+    def _read(self) -> dict:
+        """The settings, or an empty start before there are any. Ones that cannot be used are never taken for that."""
+        try:
+            return home.usable(self.config_dir)
+        except home.NotSetUp:
+            return {"id": NOTHING_YET}
+
+    async def _current(self, base: str) -> dict:
+        data = await self._saved()
         if data["id"] != base:
             raise Outdated("The settings were changed somewhere else in the meantime. Start again from those.")
-        return read(data)
+        return data
+
+    async def _answers(self, base: str) -> Answers:
+        return read(await self._current(base))
 
     async def _save(self, base: str, change: Callable[[Answers], None]) -> dict:
         """Change the answers and save what they make. The servers are started again from it a moment later."""
 
         def save() -> dict:
-            with home.saving(self.config_dir, base):
-                data = home.usable(self.config_dir)
+            with home.saving(self.config_dir, base or None):
+                data = self._read()
                 answers = read(data)
                 before = write(answers)
                 change(answers)

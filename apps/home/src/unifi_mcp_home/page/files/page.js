@@ -3,7 +3,7 @@
 const SESSION = "session";
 const LEVELS = { off: ["Off", 0], look: ["Look", 1], change: ["Change", 2], disrupt: ["Disrupt", 3], doors: ["Disrupt, and doors", 3] };
 const STATES = {
-  connected: ["Connected", "good"], connecting: ["Connecting", ""], starting: ["Starting", ""], waiting: ["Waiting for setup", ""],
+  connected: ["Connected", "good"], connecting: ["Connecting", ""], starting: ["Starting", ""], waiting: ["Not finished yet", ""],
   offline: ["Relay not reached", "bad"], refused: ["Relay refuses this home", "bad"], error: ["Not working", "bad"], stopped: ["Stopped", "bad"],
 };
 
@@ -19,6 +19,7 @@ let turn = 0; // which look at the home is the newest; what an older one brings 
 let asked = 0; // which question the dialog shows
 let saving = false; // what the dialog sent can no longer be stopped
 let opener = null; // the button that opened the dialog
+let settingUp = false; // from the first look at a home that is not linked until the person goes on
 
 // -- small helpers -----------------------------------------------------------
 
@@ -30,7 +31,7 @@ function el(tag, props = {}, ...children) {
     else if (typeof value === "boolean") node.toggleAttribute(name, value);
     else if (value !== undefined) node.setAttribute(name, value);
   }
-  node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  node.append(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
   return node;
 }
 
@@ -87,7 +88,10 @@ function take(settings) {
   elsewhere = false;
 }
 
-const load = async () => take(await call("settings"));
+const load = async () => {
+  take(await call("settings"));
+  if (!data.relay) settingUp = true;
+};
 
 /** Look what the home is doing, now and then again after a while. */
 async function follow() {
@@ -114,14 +118,14 @@ async function follow() {
     }
     if (JSON.stringify([status, elsewhere, data]) !== before) draw();
   }
-  const settled = status && status.running === status.base && ["connected", "refused", "error", "offline"].includes(status.state);
+  const settled = status && status.running === status.base && ["connected", "refused", "error", "offline", "waiting"].includes(status.state);
   timer = setTimeout(follow, settled ? 15000 : 2000);
 }
 
 /** After a save: close the dialog and show what the home has now. */
 async function saved(answer) {
   turn += 1;
-  if (answer.base !== data.base) status = { state: "starting", detail: "your servers are starting again" };
+  if (answer.base !== data.base && data.relay) status = { state: "starting", detail: "your servers are starting again" };
   // What is asked from here on is about the settings this made.
   data.base = answer.base;
   dialog.close();
@@ -141,9 +145,56 @@ function signedOut(message = "") {
   clearTimeout(timer);
   turn += 1;
   sessionStorage.removeItem(SESSION);
-  [data, edits, status, elsewhere, saving] = [null, {}, null, false, false];
+  [data, edits, status, elsewhere, saving, settingUp] = [null, {}, null, false, false, false];
   if (dialog.open) dialog.close();
   drawDoor(message);
+}
+
+/** Whoever opens a new home first chooses its password. Until that is known, nothing is asked. */
+async function knock() {
+  try {
+    const { way } = await post("/way-in");
+    if (way === "password") drawDoor();
+    else drawFirst(way === "code");
+  } catch (problem) {
+    drawTrouble(problem, button("Try again", knock));
+  }
+}
+
+function drawTrouble(problem, ...buttons) {
+  screen.replaceChildren(el("main", { class: "wrap" }, brand(), el("p", { class: "note bad", role: "alert" }, problem.message), el("div", { class: "acts gap" }, buttons)));
+}
+
+function drawFirst(withCode, message = "") {
+  const wrong = el("p", { class: "wrong", role: "alert" }, message);
+  const go = el("button", { class: "btn main" }, "Go on");
+  const form = el("form", {
+    onsubmit: async (event) => {
+      event.preventDefault();
+      if (go.disabled) return;
+      const { password, again, code } = form.elements;
+      wrong.textContent = password.value === again.value ? "" : "Those two are not the same.";
+      if (wrong.textContent) return again.select();
+      go.disabled = true;
+      try {
+        const answer = await post("/first-password", { password: password.value, code: code?.value ?? "" });
+        sessionStorage.setItem(SESSION, answer.session);
+        await open();
+      } catch (problem) {
+        // It was set up while this was open, so now there is a code to ask for.
+        if (problem.kind === "code" && !withCode) return drawFirst(true, "This home was set up in the meantime.");
+        wrong.textContent = problem.message;
+        go.disabled = false;
+        go.focus();
+      }
+    },
+  }, withCode && [el("p", { class: "gap" }, el("code", {}, "docker logs unifi-mcp")), el("p", { class: "soft gap" }, "Near the end it shows a code for this page."), field("Code from the log", { name: "code", autocomplete: "one-time-code" })],
+  secret("Password", { name: "password", minlength: "12" }), secret("The same password again", { name: "again" }),
+  el("p", { class: "soft small gap" }, "At least 12 characters. Save it in your password manager."), wrong, go);
+  screen.replaceChildren(el("main", { class: "wrap door" }, brand(), el("h1", {}, withCode ? "Choose a password" : "Set up your home"),
+    el("p", { class: "soft gap" }, withCode ? "This home is set up already, and this page needs a password of its own. To show that the home is yours, run this on the home device:"
+      : "First, choose a password for this page. It keeps others on your network from changing what your bots may do."), form));
+  form.querySelector("input").focus();
 }
 
 function drawDoor(message = "", withCode = false) {
@@ -172,7 +223,10 @@ function drawDoor(message = "", withCode = false) {
     el("p", { class: "soft gap" }, withCode ? "On the home device, run this and choose the one-time code:" : "See and change what your bots may do."),
     withCode && el("p", {}, el("code", {}, "docker exec -it unifi-mcp page")),
     form,
-    el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => drawDoor("", !withCode) }, withCode ? "Use the password" : "Use a one-time code"))));
+    el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => drawDoor("", !withCode) }, withCode ? "Use the password" : "Use a one-time code")),
+    el("details", { class: "soft small gap" }, el("summary", {}, "Never chose a password?"),
+      el("p", {}, "Then someone else opened this page first, and may have changed things here. Start again with nothing. On the home device, run these, then the install command:"),
+      ["docker rm -f unifi-mcp", "docker volume rm unifi-mcp"].map((command) => el("p", {}, el("code", {}, command))))));
   input.focus();
 }
 
@@ -180,9 +234,7 @@ async function open() {
   try {
     await load();
   } catch (problem) {
-    if (problem.kind === "signed_out") return;
-    screen.replaceChildren(el("main", { class: "wrap" }, brand(), el("p", { class: "note bad", role: "alert" }, problem.message),
-      el("div", { class: "acts gap" }, button("Try again", open), button("Sign out", signOut))));
+    if (problem.kind !== "signed_out") drawTrouble(problem, button("Try again", open), button("Sign out", signOut));
     return;
   }
   draw();
@@ -198,11 +250,17 @@ async function signOut() {
 
 // The address names the page, so it is looked up in a Map: an object would also answer to names like "constructor".
 const VIEWS = new Map([
+  ["setup", { title: "Set up", content: drawSetup }],
   ["permissions", { title: "Permissions", content: drawPermissions }],
   ["consoles", { title: "Consoles", content: drawConsoles }],
+  ["relay", { title: "Relay", content: drawRelay }],
   ["signin", { title: "Sign-in", content: drawSignIn }],
 ]);
-const view = () => (VIEWS.has(location.hash.slice(1)) ? location.hash.slice(1) : "permissions");
+function view() {
+  const name = location.hash.slice(1);
+  if (settingUp && !VIEWS.has(name)) return "setup";
+  return VIEWS.has(name) && (name !== "setup" || settingUp) ? name : "permissions";
+}
 const levelOf = (app) => (app.doors ? "doors" : app.limit);
 
 // These stay in the page and only change: a screen reader tells what changes in a status, not that there is a new one.
@@ -226,6 +284,7 @@ function draw() {
   if (!main.isConnected) screen.replaceChildren(header, main, bar);
   live.className = `live ${kind}`;
   say(live, word);
+  nav[0].hidden = !settingUp;
   for (const link of nav) {
     if (link.id === `nav-${now}`) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -259,6 +318,77 @@ async function showThem() {
   draw();
 }
 
+/** Setting up is the same pages and questions as later, in the order they are needed. */
+function drawSetup() {
+  const [consoles, used] = [data.consoles, data.apps.filter((app) => app.limit !== null)];
+  const linked = Boolean(data.relay);
+  const step = (number, title, done, ready, ...content) => el("section", { class: `box step${done ? " done" : ready ? "" : " later"}` },
+    el("h2", {}, el("span", { class: "number", "aria-hidden": "true" }, done ? "✓" : `${number}`), title, done && el("span", { class: "unseen" }, " (done)")), el("div", {}, ready && content));
+  return [
+    el("div", { class: "top" }, el("div", {}, heading("Set up your home"), el("p", {}, "Three steps, and your bots can see your UniFi home. You can change everything later on these pages."))),
+    step(1, "Your UniFi console", consoles.length > 0, true,
+      consoles.length ? el("ul", {}, consoles.map((console) => el("li", {}, el("strong", {}, console.name), `, for ${list(console.apps.map((app) => app.title))}`)))
+        : [el("p", { class: "soft" }, "The gateway, recorder or NAS that runs your UniFi apps. Make a local account for your bots first: in UniFi, open Settings > Admins & Users > Create New, then Restrict to Local Access Only. If your bots will only look, give it the View Only role.")],
+      el("div", { class: "acts gap" }, button(consoles.length ? "Add another console" : "Add your console", () => askForConsole(), consoles.length ? "" : "main", { id: "setup-console" }))),
+    step(2, "What bots may do", consoles.length > 0, consoles.length > 0,
+      el("ul", {}, used.map((app) => el("li", {}, el("strong", {}, `${app.title}: `), whatTheyCan(app, levelOf(app))))),
+      el("p", { class: "soft gap" }, "An app starts with bots only looking. API keys are optional, and add a few things in some apps."),
+      el("div", { class: "acts gap" }, link("Change what bots may do", "permissions"), link("Add API keys", "consoles"))),
+    step(3, "Your relay", linked, consoles.length > 0,
+      linked ? [el("p", {}, `This home is linked to ${data.relay.address} as "${data.relay.location}".`), el("p", { class: "gap" }, howItGoes()),
+        el("div", { class: "acts gap" }, button("Done", () => { settingUp = false; location.hash = "permissions"; draw(); }, "main", { id: "setup-done" }))]
+        : [el("p", { class: "soft" }, "Your bots reach this home through your own relay. On your computer, run ", el("code", {}, "npx unifi-mcp-worker connect"), ". It shows one line with your home code."),
+          relayButtons("main")]),
+  ];
+}
+
+const link = (text, name) => el("a", { class: "btn", href: `#${name}` }, text);
+
+function howItGoes() {
+  const now = status?.running === data.base ? status.state : "starting";
+  if (now === "connected") return el("strong", {}, "Connected. Go back to your computer to confirm it and add your bot.");
+  if (now === "starting" || now === "connecting") return "Starting your servers. This can take a minute.";
+  return `Not connected yet: ${status.detail || status.state}.`;
+}
+
+function relayButtons(kind = "") {
+  return el("div", { class: "acts gap" },
+    data.unfinished_link && button("Carry on with the last code", () => linkRelay(true), kind, { id: "relay-carry-on" }),
+    button(data.relay ? "Link again" : "Enter your home code", () => linkRelay(false), data.unfinished_link ? "" : kind, { id: "relay-link" }));
+}
+
+function drawRelay() {
+  return [
+    el("div", { class: "top" }, el("div", {}, heading("Your relay"), el("p", {}, "Your bots reach this home through your own relay, in your Cloudflare account. This home calls out to it, so nothing has to be opened in your router."))),
+    el("section", { class: "box" },
+      data.relay ? el("div", { class: "rows" },
+        el("div", {}, el("span", {}, "Relay"), el("span", {}, el("code", {}, data.relay.address))), el("div", {}, el("span", {}, "This home is called"), el("span", {}, data.relay.location)))
+        : el("p", {}, "This home is not linked yet."),
+      data.consoles.length ? relayButtons() : el("p", { class: "soft gap" }, "Add your console first.")),
+    el("p", { class: "note" }, el("strong", {}, "To add a bot, or change what one may do, "), "run ", el("code", {}, "npx unifi-mcp-worker connect"), " on the computer where you set up your relay."),
+  ];
+}
+
+function linkRelay(carryOn) {
+  const again = data.relay && el("p", { class: "warn" }, "The link it has now ends as soon as the new one works.");
+  const content = carryOn ? el("p", {}, "The last code may have been used, with only the answer lost. This tries the same one again.")
+    : [el("p", { class: "soft" }, "Paste the whole line that ", el("code", {}, "npx unifi-mcp-worker connect"), " shows on your computer. A code works once, for an hour."),
+      field("Home code", { name: "code", placeholder: "your-relay.workers.dev/#HOME-…" })];
+  ask(carryOn ? "Carry on with the last code?" : "Link this home to your relay", [again, content], "Link this home", async (form, base) => {
+    try {
+      const answer = await call("link_relay", { base, code: carryOn ? "" : form.elements.code.value });
+      return () => {
+        status = { state: "starting", detail: "your servers are starting" };
+        return saved(answer);
+      };
+    } catch (problem) {
+      // The code may be waiting to be carried on with now.
+      if (problem.kind === "problem") call("settings").then((now) => { if (data && now.base === data.base) data.unfinished_link = now.unfinished_link; }, () => {});
+      throw problem;
+    }
+  }, { saves: true });
+}
+
 function drawPermissions() {
   const rows = data.apps.map((app) => {
     const level = edits[app.name] ?? levelOf(app);
@@ -278,7 +408,7 @@ function drawPermissions() {
   });
   return [
     el("div", { class: "top" }, el("div", {}, heading("What bots may do"), el("p", {}, "This is the most any bot or app can do in your home. Each one also has its own level on your relay, and never goes past what you allow here."))),
-    el("div", { class: "grid" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "app", scope: "col" }, "UniFi app"), el("th", { class: "home", scope: "col" }, "Your home allows"), el("th", { scope: "col" }, "What that means"))), el("tbody", {}, rows))),
+    data.consoles.length ? el("div", { class: "grid" }, el("table", {}, el("thead", {}, el("tr", {}, el("th", { class: "app", scope: "col" }, "UniFi app"), el("th", { class: "home", scope: "col" }, "Your home allows"), el("th", { scope: "col" }, "What that means"))), el("tbody", {}, rows))) : el("p", { class: "note first" }, "Add your console first. Then you can choose for each app it runs."),
     el("div", { class: "key" },
       el("div", {}, meter("look"), el("p", {}, "Sees things and changes nothing.")),
       el("div", {}, meter("change"), el("p", {}, "Also makes everyday changes that lock nobody out, like renaming a device or turning on a light.")),
@@ -322,8 +452,7 @@ function drawSignIn() {
       el("div", { class: "rows" },
         el("div", {}, el("span", {}, "Password"), el("span", { class: "soft" }, "Changing it signs out every other browser"), button("Change", changePassword, "", { id: "change-password", "aria-label": "Change the password" })),
         el("div", {}, el("span", {}, "Signs you out"), el("span", { class: "soft" }, "After 30 minutes without use, or 12 hours in all"), el("span")))),
-    el("p", { class: "note" }, el("strong", {}, "Lost the password, or want to turn this page off? "), "Run ", el("code", {}, "docker exec -it unifi-mcp page"), " on the home device."),
-    el("p", { class: "soft gap" }, `This home is linked to ${data.relay} as "${data.location}".`),
+    el("p", { class: "note" }, el("strong", {}, "Lost the password? "), "Run ", el("code", {}, "docker exec -it unifi-mcp page"), " on the home device."),
   ];
 }
 
@@ -339,7 +468,7 @@ function review() {
   });
   // Exactly what the lines above say, whatever happens to the page behind them.
   const apps = Object.fromEntries(Object.entries(edits).map(([name, level]) => [name, { limit: level === "doors" ? "disrupt" : level, doors: level === "doors" }]));
-  ask(lines.length === 1 ? "Save this change?" : "Save these changes?", [el("ul", {}, lines), el("p", { class: "soft" }, "Your bots lose their connection for a moment while the servers start again.")], "Save", async (_form, base) => {
+  ask(lines.length === 1 ? "Save this change?" : "Save these changes?", [el("ul", {}, lines), data.relay && el("p", { class: "soft" }, "Your bots lose their connection for a moment while the servers start again.")], "Save", async (_form, base) => {
     const answer = await call("set_limits", { base, apps });
     return () => {
       for (const app of data.apps) if (app.name in apps) Object.assign(app, apps[app.name]);
@@ -502,4 +631,4 @@ function changePassword() {
 addEventListener("hashchange", () => { draw(); scrollTo(0, 0); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data) follow(); });
 if (sessionStorage.getItem(SESSION)) open();
-else drawDoor();
+else knock();

@@ -213,11 +213,12 @@ One container for people who connect a bot to their home: the Network, Protect, 
 - `src/unifi_mcp_home/` -- supervisor code
   - `settings.py` -- the one file in `/config` that holds everything, replaced in one step; a login may hold connection settings only
   - `supervisor.py` -- gives each chosen server an in-memory copy of its checked login, its own random token and its limit, starts it on loopback, then starts the Relay once every server lists its tools; restarts what stops, and everything when a setting changes
-  - `setup.py` -- the guided setup, run with `docker exec -it`; saves everything at the end, in one step
+  - `setup.py` -- the same setup as questions in a terminal, for when a browser is not at hand
+  - `linking.py` -- uses a home code and saves everything with it in one step, for the page and `setup.py`
   - `answers.py`, `api_keys.py`, `apps.py`, `logins.py` -- what setup and the control page share: the record of what was chosen and the settings made from it, API keys, what each app can do at each level, and stopping before a console locks someone out
   - `console.py` -- looks at a console, then signs in over the certificate the person confirmed, and lists its apps
   - `relay_link.py` -- trades a home code for this home's relay token
-  - `page/` -- the control page, a process of its own that the supervisor runs only while it is on: `access.py` (address, certificate, password, one-time codes), `door.py` (sign-in and sessions), `operations.py` (what a signed-in person can do, as named operations that do not know how a request arrived), `server.py` (HTTP over TLS), `terminal.py` (turning it on and off) and `files/` (what the browser gets)
+  - `page/` -- how a home is set up and managed: a web page for the home network, in a process of its own that the supervisor always keeps running: `access.py` (the names it answers to, certificate, password, one-time codes), `door.py` (sign-in and sessions), `operations.py` (what a signed-in person can do, as named operations that do not know how a request arrived), `server.py` (HTTP over TLS), `terminal.py` (the `page` command, for someone who is locked out) and `files/` (what the browser gets)
   - `__main__.py` -- `run`, `setup`, `page`, `status` and `health`
 - `tests/` -- run the supervisor against real child processes
 - `Dockerfile` -- image build; `scripts/smoke-home-image.sh` starts it and checks it

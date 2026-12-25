@@ -4,14 +4,15 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 
 ## Where things belong
 
-- `setup.py`: the order of the questions, and which apps and consoles there are. No requests, no settings names.
+- `page/`: how a person sets up and manages the home. It is always there, and every feature for people goes there first. `access.py` is how it is opened, `door.py` who gets in, `operations.py` what they can do, `server.py` HTTP, `terminal.py` the `page` command for someone who is locked out, `files/` what the browser gets.
+- `linking.py`: using a home code and saving everything with it in one step, for setup and the page together.
+- `setup.py`: the same setup as questions in a terminal: the order of the questions, and which apps and consoles there are. No requests, no settings names.
 - `api_keys.py`: the questions about one app's API key on one console.
 - `answers.py`: the record of what was answered, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what would be removed.
 - `apps.py`: what each app is, and examples of what bots can do in it at each level. `logins.py`: counts refused sign-ins in one file, for setup and the page together.
 - `terminal.py`: how questions look. Tests answer through the same class.
 - `console.py` and `relay_link.py`: every request setup sends. They ask nothing and save nothing.
 - `settings.py`: the saved file, checked strictly. `supervisor.py`: running the servers from it.
-- `page/`: the control page. `access.py` is how it is opened, `door.py` who gets in, `operations.py` what they can do, `server.py` HTTP, `terminal.py` the `page` command, `files/` what the browser gets.
 
 ## Rules
 
@@ -28,6 +29,10 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 
 ## The Control Page
 
+- Only `linking.py` reads or changes `link.json`, and only while it holds the settings. A code that may have been sent keeps its token until a later code works or the relay refuses it.
+- What someone who is not signed in can cause goes in the log through `Sparingly`, a crash included.
+- A home that is not finished is saved as it is, without a relay, and the same operations go on from there. Do not build a second way to add a console or choose a level for setting up.
+- Only a device that holds no login and no relay token may be taken by whoever opens it first. With either, readable or not, the first password needs the code from the log.
 - An operation MUST NOT know how a request arrived. Host, Origin, sessions and status codes belong in `server.py` and `door.py`.
 - A password or key goes in and never comes out: not in an answer, an error, the log or a `repr`. An unexpected error is logged by its type alone.
 - A saved key MUST NOT follow a console whose address or certificate changed, because a console says itself which one it is.

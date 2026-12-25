@@ -1,5 +1,5 @@
-"""The container's commands: ``run`` is its main process, ``setup`` asks for its settings, ``page`` turns the control
-page on or off, and ``status`` and ``health`` report on it."""
+"""The container's commands: ``run`` is its main process, ``page`` gets a person back into the control page, ``setup``
+asks for the settings without it, and ``status`` and ``health`` report on it."""
 
 from __future__ import annotations
 
