@@ -39,7 +39,7 @@ logger = logging.getLogger(__name__)
     permission_action="update",
     risk="none",
     auth="local_only",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_vpn_server_alternate_address(
     server_id: Annotated[str, Field(description="VPN server networkconf _id from unifi_list_vpn_servers")],

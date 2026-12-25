@@ -25,7 +25,7 @@ def test_real_mcp_schema_is_closed_and_strict():
     tool = vpn.server._tool_manager.get_tool(TOOL)
     assert tool.annotations.read_only_hint is False
     assert tool.annotations.idempotent_hint is True
-    assert tool.annotations.destructive_hint is False
+    assert tool.annotations.destructive_hint is True
     schema = tool.parameters
     Draft202012Validator.check_schema(schema)
     validator = Draft202012Validator(schema)
