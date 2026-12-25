@@ -1,6 +1,12 @@
 // The control page. Everything a device or person named is put on the screen as text, never as markup.
 
-const SESSION = "session";
+// At home this page is all there is at its address. The relay serves it for each home under a name of its own.
+const AWAY = location.pathname.startsWith("/manage/");
+const HOME = AWAY ? location.pathname.slice("/manage/".length) : "";
+const SESSION = `session${HOME}`;
+// What this page needs a home to know. The relay can bring a page that is newer than the home.
+const API = 1;
+const NEW_DEVICE = /^#add=([\w-]+)$/;
 const LEVELS = { off: ["Off", 0], look: ["Look", 1], change: ["Change", 2], disrupt: ["Disrupt", 3], doors: ["Disrupt, and doors", 3] };
 const STATES = {
   connected: ["Connected", "good"], connecting: ["Connecting", ""], starting: ["Starting", ""], waiting: ["Not finished yet", ""],
@@ -19,6 +25,8 @@ let turn = 0; // which look at the home is the newest; what an older one brings 
 let asked = 0; // which question the dialog shows
 let saving = false; // what the dialog sent can no longer be stopped
 let opener = null; // the button that opened the dialog
+let watching = null; // what an open dialog does with each new look at the home
+let question = null; // what a passkey signs next, asked early: a phone shows its passkeys only right after a tap
 let settingUp = false; // from the first look at a home that is not linked until the person goes on
 
 // -- small helpers -----------------------------------------------------------
@@ -60,7 +68,7 @@ class Problem extends Error {
 async function post(path, body = {}) {
   let answer, said;
   try {
-    answer = await fetch(path, {
+    answer = await fetch(AWAY ? location.pathname + path : path, {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Session": sessionStorage.getItem(SESSION) ?? "" },
       body: JSON.stringify(body),
@@ -69,7 +77,8 @@ async function post(path, body = {}) {
     });
     said = await answer.json();
   } catch {
-    throw new Problem("unreachable", "Your home device did not answer. Check that it is on and that you are on your home network.");
+    throw new Problem("unreachable", AWAY ? "There was no answer. Check this device's internet connection, then try again."
+      : "Your home device did not answer. Check that it is on and that you are on your home network.");
   }
   if (answer.ok) return said;
   if (said.error === "signed_out") signedOut(said.message);
@@ -116,8 +125,9 @@ async function follow() {
       if (problem.kind === "unreachable") status = { state: "stopped", detail: "your home device does not answer" };
     }
     if (JSON.stringify([status, elsewhere, data]) !== before) draw();
+    watching?.();
   }
-  const settled = status && status.running === status.base && ["connected", "refused", "error", "offline", "waiting"].includes(status.state);
+  const settled = !watching && status?.away?.state !== "connecting" && status && status.running === status.base && ["connected", "refused", "error", "offline", "waiting"].includes(status.state);
   timer = setTimeout(follow, settled ? 15000 : 2000);
 }
 
@@ -146,18 +156,23 @@ function signedOut(message = "") {
   sessionStorage.removeItem(SESSION);
   [data, edits, status, elsewhere, saving, settingUp] = [null, {}, null, false, false, false];
   if (dialog.open) dialog.close();
-  drawDoor(message);
+  if (AWAY) knock(message);
+  else drawDoor(message);
 }
 
 /** Whoever opens a new home first chooses its password. Until that is known, nothing is asked. */
-async function knock() {
+async function knock(message = "") {
   try {
-    const { way } = await post("/way-in");
-    if (way === "password") drawDoor();
+    const { way, api, nonce } = await post("/way-in");
+    if (way === "passkey") {
+      if (!(api >= API)) throw new Problem("old", "This page is newer than your home. Update the container on your home device, then reload the page.");
+      question = { nonce, asked: Date.now() };
+      drawPasskey(message);
+    } else if (way === "password") drawDoor();
     else if (way === "first") drawFirst();
     else drawInTerminal();
   } catch (problem) {
-    drawTrouble(problem, el("div", { class: "acts gap" }, button("Try again", knock)));
+    drawTrouble(problem, el("div", { class: "acts gap" }, button("Try again", () => knock())));
   }
 }
 
@@ -173,7 +188,7 @@ const startAgain = (why) => [
 function drawInTerminal() {
   screen.replaceChildren(el("main", { class: "wrap door" }, brand(), el("h1", {}, "Choose a password"),
     el("p", { class: "soft gap" }, "This home is set up already, and its page has no password yet. To choose one, run this on the home device:"),
-    el("p", { class: "gap" }, el("code", {}, "docker exec -it unifi-mcp page")), button("Then go on", knock, "main")));
+    el("p", { class: "gap" }, el("code", {}, "docker exec -it unifi-mcp page")), button("Then go on", () => knock(), "main")));
 }
 
 function drawFirst() {
@@ -236,6 +251,119 @@ function drawDoor(message = "", withCode = false) {
   input.focus();
 }
 
+// -- signing in from away, with a passkey --------------------------------------
+
+const toBytes = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) => char.charCodeAt(0));
+const toText = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+const homeInBytes = () => Uint8Array.from(HOME.replaceAll("-", "").match(/../g), (pair) => parseInt(pair, 16));
+
+/** What this device signs. It names the home in this page's address, so another home cannot use it. */
+const challenge = (purpose, nonce) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(`unifi-mcp-home|${purpose}|${HOME}|${nonce}`));
+
+const signed = ({ id, type, response }, ...parts) => ({ id, rawId: id, type, clientExtensionResults: {},
+  response: Object.fromEntries(["clientDataJSON", ...parts].map((part) => [part, toText(response[part])])) });
+
+/** Ask this device for a passkey. What it says when that fails is made for programmers. */
+async function passkey(asking) {
+  try {
+    return await asking();
+  } catch (error) {
+    if (error instanceof Problem) throw error;
+    if (error.name === "InvalidStateError") throw new Problem("known", "This device can open this home already, with the passkey it has or shares with your other devices. Sign in with that.");
+    throw new Problem("passkey", error.name === "NotAllowedError" ? "No passkey was used. Try again when you are ready." : "This browser could not use a passkey here. Try another one.");
+  }
+}
+
+/** A page of its own before someone is signed in: a heading, what it is about, one form, and what went wrong. */
+function drawForm(title, content, action, act, after = [], message = "") {
+  const wrong = el("p", { class: "wrong", role: "alert" }, message);
+  const go = el("button", { class: "btn main" }, action);
+  const form = el("form", {
+    onsubmit: async (event) => {
+      event.preventDefault();
+      if (go.disabled) return;
+      go.disabled = true;
+      wrong.textContent = "";
+      try {
+        await act(form);
+      } catch (problem) {
+        wrong.textContent = problem instanceof Problem ? problem.message : "Something went wrong on this page. Reload it.";
+        go.disabled = false;
+        go.focus();
+      }
+    },
+  }, content, wrong, go);
+  screen.replaceChildren(el("main", { class: "wrap door" }, brand(), el("h1", {}, title), form, after));
+  (form.querySelector("input") ?? go).focus();
+}
+
+const howToAdd = () => el("p", { class: "soft small gap" }, "Is this device new here? On a device that can open your home's page, go to Sign-in there and choose Add a device.");
+
+function drawNoPasskeys() {
+  screen.replaceChildren(el("main", { class: "wrap door" }, brand(), el("h1", {}, "Open this in your browser"),
+    el("p", { class: "soft gap" }, "This app can't use passkeys. Open this address in Safari, Chrome, Edge or Firefox instead:"), el("p", { class: "gap" }, el("code", {}, location.href))));
+}
+
+function drawPasskey(message = "") {
+  if (!window.PublicKeyCredential) return drawNoPasskeys();
+  drawForm("Sign in", el("p", { class: "soft gap" }, "See and change what your bots may do at home."), "Sign in with your passkey", async () => {
+    if (!question || Date.now() - question.asked > 8 * 60 * 1000) question = { nonce: (await post("/way-in")).nonce, asked: Date.now() };
+    const { nonce } = question;
+    const used = await passkey(async () => navigator.credentials.get({ publicKey: { challenge: await challenge("sign-in", nonce), userVerification: "required" } }));
+    question = null; // it can be used once
+    const answer = await post("/sign-in", { nonce, answer: signed(used, "authenticatorData", "signature") });
+    sessionStorage.setItem(SESSION, answer.session);
+    await open();
+  }, howToAdd(), message);
+}
+
+/** The relay's own address, for whoever did not keep the one of their home. The passkey says which home it opens. */
+function drawWhichHome() {
+  if (!window.PublicKeyCredential) return drawNoPasskeys();
+  drawForm("Find your home", el("p", { class: "soft gap" }, "Your passkey knows which home it opens. Keep the address you get to, and you can skip this."), "Use your passkey", async () => {
+    const { response } = await passkey(() => navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), userVerification: "required" } }));
+    const hex = Array.from(new Uint8Array(response.userHandle ?? []), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (hex.length !== 32) throw new Problem("passkey", "That passkey does not open a home.");
+    location.assign(`/manage/${hex.replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-")}`);
+  }, howToAdd());
+}
+
+function thisDevice() {
+  const { userAgent, maxTouchPoints } = navigator;
+  const names = [["iPhone", "iPhone"], ["iPad", "iPad"], ["Android", "Android"], ["CrOS", "Chromebook"], ["Macintosh", maxTouchPoints > 1 ? "iPad" : "Mac"], ["Windows", "Windows computer"], ["Linux", "Linux computer"]];
+  return names.find(([part]) => userAgent.includes(part))?.[1] ?? "";
+}
+
+/** Someone opened the link that adds a device. It is tried before a passkey is made: a new one takes the place of an old one. */
+async function drawNewDevice(code) {
+  if (!window.PublicKeyCredential) return drawNoPasskeys();
+  history.replaceState(null, "", location.pathname);
+  const signIn = el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => knock() }, "Sign in with a passkey you have"));
+  let start;
+  try {
+    start = await post("/device", { code });
+  } catch (problem) {
+    return drawTrouble(problem, signIn);
+  }
+  drawForm("Add this device", [
+    el("p", { class: "soft gap" }, "It can then open the page of ", el("strong", {}, start.name), " from anywhere, with your face, your fingerprint or the code you unlock it with."),
+    field("What to call this device", { name: "name", value: thisDevice(), maxlength: "60" })], "Make a passkey", async (form) => {
+    const made = await passkey(async () => navigator.credentials.create({ publicKey: {
+      challenge: await challenge("add", start.nonce),
+      rp: { name: "UniFi MCP home" },
+      user: { id: homeInBytes(), name: start.name, displayName: start.name },
+      pubKeyCredParams: [-7, -257, -8].map((alg) => ({ type: "public-key", alg })),
+      authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
+      excludeCredentials: start.known.map((id) => ({ type: "public-key", id: toBytes(id) })),
+    } }));
+    const answer = await post("/add-device", { code, name: form.elements.name.value, nonce: start.nonce, answer: signed(made, "attestationObject") });
+    sessionStorage.setItem(SESSION, answer.session);
+    await open();
+  }, signIn);
+}
+
+// -- the page once someone is signed in ----------------------------------------
+
 async function open() {
   try {
     await load();
@@ -254,8 +382,6 @@ async function signOut() {
   await post("/sign-out").catch(() => {});
   signedOut();
 }
-
-// -- the page ----------------------------------------------------------------
 
 // The address names the page, so it is looked up in a Map: an object would also answer to names like "constructor".
 const VIEWS = new Map([
@@ -371,7 +497,8 @@ function drawRelay() {
     el("div", { class: "top" }, el("div", {}, heading("Your relay"), el("p", {}, "Your bots reach this home through your own relay, in your Cloudflare account. This home calls out to it, so nothing has to be opened in your router."))),
     el("section", { class: "box" },
       data.relay ? el("div", { class: "rows" },
-        el("div", {}, el("span", {}, "Relay"), el("span", {}, el("code", {}, data.relay.address))), el("div", {}, el("span", {}, "This home is called"), el("span", {}, data.relay.location)))
+        el("div", {}, el("span", {}, "Relay"), el("span", {}, el("code", {}, data.relay.address))), el("div", {}, el("span", {}, "This home is called"), el("span", {}, data.relay.location)),
+        el("div", {}, el("span", {}, "This page, from away"), el("span", { class: "soft" }, howAway()), link(status?.away ? "See devices" : "Set it up", "signin")))
         : el("p", {}, "This home is not linked yet."),
       data.consoles.length ? relayButtons() : el("p", { class: "soft gap" }, "Add your console first.")),
     el("p", { class: "note" }, el("strong", {}, "To add a bot, or change what one may do, "), "run ", el("code", {}, "npx unifi-mcp-worker connect"), " on the computer where you set up your relay."),
@@ -379,7 +506,8 @@ function drawRelay() {
 }
 
 function linkRelay(carryOn) {
-  const again = data.relay && el("p", { class: "warn" }, "The link it has now ends as soon as the new one works.");
+  const again = data.relay && [el("p", { class: "warn" }, "The link it has now ends as soon as the new one works."),
+    AWAY && el("p", { class: "warn" }, "This page is closed to you after that, until you confirm this home on your computer. With another relay, it stays closed until you turn it on again at home.")];
   const content = carryOn ? el("p", {}, "The last code may have been used, with only the answer lost. This tries the same one again.")
     : [el("p", { class: "soft" }, "Paste the whole line that ", el("code", {}, "npx unifi-mcp-worker connect"), " shows on your computer. A code works once, for an hour."),
       field("Home code", { name: "code", placeholder: "your-relay.workers.dev/#HOME-…" })];
@@ -453,16 +581,98 @@ function keyButton(console, app, word, act, kind = "") {
   return button(word, () => act(console, app), kind, more);
 }
 
+function howAway() {
+  if (!status) return "Checking";
+  if (!status.away) return "Off";
+  return { on: "On", connecting: "Connecting to your relay" }[status.away.state] ?? status.away.detail;
+}
+
 function drawSignIn() {
+  const away = status?.away;
   return [
-    el("div", { class: "top" }, el("div", {}, heading("Signing in to this page"), el("p", {}, "Bots and connected apps can't open this page, so none can raise its own permissions.")), button("Sign out", signOut)),
+    el("div", { class: "top" }, el("div", {}, heading("Signing in to this page"), el("p", {}, "Bots and connected apps can't open this page, so none can raise its own permissions.")), button("Sign out", signOut, "", { id: "sign-out" })),
     el("section", { class: "box" }, el("h2", {}, "At home"),
-      el("p", { class: "soft gap" }, "Anyone on your home network can reach the sign-in screen at ", el("code", {}, location.origin), "."),
+      el("p", { class: "soft gap" }, AWAY ? "At home, this page opens with its password. You can change that there." : ["Anyone on your home network can reach the sign-in screen at ", el("code", {}, location.origin), "."]),
       el("div", { class: "rows" },
-        el("div", {}, el("span", {}, "Password"), el("span", { class: "soft" }, "Changing it signs out every other browser"), button("Change", changePassword, "", { id: "change-password", "aria-label": "Change the password" })),
+        !AWAY && el("div", {}, el("span", {}, "Password"), el("span", { class: "soft" }, "Changing it signs out every other browser"), button("Change", changePassword, "", { id: "change-password", "aria-label": "Change the password" })),
         el("div", {}, el("span", {}, "Signs you out"), el("span", { class: "soft" }, "After 30 minutes without use, or 12 hours in all"), el("span")))),
-    el("p", { class: "note" }, el("strong", {}, "Lost the password? "), "Run ", el("code", {}, "docker exec -it unifi-mcp page"), " on the home device."),
+    el("section", { class: "box" },
+      el("div", { class: "head" }, el("div", {}, el("h2", {}, "Away from home"), el("p", { class: "soft gap" }, "Open this page from anywhere through your own relay, with a passkey on your phone or computer.")),
+        away ? button("Turn off", turnOffAway, "risk", { id: "away-off", "aria-label": "Turn off access from away" })
+          : status && data.relay && button("Turn on", turnOnAway, "main", { id: "away-on", "aria-label": "Turn on access from away" })),
+      !data.relay && el("p", { class: "gap" }, "Link this home to your relay first."),
+      away && el("div", { class: "rows" },
+        el("div", {}, el("span", {}, "Now"), el("span", { class: away.detail ? "warn" : "soft", role: "status" }, howAway()), el("span")),
+        away.url && el("div", {}, el("span", {}, "Address"), el("span", {}, el("code", {}, away.url)), el("span")),
+        away.devices.map((device) => el("div", {}, el("span", {}, device.name), el("span", { class: "soft" }, `Added ${new Date(device.added * 1000).toLocaleDateString([], { dateStyle: "medium" })}`),
+          button("Remove", () => removeDevice(device), "risk", { id: `device-${device.id}`, "aria-label": `Remove ${device.name}` })))),
+      away && !away.devices.length && el("p", { class: "soft gap" }, "No device can open it yet."),
+      away?.url && el("div", { class: "acts gap" }, button("Add a device", addDevice, away.devices.length ? "" : "main", { id: "add-device" }))),
+    !AWAY && el("p", { class: "note" }, el("strong", {}, "Lost the password? "), "Run ", el("code", {}, "docker exec -it unifi-mcp page"), " on the home device."),
   ];
+}
+
+// -- opening this page from away -----------------------------------------------
+
+/** Close the dialog and show access from away as it is now. */
+const awayIsNow = (away) => () => {
+  turn += 1;
+  if (status) status.away = away;
+  dialog.close();
+  follow();
+};
+
+function turnOnAway() {
+  ask("Open this page from away?", [
+    el("p", {}, "This lets you manage everything through your relay, including limits and console logins. Only devices you add can sign in."),
+    el("p", { class: "warn" }, "Whoever controls your Cloudflare account can change the relay and see what you type, so turn on two-step sign-in there."),
+  ], "Turn it on", async () => awayIsNow(await call("turn_on_away")), { saves: true });
+}
+
+function turnOffAway() {
+  ask("Turn off access from away?", [el("p", {}, "This page then opens at home only. If you turn it on again later, you add your devices again."),
+    AWAY && el("p", { class: "warn" }, "You are using it now. You are signed out, and can turn it on again only at home.")],
+  "Turn it off", async () => awayIsNow(await call("turn_off_away")), { saves: true, kind: "risk" });
+}
+
+function removeDevice(device) {
+  const last = status.away.devices.length === 1;
+  ask(`Remove ${device.name}?`, [el("p", {}, "It can no longer open this page from away. You can also delete its passkey in that device's own password settings."),
+    AWAY && el("p", { class: "warn" }, last ? "It is the only one. You are signed out, and can add a device again only at home." : "If it is the one you are using now, you are signed out.")],
+  "Remove", async () => awayIsNow(await call("remove_device", { device: device.id })), { saves: true, kind: "risk" });
+}
+
+function addDevice() {
+  ask("Add a device", [el("p", {}, "You get a link that works once, for 10 minutes. The device that opens it makes a passkey, and can then manage everything here from anywhere.")],
+    "Show the link", async () => {
+      const made = await call("add_device");
+      return () => showDeviceLink(made);
+    });
+}
+
+function showDeviceLink({ url, picture }) {
+  const before = status?.away?.devices.length ?? 0;
+  ask("Open this on the new device", [
+    el("p", {}, "Point your phone's camera at this. Keep it to yourself: whoever opens it first gets in."), drawPicture(picture),
+    el("details", { class: "soft small gap" }, el("summary", {}, "Use the link instead"), el("p", {}, el("code", {}, url))),
+    !AWAY && el("p", { class: "gap" }, el("a", { href: url, target: "_blank", rel: "noopener" }, "Add the device you are using now")),
+  ], "Done", async () => () => dialog.close(), { only: true });
+  // As soon as the device is there, the list says so better than this does.
+  watching = () => { if ((status?.away?.devices.length ?? 0) > before) dialog.close(); };
+  follow();
+}
+
+/** A QR code: dark squares on white, with the empty edge a camera needs, in light and dark mode alike. */
+function drawPicture(rows) {
+  const [dot, edge] = [6, 4];
+  const size = (rows.length + 2 * edge) * dot;
+  const canvas = el("canvas", { class: "picture", width: size, height: size, role: "img", "aria-label": "The link, for a camera" });
+  const paint = canvas.getContext("2d");
+  paint.fillStyle = "#fff";
+  paint.fillRect(0, 0, size, size);
+  paint.fillStyle = "#000";
+  rows.forEach((row, y) => [...row].forEach((dark, x) => { if (dark === "1") paint.fillRect((x + edge) * dot, (y + edge) * dot, dot, dot); }));
+  return canvas;
 }
 
 // -- saving what bots may do -------------------------------------------------
@@ -492,9 +702,9 @@ function review() {
 /**
  * Show a dialog with one form. *act* runs when it is sent, with the settings it was opened on, and what it throws is
  * shown there. It returns what to do next, which happens only if the person is still looking at this very question.
- * One that *saves* cannot be left while it does, because leaving would not stop it.
+ * One that *saves* cannot be left while it does, because leaving would not stop it. *only* has nothing to cancel.
  */
-function ask(title, content, action, act, { saves = false, kind = "main" } = {}) {
+function ask(title, content, action, act, { saves = false, kind = "main", only = false } = {}) {
   const [mine, base] = [++asked, data.base];
   const here = () => dialog.open && mine === asked;
   const wrong = el("p", { class: "wrong", role: "alert" });
@@ -521,8 +731,9 @@ function ask(title, content, action, act, { saves = false, kind = "main" } = {})
       if (next && here()) await next();
       else if (here()) go.focus();
     },
-  }, el("h2", { id: "dialog-title" }, title), content, wrong, el("div", { class: "acts" }, cancel, go));
+  }, el("h2", { id: "dialog-title" }, title), content, wrong, el("div", { class: "acts" }, !only && cancel, go));
   dialog.replaceChildren(form);
+  watching = null;
   if (!dialog.open) {
     opener = document.activeElement?.id;
     saving = false;
@@ -539,6 +750,7 @@ dialog.addEventListener("close", () => {
   // What was typed must not stay in the page behind a closed dialog.
   dialog.replaceChildren();
   saving = false;
+  watching = null;
   if (!data) return;
   draw();
   focusOn(opener);
@@ -627,6 +839,7 @@ function changePassword() {
   ask("Change this page's password", [
     secret("Password now", { name: "current", autocomplete: "current-password" }), secret("New password", { name: "new", minlength: "12" }), secret("New password again", { name: "again" }),
     el("p", { class: "soft small gap" }, "At least 12 characters."),
+    status?.away && el("p", { class: "soft small gap" }, "Devices you added for access from away can still sign in. Look through them on this page, and remove what is not yours."),
   ], "Change it", async (form) => {
     const { current, new: fresh, again } = form.elements;
     if (fresh.value !== again.value) throw new Problem("problem", "The two new ones are not the same.");
@@ -637,7 +850,18 @@ function changePassword() {
 
 // -- start -------------------------------------------------------------------
 
-addEventListener("hashchange", () => { draw(); scrollTo(0, 0); });
+function start() {
+  const [, code] = (AWAY && HOME && NEW_DEVICE.exec(location.hash)) || [];
+  if (code) drawNewDevice(code);
+  else if (AWAY && !HOME) drawWhichHome();
+  else if (sessionStorage.getItem(SESSION)) open();
+  else knock();
+}
+
+addEventListener("hashchange", () => {
+  if (AWAY && NEW_DEVICE.test(location.hash)) return start();
+  draw();
+  scrollTo(0, 0);
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden && data) follow(); });
-if (sessionStorage.getItem(SESSION)) open();
-else knock();
+start();

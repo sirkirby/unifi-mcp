@@ -89,6 +89,9 @@ label.pick input{flex:none;width:22px;height:22px;margin:2px 0 0;accent-color:va
 label.pick span span{display:block;font-size:14px;color:var(--soft)}
 dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;margin:14px 0}
 dt{color:var(--soft)}dd{margin:0}
+summary{cursor:pointer;min-height:24px}details p{margin:8px 0 0}
+.picture{display:block;width:min(300px,100%);height:auto;margin:18px auto 0;border-radius:12px;image-rendering:pixelated}
+dialog a{color:var(--teal);font-weight:600}
 .wrong{color:var(--disrupt);font-weight:500;margin-top:14px}
 .door{max-width:440px;margin:12vh auto 0}
 .door .btn.main{width:100%;margin-top:20px}
@@ -105,7 +108,6 @@ nav{margin-left:-12px;width:calc(100% + 12px)}
 .key{grid-template-columns:minmax(0,1fr)}
 .rows>div{grid-template-columns:minmax(0,1fr) auto}.rows>div>:nth-child(2){grid-column:1/-1;grid-row:2}
 .door{margin-top:6vh}
-summary{cursor:pointer;min-height:24px}details p{margin:8px 0 0}
 .step>div{margin-left:0}
 }
 @media(prefers-reduced-motion:no-preference){.btn,select{transition:border-color .15s}}
