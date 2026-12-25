@@ -6,7 +6,6 @@ const STATES = {
   connected: ["Connected", "good"], connecting: ["Connecting", ""], starting: ["Starting", ""], waiting: ["Waiting for setup", ""],
   offline: ["Relay not reached", "bad"], refused: ["Relay refuses this home", "bad"], error: ["Not working", "bad"], stopped: ["Stopped", "bad"],
 };
-const VIEWS = { permissions: "Permissions", consoles: "Consoles", signin: "Sign-in" };
 
 const screen = document.getElementById("page");
 const dialog = document.getElementById("dialog");
@@ -172,7 +171,13 @@ async function signOut() {
 
 // -- the page ----------------------------------------------------------------
 
-const view = () => (location.hash.slice(1) in VIEWS ? location.hash.slice(1) : "permissions");
+// The address names the page, so it is looked up in a Map: an object would also answer to names like "constructor".
+const VIEWS = new Map([
+  ["permissions", { title: "Permissions", content: drawPermissions }],
+  ["consoles", { title: "Consoles", content: drawConsoles }],
+  ["signin", { title: "Sign-in", content: drawSignIn }],
+]);
+const view = () => (VIEWS.has(location.hash.slice(1)) ? location.hash.slice(1) : "permissions");
 const levelOf = (app) => (app.doors ? "doors" : app.limit);
 
 function draw() {
@@ -181,15 +186,14 @@ function draw() {
   const now = view();
   const [word, kind] = STATES[status?.state] ?? ["Checking", ""];
   const live = el("span", { class: `live ${kind}`, role: "status" }, word);
-  const views = { permissions: drawPermissions, consoles: drawConsoles, signin: drawSignIn };
   screen.replaceChildren(
     el("header", {}, el("div", { class: "wrap" }, brand(), live, el("nav", { "aria-label": "Pages" },
-      Object.entries(VIEWS).map(([name, title]) => el("a", { href: `#${name}`, id: `nav-${name}`, "aria-current": name === now ? "page" : undefined }, title))))),
+      [...VIEWS].map(([name, { title }]) => el("a", { href: `#${name}`, id: `nav-${name}`, "aria-current": name === now ? "page" : undefined }, title))))),
     el("main", { class: "wrap" },
       elsewhere && el("div", { class: "note first bad" }, el("p", {}, "These settings were changed somewhere else in the meantime."),
         el("div", { class: "acts gap" }, button("Show them, and drop my changes", async () => { await load().catch(() => {}); draw(); }))),
       status?.detail && kind === "bad" && el("p", { class: "note first bad" }, `${word}: ${status.detail}.`),
-      ...views[now]()),
+      ...VIEWS.get(now).content()),
     drawBar());
   if (focused) document.getElementById(focused)?.focus();
 }
