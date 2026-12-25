@@ -35,9 +35,16 @@ class PageQuestions:
             "address": "Open it at a name of your own, or make a new certificate",
         }
         if not page.password:
-            ui.say("Nobody has chosen its password yet. The page asks for one when you open it.\n")
+            set_up = access.holds_something(self.config_dir)
+            ui.say(
+                "Its password has not been chosen yet. This home is set up already, so choose it here.\n"
+                if set_up
+                else "Nobody has chosen its password yet. The page asks for one when you open it.\n"
+            )
             del choices["code"]
-        choice = ui.choose("What would you like to do?", choices, "nothing")
+        choice = ui.choose(
+            "What would you like to do?", choices, "password" if not page.password and set_up else "nothing"
+        )
         return {
             "nothing": lambda: 0,
             "code": self._code,
@@ -117,8 +124,10 @@ class PageQuestions:
             return 0
         access.set_password(self.config_dir, password)
         self._show_made(password)
-        self.terminal.say("It works now, and everyone who was signed in is signed out.")
-        if page.password:
+        if not page.password:
+            self.terminal.say("It works now. Sign in with it on the page.")
+        else:
+            self.terminal.say("It works now, and everyone who was signed in is signed out.")
             self.terminal.say(f"\nYou never chose the password before this one? {access.SOMEONE_ELSE}")
         return 0
 

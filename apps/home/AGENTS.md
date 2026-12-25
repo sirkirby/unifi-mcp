@@ -32,7 +32,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - Only `linking.py` reads or changes `link.json`, and only while it holds the settings. A code that may have been sent keeps its token until a later code works or the relay refuses it.
 - What someone who is not signed in can cause goes in the log through `Sparingly`, a crash included.
 - A home that is not finished is saved as it is, without a relay, and the same operations go on from there. Do not build a second way to add a console or choose a level for setting up.
-- Only a device that holds no login and no relay token may be taken by whoever opens it first. With either, readable or not, the first password needs the code from the log.
+- Only a device that holds no login and no relay token may be taken by whoever opens it first. With either, readable or not, the first password is chosen in the terminal.
 - An operation MUST NOT know how a request arrived. Host, Origin, sessions and status codes belong in `server.py` and `door.py`.
 - A password or key goes in and never comes out: not in an answer, an error, the log or a `repr`. An unexpected error is logged by its type alone.
 - A saved key MUST NOT follow a console whose address or certificate changed, because a console says itself which one it is.

@@ -128,7 +128,7 @@ A View Only login doesn't limit an API key. What you allow for each app still do
 - **"Cloudflare is still switching to the new version"**: wait. It can take up to five minutes after your relay is set up or updated.
 - **The code was refused or ran out**: a home code works once, for 60 minutes. A bot's code works once, for 10 minutes. Run `connect` again for a new one.
 - **The page doesn't open**: check that you typed `https://` and `:8443`, and that the container was started with `-p 8443:8443`. If another program uses that port, see [The page](../apps/home/README.md#the-page).
-- **The page asks for a code from the log**: the device was set up before. Run `docker logs unifi-mcp` on it.
+- **The page tells you to choose its password in the terminal**: the device was set up before 0.5.0. Run `docker exec -it unifi-mcp page` on it.
 - **The device isn't connected**: run `docker exec unifi-mcp status` on it. It says what it's waiting for.
 - **Status says your relay no longer accepts this home**: another device was linked in its place, or the home was removed. Run `connect` for a new home code, then open Relay on your home device's page and link it again.
 - **Bots stopped working after you added a second home**: the first one was set up without names for its consoles. See [Homes Without Console Names](../apps/worker/README.md#homes-without-console-names).

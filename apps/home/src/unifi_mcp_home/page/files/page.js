@@ -155,7 +155,8 @@ async function knock() {
   try {
     const { way } = await post("/way-in");
     if (way === "password") drawDoor();
-    else drawFirst(way === "code");
+    else if (way === "first") drawFirst();
+    else drawInTerminal();
   } catch (problem) {
     drawTrouble(problem, button("Try again", knock));
   }
@@ -165,35 +166,38 @@ function drawTrouble(problem, ...buttons) {
   screen.replaceChildren(el("main", { class: "wrap" }, brand(), el("p", { class: "note bad", role: "alert" }, problem.message), el("div", { class: "acts gap" }, buttons)));
 }
 
-function drawFirst(withCode, message = "") {
-  const wrong = el("p", { class: "wrong", role: "alert" }, message);
+/** A home that holds logins already is not for whoever opens its page first. */
+function drawInTerminal() {
+  screen.replaceChildren(el("main", { class: "wrap door" }, brand(), el("h1", {}, "Choose a password"),
+    el("p", { class: "soft gap" }, "This home is set up already, and its page has no password yet. To choose one, run this on the home device:"),
+    el("p", { class: "gap" }, el("code", {}, "docker exec -it unifi-mcp page")), button("Then go on", knock, "main")));
+}
+
+function drawFirst() {
+  const wrong = el("p", { class: "wrong", role: "alert" });
   const go = el("button", { class: "btn main" }, "Go on");
   const form = el("form", {
     onsubmit: async (event) => {
       event.preventDefault();
       if (go.disabled) return;
-      const { password, again, code } = form.elements;
+      const { password, again } = form.elements;
       wrong.textContent = password.value === again.value ? "" : "Those two are not the same.";
       if (wrong.textContent) return again.select();
       go.disabled = true;
       try {
-        const answer = await post("/first-password", { password: password.value, code: code?.value ?? "" });
+        const answer = await post("/first-password", { password: password.value });
         sessionStorage.setItem(SESSION, answer.session);
         await open();
       } catch (problem) {
-        // It was set up while this was open, so now there is a code to ask for.
-        if (problem.kind === "code" && !withCode) return drawFirst(true, "This home was set up in the meantime.");
         wrong.textContent = problem.message;
         go.disabled = false;
         go.focus();
       }
     },
-  }, withCode && [el("p", { class: "gap" }, el("code", {}, "docker logs unifi-mcp")), el("p", { class: "soft gap" }, "Near the end it shows a code for this page."), field("Code from the log", { name: "code", autocomplete: "one-time-code" })],
-  secret("Password", { name: "password", minlength: "12" }), secret("The same password again", { name: "again" }),
+  }, secret("Password", { name: "password", minlength: "12" }), secret("The same password again", { name: "again" }),
   el("p", { class: "soft small gap" }, "At least 12 characters. Save it in your password manager."), wrong, go);
-  screen.replaceChildren(el("main", { class: "wrap door" }, brand(), el("h1", {}, withCode ? "Choose a password" : "Set up your home"),
-    el("p", { class: "soft gap" }, withCode ? "This home is set up already, and this page needs a password of its own. To show that the home is yours, run this on the home device:"
-      : "First, choose a password for this page. It keeps others on your network from changing what your bots may do."), form));
+  screen.replaceChildren(el("main", { class: "wrap door" }, brand(), el("h1", {}, "Set up your home"),
+    el("p", { class: "soft gap" }, "First, choose a password for this page. It keeps others on your network from changing what your bots may do."), form));
   form.querySelector("input").focus();
 }
 

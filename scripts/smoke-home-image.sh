@@ -54,10 +54,10 @@ async def main():
         await ask("/", status=421, Host="elsewhere.example")
         await ask("/call/settings", {}, status=401)
         assert await ask("/way-in", {}) == {"way": "first"}
-        token = (await ask("/first-password", {"password": PASSWORD, "code": ""}))["session"]
+        token = (await ask("/first-password", {"password": PASSWORD}))["session"]
         shown = await ask("/call/settings", {}, **{"X-Session": token})
         assert (shown["base"], shown["consoles"], shown["relay"]) == ("", [], None)
-        await ask("/first-password", {"password": "another password", "code": ""}, status=403)
+        await ask("/first-password", {"password": "another password"}, status=403)
     else:
         token = (await ask("/sign-in", {"password": PASSWORD}))["session"]
         shown = await ask("/call/settings", {}, **{"X-Session": token})
