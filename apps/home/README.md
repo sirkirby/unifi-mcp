@@ -30,6 +30,8 @@ Run `docker exec -it unifi-mcp setup` again to change what bots may do, to add o
 | Look and make ordinary changes | Also change things that lock nobody out and lower no protection | Rename a device, add a DNS record |
 | Everything | Also do what can disrupt or delete, or change who gets in | Change firewall rules, restart equipment |
 
+Access has no middle choice, because every change there can affect a door or who gets in.
+
 This is the most any bot can do here, whatever your relay allows it. A bot also needs the same level on the relay. If you allowed changes before there were three choices, that means Everything, and it stays that way until you run setup again.
 
 Use a local UniFi account made just for this, and give it the View Only role if your bots will only look.

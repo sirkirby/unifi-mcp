@@ -109,7 +109,7 @@ async def test_apps_on_separate_consoles_and_one_on_both(tmp_path):
         ("address", "192.0.2.2"),
         ("Password", "other"),
         ("InnerSpace", "y"),
-        ("What may bots do in Access", "3"),
+        ("What may bots do in Access", "2"),
     )
     assert await _setup(person, tmp_path).run() == 0
     assert "You already added that console." in person.heard
@@ -122,11 +122,14 @@ async def test_apps_on_separate_consoles_and_one_on_both(tmp_path):
     assert (products["access"].limit, products["access"].doors) == ("disrupt", False)
 
 
-@pytest.mark.parametrize(
-    ("limit", "doors"), [("look", False), ("change", False), ("disrupt", False), ("disrupt", True)]
-)
+def _choices(title: str) -> list[str]:
+    """What setup offers for an app, in order. Access has nothing between looking and everything."""
+    return [level for level in home.LEVELS if (title, level) != ("Access", "change")]
+
+
+@pytest.mark.parametrize(("limit", "doors"), [("look", False), ("disrupt", False), ("disrupt", True)])
 async def test_unlocking_doors_is_its_own_choice(tmp_path, monkeypatch, limit, doors):
-    number = str(list(home.LEVELS).index(limit) + 1)
+    number = str(_choices("Access").index(limit) + 1)
     person = _first(("What may bots do in Access", number), ("unlocking doors", "y" if doors else "n"))
     person.replies[1] = ("address", "192.0.2.2")
     await _setup(person, tmp_path).run()
@@ -139,6 +142,14 @@ async def test_unlocking_doors_is_its_own_choice(tmp_path, monkeypatch, limit, d
     assert gate.check("door", "update") is doors
     assert gate.check("visitor", "create") is (limit != "look")
     assert effect_limit() == home.LEVELS[limit]
+
+
+async def test_access_has_no_middle_choice(tmp_path):
+    person = _first(("What may bots do in Access", "3"))
+    person.replies[1] = ("address", "192.0.2.2")
+    await _setup(person, tmp_path).run()
+    assert "What may bots do in Access? (1-2)" in person.screen
+    assert "Please answer with a number from 1 to 2." in person.screen
 
 
 async def test_a_level_is_picked_by_its_number(tmp_path):
@@ -613,7 +624,7 @@ async def test_a_saved_key_that_is_refused_or_not_chosen_is_not_dropped_in_silen
 
 
 async def test_it_says_what_an_access_key_must_be_allowed(tmp_path):
-    changes = [("What may bots do in Access", "3"), ("unlocking doors", "y")]
+    changes = [("What may bots do in Access", "2"), ("unlocking doors", "y")]
     person = _first(*changes, ("Add an Access API key?", "y"), ("Access API key", "one"))
     person.replies[1] = ("address", "192.0.2.2")
     await _setup(person, tmp_path).run()
@@ -710,10 +721,11 @@ class Anyone(Terminal):
             self.rounds += 1
             return "y" if self.rounds > 3 else self.chance.choice("yn")
         if question.startswith("What may bots do in "):
-            answer = self.chance.choice(["1", "2", "3", default, "no"])
             title = question.removeprefix("What may bots do in ").partition("?")[0]
+            choices = _choices(title)
+            answer = self.chance.choice([*map(str, range(1, len(choices) + 1)), default, "no"])
             if answer != "no":
-                self.levels[title] = list(home.LEVELS)[int(answer) - 1]
+                self.levels[title] = choices[int(answer) - 1]
             return answer
         if "(y/n)" not in question:
             return "bot"

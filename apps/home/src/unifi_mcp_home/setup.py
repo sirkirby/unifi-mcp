@@ -41,18 +41,18 @@ APPLICATIONS = {
     "drive": ("files on a UniFi NAS", False),
     "innerspace": ("floor plans of your home", False),
 }
-# Examples of what the servers' tools do at each level above looking.
+# Examples of what the servers' tools do at each level above looking. Every change in Access can decide
+# who gets in, so it has no middle choice.
 CHANGES = {
-    "network": "rename devices, add networks and DNS records, run speed tests",
-    "protect": "change camera settings, move cameras, arm the alarm",
-    "access": "change door device settings",
+    "network": "rename devices, add DNS records, limit speeds, run speed tests",
+    "protect": "move cameras, turn lights on, ring chimes, arm the alarm",
     "drive": "create a shared drive",
     "innerspace": "draw walls, rename floor plans",
 }
 DISRUPTS = {
     "network": "change firewall rules and Wi-Fi, block devices, restart equipment, delete things",
-    "protect": "disarm the alarm, stop recording, restart cameras, delete things",
-    "access": "add or remove PINs and cards, make visitor passes, change who may use which door",
+    "protect": "change camera settings and alarm rules, disarm the alarm, stop recording, delete things",
+    "access": "add or remove PINs and cards, make visitor passes, change doors and who may use them",
     "drive": "change which computers can reach your files",
     "innerspace": "remove walls, change a plan's scale",
 }
@@ -326,10 +326,12 @@ class Setup:
         ui.say(f"\n{title}: bots can")
         levels = {
             "look": "Only look",
-            "change": f"Look and make ordinary changes: {CHANGES[app.name]}",
+            "change": f"Look and make ordinary changes: {CHANGES.get(app.name)}",
             "disrupt": f"Do everything, including what can disrupt or delete: {DISRUPTS[app.name]}",
         }
-        app.limit = ui.choose(f"What may bots do in {title}?", levels, app.limit)
+        if app.name not in CHANGES:
+            del levels["change"]
+        app.limit = ui.choose(f"What may bots do in {title}?", levels, app.limit if app.limit in levels else "look")
         if app.name == "access" and app.limit == "disrupt":
             ui.say("Unlocking a door lets someone into your home. A bot can be tricked by text it reads,")
             ui.say("such as a visitor's name. Allow this only if you accept that.")

@@ -288,7 +288,7 @@ async def protect_get_camera_analytics(
         "Supported keys: ir_led_mode, hdr_mode, mic_enabled, mic_volume, "
         "status_light_on, speaker_volume, name, motion_detection."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",
@@ -418,7 +418,7 @@ async def protect_toggle_recording(
         "alias; the RTSP/RTSPS URLs are returned. Choose the channel with "
         "quality (high, medium, low; default high). Requires confirm=True to apply."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",

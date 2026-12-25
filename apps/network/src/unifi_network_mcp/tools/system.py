@@ -523,7 +523,7 @@ async def get_snmp_settings() -> Dict[str, Any]:
     permission_category="snmp",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_snmp_settings(
     enabled: Annotated[
@@ -804,7 +804,7 @@ async def get_autobackup_settings() -> Dict[str, Any]:
     permission_action="update",
     risk="none",
     destructive_inputs=True,
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_autobackup_settings(
     update_data: Annotated[

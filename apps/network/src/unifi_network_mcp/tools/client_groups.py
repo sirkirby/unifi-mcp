@@ -160,7 +160,7 @@ async def create_client_group(
     permission_category="client_group",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_client_group(
     group_id: Annotated[str, Field(description="The ID of the group to update")],

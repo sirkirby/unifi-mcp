@@ -1403,7 +1403,7 @@ async def create_firewall_group(
     permission_category="firewall",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_firewall_group(
     group_id: Annotated[str, Field(description="The ID of the group to update")],
