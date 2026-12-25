@@ -55,27 +55,18 @@ ORDINARY_CHANGES = {
         "unifi_archive_all_alarms": "Every alarm leaves the active list. The archive keeps them.",
         "unifi_create_backup": "One more backup file.",
         "unifi_create_client_group": "A group that no policy uses yet.",
-        "unifi_create_dns_record": "One name answers with a wrong address until the record is removed.",
         "unifi_create_dynamic_dns": "A provider entry that updates a wrong name.",
         "unifi_create_firewall_group": "A group that no rule uses yet.",
         "unifi_create_firewall_zone": "A zone with no networks in it.",
         "unifi_create_port_profile": "A profile that no port uses yet.",
-        "unifi_create_qos_rule": "Traffic slowed down, to almost nothing if the limit is very low.",
-        "unifi_create_simple_qos_rule": "Traffic slowed down, to almost nothing if the limit is very low.",
         "unifi_create_usergroup": "A speed limit that no client has yet.",
         "unifi_locate_device": "A blinking light.",
         "unifi_rename_client": "A client with a confusing name.",
         "unifi_rename_device": "A device with a confusing name.",
-        "unifi_set_client_ip_settings": "One client gets another address, as it could set itself, or no local name.",
         "unifi_set_device_led": "A light on or off.",
         "unifi_set_site_leds": "Every device light on or off.",
-        "unifi_toggle_qos_rule_enabled": "Traffic slowed down, or no longer held back.",
         "unifi_trigger_speedtest": "The internet connection is busy for about a minute.",
-        "unifi_update_dns_record": "One name answers with a wrong address, or stops answering.",
         "unifi_update_firewall_zone": "A zone with a confusing name. Nothing else can be changed.",
-        "unifi_update_mdns_settings": "Devices stop finding each other across networks. Their connections stay.",
-        "unifi_update_qos_rule": "Traffic slowed down, to almost nothing if the limit is very low.",
-        "unifi_update_usergroup": "Clients in the group slowed down, to almost nothing if the limit is very low.",
         "unifi_update_vpn_server_alternate_address": "VPN profiles made from now on carry a wrong address.",
     },
     "protect": {
@@ -83,9 +74,6 @@ ORDINARY_CHANGES = {
         "protect_alarm_arm": "The alarm is on when someone did not expect it.",
         "protect_create_liveview": "Nothing: it only checks the cameras and answers.",
         "protect_delete_recording": "Nothing: it explains why recordings cannot be deleted.",
-        "protect_ptz_move": "A camera points elsewhere until it is moved back.",
-        "protect_ptz_preset": "A camera points elsewhere until it is moved back.",
-        "protect_ptz_zoom": "A camera is zoomed in or out until it is set back.",
         "protect_rename_camera_detection_area": "A detection area with a confusing name.",
         "protect_trigger_chime": "A chime rings.",
         "protect_update_chime": "A chime that rings quietly, or loudly.",
@@ -132,6 +120,7 @@ def test_only_reviewed_changes_are_not_destructive(server):
     assert ordinary == set(ORDINARY_CHANGES.get(server, {})), (
         "Annotate a write destructiveHint=True, or add it to ORDINARY_CHANGES with the worst it can do"
     )
+    assert all(worst.strip() for worst in ORDINARY_CHANGES.get(server, {}).values()), "Say the worst it can do"
     # The one delete that is not destructive deletes nothing: it explains why it cannot.
     deletes = {tool["name"] for tool in writes if tool["permission_action"] == "delete"}
     assert deletes & ordinary <= {"protect_delete_recording"}

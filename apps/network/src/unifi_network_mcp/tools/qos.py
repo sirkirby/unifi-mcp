@@ -139,7 +139,7 @@ async def get_qos_rule_details(
     permission_category="qos_rules",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_qos_rule_enabled(
     rule_id: Annotated[
@@ -238,7 +238,7 @@ async def toggle_qos_rule_enabled(
     permission_category="qos_rules",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_qos_rule(
     rule_id: Annotated[
@@ -329,7 +329,7 @@ async def update_qos_rule(
     permission_category="qos_rules",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_qos_rule(
     qos_data: Annotated[
@@ -432,7 +432,7 @@ async def create_qos_rule(
     permission_category="qos_rules",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_simple_qos_rule(
     rule: Annotated[
