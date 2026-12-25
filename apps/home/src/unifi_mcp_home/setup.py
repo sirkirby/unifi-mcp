@@ -41,12 +41,20 @@ APPLICATIONS = {
     "drive": ("files on a UniFi NAS", False),
     "innerspace": ("floor plans of your home", False),
 }
+# Examples of what the servers' tools do at each level above looking. Every change in Access can decide
+# who gets in, so it has no middle choice.
 CHANGES = {
-    "network": "rename devices, change Wi-Fi and firewall rules, and restart equipment",
-    "protect": "change camera settings and alarms",
-    "access": "add or remove PINs and cards, and change who may use which door",
+    "network": "rename devices, blink their lights, run speed tests, make backups",
+    "protect": "turn lights on, ring chimes, change what a screen shows, arm the alarm",
+    "drive": "create a shared drive",
+    "innerspace": "draw walls, rename floor plans",
+}
+DISRUPTS = {
+    "network": "change firewall rules, Wi-Fi and DNS, limit speeds, block devices, restart equipment, delete things",
+    "protect": "move cameras, change their settings and alarm rules, disarm the alarm, stop recording, delete things",
+    "access": "add or remove PINs and cards, make visitor passes, change doors and who may use them",
     "drive": "change which computers can reach your files",
-    "innerspace": "edit your floor plans",
+    "innerspace": "remove walls, change a plan's scale",
 }
 
 
@@ -68,7 +76,7 @@ def _described(name: str) -> str:
 def _what_they_get(app: App) -> str:
     key = home.key_words([place.has_key for place in app.chosen])
     where = " and ".join(place.handle or "your console" for place in app.chosen)
-    return f"{app.title} on {where}: {home.allowed(app.name, changes=app.changes, doors=app.doors, key=key)}"
+    return f"{app.title} on {where}: {home.allowed(app.name, limit=app.limit, doors=app.doors, key=key)}"
 
 
 @dataclass
@@ -315,9 +323,16 @@ class Setup:
 
     def _what_bots_may_do(self, app: App) -> None:
         ui, title = self.terminal, app.title
-        ui.say(f"\n{title}: bots can look. They can also {CHANGES[app.name]}, if you allow it.")
-        app.changes = ui.yes(f"Allow changes in {title}?", app.changes)
-        if app.name == "access" and app.changes:
+        ui.say(f"\n{title}: bots can")
+        levels = {
+            "look": "Only look",
+            "change": f"Look and make ordinary changes: {CHANGES.get(app.name)}",
+            "disrupt": f"Do everything, including what can disrupt or delete: {DISRUPTS[app.name]}",
+        }
+        if app.name not in CHANGES:
+            del levels["change"]
+        app.limit = ui.choose(f"What may bots do in {title}?", levels, app.limit if app.limit in levels else "look")
+        if app.name == "access" and app.limit == "disrupt":
             ui.say("Unlocking a door lets someone into your home. A bot can be tricked by text it reads,")
             ui.say("such as a visitor's name. Allow this only if you accept that.")
             app.doors = ui.yes("Also allow locking and unlocking doors?", app.doors)

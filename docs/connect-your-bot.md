@@ -32,7 +32,7 @@ Setup asks for:
 
 1. **Your home code.** Paste the whole line from your computer. It holds your relay's address and the code.
 2. **Your console's address and the login you made.** Setup shows which console answered before it asks for the password. If your cameras or files are on a separate recorder or NAS, add that too.
-3. **What your bots should see,** and whether they may make changes. That's one question per app, and the answer is no unless you say yes. Unlocking doors is a separate question.
+3. **What your bots should see, and what they may do in each app.** You pick only looking, ordinary changes too, or everything. It's only looking unless you choose more. Unlocking doors is a separate question.
 4. **An API key for Network, Protect or Access,** if you want what it adds. You can skip it and add one later. See [API keys](#api-keys).
 
 Before anything is saved, setup shows what your bots will get and lets you answer again.
@@ -102,8 +102,8 @@ Most things work with only the console login. UniFi keeps a few behind an API ke
 
 | App | A key adds | Make it as an administrator in |
 |---|---|---|
-| Network | App names in traffic reports, the order of firewall rules and changing firewall zones | UniFi Network: Settings > Control Plane > Integrations |
-| Protect | Full-quality snapshots, some sensor, viewer, light and chime settings, alarms that start a webhook | UniFi Protect: Settings > Control Plane > Integrations |
+| Network | App names in traffic reports, the order of firewall rules, and adding, renaming and deleting firewall zones | UniFi Network: Settings > Control Plane > Integrations |
+| Protect | Full-quality snapshots, some camera, sensor, viewer, light and chime settings, alarms that start a webhook | UniFi Protect: Settings > Control Plane > Integrations |
 | Access | Visitors and live door events | UniFi Access: Settings > General > API Token |
 
 Make a key in each app you want one for. Access refuses a key from the console's Integrations page.
@@ -112,7 +112,7 @@ An Access key takes the place of the login for doors, devices and visitors, so g
 
 To add, replace or remove a key later, run `docker exec -it unifi-mcp setup` on the home device. You don't need the console's password for that. Setup tries the key before it saves it.
 
-A View Only login doesn't limit an API key. Bots still can't make changes unless you allow them.
+A View Only login doesn't limit an API key. What you allow for each app still does.
 
 ## If something doesn't work
 
@@ -127,7 +127,7 @@ A View Only login doesn't limit an API key. Bots still can't make changes unless
 
 ## Before you allow changes
 
-- Names on your network, such as a guest's device or a visitor, are text your bot reads. Someone could put instructions in one. Leave changes off for any app where that would matter to you.
+- Names on your network, such as a guest's device or a visitor, are text your bot reads. Someone could put instructions in one. Let bots only look in any app where that would matter to you.
 - The home device keeps your console's password and any API keys in its Docker volume, so backups of that volume hold them too.
 - Whoever controls your Cloudflare account controls everything your home device allows. Turn on two-factor sign-in there.
 

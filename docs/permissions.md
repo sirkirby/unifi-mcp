@@ -208,6 +208,27 @@ The API server resolves the per-server variable from the action's product, so `U
 
 ---
 
+## Effect Limit
+
+`UNIFI_MAX_EFFECT` sets the most an MCP server's tools may do. It sits between read-only mode and no limit, using the effect each tool already has: the one that decides whether `unifi_read`, `unifi_change` or `unifi_disrupt` runs it.
+
+| Value | Tools that run |
+|-------|----------------|
+| `read` | Those that only read |
+| `change` | Those, and ordinary changes such as renaming a client |
+| `disrupt` (default) | All of them, including those that can delete something, interrupt service, or change who gets in or what is protected |
+
+It only takes away. Read-only mode, policy gates, previews and confirmation still apply, and none of them can raise the limit. A tool over the limit is refused before its preview. Every tool stays listed; the tool index marks the refused ones `over_limit`.
+
+**Error example:**
+```
+unifi_reboot_device can delete something, interrupt service, or change who gets in or what is protected, and this server is set to run only tools that read or make ordinary changes. Its owner decides that, with UNIFI_MAX_EFFECT or the home container's setup. Nothing was sent.
+```
+
+It applies to the server that reads it, and has no per-server name. Any other value stops the server from starting. The API server does not use it; use read-only mode or policy gates there. The [home container](../apps/home/README.md#what-bots-may-do) sets it for each app from your answers.
+
+---
+
 ## Practical Scenarios
 
 ### Zero config (default)

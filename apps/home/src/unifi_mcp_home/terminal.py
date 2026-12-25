@@ -6,7 +6,7 @@ import getpass
 
 
 class Terminal:
-    """Questions on a real terminal. Tests answer through the same four methods."""
+    """Questions on a real terminal. Tests answer through the same methods."""
 
     def say(self, text: str = "") -> None:
         print(text, flush=True)
@@ -23,6 +23,17 @@ class Terminal:
             if answer in ("y", "yes", "n", "no"):
                 return answer[0] == "y"
             self.say("Please answer y or n.")
+
+    def choose(self, question: str, options: dict[str, str], current: str) -> str:
+        """One of *options*, by its number in the list."""
+        names = list(options)
+        for number, name in enumerate(names, 1):
+            self.say(f"  {number}. {options[name]}")
+        while True:
+            answer = self.ask(f"{question} (1-{len(names)})", str(names.index(current) + 1))
+            if answer in map(str, range(1, len(names) + 1)):
+                return names[int(answer) - 1]
+            self.say(f"Please answer with a number from 1 to {len(names)}.")
 
 
 def two_lines(fingerprint: str) -> str:

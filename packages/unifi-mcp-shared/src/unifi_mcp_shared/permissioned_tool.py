@@ -31,6 +31,14 @@ from unifi_mcp_shared.console_targeting import (
     current_target,
     targeting_tool_decorator,
 )
+from unifi_mcp_shared.effect_limit import (
+    EFFECT_LIMIT_VAR,
+    LIMIT_MEANING,
+    OVER_LIMIT,
+    effect_limit,
+    limit_denial,
+    within_limit,
+)
 from unifi_mcp_shared.metadata import tool_title_from_name
 from unifi_mcp_shared.output_schema import apply_unifi_tool_response_signature, get_unifi_tool_response_output_schema
 from unifi_mcp_shared.preview_token import (
@@ -46,6 +54,7 @@ from unifi_mcp_shared.preview_token import (
     set_preview_token_mode,
     takes_preview_token,
 )
+from unifi_mcp_shared.tool_effect import tool_effect
 from unifi_mcp_shared.tool_gate import (
     MUTATING_ACTIONS,
     GateProvider,
@@ -323,7 +332,14 @@ def create_permissioned_tool(
     never confirms it, ``confirm=true`` needs a token from its own preview,
     and a batch job cannot run it. ``erases_data`` also needs the destructive
     gate (``PolicyGateChecker.check_destructive``), checked before the preview.
+
+    A policy-checked tool whose effect is over ``UNIFI_MAX_EFFECT`` is refused
+    before its preview (see ``unifi_mcp_shared.effect_limit``). Every other tool
+    must be annotated read-only to register at all, so none can be over it.
     """
+    limit = effect_limit()
+    if limit != "disrupt":
+        logger.info("[policy] %s=%s: this server is set to %s", EFFECT_LIMIT_VAR, limit, LIMIT_MEANING[limit])
     check_preview_token_settings(server_prefix, logger)
     preview_tokens = PreviewTokenStore(preview_token_ttl_seconds()) if preview_token_required(server_prefix) else None
     set_preview_token_mode(preview_tokens is not None)
@@ -495,8 +511,11 @@ def create_permissioned_tool(
             if erases_data or gated_inputs:
                 risk_metadata["destructive_gate"] = policy_gate_checker.destructive_env_var_names(category)
 
+            effect = tool_effect(annotations, action, risk)
+            over_limit = not within_limit(effect, limit)
+
             def allowed() -> bool:
-                if not policy_gate_checker.check(category, action):
+                if over_limit or not policy_gate_checker.check(category, action):
                     return False
                 return not erases_data or policy_gate_checker.check_destructive(category)
 
@@ -517,7 +536,14 @@ def create_permissioned_tool(
             # Wrap function with policy gate + bypass injection
             @wraps(func)
             async def gated_func(*args, **kwargs):
-                # 1. Policy gate check at call time
+                # 1. The server's limit, then the policy gates, at call time
+                if over_limit:
+                    return {
+                        "success": False,
+                        "refused": OVER_LIMIT,
+                        "error": limit_denial(str(tool_name), effect, limit),
+                        **({} if effect == "read" else {"mutation_applied": False}),
+                    }
                 if not policy_gate_checker.check(category, action):
                     return {"success": False, "error": policy_gate_checker.denial_message(category, action)}
                 # A data-erasing tool also needs the destructive gate, before its preview.
