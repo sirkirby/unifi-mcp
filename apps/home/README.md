@@ -54,6 +54,8 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 - **Choose what each bot may do.** That never goes past what your home allows, and holds from its next request.
 - **Rename or disconnect a bot,** or remove an access key. It loses access right away.
 
+A code nobody finished with ends when you choose **Stop**, set a new password on the page, remove a device or turn off access from away. Bots that are already connected stay.
+
 If your relay has several homes, you can change only what reaches this one alone. The rest you change on your computer, with `npx unifi-mcp-worker connect`.
 
 **"Your relay does not know this yet"?** Update the relay with `npx unifi-mcp-worker@latest upgrade`. A bot stays connected through that.

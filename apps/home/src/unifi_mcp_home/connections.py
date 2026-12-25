@@ -27,6 +27,10 @@ _ADDRESS = re.compile(r"https://[A-Za-z0-9.-]+(?::\d{1,5})?/oauth/mcp")
 _CODE = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 
+class TryLater(LinkProblem):
+    """The relay did not say yes or no, so the same can be asked again."""
+
+
 class NotUnderstood(LinkProblem):
     def __init__(self) -> None:
         super().__init__("Your relay gave an answer this container does not understand. Update both, then try again.")
@@ -46,11 +50,11 @@ async def ask(relay: dict, what: dict, connector: aiohttp.BaseConnector | None =
             ) as answer:
                 status, said = answer.status, await read_object(answer, LARGEST)
     except (aiohttp.ClientError, OSError, TimeoutError):
-        raise LinkProblem("Your relay did not answer. Check your home's internet connection, then try again.") from None
+        raise TryLater("Your relay did not answer. Check your home's internet connection, then try again.") from None
     if status == 200:
         return said
     if status == 429:
-        raise LinkProblem("That was too much at once. Wait a minute, then try again.")
+        raise TryLater("That was too much at once. Wait a minute, then try again.")
     if status == 404:
         raise LinkProblem(UPDATE)
     error = said.get("error")
@@ -88,7 +92,8 @@ def read_outcome(said: dict) -> dict:
 
 
 def _connection(one: object) -> dict:
-    if not isinstance(one, dict) or one.get("kind") not in ("bot", "key") or one.get("level") not in LEVELS:
+    # A tuple, because what the relay sends may be a list or object, and those can't be looked up in a dict.
+    if not isinstance(one, dict) or one.get("kind") not in ("bot", "key") or one.get("level") not in tuple(LEVELS):
         raise NotUnderstood()
     name, publisher, added, used = (one.get(key) for key in ("name", "publisher", "added", "used"))
     if type(added) is not int or not (used is None or type(used) is int):

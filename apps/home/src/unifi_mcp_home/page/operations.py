@@ -48,6 +48,9 @@ logger = logging.getLogger("unifi-mcp-home")
 LONGEST_TEXT = 1000
 # What the settings are called before there are any.
 NOTHING_YET = ""
+# How long a pairing code works, and between two tries to end the codes when the relay does not answer.
+CODE_LASTS = 600
+TRY_AGAIN = 5
 
 
 class Problem(Exception):
@@ -97,6 +100,8 @@ class Operations:
 
     def __post_init__(self) -> None:
         self._logins = Logins(self.sign_in, self.config_dir)
+        # Codes are made and ended one at a time, so that none is made while they are being ended.
+        self._codes, self._ending, self._times_ended = asyncio.Lock(), set(), 0
         self._named = {
             name: method
             for name in dir(type(self))
@@ -415,7 +420,11 @@ class Operations:
     @_operation(name=str, level=str)
     async def add_connection(self, _session: Session, name: str, level: str) -> dict:
         """A code that signs in one bot, which then reaches only this home."""
-        made = connections.read_code(await self._ask_relay("add", name=_bot_name(name), level=_bot_level(level)))
+        given, before = {"name": _bot_name(name), "level": _bot_level(level)}, self._times_ended
+        async with self._codes:
+            if before != self._times_ended:
+                raise Problem("Someone's access to this page was ended just now. Try again.")
+            made = connections.read_code(await self._ask_relay("add", **given))
         logger.info("A pairing code for a bot was made on the control page")
         return made
 
@@ -445,6 +454,30 @@ class Operations:
         logger.info("A bot or access key was shut out on the control page")
         return {}
 
+    def end_codes(self) -> None:
+        """End every code nobody finished with. Someone was shut out of the page, and may have taken one along.
+
+        It goes on until the relay has done it, or the codes have ended by themselves.
+        """
+        self._times_ended += 1
+        task = asyncio.create_task(self._end_codes())
+        self._ending.add(task)
+        task.add_done_callback(self._ending.discard)
+
+    async def _end_codes(self) -> None:
+        loop = asyncio.get_running_loop()
+        until = loop.time() + CODE_LASTS
+        async with self._codes:
+            while loop.time() < until:
+                try:
+                    await self._ask_relay("stop_all")
+                    return
+                except connections.TryLater:
+                    await asyncio.sleep(TRY_AGAIN)
+                except (Problem, LinkProblem, home.SettingsError):
+                    # No relay, one that knows no codes from here, or one that ended them with this home's token.
+                    return
+
     async def _ask_relay(self, what: str, **given: str) -> dict:
         relay = (await self._saved()).get("relay")
         if not relay:
@@ -468,6 +501,7 @@ class Operations:
     @_operation()
     async def turn_off_away(self, _session: Session) -> dict:
         await asyncio.to_thread(devices.turn_off, self.config_dir)
+        self.end_codes()
         logger.info("Access to the control page through the relay was turned off")
         return await self._away_changed()
 
@@ -484,6 +518,7 @@ class Operations:
     @_operation(device=str)
     async def remove_device(self, _session: Session, device: str) -> dict:
         await asyncio.to_thread(devices.remove, self.config_dir, device)
+        self.end_codes()
         logger.info("A device can no longer open the control page through the relay")
         return await self._away_changed()
 

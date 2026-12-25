@@ -26,12 +26,13 @@ let timer = 0;
 let turn = 0; // which look at the home is the newest; what an older one brings no longer counts
 let asked = 0; // which question the dialog shows
 let saving = false; // what the dialog sent can no longer be stopped
+let stopFirst = null; // the form of a dialog that Escape sends, because something has to be stopped before it closes
 let opener = null; // the button that opened the dialog
 let watching = null; // what an open dialog does with each new look at the home
 let question = null; // what a passkey signs next, asked early: a phone shows its passkeys only right after a tap
-let leaving = null; // what still has to be done when the open dialog closes, however it does
 let bots = null; // the bots and keys that reach this home, as the relay has them, or the problem with asking
 let botTurn = 0; // as turn, for those
+let botLooks = 0; // how many of those looks are under way
 let settingUp = false; // from the first look at a home that is not linked until the person goes on
 
 // -- small helpers -----------------------------------------------------------
@@ -132,7 +133,8 @@ async function follow() {
     }
     if (JSON.stringify([status, elsewhere, data]) !== before) draw();
     if (watching) watching();
-    else lookAtBots();
+    // The relay can take longer than the time between two looks, and a new one would make its answer count for nothing.
+    else if (!botLooks) lookAtBots();
   }
   const settled = !watching && status?.away?.state !== "connecting" && status && status.running === status.base && ["connected", "refused", "error", "offline", "waiting"].includes(status.state);
   timer = setTimeout(follow, settled ? 15000 : 2000);
@@ -162,8 +164,9 @@ function signedOut(message = "", off = false) {
   clearTimeout(timer);
   turn += 1;
   sessionStorage.removeItem(SESSION);
+  stopFirst = null;
   botTurn += 1;
-  [data, edits, status, elsewhere, saving, settingUp, bots, leaving] = [null, {}, null, false, false, false, null, null];
+  [data, edits, status, elsewhere, saving, settingUp, bots] = [null, {}, null, false, false, false, null];
   if (dialog.open) dialog.close();
   if (AWAY && off) drawTrouble({ message: "Access from away is off now. You can turn it on again on the page at home." });
   else if (AWAY) knock(message);
@@ -603,12 +606,15 @@ async function lookAtBots() {
   if (!data?.relay || view() !== "connections") return;
   const mine = ++botTurn;
   let now;
+  botLooks += 1;
   try {
     now = await call("connections");
   } catch (problem) {
     if (problem.kind === "signed_out") return;
     // A home from before this page does not know the question.
     now = { problem: problem.kind === "bad_request" ? "This page is newer than your home. To see your bots here, update the container on your home device." : problem.message };
+  } finally {
+    botLooks -= 1;
   }
   if (mine !== botTurn || JSON.stringify(now) === JSON.stringify(bots)) return;
   bots = now;
@@ -661,10 +667,8 @@ function drawBot(bot) {
   return el("section", { class: "box bot" },
     el("div", {}, el("h2", {}, bot.name), el("p", { class: bot.publisher ? "soft small" : "warn small" }, bot.publisher ? `Published by ${bot.publisher}` : "Publisher not verified"),
       el("p", { class: "soft small" }, `Added ${day(bot.added)}. ${bot.used ? `Last used ${day(bot.used)}` : "Not used yet"}.`)),
-    el("div", {}, bot.yours ? el("select", { id: `bot-${bot.id}`, "aria-label": `What ${bot.name} may do`, onchange: (event) => changeLevel(bot, event.target.value) },
-      ["look", "change", "disrupt"].map((name) => el("option", { value: name, selected: name === bot.level }, LEVELS[name][0]))) : meter(bot.level),
-    el("p", { class: "soft small gap" }, whatItCan(bot.level)), !bot.yours && el("p", { class: "soft small" }, SHARED)),
-    bot.yours && el("div", { class: "acts" }, button("Rename", () => renameBot(bot), "", { id: `rename-${bot.id}`, "aria-label": `Rename ${bot.name}` }),
+    el("div", {}, meter(bot.level), el("p", { class: "soft small" }, whatItCan(bot.level)), !bot.yours && el("p", { class: "soft small" }, SHARED)),
+    bot.yours && el("div", { class: "acts" }, button("Set level", () => setLevel(bot), "", { id: `level-${bot.id}`, "aria-label": `Set what ${bot.name} may do` }), button("Rename", () => renameBot(bot), "", { id: `rename-${bot.id}`, "aria-label": `Rename ${bot.name}` }),
       button("Disconnect", () => endConnection(bot), "risk", { id: `end-${bot.id}`, "aria-label": `Disconnect ${bot.name}` })));
 }
 
@@ -678,13 +682,14 @@ async function atRelay(name, given) {
   return () => dialog.close();
 }
 
-function changeLevel(bot, level) {
-  const more = LEVELS[level][1] > LEVELS[bot.level][1];
+function setLevel(bot) {
   const now = data.apps.some((app) => app.limit && LEVELS[levelOf(app)][1] === 3);
-  ask(`${more ? "Let" : "Limit"} ${bot.name}${more ? " do more" : ""}?`, [el("p", {}, `From ${LEVELS[bot.level][0]} to ${LEVELS[level][0]}. `, whatItCan(level)),
-    more && level === "disrupt" && el("p", { class: "warn" }, now ? "That includes things you'd be upset to find done without asking." : "If you allow Disrupt for an app later, that includes this bot.",
-      " A bot can be tricked by text it reads, such as the name of a guest's phone.")],
-  "Save", () => atRelay("set_connection_level", { id: bot.id, level }), { saves: true });
+  const risk = el("p", { class: "warn gap", role: "status" });
+  const chosen = (level) => say(risk, level !== "disrupt" || bot.level === "disrupt" ? ""
+    : `${now ? "Disrupt includes things you'd be upset to find done without asking." : "If you allow Disrupt for an app later, that includes this bot."} A bot can be tricked by text it reads, such as the name of a guest's phone.`);
+  ask(`What ${bot.name} may do`, [el("div", { role: "radiogroup", "aria-labelledby": "dialog-title" }, ["look", "change", "disrupt"].map((level) => el("label", { class: "pick" },
+    el("input", { type: "radio", name: "level", value: level, checked: level === bot.level, onchange: () => chosen(level) }), el("span", {}, LEVELS[level][0], el("span", {}, whatItCan(level)))))), risk],
+  "Save", (form) => atRelay("set_connection_level", { id: bot.id, level: form.elements.level.value }), { saves: true });
 }
 
 function renameBot(bot) {
@@ -712,7 +717,7 @@ function connectBot() {
     const called = form.elements.name.value.trim();
     const made = await call("add_connection", { name: called, level: "look" });
     return () => showCode(bot, called, made);
-  });
+  }, { saves: true });
 }
 
 /** Text to take to another app. */
@@ -731,27 +736,53 @@ function toCopy(text, what) {
 }
 
 function showCode(bot, name, { id, address, code }) {
-  const now = el("p", { class: "gap", role: "status" }, "Waiting for it to sign in…");
+  const WAITING = "Waiting for it to sign in…";
+  const now = el("p", { class: "gap", role: "status" }, WAITING);
   const steps = bot.steps(address).map((step) => (step.includes(address) ? el("li", {}, step.replace(address, "").trim(), toCopy(address, "address")) : el("li", {}, step)));
+  let over = false;
   ask(`Connect ${name}`, [el("ol", {}, steps, el("li", {}, "Your browser opens your relay's sign-in page. Check that its address starts with ", el("code", {}, new URL(address).origin + "/"), ". Enter this code there, then approve.", toCopy(code, "code"))),
-    el("p", { class: "soft small" }, "The code works once, for 10 minutes. Enter it only on that page, never in a chat. Keep this open until the bot has signed in: closing it ends the code."), now], "Stop", async () => () => dialog.close(), { only: true, kind: "" });
+    el("p", { class: "soft small" }, "The code works once, for 10 minutes. Enter it only on that page, never in a chat. Keep this open until the bot has signed in."), now], "Stop", async (form) => {
+    try {
+      // It may have signed in just before.
+      const { state } = await call("stop_adding", { id });
+      stopFirst = null;
+      return () => (state === "done" ? connected(name) : dialog.close());
+    } catch (problem) {
+      // From here on it can be closed all the same: nobody is kept in here because the relay is away.
+      if (stopFirst) form.querySelector(".acts").prepend(button("Close anyway", () => dialog.close()));
+      stopFirst = null;
+      throw new Problem(problem.kind, `The code was not stopped. ${problem.message} If you close this anyway, the code works until its 10 minutes are over.`);
+    }
+  }, { only: true, kind: "", saves: true, stops: true });
   const mine = asked;
-  leaving = () => call("stop_adding", { id }).catch(() => {}).then(lookAtBots);
   let asking = false;
   watching = async () => {
-    if (asking) return;
+    if (asking || over) return;
     asking = true;
-    const { state } = await call("connection_added", { id }).catch(() => ({}));
+    let state, problem;
+    try {
+      ({ state } = await call("connection_added", { id }));
+    } catch (error) {
+      problem = error.message;
+    }
     asking = false;
-    if (mine !== asked || !dialog.open) return;
-    if (state === "approved") say(now, "Approved. Waiting for it to finish…");
-    if (state === "over") say(now, "This code does not work any more. Stop, then connect it again.");
-    if (state !== "done") return;
-    leaving = null;
-    await lookAtBots();
-    if (mine === asked && dialog.open) ask(`${name} is connected`, [el("p", {}, "It can only look for now. You can allow more here. Then, in its own settings:"), finishing()], "Done", async () => () => dialog.close(), { only: true });
+    if (mine !== asked || !dialog.open || saving) return;
+    over = state === "over";
+    if (over) {
+      stopFirst = null;
+      dialog.querySelector(".acts").replaceChildren(button("Close", () => dialog.close()));
+    }
+    if (state === "done") return connected(name);
+    say(now, problem ?? (over ? "This code does not work any more. Close this, then connect it again." : state === "approved" ? "Approved. Waiting for it to finish…" : WAITING));
   };
   follow();
+}
+
+async function connected(name) {
+  const mine = asked;
+  stopFirst = null;
+  await lookAtBots();
+  if (mine === asked && dialog.open) ask(`${name} is connected`, [el("p", {}, "It can only look for now. You can allow more here. Then, in its own settings:"), finishing()], "Done", async () => () => dialog.close(), { only: true });
 }
 
 function drawConsoles() {
@@ -904,7 +935,7 @@ function review() {
  * shown there. It returns what to do next, which happens only if the person is still looking at this very question.
  * One that *saves* cannot be left while it does, because leaving would not stop it. *only* has nothing to cancel.
  */
-function ask(title, content, action, act, { saves = false, kind = "main", only = false } = {}) {
+function ask(title, content, action, act, { saves = false, kind = "main", only = false, stops = false } = {}) {
   const [mine, base] = [++asked, data.base];
   const here = () => dialog.open && mine === asked;
   const wrong = el("p", { class: "wrong", role: "alert" });
@@ -917,7 +948,7 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
       go.disabled = true;
       cancel.disabled = saving = saves;
       wrong.textContent = "";
-      go.textContent = saves ? "Saving…" : "One moment…";
+      go.textContent = saves && !stops ? "Saving…" : "One moment…";
       let next = null;
       try {
         next = await act(form, base);
@@ -933,29 +964,36 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
     },
   }, el("h2", { id: "dialog-title" }, title), content, wrong, el("div", { class: "acts" }, !only && cancel, go));
   dialog.replaceChildren(form);
-  watching = leaving = null;
+  watching = null;
+  stopFirst = stops ? form : null;
   if (!dialog.open) {
     opener = document.activeElement?.id;
     saving = false;
     dialog.showModal();
   }
-  (form.querySelector("input") ?? go).focus();
+  (form.querySelector("input[type=radio]:checked") ?? form.querySelector("input") ?? go).focus();
 }
 
-dialog.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
+dialog.addEventListener("cancel", (event) => {
+  if (saving || stopFirst) event.preventDefault();
+  if (!saving) stopFirst?.requestSubmit();
+});
 dialog.addEventListener("close", () => {
   if (dialog.open) return;
   // A browser lets a second Escape through whatever the page says. The save still goes on, so its dialog does too.
-  if (saving) return dialog.showModal();
+  if (saving || stopFirst) {
+    dialog.showModal();
+    if (!saving) stopFirst.requestSubmit();
+    return;
+  }
   // What was typed must not stay in the page behind a closed dialog.
   dialog.replaceChildren();
   saving = false;
   watching = null;
-  const left = leaving;
-  leaving = null;
   if (!data) return;
-  left?.();
   draw();
+  // Safari lets nothing outside the dialog have the focus until it has laid the page out again.
+  void main.offsetWidth;
   focusOn(opener);
 });
 

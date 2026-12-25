@@ -161,5 +161,6 @@ class AtHome(Asks):
     async def _change_password(self, ask: Ask) -> dict:
         self._sessions.get(ask.token)
         await self._door.change_password(ask.token, *await ask.texts("current", "new"))
+        self._operations.end_codes()
         logger.info("The control page's password was changed")
         return {}

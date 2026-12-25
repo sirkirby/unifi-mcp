@@ -20,10 +20,10 @@ import pytest
 from aiohttp.test_utils import TestServer
 from test_supervisor import Config, Running, _free_port
 from unifi_core.policy_gate import PolicyGateChecker
-from unifi_mcp_home import answers, linking, logins
+from unifi_mcp_home import answers, connections, linking, logins
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
-from unifi_mcp_home.page import access, asks
+from unifi_mcp_home.page import access, asks, devices, operations
 from unifi_mcp_home.page import server as pageserver
 from unifi_mcp_home.page.asks import Ask, Asks, AtHome
 from unifi_mcp_home.page.door import Door, Refused, Wait
@@ -1831,6 +1831,7 @@ async def test_it_shows_what_the_relay_says_reaches_this_home(folder):
         {"address": "javascript:alert(1)", "connections": []},
         {"address": "http://relay.example/oauth/mcp", "connections": []},
         *({"address": ADDRESS, "connections": [{**BOT, **wrong}]} for wrong in ({"level": "all"}, {"kind": "home"})),
+        *({"address": ADDRESS, "connections": [{**BOT, **wrong}]} for wrong in ({"level": []}, {"kind": {}})),
         *({"address": ADDRESS, "connections": [{**BOT, **wrong}]} for wrong in ({"added": "1"}, {"used": True})),
         *({"address": ADDRESS, "connections": [{**BOT, **wrong}]} for wrong in ({"id": ""}, {"id": 1}, {"id": "a\n"})),
         {"address": ADDRESS, "connections": ["bot"]},
@@ -1896,3 +1897,93 @@ async def test_the_relay_is_not_asked_for_what_cannot_be(folder):
     with pytest.raises(Problem, match="Link this home"):
         await work.call(_someone(), "connections", {})
     assert not asked
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        *({"address": address} for address in (None, 1, "http://relay.example/oauth/mcp", "https://relay.example/x")),
+        *({"code": code} for code in (None, "", "short", "A" * 65, "ABCD EFGH", ["ABCD-EFGH"])),
+        *({"id": id} for id in (None, "", 5)),
+    ],
+)
+async def test_a_code_it_does_not_understand_is_not_shown(folder, wrong):
+    made = {"id": "p1", "address": ADDRESS, "code": "ABCD-EFGH", **wrong}
+    with pytest.raises(Problem, match="does not understand"):
+        await _asking(folder, made)[0].call(_someone(), "add_connection", {"name": "Helper", "level": "look"})
+
+
+async def test_it_says_when_bots_cannot_sign_in(folder):
+    work, _ = _asking(folder, {"address": None, "master_key": False, "connections": []})
+    shown = await work.call(_someone(), "connections", {})
+    assert shown == {"address": None, "master_key": False, "connections": []}
+
+
+async def _settle() -> None:
+    for _ in range(20):
+        await asyncio.sleep(0.001)
+
+
+async def test_shutting_someone_out_ends_the_codes(folder, door, monkeypatch):
+    monkeypatch.setattr(operations, "TRY_AGAIN", 0)
+    asked, says = [], [connections.TryLater("away"), connections.TryLater("away")]
+
+    async def ask_relay(_relay, what):
+        asked.append(what["do"])
+        if says:
+            raise says.pop()
+        return {}
+
+    work = _operations(folder, ask_relay=ask_relay)
+    devices.turn_on(folder, "https://relay.example")
+    for shut_out in (("remove_device", {"device": "none"}), ("turn_off_away", {})):
+        await work.call(_someone(), *shut_out)
+        await _settle()
+    assert asked == ["stop_all"] * 4, "it goes on until the relay has done it"
+
+    asked.clear()
+    session = await door.with_password(PASSWORD)
+    given = {"current": PASSWORD, "new": "another good password"}
+
+    async def body():
+        return given
+
+    status, _ = await AtHome(door, work).answer("/password", Ask(session, body))
+    await _settle()
+    assert (status, asked) == (200, ["stop_all"])
+
+
+async def test_no_code_is_made_while_someone_is_shut_out(folder):
+    asked, go_on = [], asyncio.Event()
+
+    async def ask_relay(_relay, what):
+        asked.append(what["do"])
+        await go_on.wait()
+        return {"id": "p1", "address": ADDRESS, "code": "ABCD-EFGH"}
+
+    work = _operations(folder, ask_relay=ask_relay)
+    add = ("add_connection", {"name": "Helper", "level": "look"})
+    first = asyncio.create_task(work.call(_someone(), *add))
+    second = asyncio.create_task(work.call(_someone(), *add))
+    while not asked:
+        await asyncio.sleep(0.001)
+    work.end_codes()
+    go_on.set()
+    assert (await first)["id"] == "p1"
+    with pytest.raises(Problem, match="ended just now"):
+        await second
+    await _settle()
+    assert asked == ["add", "stop_all"], "what was made before is ended, and nothing is made after"
+
+
+@pytest.mark.parametrize("no", [LinkProblem("too old"), connections.NotUnderstood()])
+async def test_a_relay_that_says_no_is_not_asked_again(folder, no):
+    asked = []
+
+    async def ask_relay(_relay, what):
+        asked.append(what["do"])
+        raise no
+
+    _operations(folder, ask_relay=ask_relay).end_codes()
+    await _settle()
+    assert asked == ["stop_all"]
