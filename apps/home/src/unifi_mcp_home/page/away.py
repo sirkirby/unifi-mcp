@@ -148,7 +148,7 @@ class FromAway(Asks):
         return await self._let_in(entering(), "passkey, through the relay")
 
     async def _start_adding(self, ask: Ask) -> dict:
-        """Before the device makes its passkey: one made for a link that does not work could replace a good one."""
+        """Before the device makes its passkey: one made for a link that does not work opens nothing."""
         self._must_be_code(*await ask.texts("code"))
         location = home.read_json(self._config_dir / home.HOME_FILE).get("relay", {}).get("location_name")
         return {
