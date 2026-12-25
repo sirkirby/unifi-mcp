@@ -4,6 +4,8 @@ import { DurableObject } from "cloudflare:workers";
 import type { McpResource, McpResourceTemplate, RelayStub } from "./mcp-handler";
 import { handleMcpRequest, ResourceReadError } from "./mcp-handler";
 import { hashToken, generateToken, extractBearerToken, validateBearerToken } from "./auth";
+import { AgentTokens } from "./agent-tokens";
+import { HomeConnections } from "./home-connections";
 import { HomeCodes } from "./home-codes";
 import { collectIncidentEvidence } from "./incident-evidence";
 import { buildToolIndexResponse, TOOL_INDEX_META_TOOL, toolInputSchema, toolServerOrigin, type ToolIndexEntry } from "./tool-info";
@@ -40,7 +42,6 @@ import {
   MCP_PROTOCOL_VERSION_HEADER,
   MCP_SUPPORTED_PROTOCOL_VERSIONS,
   STATIC_PRINCIPAL,
-  MAX_AGENT_TOKEN_NAME_LENGTH,
   PROTOCOL_VERSION,
   RESOURCES_CAPABILITY,
   TOOL_CALL_TIMEOUT_MS,
@@ -86,17 +87,13 @@ import {
   templateMatches,
 } from "./resources";
 import {
-  accessAnswer,
-  levelFrom,
   levelNeeded,
   mayRun,
   reaches,
-  requestedLevel,
   reviewedEffect,
   listedAsOrdinary,
   withReviewedHints,
   runsEverything,
-  storedLevel,
 } from "./access";
 import LOCATION_TIMELINE_TOOL from "./location-timeline-tool.json";
 
@@ -539,6 +536,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     return new OAuthState(this.ctx.storage, this.env);
   }
 
+  private get agentTokens() {
+    return new AgentTokens(this.ctx.storage.sql);
+  }
+
   private get homeCodes() {
     return new HomeCodes(this.ctx.storage);
   }
@@ -550,6 +551,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   private async ensureTables(): Promise<void> {
     this.oauth.initialize();
     this.homeCodes.initialize();
+    this.agentTokens.initialize();
     this.ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS locations (
         location_id TEXT PRIMARY KEY,
@@ -570,16 +572,6 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         server_origin TEXT,
         PRIMARY KEY (location_id, tool_name),
         FOREIGN KEY (location_id) REFERENCES locations(location_id)
-      );
-    `);
-    this.ctx.storage.sql.exec(`
-      CREATE TABLE IF NOT EXISTS agent_tokens (
-        token_id TEXT PRIMARY KEY,
-        name TEXT NOT NULL UNIQUE,
-        token_hash TEXT NOT NULL UNIQUE,
-        read_only INTEGER NOT NULL,
-        locations TEXT,
-        created_at INTEGER NOT NULL
       );
     `);
     // Preview tokens the worker issues for a change previewed on a server that
@@ -733,6 +725,11 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (path === "/_home/of" && request.method === "POST") {
       return jsonResponse(this.homeOf(await request.text()));
     }
+    if (path === "/_home/connections" && request.method === "POST") {
+      const tokenHash = request.headers.get("X-Token-Hash") ?? "";
+      return new HomeConnections(this.ctx.storage.sql, this.oauth, this.agentTokens, !!this.env.AGENT_TOKEN)
+        .answer(() => this.homeOf(tokenHash), await request.json().catch(() => null));
+    }
     if (path.startsWith("/api/oauth/")) {
       return this.oauth.admin(request, value => this.resolveLocationIds(value));
     }
@@ -760,14 +757,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     if (path.startsWith("/api/locations/") && request.method === "DELETE") {
       return this.handleDeleteLocation(decodeURIComponent(path.slice("/api/locations/".length)));
     }
-    if (path === "/api/agent-tokens" && request.method === "GET") {
-      return this.handleListAgentTokens();
-    }
-    if (path === "/api/agent-tokens" && request.method === "POST") {
-      return this.handleCreateAgentToken(request);
-    }
-    if (path.startsWith("/api/agent-tokens/") && request.method === "DELETE") {
-      return this.handleDeleteAgentToken(decodeURIComponent(path.slice("/api/agent-tokens/".length)));
+    if (path === "/api/agent-tokens" || path.startsWith("/api/agent-tokens/")) {
+      return this.agentTokens.admin(request, value => this.resolveLocationIds(value));
     }
     if (path === "/tools" && request.method === "GET") {
       return this.handleGetTools();
@@ -1115,131 +1106,12 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return null;
     }
 
-    const rows = this.ctx.storage.sql.exec(
-      `SELECT token_id, read_only, locations FROM agent_tokens WHERE token_hash = ?`,
-      await hashToken(token),
-    ).toArray();
-    if (rows.length === 0) {
-      return null;
-    }
-
-    const locations = rows[0].locations === null ? null : (JSON.parse(rows[0].locations as string) as string[]);
-    return { level: levelFrom(rows[0].read_only), locations, principal: `agent:${rows[0].token_id as string}` };
+    return this.agentTokens.scope(await hashToken(token));
   }
 
   // -------------------------------------------------------------------------
-  // Admin: /api/agent-tokens
+  // Locations an admin request names
   // -------------------------------------------------------------------------
-
-  private handleListAgentTokens(): Response {
-    const rows = this.ctx.storage.sql.exec(
-      `SELECT token_id, name, read_only, locations, created_at FROM agent_tokens ORDER BY name`,
-    ).toArray();
-
-    const agentTokens = rows.map((row) => ({
-      token_id: row.token_id as string,
-      name: row.name as string,
-      ...accessAnswer(levelFrom(row.read_only)),
-      locations: row.locations === null ? null : (JSON.parse(row.locations as string) as string[]),
-      created_at: row.created_at as number,
-    }));
-
-    return jsonResponse({ agent_tokens: agentTokens });
-  }
-
-  private async handleCreateAgentToken(request: Request): Promise<Response> {
-    let body: Record<string, unknown>;
-    try {
-      body = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return jsonResponse({ error: "Invalid JSON body" }, 400);
-    }
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      return jsonResponse({ error: "Invalid JSON body" }, 400);
-    }
-
-    const name = body.name;
-    if (typeof name !== "string" || name.length === 0) {
-      return jsonResponse({ error: "Missing name" }, 400);
-    }
-    if (name.length > MAX_AGENT_TOKEN_NAME_LENGTH) {
-      return jsonResponse({ error: `name exceeds maximum length of ${MAX_AGENT_TOKEN_NAME_LENGTH} characters` }, 400);
-    }
-
-    // A null read_only has always meant the default. A null level names no level, so it is refused.
-    const wanted = { level: body.level, read_only: body.read_only ?? undefined };
-    const valid = requestedLevel(wanted);
-    if ("error" in valid) {
-      return jsonResponse({ error: valid.error }, 400);
-    }
-
-    let locationIds: string[] | null = null;
-    if (body.locations !== undefined && body.locations !== null) {
-      const resolved = this.resolveLocationIds(body.locations);
-      if ("error" in resolved) {
-        return jsonResponse({ error: resolved.error }, 400);
-      }
-      locationIds = resolved.ids;
-    }
-
-    const token = generateToken();
-    const tokenHash = await hashToken(token);
-    const tokenId = crypto.randomUUID();
-    const locationsJson = locationIds === null ? null : JSON.stringify(locationIds);
-
-    // Read after the last wait, so nothing changes it before the write below.
-    const [existing] = this.ctx.storage.sql.exec(`SELECT read_only FROM agent_tokens WHERE name = ?`, name).toArray();
-    const asked = requestedLevel(wanted, existing ? levelFrom(existing.read_only) : null);
-    // A token only looks unless the caller asks for more.
-    const level = ("level" in asked && asked.level) || "look";
-
-    // Minting an existing name rotates its secret and replaces its scope.
-    this.ctx.storage.sql.exec(
-      `INSERT INTO agent_tokens (token_id, name, token_hash, read_only, locations, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(name) DO UPDATE SET
-         token_hash = excluded.token_hash,
-         read_only = excluded.read_only,
-         locations = excluded.locations`,
-      tokenId,
-      name,
-      tokenHash,
-      storedLevel(level),
-      locationsJson,
-      Date.now(),
-    );
-
-    const rows = this.ctx.storage.sql.exec(
-      `SELECT token_id FROM agent_tokens WHERE name = ?`,
-      name,
-    ).toArray();
-
-    return jsonResponse(
-      {
-        token_id: (rows[0]?.token_id as string) || tokenId,
-        name,
-        ...accessAnswer(level),
-        locations: locationIds,
-        token,
-      },
-      201,
-    );
-  }
-
-  private handleDeleteAgentToken(idOrName: string): Response {
-    // A token ID wins over a name, so a token named after another token's ID
-    // cannot redirect a revocation.
-    const tokenId = this.lookupByIdThenName(
-      `SELECT token_id AS id FROM agent_tokens WHERE token_id = ?`,
-      `SELECT token_id AS id FROM agent_tokens WHERE name = ?`,
-      idOrName,
-    );
-    if (tokenId === null) {
-      return jsonResponse({ error: "Agent token not found" }, 404);
-    }
-    this.ctx.storage.sql.exec(`DELETE FROM agent_tokens WHERE token_id = ?`, tokenId);
-    return new Response(null, { status: 204 });
-  }
 
   /** Match an exact ID first and fall back to a name only when no ID matches */
   private lookupByIdThenName(byId: string, byName: string, value: string): string | null {

@@ -126,6 +126,8 @@ rotation with more than one location needs `--location-name`.
 
 Replacing a relay token cuts off whoever holds the old one at once, even while
 connected. Do it if a relay token may have leaked, then give your relay the new one.
+Look at your connections too: a relay token can [add bots to its home](#what-a-home-may-do-about-its-bots),
+and those stay.
 
 `rotate-tokens` does not print the new secret. It saves it to `~/.unifi-mcp-worker/config.json` (mode `0600`) and shows a masked value and the config key to read it from.
 
@@ -209,6 +211,7 @@ the API allowlist.
 | `/manage/<location id>` | GET | none | The control page of a home that has turned this on. The home itself checks the passkey |
 | `/manage/<location id>/...` | POST | The page's own session | What that page asks its home. Only from the page itself, about 120 a minute per address |
 | `/manage/link` | GET (WebSocket) | The home's relay token | How a home connects for its control page |
+| `/manage/connections` | POST | The home's relay token | What a home asks and changes about [the bots that reach it](#what-a-home-may-do-about-its-bots) |
 | `/api/agent-tokens` | GET | `ADMIN_TOKEN` | List scoped agent tokens (never the secrets) |
 | `/api/agent-tokens` | POST | `ADMIN_TOKEN` | Mint or rotate a scoped agent token |
 | `/api/agent-tokens/<token_id or name>` | DELETE | `ADMIN_TOKEN` | Revoke a scoped agent token |
@@ -397,6 +400,17 @@ The device sends `{"code": "..."}` to `/enroll` and gets `location_id`, `locatio
 A [home container](../home/README.md#from-away) can let its owner open its control page through this relay, with a passkey. The owner turns that on at home. The Worker serves the page and passes on what it asks; the home decides who gets in, and nothing that signs in to the relay works there: no agent token, connected app or admin token.
 
 This uses a second Durable Object class, `HomePage`, with one object for each home. The upgrade adds it, and Cloudflare does not roll a Worker back past that: to use an earlier release again, you would have to remove the relay and set it up anew.
+
+### What a Home May Do About Its Bots
+
+A home can ask the relay, with its own relay token, which bots and access keys reach it. It can change what a bot may do, rename it, shut a bot or key out, and make a pairing code for a new bot. This is for its owner, on the home's control page.
+
+- **One home on the relay:** it has a say in every connection.
+- **Several homes:** each has a say only in the connections that reach it alone. It sees the ones it shares with other homes, and only the admin API changes those.
+- **What a home adds reaches only that home.**
+- **Not from there:** other homes, `AGENT_TOKEN`, turning sign-in on or off, and anything else the admin API does.
+
+So keep a home's relay token as safe as a key to that home. Someone who has it can connect a bot of their own to it, within the limits set on the home itself. If one leaks, replace it, and remove the connections you do not know: they stay when the token is replaced.
 
 ### Homes Without Console Names
 

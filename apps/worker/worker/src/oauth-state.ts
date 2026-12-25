@@ -1,9 +1,9 @@
 import { version } from "../../package.json";
-import { accessAnswer, levelFrom, requestedLevel, storedLevel } from "./access";
+import { accessAnswer, levelFrom, locationsOf, requestedLevel, storedLevel } from "./access";
 import { oauthOrigin, pairingCode, pairingHash, timingSafeEqual } from "./auth";
-import type { AgentScope, Env, OAuthAction, OAuthReview } from "./types";
+import type { AccessLevel, AgentScope, Env, OAuthAction, OAuthReview } from "./types";
 import {
-  MAX_AGENT_TOKEN_NAME_LENGTH, OAUTH_RATE_LIMITS, OAUTH_RETENTION_MS, OAUTH_RETRY_MS, OAUTH_TRANSACTION_MS,
+  MAX_AGENT_TOKEN_NAME_LENGTH, OAUTH_RATE_LIMITS, OAUTH_RESOURCE, OAUTH_RETENTION_MS, OAUTH_RETRY_MS, OAUTH_TRANSACTION_MS,
 } from "./types";
 
 const error = (message: string, status = 400) => Response.json({ error: message }, { status });
@@ -116,7 +116,7 @@ export class OAuthState {
       return this.status();
     }
     if (route === "POST /api/oauth/pairings") {
-      const generation = this.config().generation;
+      const { generation } = this.config();
       const body = await request.json<Record<string, unknown>>().catch(() => null);
       if (!body || typeof body !== "object" || Array.isArray(body)) return error("Invalid JSON body");
       if (Object.keys(body).some(field => !["name", "level", "read_only", "locations"].includes(field))) {
@@ -131,16 +131,9 @@ export class OAuthState {
       const level = asked.level ?? "look";
       const targets = locations === null ? { ids: null } : resolve(locations);
       if ("error" in targets) return error(targets.error);
-      const code = pairingCode();
-      const hash = await pairingHash(code);
-      const current = this.config();
-      if (!oauthOrigin(this.env) || !current.enabled || current.generation !== generation) return error("Enable OAuth first", 409);
-      const expires_at = Date.now() + OAUTH_TRANSACTION_MS;
-      const pairing_id = crypto.randomUUID();
-      this.sql.exec(`INSERT INTO oauth_pairings (hash,name,read_only,locations,expires_at,state,id)
-        VALUES (?,?,?,?,?,'open',?)`,
-        hash, name, storedLevel(level), targets.ids && JSON.stringify(targets.ids), expires_at, pairing_id);
-      return Response.json({ code, pairing_id, expires_at, name, ...accessAnswer(level), locations: targets.ids },
+      const made = this.openPairing({ ...await this.newCode(), generation }, name, level, targets.ids);
+      if (!made) return error("Enable OAuth first", 409);
+      return Response.json({ ...made, name, ...accessAnswer(level), locations: targets.ids },
         { status: 201, headers: { "Cache-Control": "no-store" } });
     }
     const [, pairingId, ending] = url.pathname.match(/^\/api\/oauth\/pairings\/([a-f0-9-]+)(\/end)?$/) ?? [];
@@ -173,21 +166,81 @@ export class OAuthState {
       if ("error" in asked) return error(asked.error);
       if (!asked.level) return error("Send level or read_only");
       if (!active) return missing();
-      // Every call reads this row, so it holds from the bot's next one.
-      this.sql.exec("UPDATE oauth_grants SET read_only=? WHERE key=?", storedLevel(asked.level), key);
+      this.setLevel(key, asked.level);
       return Response.json({ key, name: row.name, ...accessAnswer(asked.level) });
     }
     if (request.method === "DELETE" && key) {
       if (!this.record(key)) return missing();
-      this.finish(key, "revoked");
-      await this.reconcile(key);
+      await this.end(key);
       return new Response(null, { status: 204 });
     }
     return missing();
   }
 
+  /** The address bots sign in at, or null while they cannot. */
+  address(): { address: string | null } {
+    const origin = this.config().enabled && oauthOrigin(this.env);
+    return { address: origin ? origin + OAUTH_RESOURCE : null };
+  }
+
+  /** The bots that are signed in, by local records only: the alarm ends the ones the provider forgot. */
+  active() {
+    return this.sql.exec(`SELECT key,client_id,name,read_only,locations,created_at,last_used_at
+      FROM oauth_grants WHERE state='active' ORDER BY created_at, key`).toArray().map((row) => ({
+      key: String(row.key),
+      client_id: String(row.client_id),
+      name: row.name as string | null,
+      level: levelFrom(row.read_only),
+      locations: locationsOf(row.locations),
+      created_at: Number(row.created_at),
+      last_used_at: row.last_used_at as number | null,
+    }));
+  }
+
+  /** Every call reads this row, so it holds from the bot's next one. */
+  setLevel(key: string, level: AccessLevel): void {
+    this.sql.exec("UPDATE oauth_grants SET read_only=? WHERE key=?", storedLevel(level), key);
+  }
+
+  rename(key: string, name: string): void {
+    this.sql.exec("UPDATE oauth_grants SET name=? WHERE key=?", name, key);
+  }
+
+  /** Shut a bot out. That is done before this waits for anything. */
+  async end(key: string): Promise<void> {
+    this.finish(key, "revoked");
+    await this.reconcile(key);
+  }
+
+  /** A pairing code that nothing accepts yet, made while sign-in was as it is now. */
+  async newCode() {
+    const { generation } = this.config();
+    const code = pairingCode();
+    return { code, hash: await pairingHash(code), generation };
+  }
+
+  /** Let the code sign in one bot. Null when sign-in is off, or was turned off since the code was made. */
+  openPairing({ code, hash, generation }: { code: string; hash: string; generation: number }, name: string | null,
+    level: AccessLevel, locations: string[] | null) {
+    const current = this.config();
+    if (!oauthOrigin(this.env) || !current.enabled || current.generation !== generation) return null;
+    const expires_at = Date.now() + OAUTH_TRANSACTION_MS;
+    const pairing_id = crypto.randomUUID();
+    this.sql.exec(`INSERT INTO oauth_pairings (hash,name,read_only,locations,expires_at,state,id)
+      VALUES (?,?,?,?,?,'open',?)`,
+      hash, name, storedLevel(level), locations && JSON.stringify(locations), expires_at, pairing_id);
+    return { code, pairing_id, expires_at };
+  }
+
+  /** The locations a pairing was made for. An unused one is forgotten some time after it expires. */
+  madeFor(pairingId: string): string[] | null {
+    const row = this.sql.exec(`SELECT locations FROM oauth_pairings WHERE id=?1
+      UNION ALL SELECT locations FROM oauth_grants WHERE pairing_id=?1`, pairingId).toArray()[0];
+    return row ? locationsOf(row.locations) : null;
+  }
+
   /** What became of a pairing code. Local records only: this is asked every few seconds while someone adds a bot. */
-  private pairing(id: string): Response {
+  pairing(id: string): Response {
     const pairing = this.sql.exec("SELECT state,expires_at FROM oauth_pairings WHERE id=?", id).toArray()[0];
     const grant = this.sql.exec(`SELECT key,state,read_only,
       EXISTS(SELECT 1 FROM oauth_issued i WHERE i.key=oauth_grants.key) signed_in
@@ -204,7 +257,7 @@ export class OAuthState {
   }
 
   /** Close a pairing nobody finished, in one step: a bot that signed in just before keeps its connection. */
-  private endPairing(id: string): void {
+  endPairing(id: string): void {
     this.storage.transactionSync(() => {
       this.sql.exec("UPDATE oauth_pairings SET state='void' WHERE id=? AND state='open'", id);
       const pending = this.sql.exec("SELECT key FROM oauth_grants WHERE pairing_id=? AND state='pending'", id).toArray()[0];
@@ -429,8 +482,4 @@ export class OAuthState {
       }
     }
   }
-}
-
-function locationsOf(value: SqlStorageValue): string[] | null {
-  return typeof value === "string" ? JSON.parse(value) : null;
 }
