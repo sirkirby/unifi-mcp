@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -33,6 +34,9 @@ from unifi_mcp_home.logins import WAIT, Logins
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.terminal import Terminal, two_lines
 from unifi_mcp_home.web import plain
+
+# More than a relay's address, a token and the name it gives this home ever take.
+ROOM_FOR_LINK = 4 * 1024
 
 
 class SetupStopped(Exception):
@@ -72,7 +76,7 @@ class Setup:
             code = self._relay_choice(data)
             apps = await self._what_and_how(data)
             saved_id = await self._link_and_save(code, data.get("id"), apps)
-        except (SetupStopped, home.SavedElsewhere, home.Busy) as stopped:
+        except (SetupStopped, home.SavedElsewhere, home.Busy, home.CannotSave) as stopped:
             self.terminal.say(f"{stopped}\nThe settings on this device were not changed.")
             return 1
         return await self._wait_until_connected(saved_id)
@@ -84,11 +88,14 @@ class Setup:
             # The person is asked only outside of it: the page must not wait for someone who walked away.
             with home.saving(self.config_dir, base):
                 try:
-                    # A code cuts off the device it replaces, so it is used only now that the rest is ready to save.
-                    relay = link if "location_name" in link else await self._use(link)
-                    saved = {"id": uuid.uuid4().hex, "relay": relay, **apps}
-                    home.parse(saved)
-                    home.write_private(self.config_dir / home.HOME_FILE, saved)
+                    # A code cuts off the device it replaces, so it is used only now that the rest is ready to save
+                    # and the disk has room for it.
+                    size = len(json.dumps(apps, indent=2)) + ROOM_FOR_LINK
+                    with home.room_for(self.config_dir / home.HOME_FILE, size) as save:
+                        relay = link if "location_name" in link else await self._use(link)
+                        saved = {"id": uuid.uuid4().hex, "relay": relay, **apps}
+                        home.parse(saved)
+                        save(saved)
                     (self.config_dir / home.LINK_FILE).unlink(missing_ok=True)
                     return saved["id"]
                 except LinkProblem as error:
@@ -149,12 +156,13 @@ class Setup:
         waiting = self.config_dir / home.LINK_FILE
         # Saved first: if the answer is lost, or this stops, the same code and token work again.
         home.write_private(waiting, attempt)
-        try:
-            made = await self.link(attempt["url"], attempt["code"], attempt["token"])
-        except CodeRefused:
-            waiting.unlink(missing_ok=True)
-            raise
-        home.write_private(waiting, made)
+        with home.room_for(waiting, ROOM_FOR_LINK) as save:
+            try:
+                made = await self.link(attempt["url"], attempt["code"], attempt["token"])
+            except CodeRefused:
+                waiting.unlink(missing_ok=True)
+                raise
+            save(made)
         self.terminal.say(f'\nLinked. Your relay knows this home as "{plain(made["location_name"])}".')
         return made
 

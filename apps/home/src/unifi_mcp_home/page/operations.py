@@ -143,10 +143,8 @@ class Operations:
             "title": TITLES[name],
             "about": about.APPLICATIONS[name][0],
             "levels": about.levels(name),
-            "changes": about.CHANGES.get(name, ""),
-            "disrupts": about.DISRUPTS[name],
-            "limit": None if app is None else "off" if app.off else app.limit,
-            "doors": bool(app and app.doors),
+            **_allowed(app or App(name)),
+            **({} if app else {"limit": None}),
             "consoles": [plain(place.handle) for place in app.places] if app else [],
         }
 
@@ -247,7 +245,9 @@ class Operations:
                     "title": TITLES[name],
                     "about": about.APPLICATIONS[name][0],
                     "use": name in here if here else bool(listed) and about.APPLICATIONS[name][1],
-                    "off": bool(name in answers and answers[name].off),
+                    # What bots may do in an app holds on every console, so also on this one.
+                    "new_here": name not in here,
+                    **_allowed(answers.get(name) or App(name)),
                     "key": bool(name in here and here[name].key),
                     "loses_key": bool(name in here and here[name].key and moved(here[name], found.console)),
                 }
@@ -344,6 +344,16 @@ class Operations:
         if saved["base"] != base:
             logger.info("The settings were changed on the control page")
         return saved
+
+
+def _allowed(app: App) -> dict:
+    """What bots may do in an app, and the words the page has for each level."""
+    return {
+        "limit": "off" if app.off else app.limit,
+        "doors": app.doors,
+        "changes": about.CHANGES.get(app.name, ""),
+        "disrupts": about.DISRUPTS[app.name],
+    }
 
 
 def _address(host: str, port: str) -> str:

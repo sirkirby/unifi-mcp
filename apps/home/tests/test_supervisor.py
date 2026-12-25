@@ -432,10 +432,16 @@ def test_a_save_that_fails_leaves_the_one_before_it(config, monkeypatch):
 
     monkeypatch.setattr(home.os, "fsync", full)
     config.data["id"] = "second"
-    with pytest.raises(OSError):
+    with pytest.raises(home.CannotSave, match="No space left"):
         config.save()
     assert config.file.read_bytes() == before
     assert [path.name for path in config.folder.iterdir()] == ["home.json"]
+
+
+def test_a_file_nested_too_deep_is_one_that_cannot_be_read(config):
+    config.file.write_text("[" * 200_000)
+    with pytest.raises(home.SettingsError, match="cannot be read"):
+        home.load(config.folder)
 
 
 @pytest.mark.parametrize(("name", "works"), [("network", True), ("access", True), ("protect", False)])

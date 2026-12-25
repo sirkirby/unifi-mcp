@@ -75,7 +75,7 @@ def _ask(command: str) -> int:
     except (KeyboardInterrupt, EOFError):
         print(f"\nStopped. Run {command} again to finish.")
         return 1
-    except home.SavedElsewhere as problem:
+    except home.SettingsError as problem:
         print(problem)
         return 1
 

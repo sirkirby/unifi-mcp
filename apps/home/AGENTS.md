@@ -32,4 +32,6 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - A password or key goes in and never comes out: not in an answer, an error, the log or a `repr`. An unexpected error is logged by its type alone.
 - A saved key MUST NOT follow a console whose address or certificate changed, because a console says itself which one it is.
 - `files/` is served as it is, under a policy that allows nothing inline and nothing from elsewhere. Put text on the screen with `textContent` or `append`, never as markup.
+- An answer that arrives late MUST NOT act on whatever is on the screen by then. A dialog's `act` returns what comes next, and `ask` runs that only while the same question is open. Save what the dialog showed, not what the page holds when the button is pressed.
+- Anyone on the network can reach the sign-in screen. Whatever someone who is not signed in can make the page hold, wait for or log MUST have a limit.
 - Never send `Strict-Transport-Security`: browsers then refuse the certificate the container signs itself, with no way past it.

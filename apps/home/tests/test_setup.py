@@ -244,29 +244,56 @@ async def test_stopping_halfway_changes_nothing_and_spends_no_code(tmp_path):
 
 
 async def test_a_code_that_was_spent_is_kept_when_the_save_after_it_fails(tmp_path, monkeypatch):
-    real, new = home.write_private, {**LINKED, "token": "SENTINEL-new", "location_name": "New\x1b[2J"}
+    real, new = os.fsync, {**LINKED, "token": "SENTINEL-new", "location_name": "New\x1b[2J"}
     await _setup(_first(), tmp_path).run()
+    before, saves = (tmp_path / "home.json").read_bytes(), []
 
     async def link(*_):
+        saves.append("the code is spent")
         return new
 
-    def full(path, data):
-        if path.name == "home.json":
-            raise OSError(28, "No space left on device")
-        real(path, data)
+    def broken(file):
+        if saves:
+            saves.append("a save after that")
+        if len(saves) == 3:
+            raise OSError(5, "Input/output error")
+        real(file)
 
-    monkeypatch.setattr(home, "write_private", full)
+    monkeypatch.setattr(home.os, "fsync", broken)
     again = Person(("Link it again", "y"), ("Home code", f"relay.example/{CODE}"))
-    with pytest.raises(OSError):
-        await _setup(again, tmp_path, link=link).run()
-    assert "\x1b" not in again.screen
-    monkeypatch.setattr(home, "write_private", real)
+    assert await _setup(again, tmp_path, link=link).run() == 1
+    assert "home.json cannot be saved: Input/output error" in again.screen and "\x1b" not in again.screen
+    assert (tmp_path / "home.json").read_bytes() == before
+    monkeypatch.setattr(home.os, "fsync", real)
 
     third = Person()
     assert await _setup(third, tmp_path).run() == 0
     assert "Carrying on" in third.screen and "\x1b" not in third.screen
     assert home.load(tmp_path).relay == home.RelaySettings("https://relay.example", new["location_name"], new["token"])
     assert not (tmp_path / "link.json").exists()
+
+
+@pytest.mark.parametrize("room", [0, 1, 2])
+async def test_a_code_is_not_used_when_the_disk_has_no_room_for_what_comes_after(tmp_path, monkeypatch, room):
+    """The code cuts off the running home, so a full disk has to be noticed before it."""
+    await _setup(_first(), tmp_path).run()
+    before, real, taken = (tmp_path / "home.json").read_bytes(), os.fsync, []
+
+    async def never(*_):
+        raise AssertionError("the code was used")
+
+    def full(file):
+        taken.append(os.fstat(file).st_size)
+        if len(taken) > room:
+            raise OSError(28, "No space left on device")
+        real(file)
+
+    monkeypatch.setattr(home.os, "fsync", full)
+    again = Person(("Link it again", "y"), ("Home code", f"relay.example/{CODE}"))
+    assert await _setup(again, tmp_path, link=never).run() == 1
+    assert "No space left on device" in again.screen and "were not changed" in again.screen
+    assert (tmp_path / "home.json").read_bytes() == before and taken[0] > len(before)
+    assert {path.name for path in _saved_files(tmp_path)} <= {"home.json", "link.json"}
 
 
 async def test_a_lost_answer_can_be_asked_for_again(tmp_path):

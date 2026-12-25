@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import signal
+import socket
 from collections.abc import Awaitable, Callable
 from importlib import resources
 
@@ -25,6 +27,9 @@ FILES = {
 # A header, not a cookie: browsers send a cookie to every port of an address, so to other apps on the same device too.
 SESSION = "X-Session"
 MAX_BODY = 64 * 1024
+# A browser opens a handful. Each one that is encrypted costs about 300 KB, also before anyone signed in.
+MOST_CONNECTIONS = 64
+QUIET = 60
 BODY_TIMEOUT = 10
 # No Strict-Transport-Security: with it a browser would not let anyone past the certificate this container signs itself.
 HEADERS = {
@@ -52,10 +57,56 @@ def _problem(status: int, kind: str, message: str, **more: object) -> web.Respon
     return _answer(status, {"error": kind, "message": message, **more})
 
 
+class Listener(socket.socket):
+    """Holds at most MOST_CONNECTIONS open, and lets go of the oldest for a new one.
+
+    It counts them before they are encrypted, which is what costs memory. The newest counts because someone who only
+    wants to keep others out would hold on to old ones.
+    """
+
+    def __init__(self, port: int) -> None:
+        super().__init__(socket.AF_INET, socket.SOCK_STREAM)
+        self.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        # Docker publishes this only at the address the person gave it.
+        self.bind(("0.0.0.0", port))
+        self._open: list[socket.socket] = []
+
+    def accept(self) -> tuple[socket.socket, object]:
+        connection, address = super().accept()
+        self._open = [one for one in self._open if one.fileno() != -1]
+        while len(self._open) >= MOST_CONNECTIONS:
+            with contextlib.suppress(OSError):
+                # Its owner, the event loop, sees the end of it and closes it.
+                self._open.pop(0).shutdown(socket.SHUT_RDWR)
+        self._open.append(connection)
+        return connection, address
+
+
+class Refusals:
+    """Says in the log that someone was refused, once a minute at most: anyone on the network can cause it."""
+
+    def __init__(self) -> None:
+        self._more: int | None = None
+
+    def add(self, how: str) -> None:
+        if self._more is not None:
+            self._more += 1
+            return
+        logger.warning("Someone was refused at the control page (%s)", how)
+        self._more = 0
+        asyncio.get_running_loop().call_later(QUIET, self._sum_up)
+
+    def _sum_up(self) -> None:
+        if self._more:
+            logger.warning("Refused %s more times at the control page since then", self._more)
+        self._more = None
+
+
 def make_app(page: access.PageSettings, door: Door, operations: Operations) -> web.Application:
     """The page at one address. Another address needs another app."""
     own_origin = page.url
     own_host = own_origin.removeprefix("https://")
+    refusals = Refusals()
 
     @web.middleware
     async def guard(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]):
@@ -127,7 +178,7 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
         try:
             token = await entering
         except Refused:
-            logger.warning("Someone was refused at the control page (%s)", how)
+            refusals.add(how)
             raise
         logger.info("Someone signed in to the control page (%s)", how)
         return _answer(200, {"session": token})
@@ -167,14 +218,15 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
 
 async def serve(page: access.PageSettings, door: Door, operations: Operations, port: int) -> None:
     """Until it is stopped."""
-    runner = web.AppRunner(make_app(page, door, operations), access_log=None, keepalive_timeout=20)
+    # What the web server itself has to say is about requests it could not read, with what was in them.
+    logging.getLogger("aiohttp.server").disabled = True
+    runner = web.AppRunner(make_app(page, door, operations), access_log=None, keepalive_timeout=20, shutdown_timeout=2)
     await runner.setup()
     done = asyncio.Event()
     for number in (signal.SIGTERM, signal.SIGINT):
         asyncio.get_running_loop().add_signal_handler(number, done.set)
     try:
-        # Docker publishes this only at the address the person gave it.
-        await web.TCPSite(runner, "0.0.0.0", port, ssl_context=page.tls(), shutdown_timeout=2).start()
+        await web.SockSite(runner, Listener(port), ssl_context=page.tls()).start()
         logger.info("The control page is on at %s", page.url)
         await done.wait()
     finally:

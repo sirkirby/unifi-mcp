@@ -245,10 +245,17 @@ def new_code(config_dir: Path) -> str:
 
 def use_code(config_dir: Path, given: str) -> PageSettings | None:
     """The page's settings that *given* is the code for. It is gone after that, however many ask at once."""
-    given = re.sub(r"[^0-9a-f]", "", given.lower())
+    hashed = _code_hash(re.sub(r"[^0-9a-f]", "", given.lower()))
+
+    def is_for(page: PageSettings) -> bool:
+        return page.code is not None and hmac.compare_digest(hashed, page.code["hash"])
+
+    # Anyone can send a wrong one, so those never stand in line with whoever is saving.
+    if not is_for(load(config_dir)):
+        return None
     with home.locked(config_dir):
         page = load(config_dir)
-        if page.code is None or not hmac.compare_digest(_code_hash(given), page.code["hash"]):
+        if not is_for(page):
             return None
         home.write_private(config_dir / PAGE_FILE, {**home.read_json(config_dir / PAGE_FILE), "code": None})
         return page if time.time() < page.code["until"] else None

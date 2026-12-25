@@ -13,6 +13,7 @@ h1{font-size:clamp(30px,4.6vw,42px)}h2{font-size:22px}h3{font-size:18px}p{margin
 .gap{margin-top:12px}
 button,select,input{font:inherit;color:inherit}
 button,select{min-height:44px;cursor:pointer}
+h1:focus{outline:none}
 :focus-visible{outline:3px solid var(--teal);outline-offset:2px;border-radius:6px}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.94em;overflow-wrap:anywhere}
 .btn{border:1px solid var(--edge);background:var(--raise);border-radius:10px;padding:9px 16px;font-weight:600}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import dataclasses
 import json
 import logging
@@ -11,6 +12,7 @@ import re
 import ssl
 import sys
 import time
+import types
 
 import aiohttp
 import pytest
@@ -20,6 +22,7 @@ from unifi_mcp_home import answers, logins, setup
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInRefused
 from unifi_mcp_home.page import access
+from unifi_mcp_home.page import server as pageserver
 from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
@@ -193,6 +196,12 @@ async def test_a_new_console_joins_the_apps_that_were_chosen(folder):
     login = {"base": "first", "draft": found["draft"], "username": "bot", "password": "SENTINEL-cabin"}
     signed = await work.call(someone, "sign_in_to_console", login)
     assert [(app["name"], app["use"]) for app in signed["apps"]] == [("network", True), ("protect", True)]
+    # What is allowed in an app holds here at once, so the page has to say so before it is saved.
+    assert [(app["limit"], app["doors"], app["new_here"]) for app in signed["apps"]] == [
+        ("look", False, True),
+        ("disrupt", False, True),
+    ]
+    assert all(app["changes"] and app["disrupts"] for app in signed["apps"])
     done = await work.call(someone, "save_console", {"base": "first", "draft": found["draft"], "apps": ["protect"]})
     products = _products(folder)
     assert products["protect"]["consoles"]["cabin"]["UNIFI_PASSWORD"] == "SENTINEL-cabin"
@@ -940,15 +949,21 @@ async def test_someone_else_saving_is_not_a_failure_or_a_change(browser, folder,
     held = home.locked
     monkeypatch.setattr(home, "locked", lambda config_dir, wait=5: held(config_dir, 0.05))
     change = {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+    code = access.new_code(folder)
     with held(folder):
         status, said, _ = await browser.ask("/call/set_limits", change)
         assert (status, said["error"]) == (422, "problem") and "in a moment" in said["message"]
         for path, given in (
             ("/password", {"current": PASSWORD, "new": "a long new password"}),
-            ("/sign-in-with-code", {"code": "0" * 32}),
+            ("/sign-in-with-code", {"code": code}),
         ):
             status, said, _ = await browser.ask(path, given)
             assert (status, said["error"]) == (503, "busy") and "in a moment" in said["message"]
+        # Anyone can send a wrong code, so those must not fill the line.
+        started = time.monotonic()
+        wrong = await asyncio.gather(*(browser.ask("/sign-in-with-code", {"code": "0" * 32}) for _ in range(200)))
+        assert {status for status, *_ in wrong} == {403} and time.monotonic() - started < 4
+    assert (await browser.ask("/sign-in-with-code", {"code": code}))[0] == 200
     assert (await browser.ask("/call/set_limits", change))[0] == 200
 
 
@@ -1000,6 +1015,74 @@ async def test_what_is_not_understood_is_refused_without_repeating_it(browser, c
     assert (await browser.ask("/call/settings", data="x" * 70000))[0] == 413
     assert (await browser.ask("/../home.json", method="GET"))[0] == 404
     assert "SENTINEL" not in caplog.text
+
+
+async def test_a_full_disk_is_said_and_changes_nothing(browser, folder, monkeypatch):
+    await browser.sign_in()
+    before = (folder / "home.json").read_bytes()
+
+    def full(_file):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(home.os, "fsync", full)
+    change = {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+    status, said, _ = await browser.ask("/call/set_limits", change)
+    assert status == 422 and "No space left on device" in said["message"]
+    assert (folder / "home.json").read_bytes() == before
+
+
+async def test_someone_who_is_refused_over_and_over_does_not_fill_the_log(browser, caplog, monkeypatch):
+    monkeypatch.setattr(pageserver, "QUIET", 0.3)
+    for _ in range(50):
+        assert (await browser.ask("/sign-in-with-code", {"code": "0" * 32}))[0] == 403
+        if len([line for line in caplog.messages if "refused" in line.lower()]) > 1:
+            break
+    await asyncio.sleep(0.4)
+    said = [line for line in caplog.messages if "refused" in line.lower()]
+    assert said[0] == "Someone was refused at the control page (one-time code)"
+    assert re.fullmatch(r"Refused \d+ more times at the control page since then", said[1])
+
+
+async def test_whoever_holds_connections_open_does_not_keep_others_out(folder, door, caplog, monkeypatch):
+    monkeypatch.setattr(logging.getLogger("aiohttp.server"), "disabled", False)
+    page, port = access.load(folder), _free_port()
+    serving = asyncio.create_task(pageserver.serve(page, door, _operations(folder), port))
+    held = []
+    try:
+        for _ in range(50):
+            with contextlib.suppress(OSError):
+                held.append(await asyncio.open_connection("127.0.0.1", port))
+                break
+            await asyncio.sleep(0.1)
+        for _ in range(3 * pageserver.MOST_CONNECTIONS):
+            held.append(await asyncio.open_connection("127.0.0.1", port))
+        browser = Browser(types.SimpleNamespace(port=port), page)
+        assert (await browser.ask("/", method="GET"))[0] == 200
+        await browser.sign_in()
+        await browser.http.close()
+
+        async def is_open(reader) -> bool:
+            try:
+                await asyncio.wait_for(reader.read(1), 0.5)
+            except TimeoutError:
+                return True
+            except ConnectionError:
+                pass
+            return False
+
+        still = await asyncio.gather(*(is_open(reader) for reader, _ in held))
+        assert 0 < sum(still) < pageserver.MOST_CONNECTIONS and not any(still[: pageserver.MOST_CONNECTIONS])
+        # What the web server cannot read is not repeated in the log.
+        reader, writer = await asyncio.open_connection("127.0.0.1", port, ssl=ssl._create_unverified_context())
+        writer.write(b"GET / HTTP/9.SENTINEL\r\n\r\n")
+        assert b" 400 " in await reader.readline()
+        writer.close()
+        assert "SENTINEL" not in caplog.text
+    finally:
+        for _, writer in held:
+            writer.close()
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
 
 
 async def test_a_failure_says_nothing_about_what_was_typed(folder, door, caplog):

@@ -27,7 +27,7 @@ import re
 import stat
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,6 +94,10 @@ class NotSetUp(SettingsError):
 
 class SavedElsewhere(SettingsError):
     """Someone else saved these settings, so a save from here would undo theirs."""
+
+
+class CannotSave(SettingsError):
+    """The disk does not take it, such as one that is full. What was saved before is still there."""
 
 
 class Busy(SettingsError):
@@ -180,7 +184,7 @@ def read_json(path: Path) -> dict:
     """One saved file. It holds secrets, so it must be private, and no error quotes it."""
     try:
         data = json.loads(_read_private(path))
-    except ValueError as error:
+    except (ValueError, RecursionError) as error:
         raise SettingsError(f"{path.name} cannot be read ({type(error).__name__})") from None
     if not isinstance(data, dict):
         raise SettingsError(f"{path.name} is not a JSON object")
@@ -321,17 +325,42 @@ def saving(config_dir: Path, base: str | None, wait: float = 5) -> Iterator[None
 
 def write_private(path: Path, data: dict) -> None:
     """Replace a file in one step: a crash or a full disk leaves the one before it."""
-    # A name of its own for every write, private from the start: two at once cannot mix.
-    descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    staged = Path(name)
+    with room_for(path) as write:
+        write(data)
+
+
+@contextmanager
+def room_for(path: Path, size: int = 0) -> Iterator[Callable[[dict], None]]:
+    """What replaces *path* in one step, once the disk has *size* bytes for it.
+
+    Whoever does something in between that cannot be undone learns of a full disk before it, not after.
+    """
+    staged = None
     try:
+        # A name of its own for every write, private from the start: two at once cannot mix.
+        descriptor, name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+        staged = Path(name)
         with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-            json.dump(data, file, indent=2)
-            file.flush()
-            os.fsync(file.fileno())
-        staged.replace(path)
+
+            def put(text: str) -> None:
+                file.seek(0)
+                file.write(text)
+                file.truncate()
+                file.flush()
+                os.fsync(file.fileno())
+
+            def write(data: dict) -> None:
+                put(json.dumps(data, indent=2))
+                staged.replace(path)
+
+            if size:
+                put(" " * size)
+            yield write
+    except OSError as error:
+        raise CannotSave(f"{path.name} cannot be saved: {error.strerror or type(error).__name__}.") from None
     finally:
-        staged.unlink(missing_ok=True)
+        if staged:
+            staged.unlink(missing_ok=True)
 
 
 MAY = {
