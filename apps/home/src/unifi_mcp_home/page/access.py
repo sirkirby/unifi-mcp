@@ -190,14 +190,13 @@ def holds_something(config_dir: Path) -> bool:
     return any((config_dir / name).exists() for name in (home.HOME_FILE, home.LINK_FILE))
 
 
-def first_password(config_dir: Path, password: str, proven: bool) -> PageSettings | None:
-    """Set the first password. Without proof that this is the device's owner, only while there is nothing to take:
-    None says that proof is needed."""
+def first_password(config_dir: Path, password: str) -> PageSettings | None:
+    """Set the first password for whoever came first, or None when there is something here for a stranger to take."""
     made = _password(password)
     with home.locked(config_dir):
         if load(config_dir).password is not None:
             raise home.SavedElsewhere("Someone chose a password already. Reload the page and sign in with it.")
-        if not proven and holds_something(config_dir):
+        if holds_something(config_dir):
             return None
         home.write_private(config_dir / PAGE_FILE, {**home.read_json(config_dir / PAGE_FILE), **made})
         return load(config_dir)

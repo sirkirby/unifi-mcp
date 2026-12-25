@@ -14,7 +14,7 @@ from importlib import resources
 from aiohttp import web
 
 from unifi_mcp_home.page import access
-from unifi_mcp_home.page.door import Door, NeedsCode, NotSignedIn, Refused, Wait
+from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 
 logger = logging.getLogger("unifi-mcp-home")
@@ -103,7 +103,6 @@ class Sparingly:
 
 def make_app(page: access.PageSettings, door: Door, operations: Operations) -> web.Application:
     log = Sparingly()
-    said_code = False
 
     @web.middleware
     async def guard(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]):
@@ -115,9 +114,6 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
             response = _problem(401, "signed_out", "You were signed out. Sign in again.")
         except Wait as problem:
             response = _problem(429, "wait", str(problem), seconds=problem.seconds)
-        except NeedsCode as problem:
-            say_code()
-            response = _problem(403, "code", str(problem))
         except Refused as problem:
             response = _problem(403, "refused", str(problem))
         except BadRequest as problem:
@@ -191,18 +187,8 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
         logger.info("Someone signed in to the control page (%s)", how)
         return _answer(200, {"session": token})
 
-    def say_code() -> None:
-        nonlocal said_code
-        if not said_code:
-            said_code = True
-            # Whoever can read the log can read the settings too, so this tells them nothing they could not take.
-            logger.info("To choose the control page's first password, use this code: %s", door.setup_code)
-
     async def way_in(_request: web.Request) -> web.Response:
-        way = await asyncio.to_thread(door.way_in)
-        if way == "code":
-            say_code()
-        return _answer(200, {"way": way})
+        return _answer(200, {"way": await asyncio.to_thread(door.way_in)})
 
     def session_of(request: web.Request) -> str:
         """The token that was sent. Every real one is plain letters."""
@@ -212,11 +198,11 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
         return token
 
     async def first_password(request: web.Request) -> web.Response:
-        given = texts(await body(request), "password", "code")
+        [password] = texts(await body(request), "password")
         # Behind a proxy, whoever is asking cannot be seen. This helps where it can: what counts is to be first.
         passed_on = any(name in request.headers for name in ("Forwarded", "X-Forwarded-For"))
         at_home = not passed_on and not access.is_public(request.remote or "")
-        return await let_in(door.first_password(*given, at_home), "first password")
+        return await let_in(door.first_password(password, at_home), "first password")
 
     async def with_password(request: web.Request) -> web.Response:
         return await let_in(door.with_password(*texts(await body(request), "password")), "password")

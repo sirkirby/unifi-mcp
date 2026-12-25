@@ -23,7 +23,7 @@ from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
 from unifi_mcp_home.page import access
 from unifi_mcp_home.page import server as pageserver
-from unifi_mcp_home.page.door import Door, NeedsCode, NotSignedIn, Refused, Session, Wait
+from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
 from unifi_mcp_home.page.terminal import PageQuestions
@@ -914,36 +914,32 @@ async def test_whoever_comes_first_to_an_empty_device_chooses_the_password(new_d
     with pytest.raises(Refused, match="No password has been chosen"):
         await new_door.with_password("")
     with pytest.raises(Refused, match="at least"):
-        await new_door.first_password("short", "", True)
+        await new_door.first_password("short", True)
     with pytest.raises(Refused, match="home network"):
-        await new_door.first_password(PASSWORD, "", False)
+        await new_door.first_password(PASSWORD, False)
     given = await asyncio.gather(
-        *(new_door.first_password(f"{PASSWORD} {n}", "", True) for n in range(5)), return_exceptions=True
+        *(new_door.first_password(f"{PASSWORD} {n}", True) for n in range(5)), return_exceptions=True
     )
     assert sum(isinstance(token, str) for token in given) == 1, "only one of them is first"
     assert new_door.way_in() == "password"
     before = (tmp_path / "page.json").read_bytes()
-    for code in ("", new_door.setup_code):
-        with pytest.raises(Refused, match="already"):
-            await new_door.first_password("another password", code, True)
+    with pytest.raises(Refused, match="already"):
+        await new_door.first_password("another password", True)
     assert (tmp_path / "page.json").read_bytes() == before
 
 
 @pytest.mark.parametrize("file", ["home.json", "link.json"])
 @pytest.mark.parametrize("text", ["{}", "not even JSON"])
-async def test_a_device_that_holds_a_login_asks_for_the_code_from_its_log(new_door, tmp_path, file, text):
-    """Without it, whoever is first on the network after an update would get to use that login."""
+async def test_a_device_that_holds_a_login_is_not_for_whoever_comes_first(new_door, tmp_path, file, text):
+    """After an update, someone else on the network could be the first to open the page."""
     (tmp_path / file).write_text(text)
-    assert new_door.way_in() == "code"
-    for code in ("", "0" * 32, "\u00e9", new_door.setup_code[:-1]):
-        with pytest.raises(Refused, match="not the code"):
-            await new_door.first_password(PASSWORD, code, True)
+    assert new_door.way_in() == "terminal"
+    with pytest.raises(Refused, match="docker exec -it unifi-mcp page"):
+        await new_door.first_password(PASSWORD, True)
     assert access.load(tmp_path).password is None
-    new_door.session(await new_door.first_password(PASSWORD, f" {new_door.setup_code} ", False))
-    assert new_door.setup_code not in repr(new_door)
 
 
-async def test_a_login_saved_at_that_very_moment_still_asks_for_the_code(new_door, tmp_path, monkeypatch):
+async def test_a_login_saved_at_that_very_moment_is_not_for_them_either(new_door, tmp_path, monkeypatch):
     real = access._password
 
     def meanwhile(password):
@@ -951,16 +947,18 @@ async def test_a_login_saved_at_that_very_moment_still_asks_for_the_code(new_doo
         return real(password)
 
     monkeypatch.setattr(access, "_password", meanwhile)
-    with pytest.raises(NeedsCode):
-        await new_door.first_password(PASSWORD, "", True)
+    with pytest.raises(Refused, match="set up already"):
+        await new_door.first_password(PASSWORD, True)
     assert access.load(tmp_path).password is None
 
 
 async def test_nobody_can_keep_the_device_busy_with_first_passwords(folder, door, monkeypatch):
     monkeypatch.setattr(access, "_hash", lambda *_: pytest.fail("the slow part, for someone who is refused"))
-    for code in ("", door.setup_code):
-        with pytest.raises(Refused):
-            await door.first_password("another password", code, True)
+    with pytest.raises(Refused):
+        await door.first_password("another password", True)
+    home.write_private(folder / "page.json", access._certificate(None))
+    with pytest.raises(Refused):
+        await door.first_password("another password", True)
 
 
 def test_a_damaged_password_is_not_taken_for_none(folder):
@@ -970,7 +968,7 @@ def test_a_damaged_password_is_not_taken_for_none(folder):
         with pytest.raises(home.SettingsError):
             access.load(folder)
         with pytest.raises(home.SettingsError):
-            access.first_password(folder, PASSWORD, proven=True)
+            access.first_password(folder, PASSWORD)
 
 
 def test_the_first_start_makes_a_certificate_and_an_old_one_is_renewed(tmp_path, monkeypatch):
@@ -1351,19 +1349,16 @@ async def test_what_is_not_understood_is_refused_without_repeating_it(browser, c
     assert "SENTINEL" not in caplog.text
 
 
-async def test_the_code_for_the_first_password_is_in_the_log_once(browser, folder, door, caplog):
-    caplog.set_level(logging.INFO)
-    assert (await browser.ask("/way-in"))[1] == {"way": "password"} and door.setup_code not in caplog.text
+async def test_the_page_sends_the_owner_of_a_home_that_is_set_up_to_the_terminal(browser, folder):
+    assert (await browser.ask("/way-in"))[1] == {"way": "password"}
     home.write_private(folder / "page.json", access._certificate(None))
-    for _ in range(3):
-        assert (await browser.ask("/way-in"))[1] == {"way": "code"}
-    assert caplog.text.count(door.setup_code) == 1
-    status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": "0" * 32})
-    assert (status, said["error"]) == (403, "code")
-    status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": door.setup_code})
-    browser.token = said["session"]
-    assert status == 200 and (await browser.ask("/call/settings"))[0] == 200
-    assert "SENTINEL" not in caplog.text
+    assert (await browser.ask("/way-in"))[1] == {"way": "terminal"}
+    status, said, _ = await browser.ask("/first-password", {"password": PASSWORD})
+    assert (status, said["error"]) == (403, "refused") and "docker exec -it unifi-mcp page" in said["message"]
+    person = Person(("strong password", "n"), ("Password (Enter", PASSWORD), ("same password again", PASSWORD))
+    assert PageQuestions(person, folder).run() == 0
+    await browser.sign_in()
+    assert (await browser.ask("/call/settings"))[0] == 200
 
 
 async def test_a_full_disk_is_said_and_changes_nothing(browser, folder, monkeypatch):
@@ -1392,14 +1387,6 @@ async def test_someone_who_is_refused_over_and_over_does_not_fill_the_log(browse
     assert re.fullmatch(re.escape(said[0]) + r": \d+ more times since then", said[1])
 
 
-async def test_the_code_is_in_the_log_for_someone_who_had_the_page_open_already(browser, folder, door, caplog):
-    """The home was set up, or this process started again, after the page was opened."""
-    caplog.set_level(logging.INFO)
-    home.write_private(folder / "page.json", access._certificate(None))
-    status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": ""})
-    assert (status, said["error"]) == (403, "code") and door.setup_code in caplog.text
-
-
 @pytest.mark.parametrize("path", ["/sign-in", "/sign-in-with-code", "/first-password", "/password", "/call/settings"])
 async def test_what_is_no_text_is_refused_without_a_word_in_the_log(browser, caplog, path):
     half = "\ud800" * 12
@@ -1408,7 +1395,7 @@ async def test_what_is_no_text_is_refused_without_a_word_in_the_log(browser, cap
         "/sign-in-with-code": {"code": half},
         "/password": {"current": half, "new": half},
     }
-    asked = given.get(path, {"password": half, "code": half})
+    asked = given.get(path, {"password": half})
     for _ in range(3):
         assert (await browser.ask(path, asked))[0] in (400, 401)
     # No browser and no library sends such bytes in a header, so they are written by hand.
@@ -1440,7 +1427,7 @@ async def test_nobody_comes_first_through_a_proxy(tmp_path, header):
     browser = Browser(server, page)
     browser.host, at_home = "192.168.1.50:8443", {"Origin": "https://192.168.1.50:8443"}
     try:
-        first = {"password": PASSWORD, "code": ""}
+        first = {"password": PASSWORD}
         assert (await browser.ask("/first-password", first, **at_home, **{header: "for=8.8.8.8"}))[0] == 403
         assert (await browser.ask("/first-password", first, **at_home))[0] == 200
     finally:
@@ -1639,7 +1626,7 @@ async def test_the_page_is_there_from_the_first_start_and_sets_up_the_home(tmp_p
                 except aiohttp.ClientError:
                     await asyncio.sleep(0.1)
         assert way == "first"
-        token = (await ask("/first-password", {"password": PASSWORD, "code": ""}))["session"]
+        token = (await ask("/first-password", {"password": PASSWORD}))["session"]
         shown = await ask("/call/settings", {})
         assert (shown["base"], shown["relay"], shown["consoles"]) == ("", None, [])
 

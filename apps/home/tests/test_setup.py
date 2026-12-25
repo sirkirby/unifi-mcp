@@ -316,7 +316,7 @@ async def test_setup_stops_when_someone_else_chose_the_password_of_a_new_home(tm
     access.prepare(tmp_path)
 
     def stranger():
-        access.first_password(tmp_path, "a stranger's password", False)
+        access.first_password(tmp_path, "a stranger's password")
 
     async def look_at(_address):
         if when == "during":
@@ -332,7 +332,7 @@ async def test_setup_stops_when_someone_else_chose_the_password_of_a_new_home(tm
 
 
 async def test_a_stranger_who_comes_while_setup_waits_for_another_code_is_noticed(tmp_path):
-    """A refused code leaves the device empty again, so anyone can choose the password without the log's code."""
+    """A refused code leaves the device empty again, so anyone can choose the password on the page."""
     access.prepare(tmp_path)
     sent = []
 
@@ -345,7 +345,7 @@ async def test_a_stranger_who_comes_while_setup_waits_for_another_code_is_notice
     class Slow(Person):
         def ask(self, question, default=""):
             if sent and "Home code" in question:
-                access.first_password(tmp_path, "a stranger's password", False)
+                access.first_password(tmp_path, "a stranger's password")
             return super().ask(question, default)
 
     again = ("Home code", "relay.example/HOME-BBBB-EFGH-IJKL-MNOP")
@@ -380,7 +380,7 @@ async def test_a_code_is_forgotten_only_once_everything_is_saved(tmp_path):
 
 async def test_whoever_chose_the_password_themselves_is_asked_once(tmp_path):
     access.prepare(tmp_path)
-    access.first_password(tmp_path, "a password of my own", False)
+    access.first_password(tmp_path, "a password of my own")
     person = _first(("Was that you?", "y"))
     assert await _setup(person, tmp_path).run() == 0
     assert sum("Was that you" in question for question in person.asked) == 1

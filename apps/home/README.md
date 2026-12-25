@@ -64,7 +64,7 @@ docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mc
 
 Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay connected. Run `docker exec unifi-mcp status` to check that everything came back.
 
-**Set up before 0.5.0?** The command has a new part, `-p 8443:8443`, which opens the page. Your home holds logins already, so the first time you open the page it asks for a code from `docker logs unifi-mcp`. If you used the page in 0.4.0, its password still works.
+**Set up before 0.5.0?** The command has a new part, `-p 8443:8443`, which opens the page. Your home holds logins already, so choose the page's password with `docker exec -it unifi-mcp page`. If you used the page in 0.4.0, its password still works.
 
 The questions in the terminal, `docker exec -it unifi-mcp setup`, still work too.
 
