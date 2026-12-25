@@ -231,7 +231,7 @@ async def protect_list_known_license_plates(
         "required": ["face_id", "fields"],
         "additionalProperties": False,
     },
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
     permission_action="update",
     risk="none",
@@ -285,7 +285,7 @@ async def protect_update_known_face(
         "Merge one UniFi Protect face group into another. The target group survives and the source "
         "group is folded into it. Requires confirm=True to apply; otherwise returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="recognition",
     permission_action="update",
     risk="none",
@@ -420,7 +420,7 @@ async def protect_delete_known_face(
         "required": ["plate_id", "fields"],
         "additionalProperties": False,
     },
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="recognition",
     permission_action="update",
     risk="none",

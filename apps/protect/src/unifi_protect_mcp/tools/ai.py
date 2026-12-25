@@ -82,7 +82,7 @@ async def protect_list_ai_policies() -> Dict[str, Any]:
         "Camera-scoped policies are refused; an 'outcome unknown' error means check "
         "protect_list_ai_policies before retrying."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="ai",
     permission_action="update",
     risk="none",

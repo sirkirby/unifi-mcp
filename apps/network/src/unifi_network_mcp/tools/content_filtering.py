@@ -119,7 +119,7 @@ async def get_content_filter_details(
     permission_category="content_filter",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_content_filter(
     filter_data: Annotated[

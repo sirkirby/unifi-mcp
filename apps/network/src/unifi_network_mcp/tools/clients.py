@@ -960,7 +960,7 @@ async def set_client_ip_settings(
 @server.tool(
     name="unifi_set_client_fixed_ap",
     auth="local_only",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Enable or disable a wireless client's fixed access-point association. "
         "Enabling requires the MAC address of an adopted access point. "
