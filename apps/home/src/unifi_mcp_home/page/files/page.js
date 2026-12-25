@@ -346,7 +346,7 @@ async function drawNewDevice(code) {
   if (!window.PublicKeyCredential) return drawNoPasskeys();
   history.replaceState(null, "", location.pathname);
   const signIn = el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => knock() }, "Sign in with a passkey you have"));
-  let name;
+  let name, ready = null;
   try {
     ({ name } = await post("/device", { code }));
   } catch (problem) {
@@ -355,7 +355,9 @@ async function drawNewDevice(code) {
   drawForm("Add this device", [
     el("p", { class: "soft gap" }, "It can then open the page of ", el("strong", {}, name), " from anywhere, with your face, your fingerprint or the code you unlock it with."),
     field("What to call this device", { name: "name", value: thisDevice(), maxlength: "60" })], "Make a passkey", async (form) => {
-    const start = await post("/device", { code });
+    // Safari wants a passkey made right after a tap. When the answer took too long for that, the next tap has it ready.
+    const start = ready && Date.now() - ready.asked < 60 * 1000 ? ready.start : await post("/device", { code });
+    ready = { start, asked: Date.now() };
     const made = await passkey(async () => navigator.credentials.create({ publicKey: {
       challenge: await challenge("add", start.nonce),
       rp: { name: "UniFi MCP home" },
@@ -364,6 +366,7 @@ async function drawNewDevice(code) {
       authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
       excludeCredentials: start.known.map((id) => ({ type: "public-key", id: toBytes(id) })),
     } }));
+    ready = null;
     const answer = await post("/add-device", { code, name: form.elements.name.value, nonce: start.nonce, answer: signed(made, "attestationObject") });
     sessionStorage.setItem(SESSION, answer.session);
     await open();

@@ -27,7 +27,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - What someone who is not signed in can cause goes in the log through `Sparingly`, a crash included.
 - A home that is not finished is saved as it is, without a relay, and the same operations go on from there. Do not build a second way to add a console or choose a level for setting up.
 - Only a device that holds no login and no relay token may be taken by whoever opens it first. With either, readable or not, the first password is chosen in the terminal.
-- An operation MUST NOT know how a request arrived. Host, Origin, sessions and status codes belong in `server.py` and `door.py`.
+- An operation MUST NOT know how a request arrived. Host, Origin and size belong in `server.py`, sessions in `sessions.py`, and what an outcome is called and its status in `asks.py`.
 - A password or key goes in and never comes out: not in an answer, an error, the log or a `repr`. An unexpected error is logged by its type alone.
 - A saved key MUST NOT follow a console whose address or certificate changed, because a console says itself which one it is.
 - `files/` is served as it is, under a policy that allows nothing inline and nothing from elsewhere. Put text on the screen with `textContent` or `append`, never as markup.

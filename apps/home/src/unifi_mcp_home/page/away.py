@@ -160,7 +160,13 @@ class FromAway(Asks):
             self._code = None
             try:
                 device = await asyncio.to_thread(
-                    devices.add, self._config_dir, self._relay, self._home_id, passkey, name
+                    devices.add,
+                    self._config_dir,
+                    self._relay,
+                    self._home_id,
+                    passkey,
+                    name,
+                    lambda: used.made_with == self._as_it_is(),
                 )
             except home.SettingsError:
                 self._code = self._code or used

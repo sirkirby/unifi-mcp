@@ -262,6 +262,30 @@ async def test_a_link_does_not_outlive_what_should_shut_out_its_maker(relay, fol
     assert (await relay.add(Phone(), code))[0] == 403
 
 
+async def test_an_add_under_way_does_not_outlast_the_removal(relay, folder, monkeypatch):
+    thief, add = Phone(), devices.add
+    assert (await relay.add(thief))[0] == 200
+
+    def late(*given) -> devices.Device:
+        devices.remove(folder, b64(thief.id))
+        return add(*given)
+
+    monkeypatch.setattr(devices, "add", late)
+    assert (await relay.add(Phone()))[0] == 503
+    assert devices.load(folder).devices == ()
+
+
+async def test_a_password_set_by_an_older_container_ends_it_too(relay, folder):
+    phone = Phone()
+    session = (await relay.add(phone))[1]["session"]
+    page = home.read_json(folder / "page.json")
+    home.write_private(folder / "page.json", {**page, **access._password("another long password")})
+    assert devices.load(folder) is None
+    assert (await relay.ask("/call/settings", token=session))[0] == 401 and (await relay.sign_in(phone))[0] == 403
+    devices.turn_on(folder, RELAY)
+    assert devices.load(folder).devices == ()
+
+
 async def test_a_device_can_be_added_after_a_save_that_failed(relay, folder, monkeypatch):
     phone, code, add = Phone(), relay.door.new_code(), devices.add
 

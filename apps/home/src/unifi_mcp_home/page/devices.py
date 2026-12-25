@@ -2,10 +2,12 @@
 
 It is part of ``/config/page.json``, and on while it is there::
 
-    "away": {"relay": "https://...", "home": "...", "devices": [{"passkey": "...", "name": "iPhone", "added": 0}]}
+    "away": {"relay": "https://...", "home": "...", "password": "<its salt>",
+             "devices": [{"passkey": "...", "name": "iPhone", "added": 0}]}
 
 It belongs to the relay it was turned on for, and the devices to the home (the relay's id for it) they were added to.
-A passkey is only its public half, so it opens nothing by itself.
+It ends with the
+page's password, unless that was changed on the page. A passkey is only its public half, so it opens nothing by itself.
 """
 
 from __future__ import annotations
@@ -49,8 +51,11 @@ class Away:
 
 def load(config_dir: Path) -> Away | None:
     """Access from away, or None while it is off. One that is damaged is off, and never keeps the page at home shut."""
-    away = home.read_json(config_dir / PAGE_FILE).get("away")
+    data = home.read_json(config_dir / PAGE_FILE)
     try:
+        away = data["away"]
+        if away["password"] != data["password"]["salt"]:
+            return None
         devices = tuple(
             Device(AttestedCredentialData(websafe_decode(one["passkey"])), str(one["name"]), int(one["added"]))
             for one in away["devices"]
@@ -76,13 +81,21 @@ def only_for(config_dir: Path, relay: str, home_id: str) -> None:
         _change(config_dir, lambda now: Away(relay, home_id) if now == away else now)
 
 
-def add(config_dir: Path, relay: str, home_id: str, passkey: AttestedCredentialData, name: str) -> Device:
+def add(
+    config_dir: Path,
+    relay: str,
+    home_id: str,
+    passkey: AttestedCredentialData,
+    name: str,
+    still: Callable[[], bool] = lambda: True,
+) -> Device:
+    """One more, if *still* says so while nobody else can change anything here."""
     name = " ".join(name.split())[:LONGEST_NAME]
     device = Device(passkey, name if name and name.isprintable() else "Device", int(time.time()))
 
     def with_it(away: Away | None) -> Away:
-        if away is None or (away.relay, away.home) != (relay, home_id):
-            raise DeviceProblem("Access from away was turned off in the meantime.")
+        if away is None or (away.relay, away.home) != (relay, home_id) or not still():
+            raise DeviceProblem("Access from away was changed in the meantime. Make a new link.")
         others = tuple(one for one in away.devices if one.id != device.id)
         if len(others) >= MOST_DEVICES:
             raise DeviceProblem("There are too many devices. Remove one you no longer use first.")
@@ -108,5 +121,10 @@ def _change(config_dir: Path, change: Callable[[Away | None], Away | None]) -> N
             devices = [
                 {"passkey": websafe_encode(one.passkey), "name": one.name, "added": one.added} for one in away.devices
             ]
-            data["away"] = {"relay": away.relay, "home": away.home, "devices": devices}
+            data["away"] = {
+                "relay": away.relay,
+                "home": away.home,
+                "password": data["password"]["salt"],
+                "devices": devices,
+            }
         home.write_private(config_dir / PAGE_FILE, data)
