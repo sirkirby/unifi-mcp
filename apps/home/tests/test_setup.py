@@ -766,8 +766,14 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
             saved[name, identity] = (login[f"{start}API_KEY"], pin)
     if chance.random() < 0.3:  # Left out of an app before.
         del data["products"]["protect"]["consoles"]["recorder"], saved["protect", RECORDER.identity]
+    if chance.random() < 0.3:  # Turned off on the control page.
+        turned_off = chance.choice(["network", "protect", "access"])
+        data["off"] = {turned_off: data["products"].pop(turned_off)}
     home.write_private(tmp_path / "home.json", data)
-    recorder = RECORDER
+    gateway, recorder = GATEWAY, RECORDER
+    if chance.random() < 0.3:  # It has another certificate since, or something else says it is this console.
+        gateway = dataclasses.replace(GATEWAY, fingerprint="9" * 64)
+        monkeypatch.setitem(RUNS, gateway, RUNS[GATEWAY])
     if chance.random() < 0.3:  # Another device answers at the recorder's address since.
         recorder = dataclasses.replace(RECORDER, identity="mac:02:00:00:00:00:0e")
         monkeypatch.setitem(RUNS, recorder, RUNS[RECORDER])
@@ -780,9 +786,11 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
     )
 
     async def look_at(address):
-        return {"192.0.2.1": GATEWAY, "192.0.2.2": recorder}.get(address) or GATEWAY
+        return {"192.0.2.1": gateway, "192.0.2.2": recorder}.get(address) or gateway
 
     async def check_key(found, application, key, trusted):
+        if key.startswith("old-"):
+            assert found.fingerprint != gateway.fingerprint or gateway == GATEWAY, "a saved key went to another one"
         where, asked = (application, found.identity), len(person.trusts)
         own = {found.fingerprint} | agreed.setdefault(where, set())
         assert trusted in own, "only a certificate someone agreed to is passed on"
@@ -827,7 +835,7 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
     home.load(tmp_path)
     summary = person.heard[max(i for i, line in enumerate(person.heard) if "This is what your bots" in line) :]
     now = {}
-    for name, options in after["products"].items():
+    for name, options in [*after["products"].items(), *after["off"].items()]:
         for start, login in [(home.PRODUCTS[name].prefix, options["login"])] + [
             ("UNIFI_", login) for login in options["consoles"].values()
         ]:
@@ -841,6 +849,8 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
         level = person.levels[answers.TITLES[name]]
         assert (options["limit"], options["changes"]) == (level, level == "disrupt")
         assert not options["doors"] or (name, level) == ("access", "disrupt")
+    for name in after["off"]:
+        assert name in data["off"], "only what was turned off before stays off"
     for (name, identity), (key, pin) in now.items():
         old, old_pin = saved.get((name, identity), ("", ""))
         if not key:
@@ -848,8 +858,10 @@ async def test_whatever_happens_nothing_saved_is_lost_or_misused_without_a_word(
             continue
         assert key == old or (name, identity, key) in worked, "saved for exactly this, or it worked there"
         assert last.get((name, identity, key)) != "refused"
-        console_own = {found.identity: found.fingerprint for found in (GATEWAY, RECORDER, recorder)}[identity]
-        assert pin in agreed[name, identity] | {console_own} if name == "access" else not pin
+        console_own = {
+            found.fingerprint for found in (GATEWAY, gateway, RECORDER, recorder) if found.identity == identity
+        }
+        assert pin in agreed[name, identity] | console_own if name == "access" else not pin
         assert pin or name != "access" or (key == old and not old_pin), "a key that worked keeps its certificate"
     for (name, identity), (key, _) in saved.items():
         handle, title = {GATEWAY.identity: "main-house"}.get(identity, "recorder"), answers.TITLES[name]
@@ -1002,6 +1014,26 @@ async def test_new_logins_keep_the_rest_of_what_was_saved(tmp_path):
             login.update({key: "new" for key in login if key.endswith("PASSWORD")})
     assert after == data["products"]
     assert not [line for line in again.heard if "will be removed" in line]
+
+
+async def test_new_logins_keep_an_app_that_was_turned_off(tmp_path, monkeypatch):
+    monkeypatch.setitem(RUNS, GATEWAY, ["network", "protect"])
+    await _setup(_first(), tmp_path).run()
+    data = home.read_json(tmp_path / "home.json")
+    data["off"] = {"network": data["products"].pop("network")}
+    home.write_private(tmp_path / "home.json", data)
+    login = [("logins again", "y"), ("address", "192.0.2.1"), ("Username", "bot"), ("Password", "new")]
+
+    left = Person(*login)
+    await _setup(left, tmp_path).run()
+    after = home.read_json(tmp_path / "home.json")
+    assert "network" not in after["products"], "Enter does not turn it on again"
+    assert after["off"]["network"]["login"]["UNIFI_NETWORK_PASSWORD"] == "new"
+    assert "  Network: stays off, with what is saved for it" in left.heard
+
+    await _setup(Person(*login, ("  Network", "y")), tmp_path).run()
+    after = home.read_json(tmp_path / "home.json")
+    assert "network" in after["products"] and "network" not in after["off"]
 
 
 def test_a_key_is_tried_on_the_port_the_server_uses():

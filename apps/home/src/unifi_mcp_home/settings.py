@@ -93,7 +93,11 @@ class NotSetUp(SettingsError):
 
 
 class SavedElsewhere(SettingsError):
-    """Someone else saved these settings, or is saving them now, so a save from here would undo theirs."""
+    """Someone else saved these settings, so a save from here would undo theirs."""
+
+
+class Busy(SettingsError):
+    """Someone else is saving right now. The same thing works in a moment."""
 
 
 @dataclass(frozen=True)
@@ -295,7 +299,7 @@ def locked(config_dir: Path, wait: float = 5) -> Iterator[None]:
                 break
             except BlockingIOError:
                 if time.monotonic() >= until:
-                    raise SavedElsewhere("Someone else is saving settings right now. Try again in a moment.") from None
+                    raise Busy("Someone else is saving settings right now. Try again in a moment.") from None
                 time.sleep(0.05)
         yield
     finally:

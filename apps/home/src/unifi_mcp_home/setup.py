@@ -63,7 +63,7 @@ class Setup:
     logins: Logins = field(init=False)
 
     def __post_init__(self) -> None:
-        self.logins = Logins(self.sign_in)
+        self.logins = Logins(self.sign_in, self.config_dir)
 
     async def run(self) -> int:
         self.terminal.say("Let's connect your UniFi home to your bots.\n")
@@ -71,18 +71,29 @@ class Setup:
             data = self._saved()
             code = self._relay_choice(data)
             apps = await self._what_and_how(data)
-            # Nobody else can save from here on, so nothing they changed is lost and the code is not used in vain.
-            with home.saving(self.config_dir, data.get("id")):
-                # A code cuts off the device it replaces, so it is used only now that the rest is ready to save.
-                relay = code if "location_name" in code else await self._use(code)
-                saved = {"id": uuid.uuid4().hex, "relay": relay, **apps}
-                home.parse(saved)
-                home.write_private(self.config_dir / home.HOME_FILE, saved)
-                (self.config_dir / home.LINK_FILE).unlink(missing_ok=True)
-        except (SetupStopped, home.SavedElsewhere) as stopped:
+            saved_id = await self._link_and_save(code, data.get("id"), apps)
+        except (SetupStopped, home.SavedElsewhere, home.Busy) as stopped:
             self.terminal.say(f"{stopped}\nThe settings on this device were not changed.")
             return 1
-        return await self._wait_until_connected(saved["id"])
+        return await self._wait_until_connected(saved_id)
+
+    async def _link_and_save(self, link: dict[str, str], base: str | None, apps: dict[str, dict]) -> str:
+        """Use the home code, if there is one, and save everything in one step. The new settings' id."""
+        while True:
+            # Nobody else can save meanwhile, so nothing they changed is lost and a code is not used in vain.
+            # The person is asked only outside of it: the page must not wait for someone who walked away.
+            with home.saving(self.config_dir, base):
+                try:
+                    # A code cuts off the device it replaces, so it is used only now that the rest is ready to save.
+                    relay = link if "location_name" in link else await self._use(link)
+                    saved = {"id": uuid.uuid4().hex, "relay": relay, **apps}
+                    home.parse(saved)
+                    home.write_private(self.config_dir / home.HOME_FILE, saved)
+                    (self.config_dir / home.LINK_FILE).unlink(missing_ok=True)
+                    return saved["id"]
+                except LinkProblem as error:
+                    problem = error
+            link = self._after(problem, link)
 
     def _saved(self) -> dict:
         """The settings in use, when they are whole."""
@@ -136,28 +147,29 @@ class Setup:
 
     async def _use(self, attempt: dict[str, str]) -> dict[str, str]:
         waiting = self.config_dir / home.LINK_FILE
-        while True:
-            # Saved first: if the answer is lost, or this stops, the same code and token work again.
-            home.write_private(waiting, attempt)
-            try:
-                made = await self.link(attempt["url"], attempt["code"], attempt["token"])
-                break
-            except CodeRefused as problem:
-                waiting.unlink(missing_ok=True)
-                self.terminal.say(f"\n{problem}\n")
-                if (new := self._ask_code()) is None:
-                    raise SetupStopped("Setup needs a home code that works.") from None
-                attempt = new
-            except LinkProblem as problem:
-                self.terminal.say(f"\n{problem}\n")
-                if not self.terminal.yes("Try the same code again? (No asks for another one)", True):
-                    if (new := self._ask_code()) is None:
-                        # The code is kept: it may have been used, with only the answer lost.
-                        raise SetupStopped("Run setup again to carry on with the same code.") from None
-                    attempt = new
+        # Saved first: if the answer is lost, or this stops, the same code and token work again.
+        home.write_private(waiting, attempt)
+        try:
+            made = await self.link(attempt["url"], attempt["code"], attempt["token"])
+        except CodeRefused:
+            waiting.unlink(missing_ok=True)
+            raise
         home.write_private(waiting, made)
         self.terminal.say(f'\nLinked. Your relay knows this home as "{plain(made["location_name"])}".')
         return made
+
+    def _after(self, problem: LinkProblem, attempt: dict[str, str]) -> dict[str, str]:
+        """What to try once a code did not work."""
+        self.terminal.say(f"\n{problem}\n")
+        refused = isinstance(problem, CodeRefused)
+        if not refused and self.terminal.yes("Try the same code again? (No asks for another one)", True):
+            return attempt
+        if (new := self._ask_code()) is not None:
+            return new
+        # A code that was not refused is kept: it may have been used, with only the answer lost.
+        raise SetupStopped(
+            "Setup needs a home code that works." if refused else "Run setup again to carry on with the same code."
+        )
 
     # -- 2. the consoles ------------------------------------------------------
 
@@ -178,7 +190,7 @@ class Setup:
             if anew:
                 await self._choose(answers, saved)
             for app in answers.values():
-                if app.off:
+                if app.off and not anew:
                     app.used = ui.yes(f"\n{app.title} is turned off. Let bots see it again?", app.used)
             chosen = [app for app in answers.values() if app.chosen]
             for app in chosen:

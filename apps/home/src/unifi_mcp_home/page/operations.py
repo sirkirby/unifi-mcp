@@ -24,6 +24,7 @@ from unifi_mcp_home.answers import (
     App,
     Place,
     moved,
+    place_on,
     put_console,
     read,
     removed,
@@ -82,7 +83,7 @@ class Operations:
     check_key: Callable[[Console, str, str, str], Awaitable[str]] = consoles.check_key
 
     def __post_init__(self) -> None:
-        self._logins = Logins(self.sign_in)
+        self._logins = Logins(self.sign_in, self.config_dir)
         self._named = {
             name: method
             for name in dir(type(self))
@@ -123,7 +124,7 @@ class Operations:
             return {"base": saved, "running": None, "state": "stopped", "detail": "the container is stopping"}
         return {"base": saved, "running": status["settings"], "state": status["state"], "detail": status["detail"]}
 
-    @_operation()
+    @_operation(passive=True)
     async def settings(self, _session: Session) -> dict:
         """Everything the page shows."""
         data = await asyncio.to_thread(home.usable, self.config_dir)
@@ -209,7 +210,7 @@ class Operations:
         if self._logins.paused(console):
             raise Problem(WAIT)
         session.draft = _Draft(secrets.token_hex(8), console)
-        before = _place_on(answers, console.identity)
+        before = place_on(answers, console)
         return {
             "draft": session.draft.id,
             "label": plain(console.label),
@@ -227,12 +228,13 @@ class Operations:
         answers, found = await self._answers(base), _draft(session, draft)
         if not username or not password:
             raise Problem("Both the username and the password are needed.")
-        listed = [name for name in TITLES if name in await self._logins(found.console, username, password)]
+        runs = await self._logins(found.console, username, password)
+        listed = [name for name in TITLES if name in runs]
         here = {
             app.name: place
             for app in answers.values()
             for place in app.places
-            if place.console_id == found.console.identity
+            if place.is_on(found.console.identity, found.console.address)
         }
         # An app that is updating may be missing from the console's own list, so one in use can always be kept.
         offered = [name for name in TITLES if name in listed or name in here] if listed else list(TITLES)
@@ -351,10 +353,6 @@ def _address(host: str, port: str) -> str:
 
 def _console_ids(answers: Answers) -> list[str]:
     return list(dict.fromkeys(place.console_id for app in answers.values() for place in app.places))
-
-
-def _place_on(answers: Answers, console_id: str) -> Place | None:
-    return next((place for app in answers.values() for place in app.places if place.console_id == console_id), None)
 
 
 def _draft(session: Session, draft: str) -> _Draft:

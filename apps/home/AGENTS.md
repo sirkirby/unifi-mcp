@@ -7,7 +7,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - `setup.py`: the order of the questions, and which apps and consoles there are. No requests, no settings names.
 - `api_keys.py`: the questions about one app's API key on one console.
 - `answers.py`: the record of what was answered, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what would be removed.
-- `apps.py`: what each app is, and examples of what bots can do in it at each level. `logins.py`: counts refused sign-ins, for setup and the page alike.
+- `apps.py`: what each app is, and examples of what bots can do in it at each level. `logins.py`: counts refused sign-ins in one file, for setup and the page together.
 - `terminal.py`: how questions look. Tests answer through the same class.
 - `console.py` and `relay_link.py`: every request setup sends. They ask nothing and save nothing.
 - `settings.py`: the saved file, checked strictly. `supervisor.py`: running the servers from it.
@@ -22,7 +22,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - A kept value and a new one MUST take the same path. Do not add a flag to skip a check for one of them.
 - Send a password or key only over a connection with a certificate the person agreed to. Pass that certificate in; do not look one up where it is used.
 - Every question MUST have an answer that goes on or back, also after a mistaken yes. Ctrl-C is not one.
-- Setup and the page MUST save through `settings.saving`, naming the settings they started from.
+- Setup and the page MUST save through `settings.saving`, naming the settings they started from. Never ask the person anything while holding it.
 - Something a person can change belongs in one place that setup and the page both use. Do not write it twice.
 - When a review finds a way to lose or leak something, extend the test that tries random answers, not only a test for that way.
 

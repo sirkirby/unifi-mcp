@@ -116,9 +116,13 @@ def load(config_dir: Path = home.CONFIG_DIR) -> PageSettings:
     return page
 
 
-def _change(config_dir: Path, **changes: object) -> None:
+def _change(config_dir: Path, instead_of: PageSettings | None = None, **changes: object) -> PageSettings:
+    """The page's settings with *changes*. With *instead_of*, only while its password is still the one in use."""
     with home.locked(config_dir):
+        if instead_of and load(config_dir).password != instead_of.password:
+            raise home.SavedElsewhere("The password was changed somewhere else in the meantime.")
         home.write_private(config_dir / PAGE_FILE, {**home.read_json(config_dir / PAGE_FILE), **changes})
+        return load(config_dir)
 
 
 # -- turning it on and off ----------------------------------------------------
@@ -228,9 +232,9 @@ def move(config_dir: Path, address: str) -> None:
     _change(config_dir, **_certificate(address))
 
 
-def set_password(config_dir: Path, password: str) -> None:
+def set_password(config_dir: Path, password: str, instead_of: PageSettings | None = None) -> PageSettings:
     """A new password. It ends every session and any code, because both came from someone who knew the old way in."""
-    _change(config_dir, **_password(password), code=None)
+    return _change(config_dir, instead_of, **_password(password), code=None)
 
 
 def new_code(config_dir: Path) -> str:
@@ -239,12 +243,12 @@ def new_code(config_dir: Path) -> str:
     return "-".join(code[i : i + 4] for i in range(0, len(code), 4))
 
 
-def use_code(config_dir: Path, given: str) -> bool:
-    """Whether *given* is the code now. It is gone after that, however many ask at once."""
+def use_code(config_dir: Path, given: str) -> PageSettings | None:
+    """The page's settings that *given* is the code for. It is gone after that, however many ask at once."""
     given = re.sub(r"[^0-9a-f]", "", given.lower())
     with home.locked(config_dir):
         page = load(config_dir)
         if page.code is None or not hmac.compare_digest(_code_hash(given), page.code["hash"]):
-            return False
+            return None
         home.write_private(config_dir / PAGE_FILE, {**home.read_json(config_dir / PAGE_FILE), "code": None})
-        return time.time() < page.code["until"]
+        return page if time.time() < page.code["until"] else None

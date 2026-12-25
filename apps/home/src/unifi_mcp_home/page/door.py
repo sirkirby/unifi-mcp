@@ -64,21 +64,27 @@ class Door:
 
     async def with_code(self, code: str) -> str:
         """A new session's token. A code cannot be guessed, so this never waits and nobody can block it."""
-        if not await asyncio.to_thread(access.use_code, self.config_dir, code):
+        page = await asyncio.to_thread(access.use_code, self.config_dir, code)
+        if page is None:
             raise Refused(
                 "That code does not work. Each one works once, for 10 minutes. If you have not used it yourself, "
                 "someone else may have: get a new one and set a new password."
             )
-        return self._start(access.load(self.config_dir))
+        return self._start(page)
 
     async def change_password(self, token: str, current: str, new: str) -> None:
         """Set a new password. Every other session ends, and this one goes on."""
         session = self.session(token)
-        await self._checked(current)
+        page = await self._checked(current)
         if problem := access.password_problem(new):
             raise Refused(problem)
-        await asyncio.to_thread(access.set_password, self.config_dir, new)
-        session.under = access.load(self.config_dir).password["salt"]
+        try:
+            changed = await asyncio.to_thread(access.set_password, self.config_dir, new, page)
+        except access.home.SavedElsewhere:
+            # Whoever set another one meant to end every session, this one too.
+            raise NotSignedIn from None
+        if session.under == page.password["salt"]:
+            session.under = changed.password["salt"]
 
     def session(self, token: str, active: bool = True) -> Session:
         """The session *token* belongs to. A look the page takes by itself is not *active* use."""

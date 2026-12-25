@@ -75,6 +75,8 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
             response = _problem(409, "outdated", str(problem))
         except Problem as problem:
             response = _problem(422, "problem", str(problem))
+        except access.home.SettingsError as problem:
+            response = _problem(503, "busy", str(problem))
         except (TimeoutError, ConnectionError):
             response = _problem(408, "bad_request", "The request did not arrive.")
         except Exception as error:

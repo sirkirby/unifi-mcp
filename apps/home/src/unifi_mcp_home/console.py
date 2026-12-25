@@ -69,6 +69,10 @@ class Console:
     access_port: int = ACCESS_API_PORT
 
     @property
+    def address(self) -> str:
+        return f"{self.host}:{self.port}"
+
+    @property
     def runs_unifi_os(self) -> bool:
         return self.identity.startswith("mac:")
 

@@ -24,6 +24,7 @@ from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
 from unifi_mcp_home.page.terminal import PageQuestions
+from unifi_mcp_home.relay_link import CodeRefused
 from unifi_mcp_home.terminal import Terminal
 
 PASSWORD = "SENTINEL the page's own"
@@ -268,13 +269,59 @@ async def test_the_page_stops_before_a_console_locks_you_out(folder):
         await work.call(_someone(), "look_at_console", {"base": "first", "address": "192.0.2.3"})
 
 
-async def test_refusals_are_forgotten_after_the_console_would_have():
+async def test_setup_and_the_page_count_the_same_refusals(tmp_path):
+    """The console does not care which of them asked, or how often setup was started."""
+    tries = []
+
+    async def sign_in(*_):
+        tries.append(1)
+        await asyncio.sleep(0)
+        raise SignInRefused("No.")
+
+    several = [logins.Logins(sign_in, tmp_path) for _ in range(4)]
+    said = await asyncio.gather(*(one(CABIN, "bot", "x") for one in several * 3), return_exceptions=True)
+    assert len(tries) == logins.TRIES and all(isinstance(one, ConsoleProblem) for one in said)
+    assert logins.Logins(sign_in, tmp_path).paused(CABIN)
+
+
+async def test_only_a_refusal_counts(tmp_path):
+    answers_given = [ConsoleProblem("It did not answer.")] * 5 + [SignInRefused("No.")] * 2 + [["network"]]
+
+    async def sign_in(*_):
+        answer = answers_given.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    guarded = logins.Logins(sign_in, tmp_path)
+    for _ in range(7):
+        with pytest.raises(ConsoleProblem):
+            await guarded(CABIN, "bot", "x")
+    assert await guarded(CABIN, "bot", "right") == ["network"]
+    assert not list(tmp_path.iterdir()), "nothing is left to remember"
+
+
+async def test_a_login_is_tried_once(folder):
+    tries = []
+
+    async def sign_in(*_):
+        tries.append(1)
+        return RUNS[CABIN.identity]
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    found = await work.call(someone, "look_at_console", {"base": "first", "address": "192.0.2.3"})
+    given = {"base": "first", "draft": found["draft"], "username": "bot", "password": "x"}
+    await work.call(someone, "sign_in_to_console", given)
+    assert len(tries) == 1
+
+
+async def test_refusals_are_forgotten_after_the_console_would_have(tmp_path):
     now = [0.0]
 
     async def sign_in(*_):
         raise SignInRefused("No.")
 
-    guarded = logins.Logins(sign_in, now=lambda: now[0])
+    guarded = logins.Logins(sign_in, tmp_path, now=lambda: now[0])
     for _ in range(logins.TRIES):
         with pytest.raises(ConsoleProblem):
             await guarded(CABIN, "bot", "x")
@@ -355,6 +402,19 @@ async def test_settings_from_an_older_container_can_be_changed(folder):
         _someone(), "set_limits", {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
     )
     home.load(folder)
+
+
+async def test_signing_in_again_replaces_a_login_that_did_not_say_which_console_it_was_for(folder):
+    data = home.read_json(folder / "home.json")
+    for options in data["products"].values():
+        options["login"] = {key: value for key, value in options["login"].items() if "CONSOLE" not in key}
+    home.write_private(folder / "home.json", data)
+    done = await _sign_in_again(folder, GATEWAY, ["network", "innerspace"])
+    assert done["known_as"] == "Your console"
+    login = _products(folder)["network"]["login"]
+    assert login["UNIFI_NETWORK_CONSOLE_IDENTITY"] == GATEWAY.identity
+    assert login["UNIFI_NETWORK_API_KEY"] == "SENTINEL-network-key", "the same certificate at the same address"
+    assert not _products(folder)["network"]["consoles"] and done["removed"] == []
 
 
 @pytest.mark.parametrize("given", [{}, {"base": 1, "apps": {}}, {"base": "first", "apps": {}, "more": 1}, {"apps": {}}])
@@ -470,7 +530,7 @@ def test_setup_and_the_page_never_undo_each_other(folder):
     data = home.usable(folder)
     with home.saving(folder, "first"):
         started = time.monotonic()
-        with pytest.raises(home.SavedElsewhere), home.saving(folder, "first", wait=0.1):
+        with pytest.raises(home.Busy), home.saving(folder, "first", wait=0.1):
             raise AssertionError("two at once")
         assert time.monotonic() - started < 2
         home.write_private(folder / "home.json", {**data, "id": "second"})
@@ -505,6 +565,37 @@ async def test_setup_does_not_use_a_code_when_the_page_saved_meanwhile(folder):
     assert await setup.Setup(Slow(), folder, link=never, check_key=works, pause=0).run() == 1
     assert "changed somewhere else" in "\n".join(Slow.heard)
     assert home.load(folder).id == "second"
+
+
+async def test_setup_does_not_keep_the_page_waiting_while_it_asks(folder):
+    """A code that does not work is asked for again. Whoever walks away then must not block the page."""
+    asked = []
+
+    class Away(Terminal):
+        def say(self, text=""):
+            pass
+
+        def ask(self, question, default=""):
+            if "Link it again" in question:
+                return "y"
+            if "Home code" in question:
+                asked.append(question)
+                if len(asked) > 1:
+                    with home.saving(folder, "first", wait=0):
+                        return ""
+                return "relay.example/HOME-ABCD-EFGH-IJKL-MNOP"
+            return default
+
+    async def refused(*_):
+        with pytest.raises(home.Busy), home.locked(folder, wait=0):
+            raise AssertionError("nobody else can save while the code is used")
+        raise CodeRefused("That code was used.")
+
+    async def works(_console, application, _key, trusted):
+        return trusted if application == "access" else ""
+
+    assert await setup.Setup(Away(), folder, link=refused, check_key=works, pause=0).run() == 1
+    assert len(asked) == 2 and home.load(folder).id == "first"
 
 
 async def test_setup_keeps_what_the_page_turned_off_and_can_turn_it_on(folder):
@@ -620,6 +711,34 @@ async def test_a_new_password_ends_every_other_session(door, folder):
     with pytest.raises(NotSignedIn):
         door.session(other)
     access.set_password(folder, "set in the terminal")
+    with pytest.raises(NotSignedIn):
+        door.session(mine)
+
+
+async def test_a_password_set_in_the_terminal_wins_over_whatever_happens_at_that_moment(door, folder, monkeypatch):
+    """The person at the terminal wants everyone out, also someone who is getting in right then."""
+    use_code, set_password = access.use_code, access.set_password
+
+    def code_then_reset(*given):
+        page = use_code(*given)
+        set_password(folder, "set in the terminal")
+        return page
+
+    monkeypatch.setattr(access, "use_code", code_then_reset)
+    late = await door.with_code(access.new_code(folder))
+    with pytest.raises(NotSignedIn):
+        door.session(late)
+
+    mine = await door.with_password("set in the terminal")
+
+    def reset_first(*given):
+        set_password(folder, "set in the terminal again")
+        return set_password(*given)
+
+    monkeypatch.setattr(access, "set_password", reset_first)
+    with pytest.raises(NotSignedIn):
+        await door.change_password(mine, "set in the terminal", "a password of an intruder")
+    assert access.load(folder).is_password("set in the terminal again")
     with pytest.raises(NotSignedIn):
         door.session(mine)
 
@@ -769,6 +888,31 @@ async def test_someone_who_signed_in_can_work_and_sign_out(browser, folder):
     assert (await browser.ask("/call/settings"))[0] == 401
 
 
+async def test_a_page_nobody_uses_signs_out_though_it_reads_the_settings_again(browser, clock):
+    await browser.sign_in()
+    for _ in range(3):
+        clock[0] += 14 * 60
+        last = [(await browser.ask(f"/call/{name}"))[0] for name in ("status_now", "settings")]
+    assert last == [401, 401]
+
+
+async def test_someone_else_saving_is_not_a_failure_or_a_change(browser, folder, monkeypatch):
+    await browser.sign_in()
+    held = home.locked
+    monkeypatch.setattr(home, "locked", lambda config_dir, wait=5: held(config_dir, 0.05))
+    change = {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
+    with held(folder):
+        status, said, _ = await browser.ask("/call/set_limits", change)
+        assert (status, said["error"]) == (422, "problem") and "in a moment" in said["message"]
+        for path, given in (
+            ("/password", {"current": PASSWORD, "new": "a long new password"}),
+            ("/sign-in-with-code", {"code": "0" * 32}),
+        ):
+            status, said, _ = await browser.ask(path, given)
+            assert (status, said["error"]) == (503, "busy") and "in a moment" in said["message"]
+    assert (await browser.ask("/call/set_limits", change))[0] == 200
+
+
 @pytest.mark.parametrize(
     "path", ["/call/settings", "/call/status_now", "/call/set_limits", "/call/nothing", "/password"]
 )
@@ -911,6 +1055,21 @@ async def test_the_terminal_always_gets_you_back_in(folder, door):
     after = access.load(folder)
     assert after.url == "https://192.168.1.60:9443" and after.fingerprint != before.fingerprint
     assert after.password == before.password
+    PageQuestions(Person(("like to do", "5")), folder).run()
+    assert not (folder / "page.json").exists()
+
+
+def test_going_back_changes_nothing(folder):
+    before = (folder / "page.json").read_bytes()
+    for choice in ("1", "3", "4"):
+        PageQuestions(Person(("like to do", choice), ("strong password", "n")), folder).run()
+        assert (folder / "page.json").read_bytes() == before
+
+
+def test_the_page_can_be_turned_off_without_settings(folder):
+    """It runs without them, so it must not take a working setup to close it."""
+    (folder / "home.json").unlink()
+    PageQuestions(Person(("like to do", "3")), folder).run()
     PageQuestions(Person(("like to do", "5")), folder).run()
     assert not (folder / "page.json").exists()
 

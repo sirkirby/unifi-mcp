@@ -20,11 +20,6 @@ class PageQuestions:
     def run(self) -> int:
         ui = self.terminal
         try:
-            home.usable(self.config_dir)
-        except home.SettingsError:
-            ui.say("Set up this device first: docker exec -it unifi-mcp setup")
-            return 1
-        try:
             page = access.load(self.config_dir)
         except home.NotSetUp:
             return self._turn_on()
@@ -56,23 +51,28 @@ class PageQuestions:
 
     def _turn_on(self) -> int:
         ui = self.terminal
+        try:
+            home.usable(self.config_dir)
+        except home.SettingsError:
+            ui.say("Set up this device first: docker exec -it unifi-mcp setup")
+            return 1
         ui.say("The control page lets you see and change what bots may do, your consoles and your API keys, in a")
         ui.say("browser on your home network. It has its own password. No bot can open it.\n")
         if not ui.yes("Turn it on?", False):
             ui.say("It stays off.")
             return 0
-        if (address := self._address("")) is None or (password := self._password()) is None:
+        if (address := self._address()) is None or (password := self._password()) is None:
             ui.say("It stays off.")
             return 0
         access.turn_on(self.config_dir, address, password)
         self._how_to_open(started=True)
         return 0
 
-    def _address(self, before: str) -> str | None:
+    def _address(self) -> str | None:
         ui = self.terminal
         ui.say("\nWhich address will you open it at? Use this device's own address on your home network,")
         ui.say("such as 192.168.1.50. Give it a fixed address in your router, so it does not change.")
-        while given := ui.ask("This device's address (Enter alone goes back)" if not before else "Its address", before):
+        while given := ui.ask("This device's address (Enter alone goes back)"):
             try:
                 address = access.parse_address(given)
             except access.PageProblem as problem:
@@ -130,10 +130,13 @@ class PageQuestions:
         return 0
 
     def _move(self) -> int:
-        address = self._address(access.load(self.config_dir).address.removesuffix(f":{access.PORT}"))
-        if address is not None:
-            access.move(self.config_dir, address)
-            self._how_to_open(started=False)
+        now = access.load(self.config_dir).address.removesuffix(f":{access.PORT}")
+        self.terminal.say(f"\nThe address is {now} now. Type the same one to get a new certificate for it.")
+        if (address := self._address()) is None:
+            self.terminal.say("The address and certificate stay as they are.")
+            return 0
+        access.move(self.config_dir, address)
+        self._how_to_open(started=False)
         return 0
 
     def _turn_off(self) -> int:
