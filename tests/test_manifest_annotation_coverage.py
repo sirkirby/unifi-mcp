@@ -54,7 +54,6 @@ ORDINARY_CHANGES = {
         "unifi_archive_all_alarms": "Every alarm leaves the active list. The archive keeps them.",
         "unifi_create_backup": "One more backup file.",
         "unifi_create_client_group": "A group that no policy uses yet.",
-        "unifi_create_dynamic_dns": "A provider entry that updates a wrong name.",
         "unifi_create_firewall_group": "A group that no rule uses yet.",
         "unifi_create_firewall_zone": "A zone with no networks in it.",
         "unifi_create_port_profile": "A profile that no port uses yet.",
