@@ -27,7 +27,7 @@ Run `docker exec -it unifi-mcp setup` again to change what bots may do, to add o
 | Choice | Bots can | In Network, for example |
 |---|---|---|
 | Only look | Read | List devices, check what is offline |
-| Look and make ordinary changes | Also change things that lock nobody out and lower no protection | Rename a device, add a DNS record |
+| Look and make ordinary changes | Also change things that lock nobody out and lower no protection | Rename a device, run a speed test |
 | Everything | Also do what can disrupt or delete, or change who gets in | Change firewall rules, restart equipment |
 
 Access has no middle choice, because every change there can affect a door or who gets in.

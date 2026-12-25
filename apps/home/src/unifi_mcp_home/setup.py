@@ -44,14 +44,14 @@ APPLICATIONS = {
 # Examples of what the servers' tools do at each level above looking. Every change in Access can decide
 # who gets in, so it has no middle choice.
 CHANGES = {
-    "network": "rename devices, add DNS records, limit speeds, run speed tests",
-    "protect": "move cameras, turn lights on, ring chimes, arm the alarm",
+    "network": "rename devices, blink their lights, run speed tests, make backups",
+    "protect": "turn lights on, ring chimes, change what a screen shows, arm the alarm",
     "drive": "create a shared drive",
     "innerspace": "draw walls, rename floor plans",
 }
 DISRUPTS = {
-    "network": "change firewall rules and Wi-Fi, block devices, restart equipment, delete things",
-    "protect": "change camera settings and alarm rules, disarm the alarm, stop recording, delete things",
+    "network": "change firewall rules, Wi-Fi and DNS, limit speeds, block devices, restart equipment, delete things",
+    "protect": "move cameras, change their settings and alarm rules, disarm the alarm, stop recording, delete things",
     "access": "add or remove PINs and cards, make visitor passes, change doors and who may use them",
     "drive": "change which computers can reach your files",
     "innerspace": "remove walls, change a plan's scale",
