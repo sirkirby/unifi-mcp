@@ -308,6 +308,7 @@ PREVIEWED_DESTRUCTIVE_NAMES = {
     "unifi_update_traffic_route",
     "unifi_update_usergroup",
     "unifi_update_vpn_client_state",
+    "unifi_update_vpn_server_alternate_address",
     "unifi_update_vpn_server_state",
     "unifi_update_wlan",
 }
