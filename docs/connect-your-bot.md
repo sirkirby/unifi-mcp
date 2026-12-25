@@ -102,8 +102,8 @@ Most things work with only the console login. UniFi keeps a few behind an API ke
 
 | App | A key adds | Make it as an administrator in |
 |---|---|---|
-| Network | App names in traffic reports, the order of firewall rules and changing firewall zones | UniFi Network: Settings > Control Plane > Integrations |
-| Protect | Full-quality snapshots, some sensor, viewer, light and chime settings, alarms that start a webhook | UniFi Protect: Settings > Control Plane > Integrations |
+| Network | App names in traffic reports, the order of firewall rules, and adding, renaming and deleting firewall zones | UniFi Network: Settings > Control Plane > Integrations |
+| Protect | Full-quality snapshots, some camera, sensor, viewer, light and chime settings, alarms that start a webhook | UniFi Protect: Settings > Control Plane > Integrations |
 | Access | Visitors and live door events | UniFi Access: Settings > General > API Token |
 
 Make a key in each app you want one for. Access refuses a key from the console's Integrations page.

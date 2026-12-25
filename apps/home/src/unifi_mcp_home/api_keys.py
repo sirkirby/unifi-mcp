@@ -16,29 +16,31 @@ class Key:
     """What an optional API key adds for bots that look, for bots allowed more, and where to make one."""
 
     looks: str
-    more: str
-    # The levels at which bots get to use the rest.
-    more_at: tuple[str, ...]
+    # What else it adds at each level that gets something from it.
+    more: dict[str, str]
     where: str
 
 
 KEYS = {
     "network": Key(
         "app names in traffic reports and the order of firewall rules",
-        "changing firewall zones",
-        ("change", "disrupt"),
+        {
+            "change": "adding and renaming firewall zones",
+            "disrupt": "adding, renaming and deleting firewall zones",
+        },
         "In UniFi Network, as an administrator: Settings > Control Plane > Integrations.",
     ),
     "protect": Key(
         "full-quality camera snapshots",
-        "more sensor, viewer, light and chime settings, and alarms that start a webhook",
-        ("change", "disrupt"),
+        {
+            "change": "more viewer, light and chime settings",
+            "disrupt": "more camera, sensor, viewer, light and chime settings, and alarms that start a webhook",
+        },
         "In UniFi Protect, as an administrator: Settings > Control Plane > Integrations.",
     ),
     "access": Key(
         "visitors and live door events",
-        "making visitor passes",
-        ("disrupt",),
+        {"disrupt": "making visitor passes"},
         "In UniFi Access, as an administrator: Settings > General > API Token.\n"
         "A key from the console's own Integrations page does not work for Access.",
     ),
@@ -74,7 +76,7 @@ class KeyQuestions:
 
     async def _new_key(self, app: App, place: Place, what: str) -> None:
         ui, about = self.terminal, KEYS[app.name]
-        more = f", and {about.more}" if app.limit in about.more_at else ""
+        more = f", and {about.more[app.limit]}" if app.limit in about.more else ""
         ui.say(f"An API key is optional. It adds {about.looks}{more}.")
         if not ui.yes(f"Add {'an' if app.name == 'access' else 'a'} {what}?", False):
             return
@@ -94,7 +96,7 @@ class KeyQuestions:
         """An Access key has permissions of its own, and its server uses it in place of the login."""
         if app.name != "access":
             return
-        edits = app.limit in KEYS[app.name].more_at
+        edits = app.limit in KEYS[app.name].more
         more = (", edit visitors" if edits else "") + (", unlock doors" if app.doors else "")
         self.terminal.say(f"The key must be allowed to view doors, devices and visitors{more}.")
         self.terminal.say("With a key, bots no longer use the login for those.")
