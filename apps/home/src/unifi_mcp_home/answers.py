@@ -1,8 +1,5 @@
-"""What the person has answered so far. Questions change this record, and the settings are made from it at the end.
-
-A key or a console is never taken out of the record, only marked as not used. So nothing that goes wrong
-while asking can lose one, and answering again starts from the answers before.
-"""
+"""What a person chose: which apps, on which consoles, and what bots may do there. ``read`` makes this record from the
+saved settings, the page changes it, and ``write`` makes the settings from it."""
 
 from __future__ import annotations
 
@@ -20,11 +17,7 @@ class Place:
     handle: str
     # Everything that reaches the console, by the short names of its settings. The API key has fields of its own.
     login: dict[str, str] = field(repr=False)
-    # What the person calls the console, while its app is being chosen.
-    label: str = ""
-    used: bool = True
     key: str = field(default="", repr=False)
-    use_key: bool = True
     # The certificate the person trusts on the port that takes the key, for an app that has such a port.
     key_certificate: str = ""
 
@@ -52,10 +45,6 @@ class Place:
             return None
         return Console(host, int(port or 443), fingerprint, identity, self.handle, "", int(access_port))
 
-    @property
-    def has_key(self) -> bool:
-        return bool(self.key and self.use_key)
-
 
 @dataclass
 class App:
@@ -63,7 +52,6 @@ class App:
 
     name: str
     places: list[Place] = field(default_factory=list)
-    used: bool = True
     limit: str = "look"
     doors: bool = False
     # Turned off on the control page. What is saved for it stays, so it can be turned on again.
@@ -72,13 +60,6 @@ class App:
     @property
     def title(self) -> str:
         return TITLES[self.name]
-
-    @property
-    def chosen(self) -> list[Place]:
-        """Where it is used. An app on one console has no other place to be used, so yes to it means there."""
-        if not self.used or len(self.places) == 1:
-            return self.places if self.used else []
-        return [place for place in self.places if place.used]
 
 
 Answers = dict[str, App]
@@ -93,7 +74,7 @@ TITLES = {
 
 
 def read(data: dict) -> Answers:
-    """The answers that saved settings came from."""
+    """The record that saved settings came from."""
 
     def place(name: str, handle: str, given: dict[str, str]) -> Place:
         product = home.PRODUCTS[name]
@@ -109,7 +90,6 @@ def read(data: dict) -> Answers:
                 place(name, "", options["login"]),
                 *(place(name, handle, login) for handle, login in options.get("consoles", {}).items()),
             ],
-            used=group == "products",
             limit=home.limit_of(name, options),
             doors=options["doors"],
             off=group == "off",
@@ -123,18 +103,14 @@ def write(answers: Answers) -> dict[str, dict]:
     """The settings for what was chosen, and for what is turned off. Each app's main console comes first."""
 
     def login(prefix: str, place: Place) -> dict[str, str]:
-        key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.has_key else {}
+        key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.key else {}
         return {prefix + name: value for name, value in {**place.login, **key}.items() if value}
 
     groups = {"products": {}, "off": {}}
     for name, app in answers.items():
-        off = app.off and not app.used
-        places = app.places if off else app.chosen
-        if not places:
-            continue
-        main, *others = places
+        main, *others = app.places
         prefix = home.PRODUCTS[name].prefix
-        groups["off" if off else "products"][name] = {
+        groups["off" if app.off else "products"][name] = {
             "limit": app.limit,
             # For a container from before there were three levels: it allows less then, never more.
             "changes": app.limit == "disrupt",
@@ -145,33 +121,9 @@ def write(answers: Answers) -> dict[str, dict]:
     return groups
 
 
-def start(saved: Answers, suggested: dict[str, bool]) -> Answers:
-    """Answers for a new set of consoles. What was chosen before is the suggestion."""
-    return {name: App(name, used=name in saved and saved[name].used if saved else suggested[name]) for name in TITLES}
-
-
 def consoles_in(answers: Answers) -> dict[str, str]:
     """The short name of every console, by its identity."""
     return {place.login.get("CONSOLE_IDENTITY", ""): place.handle for app in answers.values() for place in app.places}
-
-
-def add_console(
-    answers: Answers, saved: Answers, console: Console, username: str, password: str, applications: list[str]
-) -> None:
-    """Put a console the person signed in to on every app it runs, with what was saved for that very console."""
-    names = {**consoles_in(saved), **consoles_in(answers)}
-    known = place_on(saved, console)
-    handle = _handle_for(console, names, known)
-    for name in applications:
-        before = saved.get(name)
-        old = _place_in(before, console) if before else None
-        place = _signed_in(old, handle, console, username, password)
-        place.label = console.label
-        if old:
-            answers[name].limit, answers[name].doors, answers[name].off = before.limit, before.doors, before.off
-        # A console that was there before and not used for this app was left out.
-        place.used = bool(old) or not before or known is None
-        answers[name].places.append(place)
 
 
 def _login_to(console: Console, username: str, password: str) -> dict[str, str]:

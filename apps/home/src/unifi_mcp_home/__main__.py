@@ -1,5 +1,5 @@
-"""The container's commands: ``run`` is its main process, ``page`` gets a person back into the control page, ``setup``
-asks for the settings without it, and ``status`` and ``health`` report on it."""
+"""The container's commands: ``run`` is its main process, ``page`` gets a person back into the control page, and
+``status`` and ``health`` report on it. ``setup`` is what older instructions name: it opens ``page``."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from pathlib import Path
 
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.page.terminal import PageQuestions
-from unifi_mcp_home.setup import Setup, Terminal
 from unifi_mcp_home.supervisor import Supervisor, read_status
+from unifi_mcp_home.terminal import Terminal
 from unifi_mcp_home.web import plain
 
 
@@ -57,21 +57,16 @@ def _print_status() -> int:
 
 
 def _ask(command: str) -> int:
-    """Run one of the commands that ask questions."""
+    """Help someone open the page."""
     if not sys.stdin.isatty():
         print(f"This asks questions, so it needs a terminal: docker exec -it unifi-mcp {command}", file=sys.stderr)
         return 1
-
-    def stop(*_: object) -> None:
-        raise KeyboardInterrupt
-
-    # asyncio's own handler waits for the next await, which a question never reaches: with it, Ctrl-C at a
-    # question would be ignored and the answers after it saved.
-    signal.signal(signal.SIGINT, stop)
+    # Python leaves Ctrl-C ignored when it was started that way.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
-        if command == "page":
-            return PageQuestions(Terminal()).run()
-        return asyncio.run(Setup(Terminal(), status=read_status).run())
+        if command == "setup":
+            print("You set up your home on a web page now.\n")
+        return PageQuestions(Terminal(), home.CONFIG_DIR).run()
     except (KeyboardInterrupt, EOFError):
         print(f"\nStopped. Run {command} again to finish.")
         return 1

@@ -37,28 +37,18 @@ def is_made(link: dict[str, str]) -> bool:
     return "location_name" in link
 
 
-def forget(config_dir: Path, link: dict[str, str]) -> None:
-    """Give up on one that was not finished."""
-    with home.locked(config_dir):
-        _keep(config_dir, [one for one in _kept(config_dir) if one["token"] != link["token"]])
-
-
 async def link_and_save(
     config_dir: Path,
     base: str | None,
     given: dict[str, str],
     apps: dict[str, dict],
     link: Link = relay_link.link,
-    check: Callable[[], None] = lambda: None,
 ) -> dict:
     """Save *apps* with a link that was made, or with the one a code gives: *given* is either. The new settings.
 
-    Nobody else can save meanwhile, so nothing they changed is lost and a code is not used in vain. Never ask the
-    person anything in here: whoever else wants to save would wait for someone who walked away. *check* can stop it
-    with an error, for what must still be so at the moment of saving.
+    Nobody else can save meanwhile, so nothing they changed is lost and a code is not used in vain.
     """
     with home.saving(config_dir, base):
-        check()
         # A code cuts off the device it replaces, so it is used only now that the rest is ready to save and the disk
         # has room for it.
         with home.room_for(config_dir / home.HOME_FILE, len(json.dumps(apps, indent=2)) + ROOM_FOR_LINK) as save:

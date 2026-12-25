@@ -1,4 +1,4 @@
-"""How setup talks to the person."""
+"""How the ``page`` command talks to the person."""
 
 from __future__ import annotations
 

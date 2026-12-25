@@ -43,6 +43,7 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 - **You sign in again** after 30 minutes without use, or 12 hours in all.
 - **Lost the password, or locked out?** Run `docker exec -it unifi-mcp page`. It can give you a one-time code or set a new password.
 - <a id="someone-else-chose-the-password"></a>**Someone else chose the password?** If the page asks you to sign in and you never chose a password, somebody else opened it first, and may have linked it to a relay of their own. Do not just reset the password. Start again with nothing: `docker rm -f unifi-mcp`, then `docker volume rm unifi-mcp`, then the install command.
+- **The page says the saved settings can't be used?** Its message says what is wrong. If trying again doesn't help, start again with nothing, with the same commands.
 - **Turning an app off** keeps its login and key, so you can turn it on again. Removing a console deletes them.
 
 What one connected bot may do is set on the relay: run `npx unifi-mcp-worker connect` on your computer.
@@ -65,8 +66,6 @@ docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mc
 Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay connected. Run `docker exec unifi-mcp status` to check that everything came back.
 
 **Set up before 0.5.0?** The command has a new part, `-p 8443:8443`, which opens the page. Your home holds logins already, so choose the page's password with `docker exec -it unifi-mcp page`. If you used the page in 0.4.0, its password still works.
-
-The questions in the terminal, `docker exec -it unifi-mcp setup`, still work too.
 
 ## What to know about security
 
