@@ -27,8 +27,7 @@ header{border-bottom:1px solid var(--line)}
 header .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:4px 28px;padding-top:14px}
 header .live{font-size:14px;color:var(--soft)}
 .brand{display:flex;align-items:center;gap:9px;font:700 18px "Inter Tight",Inter,system-ui,sans-serif}
-.brand svg{width:26px;height:26px}
-.brand path{stroke:var(--teal);stroke-width:4;stroke-linecap:round;fill:none}
+.brand img{width:28px;height:28px}
 nav{display:flex;overflow-x:auto;gap:4px;margin-left:auto}
 nav a{flex:none;color:var(--soft);text-decoration:none;font-weight:500;padding:12px;border-bottom:3px solid transparent}
 nav a[aria-current=page]{color:var(--ink);border-color:var(--teal)}
