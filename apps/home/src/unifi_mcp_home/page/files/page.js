@@ -351,6 +351,8 @@ async function drawNewDevice(code) {
   if (!window.PublicKeyCredential) return drawNoPasskeys();
   history.replaceState(null, "", location.pathname);
   const signIn = el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => knock() }, "Sign in with a passkey you have"));
+  // The same for every try here: when one was made but not saved, the next takes its place.
+  const user = newUser();
   let name, ready = null;
   try {
     ({ name } = await post("/device", { code }));
@@ -367,12 +369,12 @@ async function drawNewDevice(code) {
     asking.catch((problem) => { wrong = problem; ready = null; stop.abort(); });
     const start = ready && Date.now() - ready.asked < 60 * 1000 ? ready.start : await asking;
     ready = { start, asked: Date.now() };
-    // What a password manager lists it as.
-    const label = [start.name, form.elements.name.value.trim()].filter(Boolean).join(" - ");
+    // What a password manager lists it as. Some cut off a long one, so what tells it from the others is first.
+    const label = [form.elements.name.value.trim(), start.name].filter(Boolean).join(" - ");
     const made = await passkey(async () => navigator.credentials.create({ signal: stop.signal, publicKey: {
       challenge: await challenge("add", start.nonce),
       rp: { name: "UniFi MCP home" },
-      user: { id: newUser(), name: label, displayName: label },
+      user: { id: user, name: label, displayName: label },
       pubKeyCredParams: [-7, -257, -8].map((alg) => ({ type: "public-key", alg })),
       authenticatorSelection: { residentKey: "required", requireResidentKey: true, userVerification: "required" },
       excludeCredentials: start.known.map((id) => ({ type: "public-key", id: toBytes(id) })),
@@ -667,7 +669,7 @@ function turnOffAway() {
 function removeDevice(device) {
   const last = status.away.devices.length === 1;
   ask(`Remove ${device.name}?`, [el("p", {}, "The passkey it was added with no longer opens this page. You can also delete it in that device's own password settings."),
-    !last && el("p", { class: "gap" }, "Did you lose this device? If it shares a password manager with another one here, it has that one's passkey too. Remove both."),
+    !last && el("p", { class: "gap" }, "Did you lose this device? If it shares a password manager with others here, it has their passkeys too. Shut it out of that password manager first, then remove every device that shares it."),
     AWAY && el("p", { class: "warn" }, last ? "It is the only one. You are signed out, and can add a device again only at home." : "If it is the one you are using now, you are signed out.")],
   "Remove", async () => awayIsNow(await call("remove_device", { device: device.id })), { saves: true, kind: "risk" });
 }
