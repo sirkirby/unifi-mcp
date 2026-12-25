@@ -542,6 +542,7 @@ def create_permissioned_tool(
                         "success": False,
                         "refused": OVER_LIMIT,
                         "error": limit_denial(str(tool_name), effect, limit),
+                        **({} if effect == "read" else {"mutation_applied": False}),
                     }
                 if not policy_gate_checker.check(category, action):
                     return {"success": False, "error": policy_gate_checker.denial_message(category, action)}
