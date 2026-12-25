@@ -1330,8 +1330,16 @@ async def test_the_page_is_served_locked_down(browser):
     page = (await browser.ask("/", method="GET"))[1]
     script = (await browser.ask("/page.js", method="GET"))[1]
     assert not re.search(r"<script(?![^>]*src=)|<style|\son\w+=|\sstyle=", page)
-    assert not re.search(r"https?://(?!www\.w3\.org/2000/svg)", page + script), "nothing comes from anywhere else"
+    assert not re.search(r"https?://", page + script), "nothing comes from anywhere else"
     assert not re.search(r"innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|localStorage|\bcookie", script)
+
+
+async def test_the_page_has_an_icon_for_a_tab_and_for_a_phone(browser):
+    page = (await browser.ask("/", method="GET"))[1]
+    icons = dict(re.findall(r'<link rel="([a-z -]*icon)"[^>]*href="([^"]+)"', page))
+    assert icons == {"icon": "/icon.svg", "alternate icon": "/icon.png", "apple-touch-icon": "/icon.png"}
+    kinds = {path: (await browser.ask(path, method="HEAD"))[2]["Content-Type"] for path in set(icons.values())}
+    assert kinds == {"/icon.svg": "image/svg+xml; charset=utf-8", "/icon.png": "image/png"}
 
 
 async def test_someone_who_signed_in_can_work_and_sign_out(browser, folder):

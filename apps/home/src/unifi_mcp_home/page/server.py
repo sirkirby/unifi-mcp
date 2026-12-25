@@ -23,6 +23,8 @@ FILES = {
     "/": ("index.html", "text/html"),
     "/page.css": ("page.css", "text/css"),
     "/page.js": ("page.js", "text/javascript"),
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/icon.png": ("icon.png", "image/png"),
 }
 # A header, not a cookie: browsers send a cookie to every port of an address, so to other apps on the same device too.
 SESSION = "X-Session"
@@ -174,7 +176,7 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
         content = resources.files("unifi_mcp_home.page").joinpath("files", name).read_bytes()
 
         async def send(_request: web.Request) -> web.Response:
-            return web.Response(body=content, content_type=kind, charset="utf-8")
+            return web.Response(body=content, content_type=kind, charset=None if kind == "image/png" else "utf-8")
 
         return send
 

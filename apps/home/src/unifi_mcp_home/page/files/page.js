@@ -24,8 +24,7 @@ let settingUp = false; // from the first look at a home that is not linked until
 // -- small helpers -----------------------------------------------------------
 
 function el(tag, props = {}, ...children) {
-  const svg = ["svg", "path"].includes(tag);
-  const node = svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  const node = document.createElement(tag);
   for (const [name, value] of Object.entries(props)) {
     if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
     else if (typeof value === "boolean") node.toggleAttribute(name, value);
@@ -38,7 +37,7 @@ function el(tag, props = {}, ...children) {
 /** *more* can name it for someone who does not see what it stands next to, and give the id that keeps its focus. */
 const button = (text, onclick, kind = "", more = {}) => el("button", { type: "button", class: `btn ${kind}`, onclick, ...more }, text);
 const paragraphs = (texts, kind = "soft") => texts.map((text) => el("p", { class: kind }, text));
-const brand = () => el("div", { class: "brand" }, el("svg", { viewBox: "0 0 32 32", "aria-hidden": "true" }, el("path", { d: "M9 8v12c0 4.4 3.1 7 7 7s7-2.6 7-7V8" })), "UniFi MCP home");
+const brand = () => el("div", { class: "brand" }, el("img", { src: "/icon.svg", alt: "" }), "UniFi MCP home");
 const heading = (text) => el("h1", { tabindex: "-1" }, text);
 const sentence = (words) => words.charAt(0).toUpperCase() + words.slice(1);
 const list = (words) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words.join(""));
