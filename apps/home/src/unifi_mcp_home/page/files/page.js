@@ -141,7 +141,7 @@ function signedOut(message = "") {
   clearTimeout(timer);
   turn += 1;
   sessionStorage.removeItem(SESSION);
-  [data, edits, status, elsewhere] = [null, {}, null, false];
+  [data, edits, status, elsewhere, saving] = [null, {}, null, false, false];
   if (dialog.open) dialog.close();
   drawDoor(message);
 }
@@ -241,11 +241,11 @@ function draw() {
   if (!dialog.open && focused !== document.body) focusOn(focused?.id);
 }
 
-/** Put the focus where it was, or at the top of the page when that is gone. */
+/** Put the focus where it was, or on the heading when that is gone. The page stays where the person is reading. */
 function focusOn(id) {
   const node = id && document.getElementById(id);
-  if (node) node.focus();
-  if (!node || document.activeElement !== node) main.querySelector("h1")?.focus();
+  if (node) node.focus({ preventScroll: true });
+  if (!node || document.activeElement !== node) main.querySelector("h1")?.focus({ preventScroll: true });
 }
 
 async function showThem() {
@@ -396,6 +396,8 @@ function ask(title, content, action, act, { saves = false, kind = "main" } = {})
 dialog.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
 dialog.addEventListener("close", () => {
   if (dialog.open) return;
+  // A browser lets a second Escape through whatever the page says. The save still goes on, so its dialog does too.
+  if (saving) return dialog.showModal();
   // What was typed must not stay in the page behind a closed dialog.
   dialog.replaceChildren();
   saving = false;

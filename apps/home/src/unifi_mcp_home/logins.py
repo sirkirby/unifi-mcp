@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import fcntl
 import json
 import os
@@ -11,7 +12,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TextIO
 
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
@@ -52,14 +52,14 @@ class Logins:
         return {identity: one for identity, one in counted.items() if 0 <= self.now() - one[1] < PAUSE}
 
     @asynccontextmanager
-    async def _alone(self) -> AsyncIterator[TextIO]:
+    async def _alone(self) -> AsyncIterator[int]:
         """Wait in line for the file, without keeping anything else in this process waiting."""
         flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW
         try:
-            opened = os.open(self.config_dir / LOGINS_FILE, flags, 0o600)
+            file = os.open(self.config_dir / LOGINS_FILE, flags, 0o600)
         except OSError as error:
             raise _uncounted(error) from None
-        with open(opened, "r+", encoding="utf-8") as file:
+        try:
             until = time.monotonic() + LONGEST_LINE
             while True:
                 try:
@@ -72,6 +72,8 @@ class Logins:
                         ) from None
                     await asyncio.sleep(0.05)
             yield file
+        finally:
+            os.close(file)
 
     async def __call__(self, console: Console, username: str, password: str) -> list[str]:
         """The applications on *console*, or SignInPaused once another password would only make it worse."""
@@ -99,14 +101,14 @@ class Logins:
             self._correct(file, {identity: one for identity, one in before.items() if identity != console.identity})
             return applications
 
-    def _save(self, file: TextIO, counted: dict[str, tuple[int, float]]) -> None:
-        # In place, because the lock is on this very file.
-        file.seek(0)
-        file.write(json.dumps(counted))
-        file.truncate()
-        file.flush()
+    def _save(self, file: int, counted: dict[str, tuple[int, float]]) -> None:
+        # In place, because the lock is on this very file, and at once, so nothing is left to fail when it is closed.
+        data = json.dumps(counted).encode()
+        if os.pwrite(file, data, 0) != len(data):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        os.ftruncate(file, len(data))
 
-    def _correct(self, file: TextIO, counted: dict[str, tuple[int, float]]) -> None:
+    def _correct(self, file: int, counted: dict[str, tuple[int, float]]) -> None:
         """What the console said, after all. If that cannot be saved the try stays counted, which is safe."""
         with suppress(OSError):
             self._save(file, counted)

@@ -336,8 +336,13 @@ async def test_no_password_is_sent_when_its_refusal_could_not_be_counted(tmp_pat
     def full(*_):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(logins.json, "dumps", full)
-    with pytest.raises(ConsoleProblem, match="none was tried: No space left"):
+    for name, broken in {"pwrite": full, "open": full}.items():
+        with monkeypatch.context() as patch:
+            patch.setattr(logins.os, name, broken)
+            with pytest.raises(ConsoleProblem, match="none was tried: No space left"):
+                await login(GATEWAY, "bot", "x")
+    with monkeypatch.context() as patch, pytest.raises(ConsoleProblem, match="none was tried: No space left"):
+        patch.setattr(logins.os, "pwrite", lambda *_: 1)  # only a part fits
         await login(GATEWAY, "bot", "x")
 
 
