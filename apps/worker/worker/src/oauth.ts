@@ -166,6 +166,12 @@ function consentHtml(body: string, headers: Headers, status = 200) {
     <h1>Authorize UniFi MCP</h1>${body}`, { status, headers });
 }
 
+/** The page that asks for approval. During an upgrade the state can still come from the version before levels: never ask for an unnamed one. */
+export function approvalPage(handle: string, review: OAuthReview) {
+  if (!(review.level in LEVEL_MEANING)) return new Response("The relay is updating. Start again in a minute.", { status: 503 });
+  return page(handle, new Headers(), review);
+}
+
 function page(handle: string, headers: Headers, review?: OAuthReview) {
   let body = `<label>One-time pairing code <input name="code" autocomplete="off" required></label>
     <button name="decision" value="check">Review access</button>`;
@@ -223,10 +229,7 @@ async function authorize(request: Request, env: Env, api: OAuthHelpers, generati
       const browser = await hashToken(cookies[0]);
       const checked = await state(env, { op: "check", handle: digest, browser, hash: await pairingHash(code) });
       if (!checked.ok) return checked;
-      const review = await checked.json<OAuthReview>();
-      // During an upgrade the state can still come from the version before levels. Never ask for approval of an unnamed one.
-      if (!(review.level in LEVEL_MEANING)) return new Response("The relay is updating. Start again in a minute.", { status: 503 });
-      return page(handle, new Headers(), review);
+      return approvalPage(handle, await checked.json<OAuthReview>());
     }
     if (decision === "deny") {
       const denied = await api.denyConsent(request, handle);

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { version } from "../../package.json";
 import worker from "../src/index";
 import { OAuthState } from "../src/oauth-state";
+import { approvalPage } from "../src/oauth";
 import { generateToken, hashToken } from "../src/auth";
 import { OAUTH_IDLE_SECONDS, OAUTH_RETENTION_MS, OAUTH_TRANSACTION_MS, type Env } from "../src/types";
 
@@ -564,6 +565,16 @@ describe("grant lifecycle", () => {
     await page.submit("approve");
     expect((await json(admin("oauth/pairings/" + pairing.pairing_id))).grant).toMatchObject({ level, read_only: level === "look" });
     expect((await grants())[0]).toMatchObject({ level, read_only: level === "look" });
+  });
+
+  it("does not ask for approval of a review from before levels", async () => {
+    const details = { clientId: "c", clientName: "C", redirectHost: "example.com", redirectIsLoopback: false };
+    const old = approvalPage("h", { details, readOnly: true, locations: null } as any);
+    expect(old.status).toBe(503);
+    expect(await old.text()).not.toMatch(/Approve|undefined/);
+    const now = approvalPage("h", { details, level: "look", locations: null } as any);
+    expect(now.status).toBe(200);
+    expect(await now.text()).toMatch(/Only look[^]*Approve/);
   });
 
   it("refuses a pairing that names its access twice or in words it does not know", async () => {

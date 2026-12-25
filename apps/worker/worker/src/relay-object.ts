@@ -93,6 +93,8 @@ import {
   reaches,
   requestedLevel,
   reviewedEffect,
+  listedAsOrdinary,
+  withReviewedHints,
   runsEverything,
   storedLevel,
 } from "./access";
@@ -458,7 +460,9 @@ function levelDenied(toolName: string, level: AccessLevel, checks: ToolInfo[][])
 function beyondOrdinary(places: ToolInfo[]): string {
   if (places.some((tool) => isServerDispatcher(tool.name))) return "runs other tools";
   if (toolEffect(places) === "change") {
-    return "is not on this relay's list of ordinary changes (if it should be, upgrade the relay)";
+    return places.every((tool) => listedAsOrdinary(tool.name))
+      ? "is not marked as an ordinary change by its server (upgrade that server)"
+      : "is not on this relay's list of ordinary changes (if it should be, upgrade the relay)";
   }
   return EFFECT_MEANING.disrupt;
 }
@@ -2487,15 +2491,22 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   }
 
   /**
-   * The catalog as the caller sees it, with each tool's schema taking the
-   * `console` argument the caller must name when it reaches more than one console.
+   * The catalog as the caller sees it: each tool with its reviewed labels, and
+   * with the `console` argument the caller must name when it reaches more than one console.
    */
   private presentedCatalog(scope: AgentScope): ReturnType<RelayObject["visibleCatalog"]> {
     const visible = this.visibleCatalog(scope);
+    const records = new Map<string, ToolInfo[]>();
+    for (const tool of [...visible.locationTools.values()].flat()) {
+      records.set(tool.name, [...(records.get(tool.name) ?? []), tool]);
+    }
     const catalog = {
       ...visible,
       locationTools: new Map(
-        [...visible.locationTools].map(([id, tools]) => [id, tools.filter((tool) => !isServerDispatcher(tool.name))]),
+        [...visible.locationTools].map(([id, tools]) => [
+          id,
+          tools.filter((tool) => !isServerDispatcher(tool.name)).map((tool) => withReviewedHints(tool, records.get(tool.name)!)),
+        ]),
       ),
     };
     const view = this.consoleView(scope);

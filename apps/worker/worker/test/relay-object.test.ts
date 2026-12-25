@@ -3096,12 +3096,15 @@ describe("access levels", () => {
         .toMatchObject({ refused: "wrong_tool", run_with: "unifi_disrupt" });
       expect(relay.sendToolCall).not.toHaveBeenCalled();
       expect(await relay.handleToolCall("unifi_disrupt", { tool: name }, scopeOf("disrupt"))).toMatchObject({ success: true });
+      const listed = (await relay.getToolList("eager", scopeOf("disrupt"))).find((tool: any) => tool.name === name);
+      expect(listed.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: true });
     });
 
   it("wants disrupt for a change that does not say it is not destructive", async () => {
     const { annotations: _, ...silent } = labelled("protect_trigger_chime", false, false, "update", "none");
     const relay = await relayWith([{ ...silent, annotations: { readOnlyHint: false } }]);
-    expect(await relay.handleToolCall("protect_trigger_chime", {}, scopeOf("change"))).toMatchObject({ success: false });
+    expect(await relay.handleToolCall("protect_trigger_chime", {}, scopeOf("change")))
+      .toMatchObject({ success: false, error: expect.stringContaining("by its server (upgrade that server)") });
     expect(await relay.handleToolCall("protect_trigger_chime", {}, scopeOf("disrupt"))).toMatchObject({ success: true });
   });
 
@@ -3154,6 +3157,19 @@ describe("access levels", () => {
       expect(await call(relay, rename.name, "home")).toMatchObject({ success: false, error: expect.stringContaining("needs the disrupt level") });
       expect((await relay.handleToolCall("unifi_tool_index", {}, scopeOf("change"))).data.tools).toEqual([]);
       expect(relay.sendToolCall).not.toHaveBeenCalled();
+    });
+
+    it.each([null, ["home", "cabin"]])("shows, lists and routes a tool the same way when a home leaves out a label (locations %j)", async (locations) => {
+      const relay = createScopedRelay();
+      await home(relay, "home", "home", [rename]);
+      await home(relay, "cabin", "cabin", [{ ...rename, annotations: { readOnlyHint: false } }]);
+      const scope = { ...scopeOf("disrupt"), locations } as AgentScope;
+      const [entry] = (await relay.handleToolCall("unifi_tool_index", {}, scope)).data.tools;
+      expect(entry).toMatchObject({ name: rename.name, run_with: "unifi_disrupt" });
+      const listed = (await relay.getToolList("eager", scope)).find((tool: any) => tool.name === rename.name);
+      expect(listed.annotations).toMatchObject({ destructiveHint: true });
+      const args = { tool: rename.name, arguments: { console: "home", confirm: false } };
+      expect(await relay.handleToolCall(entry.run_with, args, scope)).toMatchObject({ success: true });
     });
 
     it("refuses a read across homes when one of them does not label it a read", async () => {

@@ -76,8 +76,22 @@ const ORDINARY: ReadonlySet<string> = new Set(ORDINARY_CHANGES);
  */
 export function reviewedEffect(records: readonly ToolInfo[]): ToolEffect {
   const effect = toolEffect(records);
-  const ordinary = records.every((tool) => ORDINARY.has(tool.name) && tool.annotations?.destructiveHint === false);
+  const ordinary = records.every((tool) => listedAsOrdinary(tool.name) && tool.annotations?.destructiveHint === false);
   return effect === "change" && !ordinary ? "disrupt" : effect;
+}
+
+/** Whether a change was reviewed as ordinary, whatever the server that registered it says */
+export const listedAsOrdinary = (toolName: string): boolean => ORDINARY.has(toolName);
+
+/**
+ * A tool with the labels to show for it, given everywhere the caller may run it.
+ * A client goes by them when it decides what to ask about, so a write shows what
+ * was reviewed here, not what an older server calls it.
+ */
+export function withReviewedHints(tool: ToolInfo, records: readonly ToolInfo[]): ToolInfo {
+  const effect = reviewedEffect(records);
+  if (effect === "read") return tool;
+  return { ...tool, annotations: { ...tool.annotations, readOnlyHint: false, destructiveHint: effect === "disrupt" } };
 }
 
 /** The level it takes to run a tool as one location registered it */
