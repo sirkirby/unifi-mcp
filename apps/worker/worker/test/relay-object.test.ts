@@ -2895,14 +2895,16 @@ describe("read, change and disrupt tools", () => {
   // [tool, the effect it has]
   const CATALOG: Array<[ToolInfo, keyof typeof EFFECTS]> = [
     [tool("list_clients", true, undefined, "read"), "read"],
-    [tool("rename_client", false, false, "update", "none"), "change"],
+    [tool("unifi_rename_client", false, false, "update", "none"), "change"],
     [tool("unlock_door", false, true, "update", "none"), "disrupt"],
     [tool("set_uplink", false, false, "update", "reachability"), "disrupt"],
     [tool("delete_group", false, false, "delete", "none"), "disrupt"],
     [tool("old_relay_read", true), "read"],
-    [tool("old_relay_write", false, false), "change"],
+    [tool("unifi_locate_device", false, false), "change"],
     [tool("says_nothing"), "disrupt"],
-    [tool("mislabelled_write", true, undefined, "update", "none"), "change"],
+    // Ordinary to a server from before the review, but not on the relay's list.
+    [tool("unifi_update_dns_record", false, false, "update", "none"), "disrupt"],
+    [tool("unifi_set_device_led", true, undefined, "update", "none"), "disrupt"],
     [tool("protect_execute", false, false), "disrupt"],
     [tool("protect_disrupt", false, true), "disrupt"],
   ];
@@ -2932,9 +2934,9 @@ describe("read, change and disrupt tools", () => {
 
   it("takes the widest effect when locations disagree about a tool", async () => {
     const relay = createScopedRelay();
-    addLocation(relay, "loc-a", "Home", [tool("toggle", false, false, "update", "none")]);
-    addLocation(relay, "loc-b", "Office", [tool("toggle", false, true, "update", "none")]);
-    const result = await relay.handleToolCall("unifi_change", { tool: "toggle", arguments: { console: "Home" } }, FULL_AGENT_SCOPE);
+    addLocation(relay, "loc-a", "Home", [tool("unifi_rename_device", false, false, "update", "none")]);
+    addLocation(relay, "loc-b", "Office", [tool("unifi_rename_device", false, true, "update", "none")]);
+    const result = await relay.handleToolCall("unifi_change", { tool: "unifi_rename_device", arguments: { console: "Home" } }, FULL_AGENT_SCOPE);
     expect(result).toMatchObject({ refused: "wrong_tool", run_with: "unifi_disrupt" });
     expect(relay.sendToolCall).not.toHaveBeenCalled();
   });
@@ -3089,7 +3091,11 @@ describe("access levels", () => {
         expect(result.error).toMatch(/not on this relay's list of ordinary changes.*needs the disrupt level/);
       }
       expect(relay.sendToolCall).not.toHaveBeenCalled();
-      expect(await relay.handleToolCall("unifi_change", { tool: name }, scopeOf("disrupt"))).toMatchObject({ success: true });
+      // Even a connection that may run it has to name the tool a client asks about.
+      expect(await relay.handleToolCall("unifi_change", { tool: name }, scopeOf("disrupt")))
+        .toMatchObject({ refused: "wrong_tool", run_with: "unifi_disrupt" });
+      expect(relay.sendToolCall).not.toHaveBeenCalled();
+      expect(await relay.handleToolCall("unifi_disrupt", { tool: name }, scopeOf("disrupt"))).toMatchObject({ success: true });
     });
 
   it("wants disrupt for a change that does not say it is not destructive", async () => {

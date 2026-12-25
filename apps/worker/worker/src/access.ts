@@ -68,14 +68,22 @@ export function requestedLevel(
 const ORDINARY: ReadonlySet<string> = new Set(ORDINARY_CHANGES);
 
 /**
- * The level it takes to run a tool as one location registered it. A write is
- * ordinary only when it is on the list and its server says so too. That leaves
- * out a server's dispatcher, which runs whatever it is given.
+ * What a tool does, by its labels and the list: a write is ordinary only when it
+ * is on the list and every server says so too. That leaves out a server's
+ * dispatcher, which runs whatever it is given. This decides both the level a
+ * tool takes and the relay tool that runs it, since a client may always allow
+ * `unifi_change`.
  */
+export function reviewedEffect(records: readonly ToolInfo[]): ToolEffect {
+  const effect = toolEffect(records);
+  const ordinary = records.every((tool) => ORDINARY.has(tool.name) && tool.annotations?.destructiveHint === false);
+  return effect === "change" && !ordinary ? "disrupt" : effect;
+}
+
+/** The level it takes to run a tool as one location registered it */
 function levelAt(tool: ToolInfo): AccessLevel {
   if (tool.annotations?.readOnlyHint === true && toolOperation([tool]) !== "write") return "look";
-  const ordinary = ORDINARY.has(tool.name) && tool.annotations?.destructiveHint === false && toolEffect([tool]) === "change";
-  return ordinary ? "change" : "disrupt";
+  return reviewedEffect([tool]) === "change" ? "change" : "disrupt";
 }
 
 /**

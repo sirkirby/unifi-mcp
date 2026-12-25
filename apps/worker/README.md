@@ -285,10 +285,12 @@ client's own controls work on them. In Claude, for example, you can always allow
 refuses tools that belong to another, and says which to use
 (`refused: "wrong_tool"`).
 
-The relay sorts a tool by what its server declares. Reads go to `unifi_read`.
-Every delete, every tool marked destructive and every tool with a declared risk
-goes to `unifi_disrupt`, and so does one that declares nothing. The rest go to
-`unifi_change`. If two locations disagree about a tool, the more careful answer
+The relay sorts a tool by what its server declares and by its own list of
+ordinary changes. Reads go to `unifi_read`. A change on the list that its server
+also calls ordinary goes to `unifi_change`. Everything else goes to
+`unifi_disrupt`: every delete, every tool marked destructive or with a declared
+risk, one that declares nothing, and a change the list leaves out, even if an
+older server calls it ordinary. If two locations disagree about a tool, the more careful answer
 wins. A connection lists only the tools its [access level](#access-levels) runs.
 
 `unifi_execute` and `unifi_batch`, which ran any tool under one name, are no
@@ -445,7 +447,7 @@ Response:
 The Worker enforces the scope itself, before a call reaches a relay client:
 
 - **Look:** only tools a location registers with `readOnlyHint: true`, and that no location declares a write (`permission_action` create, update or delete), run. Any other tool returns an error, whichever relay tool it is called through, as does a read fan-out where one target annotates the same tool as a write.
-- **Change:** also the tools `unifi_change` runs, on servers that sort their own changes. See [access levels](#access-levels).
+- **Change:** also the tools `unifi_change` runs. See [access levels](#access-levels).
 - **Lists:** `unifi_tool_index` and the `eager` tool list show only the tools the token's level runs.
 - **Locations:** the token sees and calls only its locations and their consoles. Tools registered elsewhere read as not found, a `__location` outside the scope is refused, a console outside the scope is unknown, `"*"` fans out only within the scope, and `unifi_location_timeline` reads only those locations. A token that reaches one console routes like a single-location deployment, so calls need no `console`.
 

@@ -92,6 +92,7 @@ import {
   mayRun,
   reaches,
   requestedLevel,
+  reviewedEffect,
   runsEverything,
   storedLevel,
 } from "./access";
@@ -1810,7 +1811,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     // Which relay tool runs each one, by the same records routing goes by.
     data.tools = (data.tools as ToolIndexEntry[]).map((tool) => {
       const records = [...catalog.locationTools.values()].flatMap((tools) => tools.filter((t) => t.name === tool.name));
-      return { ...tool, run_with: EFFECT_TOOLS[toolEffect(records)].name };
+      return { ...tool, run_with: EFFECT_TOOLS[reviewedEffect(records)].name };
     });
     data.console_mode = view.mode;
     data.consoles = describeConsoles(view.slots);
@@ -2103,7 +2104,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       };
     }
     // From the places this connection may run it, as the index works out run_with.
-    const effect = toolEffect(places.filter((place) => mayRun(scope.level, [place])));
+    const effect = reviewedEffect(places.filter((place) => mayRun(scope.level, [place])));
     if (through !== undefined && effect !== through) return wrongEffectTool(toolName, through, effect);
     if (hasLocation(args)) {
       const targetLocation = args.__location;
