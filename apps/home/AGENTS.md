@@ -4,7 +4,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 
 ## Where things belong
 
-- `page/`: how a person sets up and manages the home. It is always there, and every feature for people goes there first. `access.py` is how it is opened, `door.py` who gets in, `operations.py` what they can do, `server.py` HTTP, `terminal.py` the `page` command for someone who is locked out, `files/` what the browser gets.
+- `page/`: how a person sets up and manages the home. It is always there, and every feature for people goes there first. `access.py` is how it is opened, `door.py` who gets in, `sessions.py` who is signed in, `asks.py` what can be asked however it arrives, `operations.py` what a signed-in person can do, `server.py` HTTP, `terminal.py` the `page` command for someone who is locked out, `files/` what the browser gets.
 - `linking.py`: using a home code and saving everything with it in one step.
 - `api_keys.py`: what an API key adds to each app, where to make one, and what it must allow.
 - `answers.py`: the record of what was chosen, and all that turns it into settings or back: `read`, `write`, a console added with what was saved for it, and what was removed.
@@ -27,7 +27,7 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - What someone who is not signed in can cause goes in the log through `Sparingly`, a crash included.
 - A home that is not finished is saved as it is, without a relay, and the same operations go on from there. Do not build a second way to add a console or choose a level for setting up.
 - Only a device that holds no login and no relay token may be taken by whoever opens it first. With either, readable or not, the first password is chosen in the terminal.
-- An operation MUST NOT know how a request arrived. Host, Origin, sessions and status codes belong in `server.py` and `door.py`.
+- An operation MUST NOT know how a request arrived. Host, Origin and size belong in `server.py`, sessions in `sessions.py`, and what an outcome is called and its status in `asks.py`.
 - A password or key goes in and never comes out: not in an answer, an error, the log or a `repr`. An unexpected error is logged by its type alone.
 - A saved key MUST NOT follow a console whose address or certificate changed, because a console says itself which one it is.
 - `files/` is served as it is, under a policy that allows nothing inline and nothing from elsewhere. Put text on the screen with `textContent` or `append`, never as markup.

@@ -33,7 +33,7 @@ from unifi_mcp_home.answers import (
 )
 from unifi_mcp_home.console import Console, ConsoleProblem, PortNotTrusted
 from unifi_mcp_home.logins import WAIT, Logins
-from unifi_mcp_home.page.door import Session
+from unifi_mcp_home.page.sessions import Session
 from unifi_mcp_home.relay_link import LinkProblem
 from unifi_mcp_home.web import plain
 

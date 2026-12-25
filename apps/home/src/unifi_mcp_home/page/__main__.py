@@ -10,6 +10,7 @@ from pathlib import Path
 
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.page import access
+from unifi_mcp_home.page.asks import AtHome
 from unifi_mcp_home.page.door import Door
 from unifi_mcp_home.page.operations import Operations
 from unifi_mcp_home.page.server import serve
@@ -27,7 +28,7 @@ def main() -> int:
     except home.SettingsError as problem:
         print(problem, file=sys.stderr)
         return 1
-    asyncio.run(serve(page, Door(config_dir), operations, int(os.environ.get(PAGE_PORT, access.PORT))))
+    asyncio.run(serve(page, AtHome(Door(config_dir), operations), int(os.environ.get(PAGE_PORT, access.PORT))))
     return 0
 
 
