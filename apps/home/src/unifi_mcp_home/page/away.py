@@ -20,6 +20,7 @@ import re
 import secrets
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import aiohttp
@@ -40,6 +41,8 @@ CODE_LASTS = 10 * 60
 LOOK_EVERY = 5
 LONGEST_PAUSE = 60
 PING_EVERY = 30
+# How long a connection that is no longer wanted has to finish: answers on their way, then the relay's goodbye.
+LAST_WORDS = 2
 MOST_ASKED = 32
 MOST_READ = 256 * 1024
 MOST_SAID = 900 * 1024
@@ -62,6 +65,13 @@ STATES = {
 OFFLINE = ("offline", "This home cannot reach your relay right now. It keeps trying.")
 
 
+@dataclass(frozen=True)
+class _Code:
+    hash: str
+    until: float
+    made_with: tuple[str, ...]
+
+
 class FromAway(Asks):
     """What can be asked over one connection."""
 
@@ -75,9 +85,9 @@ class FromAway(Asks):
     ) -> None:
         super().__init__(Sessions(self._is_good_still, now), operations)
         self.url = f"{origin_of(relay)}/manage/{home_id}"
-        self._config_dir, self._relay, self._now = config_dir, relay, now
+        self._config_dir, self._relay, self._home_id, self._now = config_dir, relay, home_id, now
         self._passkeys = Passkeys(relay, home_id, now)
-        self._code: tuple[str, float] | None = None
+        self._code: _Code | None = None
         self._paths |= {
             "/way-in": self._way_in,
             "/sign-in": self._sign_in,
@@ -88,17 +98,25 @@ class FromAway(Asks):
     def new_code(self) -> str:
         """What adds one more device, once."""
         code = secrets.token_urlsafe(16)
-        self._code = (_hash(code), self._now() + CODE_LASTS)
+        self._code = _Code(_hash(code), self._now() + CODE_LASTS, self._as_it_is())
         return code
+
+    def _as_it_is(self) -> tuple[str, ...]:
+        """The password and devices now. Whoever removes a device or changes the password also ends any link made
+        before that: the device could have made one to come back with."""
+        return (self._password(), *(device.id for device in self._devices()))
+
+    def _password(self) -> str:
+        password = access.load(self._config_dir).password
+        return password["salt"] if password else ""
 
     def _under(self, device: devices.Device) -> str:
         """What a session ends with: this device, and the page's password as it is."""
-        password = access.load(self._config_dir).password
-        return f"{password['salt'] if password else ''} {device.id}"
+        return f"{self._password()} {device.id}"
 
     def _devices(self) -> tuple[devices.Device, ...]:
         away = devices.load(self._config_dir)
-        return away.devices if away and away.relay == self._relay else ()
+        return away.devices if away and (away.relay, away.home) == (self._relay, self._home_id) else ()
 
     def _is_good_still(self, under: str) -> bool:
         try:
@@ -141,7 +159,9 @@ class FromAway(Asks):
             # Gone before it is saved, so two that come at once cannot both use it.
             self._code = None
             try:
-                device = await asyncio.to_thread(devices.add, self._config_dir, self._relay, passkey, name)
+                device = await asyncio.to_thread(
+                    devices.add, self._config_dir, self._relay, self._home_id, passkey, name
+                )
             except home.SettingsError:
                 self._code = self._code or used
                 raise
@@ -150,13 +170,19 @@ class FromAway(Asks):
 
         return await self._let_in(entering(), "new device, through the relay")
 
-    def _must_be_code(self, given: str) -> tuple[str, float]:
-        if self._code is None or self._now() >= self._code[1] or not hmac.compare_digest(_hash(given), self._code[0]):
+    def _must_be_code(self, given: str) -> _Code:
+        code = self._code
+        if (
+            code is None
+            or self._now() >= code.until
+            or not hmac.compare_digest(_hash(given), code.hash)
+            or code.made_with != self._as_it_is()
+        ):
             raise Refused(
                 "This link does not work any more. Each one adds one device, within 10 minutes. If you did not use it "
                 "yourself, look at the devices on your home's page, under Sign-in, and remove what is not yours."
             )
-        return self._code
+        return code
 
 
 def _hash(code: str) -> str:
@@ -207,7 +233,8 @@ class AwayLink:
                 # Its text could hold an address or a token.
                 logger.warning("The connection for the control page failed (%s)", type(error).__name__)
                 self._say(*OFFLINE)
-                pause = LONGEST_PAUSE
+                tries += 1
+                pause = min(LONGEST_PAUSE, 2**tries)
             if await self._changed_within(pause):
                 tries = 0
 
@@ -257,23 +284,23 @@ class AwayLink:
                     headers={"Authorization": f"Bearer {token}"},
                     heartbeat=PING_EVERY,
                     max_msg_size=MOST_READ,
+                    timeout=aiohttp.ClientWSTimeout(ws_close=LAST_WORDS),
                 ) as socket,
             ):
                 hello = as_given(await socket.receive_str(timeout=20))
                 home_id = hello.get("location_id")
                 if not isinstance(home_id, str) or not re.fullmatch(r"[0-9a-f-]{36}", home_id):
                     raise BadRequest("The relay did not say which home this is.")
+                await asyncio.to_thread(devices.only_for, self._config_dir, relay, home_id)
                 self.door = FromAway(self._config_dir, relay, home_id, operations)
                 self._say("on")
                 watching = asyncio.create_task(self._watch(wanted, socket))
                 try:
-                    async for message in socket:
-                        if message.type is aiohttp.WSMsgType.TEXT:
-                            self._take(message.data, self.door, socket)
+                    ended = await self._listen(socket)
                 finally:
                     self.door = None
                     watching.cancel()
-                self._say(*STATES.get(socket.close_code or 0, OFFLINE))
+                self._say(*STATES.get(ended, OFFLINE))
                 return True
         except aiohttp.WSServerHandshakeError as error:
             self._say(*STATES.get(error.status, OFFLINE))
@@ -281,15 +308,35 @@ class AwayLink:
             self._say(*OFFLINE)
         return False
 
-    async def _watch(self, wanted: tuple[str, str], socket: aiohttp.ClientWebSocketResponse) -> None:
-        """Close the connection once it is no longer wanted."""
+    async def _listen(self, socket: aiohttp.ClientWebSocketResponse) -> int:
+        """Take what is asked until the connection ends. Why the relay ended it, or 0."""
         while True:
+            message = await socket.receive()
+            if message.type is aiohttp.WSMsgType.TEXT:
+                if self.door:
+                    self._take(message.data, self.door, socket)
+            elif message.type is aiohttp.WSMsgType.CLOSE:
+                # Not the socket's own code: that is another one when the relay was gone before our goodbye.
+                return message.data or 0
+            elif message.type is not aiohttp.WSMsgType.BINARY:
+                return 0
+
+    async def _watch(self, wanted: tuple[str, str], socket: aiohttp.ClientWebSocketResponse) -> None:
+        """Close the connection once it is no longer wanted, or nobody can tell whether it is."""
+        still = True
+        while still:
             await self._changed_within(LOOK_EVERY)
-            if await asyncio.to_thread(self._wanted) != wanted:
-                self.door = None
-                self.look_again()
-                await socket.close()
-                return
+            try:
+                still = await asyncio.to_thread(self._wanted) == wanted
+            except Exception as error:
+                logger.warning("The connection for the control page was closed (%s)", type(error).__name__)
+                still = False
+        self.door = None
+        self.look_again()
+        # Whoever turned it off from away gets to hear that it worked.
+        if self._answering:
+            await asyncio.wait(self._answering, timeout=LAST_WORDS)
+        await socket.close()
 
     def _take(self, text: str, door: FromAway, socket: aiohttp.ClientWebSocketResponse) -> None:
         try:

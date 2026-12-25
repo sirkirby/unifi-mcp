@@ -150,13 +150,14 @@ async function saved(answer) {
 
 // -- signing in --------------------------------------------------------------
 
-function signedOut(message = "") {
+function signedOut(message = "", off = false) {
   clearTimeout(timer);
   turn += 1;
   sessionStorage.removeItem(SESSION);
   [data, edits, status, elsewhere, saving, settingUp] = [null, {}, null, false, false, false];
   if (dialog.open) dialog.close();
-  if (AWAY) knock(message);
+  if (AWAY && off) drawTrouble({ message: "Access from away is off now. You can turn it on again on the page at home." });
+  else if (AWAY) knock(message);
   else drawDoor(message);
 }
 
@@ -164,7 +165,9 @@ function signedOut(message = "") {
 async function knock(message = "") {
   try {
     const { way, api, nonce } = await post("/way-in");
-    if (way === "passkey") {
+    // Never ask for a password here: whoever stands in for this home at the relay could have it, and use it at home.
+    if (AWAY && way !== "passkey") throw new Problem("failed", "Your home gave an answer this page does not expect. If this doesn't go away, look at the page at home.");
+    if (AWAY) {
       if (!(api >= API)) throw new Problem("old", "This page is newer than your home. Update the container on your home device, then reload the page.");
       question = { nonce, asked: Date.now() };
       drawPasskey(message);
@@ -334,20 +337,25 @@ function thisDevice() {
   return names.find(([part]) => userAgent.includes(part))?.[1] ?? "";
 }
 
-/** Someone opened the link that adds a device. It is tried before a passkey is made: a new one takes the place of an old one. */
+/**
+ * Someone opened the link that adds a device. A new passkey takes the place of this home's old one on a device, so the
+ * link is tried again right before one is made: it may have been used meanwhile, in another tab or by a try whose
+ * answer was lost.
+ */
 async function drawNewDevice(code) {
   if (!window.PublicKeyCredential) return drawNoPasskeys();
   history.replaceState(null, "", location.pathname);
   const signIn = el("p", { class: "gap" }, el("button", { type: "button", class: "link", onclick: () => knock() }, "Sign in with a passkey you have"));
-  let start;
+  let name;
   try {
-    start = await post("/device", { code });
+    ({ name } = await post("/device", { code }));
   } catch (problem) {
     return drawTrouble(problem, signIn);
   }
   drawForm("Add this device", [
-    el("p", { class: "soft gap" }, "It can then open the page of ", el("strong", {}, start.name), " from anywhere, with your face, your fingerprint or the code you unlock it with."),
+    el("p", { class: "soft gap" }, "It can then open the page of ", el("strong", {}, name), " from anywhere, with your face, your fingerprint or the code you unlock it with."),
     field("What to call this device", { name: "name", value: thisDevice(), maxlength: "60" })], "Make a passkey", async (form) => {
+    const start = await post("/device", { code });
     const made = await passkey(async () => navigator.credentials.create({ publicKey: {
       challenge: await challenge("add", start.nonce),
       rp: { name: "UniFi MCP home" },
@@ -615,7 +623,8 @@ function drawSignIn() {
 // -- opening this page from away -----------------------------------------------
 
 /** Close the dialog and show access from away as it is now. */
-const awayIsNow = (away) => () => {
+const awayIsNow = ({ away }) => () => {
+  if (AWAY && !away) return signedOut("", true);
   turn += 1;
   if (status) status.away = away;
   dialog.close();

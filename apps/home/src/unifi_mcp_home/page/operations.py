@@ -354,6 +354,8 @@ class Operations:
 
         saved = await asyncio.to_thread(save)
         logger.info("This home was linked to a relay on the control page")
+        if self.away:
+            self.away.look_again()
         return {"base": saved["id"], "removed": []}
 
     # -- saving ---------------------------------------------------------------
@@ -439,7 +441,7 @@ class Operations:
     async def _away_changed(self) -> dict:
         if self.away:
             self.away.look_again()
-        return await asyncio.to_thread(self._away)
+        return {"away": await asyncio.to_thread(self._away)}
 
     def _away(self) -> dict | None:
         """Access from away, or None while it is off."""

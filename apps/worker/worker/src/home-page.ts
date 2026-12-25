@@ -10,8 +10,8 @@ import page from "./page-files.json";
  * The home's page process connects here by itself, while its owner has turned that on, and answers what the page asks.
  * The Worker brings the page's files and passes questions on. It decides nothing: the home checks who is asking.
  *
- * This has its own object for each home, apart from the one bots use, so strangers at a sign-in screen never slow
- * down a bot, and the page stays reachable while the home's servers start again.
+ * This has its own object for each home, apart from the one bots use, so the page stays reachable while the home's
+ * servers start again, and only as many strangers as may wait here can ask anything of the one for bots.
  */
 
 const HOME = /^\/manage\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(\/[a-z_/-]+)?$/;
@@ -20,6 +20,9 @@ const HEADERS = { ...page.headers, "Strict-Transport-Security": "max-age=3153600
 
 export const HOME_PAGE_LIMITS = {
   body: 64 * 1024,
+  /** As it is sent to the home, which hangs up on more than 256 KB. JSON can make a body six times as long. */
+  sent: 192 * 1024,
+  session: 100,
   answer: 1024 * 1024,
   /** Signing in to a console can take a while. */
   waitMs: 60_000,
@@ -63,12 +66,15 @@ export async function openHomePage(request: Request, env: Env, url: URL): Promis
   if (request.method !== "POST" || !home || !asked) return nothingHere();
   if (request.headers.get("Origin") !== url.origin) return problem(403, "bad_request", "Only the page itself can ask that.");
   if (request.headers.get("Content-Type") !== "application/json") return problem(415, "bad_request", "Only JSON is understood here.");
-  const body = await read(request);
-  if (body === null) return problem(413, "bad_request", "That is more than this page sends.");
+  const [body, session] = [await read(request), request.headers.get("X-Session") ?? ""];
+  if (body === null || session.length > HOME_PAGE_LIMITS.session
+    || new TextEncoder().encode(JSON.stringify({ path: asked, body, session })).length > HOME_PAGE_LIMITS.sent) {
+    return problem(413, "bad_request", "That is more than this page sends.");
+  }
   const answer = await objectOf(env, home).fetch(new Request("https://home-page/ask", {
     method: "POST",
     body: JSON.stringify({
-      home, path: asked, body, session: request.headers.get("X-Session") ?? "",
+      home, path: asked, body, session,
       address: networkOf(request.headers.get("CF-Connecting-IP") ?? "unknown"),
     }),
   }));
@@ -166,29 +172,30 @@ export class HomePage extends DurableObject<Env> {
     if (!this.admit(address)) return problem(429, "wait", "Too many requests. Wait a minute.");
     const socket = this.ctx.getWebSockets().find((one) => one.readyState === WebSocket.OPEN && one.deserializeAttachment());
     if (!socket) return notReached();
-    // Asked every time, so a home that was removed or got another token is out at once, whoever forgot to say so.
-    const now = await homeOf(this.env, (socket.deserializeAttachment() as Link).tokenHash);
-    if (now?.location_id !== home || now.waiting) {
-      this.drop(socket, NOT_THIS_HOME, "this token is no longer this home's");
-      return notReached();
-    }
     const from = [...this.waiting.values()].filter((one) => one.address === address).length;
     if (this.waiting.size >= HOME_PAGE_LIMITS.waiting || from >= HOME_PAGE_LIMITS.waitingFromOne) {
       return problem(429, "wait", "Your home is still busy with the last requests. Try again in a moment.");
     }
     const id = crypto.randomUUID();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const answer = new Promise<Response>((settle) => {
+      this.waiting.set(id, { address, from: socket, settle });
+      timer = setTimeout(() => settle(problem(504, "unreachable",
+        "Your home did not answer in time. Reload the page to see whether it was done.")), HOME_PAGE_LIMITS.waitMs);
+    });
     try {
-      return await new Promise<Response>((settle) => {
-        this.waiting.set(id, { address, from: socket, settle });
-        timer = setTimeout(() => settle(problem(504, "unreachable",
-          "Your home did not answer in time. Reload the page to see whether it was done.")), HOME_PAGE_LIMITS.waitMs);
-        try {
-          socket.send(JSON.stringify({ type: "ask", id, ...asked }));
-        } catch {
-          settle(notReached());
-        }
-      });
+      // Asked every time, so a home that was removed or got another token is out at once, whoever forgot to say so.
+      const now = await homeOf(this.env, (socket.deserializeAttachment() as Link).tokenHash);
+      if (now?.location_id !== home || now.waiting) {
+        this.drop(socket, NOT_THIS_HOME, "this token is no longer this home's");
+        return notReached();
+      }
+      try {
+        socket.send(JSON.stringify({ type: "ask", id, ...asked }));
+      } catch {
+        return notReached();
+      }
+      return await answer;
     } finally {
       clearTimeout(timer);
       this.waiting.delete(id);
@@ -214,7 +221,8 @@ export class HomePage extends DurableObject<Env> {
   }
 
   async webSocketClose(socket: WebSocket): Promise<void> {
-    this.forget(socket);
+    // The home waits for a goodbye before it connects again.
+    this.drop(socket, 1000, "");
   }
 
   async webSocketError(socket: WebSocket): Promise<void> {
@@ -249,8 +257,10 @@ export class HomePage extends DurableObject<Env> {
     if (count && count.until > now) return ++count.asked <= HOME_PAGE_LIMITS.perMinute;
     if (this.counts.size >= HOME_PAGE_LIMITS.addresses) {
       for (const [one, { until }] of this.counts) if (until <= now) this.counts.delete(one);
-      if (this.counts.size >= HOME_PAGE_LIMITS.addresses) return false;
+      // Still full: someone has many addresses. Forgetting the oldest lets nobody be shut out by them.
+      if (this.counts.size >= HOME_PAGE_LIMITS.addresses) this.counts.delete(this.counts.keys().next().value!);
     }
+    this.counts.delete(address);
     this.counts.set(address, { asked: 1, until: now + 60_000 });
     return true;
   }

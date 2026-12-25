@@ -2,16 +2,17 @@
 
 It is part of ``/config/page.json``, and on while it is there::
 
-    "away": {"relay": "https://...", "devices": [{"passkey": "...", "name": "iPhone", "added": 0}]}
+    "away": {"relay": "https://...", "home": "...", "devices": [{"passkey": "...", "name": "iPhone", "added": 0}]}
 
-It belongs to the relay it was turned on for. A passkey is only its public half, so it opens nothing by itself.
+It belongs to the relay it was turned on for, and the devices to the home (the relay's id for it) they were added to.
+A passkey is only its public half, so it opens nothing by itself.
 """
 
 from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from fido2.utils import websafe_decode, websafe_encode
@@ -42,6 +43,7 @@ class Device:
 @dataclass(frozen=True)
 class Away:
     relay: str
+    home: str = ""
     devices: tuple[Device, ...] = ()
 
 
@@ -53,7 +55,7 @@ def load(config_dir: Path) -> Away | None:
             Device(AttestedCredentialData(websafe_decode(one["passkey"])), str(one["name"]), int(one["added"]))
             for one in away["devices"]
         )
-        return Away(str(away["relay"]), devices)
+        return Away(str(away["relay"]), str(away["home"]), devices)
     except Exception:
         return None
 
@@ -67,17 +69,24 @@ def turn_off(config_dir: Path, unless_for: str | None = None) -> None:
     _change(config_dir, lambda away: away if away and unless_for and away.relay == unless_for else None)
 
 
-def add(config_dir: Path, relay: str, passkey: AttestedCredentialData, name: str) -> Device:
+def only_for(config_dir: Path, relay: str, home_id: str) -> None:
+    """Forget devices that were added to another home on this relay: their address and passkeys name that one."""
+    away = load(config_dir)
+    if away and away.relay == relay and away.home != home_id:
+        _change(config_dir, lambda now: Away(relay, home_id) if now == away else now)
+
+
+def add(config_dir: Path, relay: str, home_id: str, passkey: AttestedCredentialData, name: str) -> Device:
     name = " ".join(name.split())[:LONGEST_NAME]
     device = Device(passkey, name if name and name.isprintable() else "Device", int(time.time()))
 
     def with_it(away: Away | None) -> Away:
-        if away is None or away.relay != relay:
+        if away is None or (away.relay, away.home) != (relay, home_id):
             raise DeviceProblem("Access from away was turned off in the meantime.")
         others = tuple(one for one in away.devices if one.id != device.id)
         if len(others) >= MOST_DEVICES:
             raise DeviceProblem("There are too many devices. Remove one you no longer use first.")
-        return Away(relay, (*others, device))
+        return Away(relay, home_id, (*others, device))
 
     _change(config_dir, with_it)
     return device
@@ -86,7 +95,7 @@ def add(config_dir: Path, relay: str, passkey: AttestedCredentialData, name: str
 def remove(config_dir: Path, device_id: str) -> None:
     _change(
         config_dir,
-        lambda away: away and Away(away.relay, tuple(one for one in away.devices if one.id != device_id)),
+        lambda away: away and replace(away, devices=tuple(one for one in away.devices if one.id != device_id)),
     )
 
 
@@ -99,5 +108,5 @@ def _change(config_dir: Path, change: Callable[[Away | None], Away | None]) -> N
             devices = [
                 {"passkey": websafe_encode(one.passkey), "name": one.name, "added": one.added} for one in away.devices
             ]
-            data["away"] = {"relay": away.relay, "devices": devices}
+            data["away"] = {"relay": away.relay, "home": away.home, "devices": devices}
         home.write_private(config_dir / PAGE_FILE, data)

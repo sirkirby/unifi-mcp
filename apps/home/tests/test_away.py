@@ -47,6 +47,7 @@ def folder(tmp_path):
     access.first_password(tmp_path, PASSWORD)
     _save_home(tmp_path)
     devices.turn_on(tmp_path, RELAY)
+    devices.only_for(tmp_path, RELAY, HOME)
     return tmp_path
 
 
@@ -246,6 +247,44 @@ async def test_each_way_in_is_nothing_to_the_other(relay, folder):
         assert (await at_home.answer(path, Ask(from_away, nothing)))[0] == 404
 
 
+@pytest.mark.parametrize("change", ["device removed", "password at home", "password in the terminal"])
+async def test_a_link_does_not_outlive_what_should_shut_out_its_maker(relay, folder, change):
+    thief, owner = Phone(), Phone()
+    session = (await relay.add(thief))[1]["session"]
+    assert (await relay.add(owner))[0] == 200
+    assert (await relay.ask("/call/settings", token=session))[0] == 200
+    code = relay.door.new_code()
+    assert (await relay.ask("/device", {"code": code}))[0] == 200
+    if change == "device removed":
+        devices.remove(folder, b64(thief.id))
+    else:
+        access.set_password(folder, "another long password", access.load(folder) if "home" in change else None)
+    assert (await relay.add(Phone(), code))[0] == 403
+
+
+async def test_a_device_can_be_added_after_a_save_that_failed(relay, folder, monkeypatch):
+    phone, code, add = Phone(), relay.door.new_code(), devices.add
+
+    def full(*_) -> None:
+        raise home.SettingsError("The disk is full.")
+
+    monkeypatch.setattr(devices, "add", full)
+    assert (await relay.add(phone, code))[0] == 503
+    monkeypatch.setattr(devices, "add", add)
+    assert (await relay.add(phone, code))[0] == 200
+
+
+def test_devices_belong_to_the_home_they_were_added_to(folder):
+    key = ES256.from_cryptography_key(ec.generate_private_key(ec.SECP256R1()).public_key())
+    devices.add(folder, RELAY, HOME, AttestedCredentialData.create(bytes(16), b"x" * 16, key), "Phone")
+    devices.only_for(folder, RELAY, HOME)
+    assert len(devices.load(folder).devices) == 1
+    devices.only_for(folder, RELAY, OTHER_HOME)
+    assert devices.load(folder) == devices.Away(RELAY, OTHER_HOME)
+    with pytest.raises(devices.DeviceProblem):
+        devices.add(folder, RELAY, HOME, AttestedCredentialData.create(bytes(16), b"x" * 16, key), "Phone")
+
+
 def test_damage_here_is_off_and_leaves_the_page_at_home(folder):
     page = home.read_json(folder / "page.json")
     for damaged in ("on", [], {}, {"relay": RELAY}, {"relay": RELAY, "devices": [{"passkey": "AA", "name": "x"}]}):
@@ -256,7 +295,7 @@ def test_damage_here_is_off_and_leaves_the_page_at_home(folder):
 def test_there_is_an_end_to_how_many_devices(folder):
     def add() -> None:
         key = ES256.from_cryptography_key(ec.generate_private_key(ec.SECP256R1()).public_key())
-        devices.add(folder, RELAY, AttestedCredentialData.create(bytes(16), uuid.uuid4().bytes, key), "\x00")
+        devices.add(folder, RELAY, HOME, AttestedCredentialData.create(bytes(16), uuid.uuid4().bytes, key), "\x00")
 
     for _ in range(devices.MOST_DEVICES):
         add()
@@ -324,7 +363,7 @@ async def test_it_is_connected_only_while_it_is_turned_on(standing, folder):
     await asyncio.sleep(0.15)
     assert relay.tokens == []
 
-    assert (await operations.call(someone, "turn_on_away", {}))["state"] == "connecting"
+    assert (await operations.call(someone, "turn_on_away", {}))["away"]["state"] == "connecting"
     await _until(lambda: link.state == "on")
     assert relay.tokens == ["Bearer SENTINEL-token"]
     shown = (await operations.call(someone, "status_now", {}))["away"]
@@ -342,9 +381,49 @@ async def test_it_is_connected_only_while_it_is_turned_on(standing, folder):
     await relay.sockets[0].send_json({"id": "3", "path": "/call/settings", "session": "x", "body": "nonsense"})
     assert (await relay.answers.get())["status"] == 401
 
-    assert await operations.call(someone, "turn_off_away", {}) is None
+    assert await operations.call(someone, "turn_off_away", {}) == {"away": None}
     await _until(lambda: link.state == "off" and relay.sockets[0].closed)
     assert "away" not in home.read_json(folder / "page.json")
+
+
+async def test_turning_it_off_from_away_is_answered_before_the_connection_ends(standing, folder):
+    relay, link, operations, url = standing
+    await operations.call(Session("", 0, 0), "turn_on_away", {})
+    await _until(lambda: link.state == "on")
+    session = (await _over(link).add(Phone(origin=url)))[1]["session"]
+    about = {"type": "ask", "id": "off", "path": "/call/turn_off_away", "session": session, "body": "{}"}
+    started = asyncio.get_running_loop().time()
+    await relay.sockets[0].send_json(about)
+    async with asyncio.timeout(3):
+        answer = await relay.answers.get()
+    assert (answer["status"], answer["body"]) == (200, {"away": None})
+    await _until(lambda: link.state == "off")
+    assert asyncio.get_running_loop().time() - started < 2
+
+
+def _over(link: AwayLink) -> Relay:
+    """The same questions as on the real connection, asked right at the door."""
+    asked = Relay.__new__(Relay)
+    asked.door = link.door
+    return asked
+
+
+async def test_a_relay_is_let_go_when_nobody_can_tell_whether_it_is_still_wanted(standing, folder, monkeypatch):
+    relay, link, operations, _ = standing
+    await operations.call(Session("", 0, 0), "turn_on_away", {})
+    await _until(lambda: link.state == "on")
+    write = home.write_private
+
+    def full(path, data) -> None:
+        raise home.SettingsError("The disk is full.")
+
+    _save_home(folder, "https://other.example")
+    monkeypatch.setattr(home, "write_private", full)
+    await _until(lambda: relay.sockets[0].closed and link.door is None)
+    monkeypatch.setattr(home, "write_private", write)
+    link.look_again()
+    await _until(lambda: link.state == "off")
+    assert devices.load(folder) is None and len(relay.sockets) == 1
 
 
 async def test_it_comes_back_after_the_connection_was_lost(standing):

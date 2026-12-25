@@ -59,7 +59,7 @@ You can open the same page from anywhere, through your own relay. It is off unti
 After that, open the address shown there, such as `https://unifi-mcp-relay.your-name.workers.dev/manage/...`, and keep it as a bookmark. The relay's own address works too: your passkey knows which home it opens.
 
 - **It gives full access,** including what bots may do and console logins. Whoever controls your Cloudflare account can change the relay and see what you type, so turn on two-step sign-in there.
-- **Lost a device?** Remove it under **Sign-in**. It is signed out right away.
+- **Lost a device?** Remove it under **Sign-in**. It is signed out right away, and a link it made to add another one stops working.
 - **You may have to sign in again** when the connection between your home and the relay was interrupted, such as after an update.
 - **It turns itself off** when you link this home to another relay, or set a new password with `docker exec -it unifi-mcp page`. Turn it on again and add your devices again.
 - **"Your relay does not know this yet"?** Update the relay with `npx unifi-mcp-worker@latest upgrade`.
@@ -93,6 +93,7 @@ Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay co
 - The servers share one user inside the container. That limits mistakes; it does not isolate a server that has been broken into from the others.
 - Names on your network, such as a guest's device or a visitor, are text a bot reads. Someone could put instructions in one. Let bots only look in apps where that would matter.
 - Whoever controls your Cloudflare account or the relay's admin token controls everything this container exposes.
+- If you open the page from away, whoever has this home's relay token could show you a false page there. Such a page can't sign in here, but it could ask you for a console's password. Only the page's own password never belongs there: from away you sign in with a passkey, and nothing asks for it.
 
 ## Build it yourself
 

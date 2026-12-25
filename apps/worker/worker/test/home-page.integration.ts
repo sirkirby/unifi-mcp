@@ -99,6 +99,35 @@ it("takes questions from its own page only, and nothing too long", async () => {
   expect(asked).toEqual([]);
 });
 
+it("never sends a home more than it reads", async () => {
+  const { token, location_id } = await newHome();
+  const { asked } = await connect(token);
+  // Each of these is six characters in JSON, and an emoji four bytes.
+  for (const body of ["\u0001".repeat(HOME_PAGE_LIMITS.body), "\u0001".repeat(HOME_PAGE_LIMITS.body / 2)]) expect((await ask(location_id, "/x", { body })).status).toBe(413);
+  expect((await ask(location_id, "/x", { "X-Session": "x".repeat(HOME_PAGE_LIMITS.session + 1) })).status).toBe(413);
+  for (const body of ['"'.repeat(HOME_PAGE_LIMITS.body), "\u{1f600}".repeat(HOME_PAGE_LIMITS.body / 4)]) expect((await ask(location_id, "/x", { body })).status).toBe(200);
+  expect(asked).toHaveLength(2);
+  for (const sent of asked) expect(new TextEncoder().encode(JSON.stringify(sent)).length).toBeLessThan(256 * 1024);
+});
+
+it("says goodbye to a home that hangs up", async () => {
+  const { ws, closed } = await connect((await newHome()).token);
+  ws.close(1000, "done");
+  expect(await closed).toBe(1000);
+});
+
+it("shuts nobody out because someone else has many addresses", async () => {
+  const { token, location_id } = await newHome();
+  await connect(token);
+  const limit = HOME_PAGE_LIMITS.addresses;
+  HOME_PAGE_LIMITS.addresses = 5;
+  try {
+    for (let n = 1; n <= 8; n += 1) expect((await ask(location_id, "/way-in", { "CF-Connecting-IP": `192.0.2.${n}` })).status).toBe(200);
+  } finally {
+    HOME_PAGE_LIMITS.addresses = limit;
+  }
+});
+
 it("connects only a home that has a good token, and never a browser or a bot", async () => {
   const { token } = await newHome();
   expect((await upgrade(token, { Origin: origin })).status).toBe(403);
