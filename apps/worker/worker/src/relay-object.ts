@@ -442,14 +442,14 @@ const EFFECT_MEANING: Record<ToolEffect, string> = {
 };
 
 /** Why a connection's level does not run a tool at these places, and what would */
-function levelDenied(toolName: string, level: AccessLevel, places: ToolInfo[]): Record<string, unknown> {
+function levelDenied(toolName: string, level: AccessLevel, checks: ToolInfo[][]): Record<string, unknown> {
   const reason = reaches(level, "change")
-    ? `${toolName} ${beyondOrdinary(places)}, and this connection may only look and make ordinary changes`
+    ? `${toolName} ${beyondOrdinary(checks.flat())}, and this connection may only look and make ordinary changes`
     : `Tool ${toolName} is not read-only and this connection is read-only`;
   return {
     success: false,
     error:
-      `${reason}. It needs the ${levelNeeded(places)} level. The relay's owner can change what this connection may do. ` +
+      `${reason}. It needs the ${levelNeeded(checks)} level. The relay's owner can change what this connection may do. ` +
       "Nothing was sent.",
   };
 }
@@ -2094,7 +2094,7 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
     // Whether the connection's level runs this tool anywhere it can see; where
     // it runs is checked again once the targets resolve.
     const places = this.registrations(candidates.map((slot) => slot.locationId), toolName);
-    if (!mayRun(scope.level, places)) return levelDenied(toolName, scope.level, places);
+    if (!mayRun(scope.level, places)) return levelDenied(toolName, scope.level, [places]);
     if (isServerDispatcher(toolName) && (through !== undefined || (signedIn(scope) && reaches(scope.level, "change")))) {
       return {
         success: false,
@@ -2528,13 +2528,15 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
   private deniedAt(scope: AgentScope, slots: ConsoleSlot[], toolName: string): Record<string, unknown> | null {
     const refused = this.registrations(slots.map((slot) => slot.locationId), toolName)
       .filter((place) => !mayRun(scope.level, [place]));
-    return refused.length > 0 ? levelDenied(toolName, scope.level, refused) : null;
+    return refused.length > 0 ? levelDenied(toolName, scope.level, refused.map((place) => [place])) : null;
   }
 
   private requireEvidenceLevel(scope: AgentScope, locationId: string, toolName: string): void {
-    const places = this.registrations([locationId], toolName);
-    if (mayRun(scope.level, places)) return;
-    throw Object.assign(new Error(levelDenied(toolName, scope.level, places).error as string), { status: 403 });
+    // The same two checks as a routed call: everywhere in view, then where it goes.
+    const inView = [...this.locationTools.keys()].filter((id) => canSeeLocation(scope, id));
+    const checks = [this.registrations(inView, toolName), this.registrations([locationId], toolName)];
+    if (checks.every((places) => mayRun(scope.level, places))) return;
+    throw Object.assign(new Error(levelDenied(toolName, scope.level, checks).error as string), { status: 403 });
   }
 
   /** The catalog as the caller sees it: only its locations, and only the tools its level runs there. */

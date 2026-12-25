@@ -3162,6 +3162,21 @@ describe("access levels", () => {
       expect(relay.fanOutToolCall).not.toHaveBeenCalled();
     });
 
+    it("sends the timeline's reads only where a direct call to them would run", async () => {
+      const evidence = labelled("protect_get_incident_evidence", true, false, "read");
+      const request = { start: "2026-01-01T00:00:00Z", end: "2026-01-01T01:00:00Z", console: "home" };
+      for (const [cabins, sent] of [[evidence, 1], [{ ...evidence, risk: "reachability" }, 0]] as const) {
+        const relay = createScopedRelay();
+        await home(relay, "home", "home", [evidence]);
+        await home(relay, "cabin", "cabin", [cabins]);
+        await relay.handleToolCall("unifi_location_timeline", request, scopeOf("change"));
+        expect(relay.sendToolCall).toHaveBeenCalledTimes(sent);
+        relay.sendToolCall.mockClear();
+        await relay.handleToolCall(evidence.name, { console: "home" }, scopeOf("change"));
+        expect(relay.sendToolCall).toHaveBeenCalledTimes(sent);
+      }
+    });
+
     it("does not let a preview outlive the level it was made at", async () => {
       const relay = createScopedRelay();
       await home(relay, "home", "home", [rename]);

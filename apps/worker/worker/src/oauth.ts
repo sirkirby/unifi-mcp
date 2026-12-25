@@ -222,7 +222,11 @@ async function authorize(request: Request, env: Env, api: OAuthHelpers, generati
       if (cookies.length !== 1) return invalid();
       const browser = await hashToken(cookies[0]);
       const checked = await state(env, { op: "check", handle: digest, browser, hash: await pairingHash(code) });
-      return checked.ok ? page(handle, new Headers(), await checked.json<OAuthReview>()) : checked;
+      if (!checked.ok) return checked;
+      const review = await checked.json<OAuthReview>();
+      // During an upgrade the state can still come from the version before levels. Never ask for approval of an unnamed one.
+      if (!(review.level in LEVEL_MEANING)) return new Response("The relay is updating. Start again in a minute.", { status: 503 });
+      return page(handle, new Headers(), review);
     }
     if (decision === "deny") {
       const denied = await api.denyConsent(request, handle);

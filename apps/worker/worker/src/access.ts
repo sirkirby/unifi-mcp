@@ -89,9 +89,6 @@ function levelDeclared(tool: ToolInfo): AccessLevel {
   return toolEffect([tool]) === "change" ? "change" : "disrupt";
 }
 
-/** The level that would run a tool at all of these places, each given as it is registered there */
-export const levelNeeded = (places: ToolInfo[]): AccessLevel => widest(places.map(levelAt));
-
 /**
  * Whether a connection may run a tool at one or more of the places it is
  * registered. Ask with every place in view first, then with each place a call
@@ -104,6 +101,10 @@ export function mayRun(level: AccessLevel, places: ToolInfo[]): boolean {
     places.some((place) => covers(level, levelAt(place)))
   );
 }
+
+/** The least level that passes every one of these checks, each the places one `mayRun` was asked about */
+export const levelNeeded = (checks: ToolInfo[][]): AccessLevel =>
+  LEVELS.find((level) => checks.every((places) => mayRun(level, places))) ?? "disrupt";
 
 /** Whether a connection may run every tool, so nothing needs looking up */
 export const runsEverything = (level: AccessLevel): boolean => level === "disrupt";

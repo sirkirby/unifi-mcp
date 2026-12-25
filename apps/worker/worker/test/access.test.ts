@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessAnswer, levelFrom, mayRun, requestedLevel, storedLevel } from "../src/access";
+import { accessAnswer, levelFrom, levelNeeded, mayRun, requestedLevel, storedLevel } from "../src/access";
 import type { AccessLevel, ToolInfo } from "../src/types";
 
 const LEVELS: AccessLevel[] = ["look", "change", "disrupt"];
@@ -63,6 +63,14 @@ describe("what a level runs", () => {
       const known = risk === undefined || ["none", "reachability", "erases_data"].includes(risk!);
       const write = known && (["create", "update", "delete"].includes(action!) || (action === "read" && risk !== undefined && risk !== "none"));
       expect(mayRun("look", [place]), JSON.stringify(place)).toBe(annotations!.readOnlyHint === true && !write);
+    }
+  });
+
+  it("names the least level that passes every check", () => {
+    const some = every.filter((_, index) => index % 11 === 0);
+    for (const checks of [...every.map((one) => [[one]]), ...some.flatMap((one) => some.flatMap((two) => [[[one, two]], [[one], [two]]]))]) {
+      const passes = LEVELS.filter((level) => checks.every((places) => mayRun(level, places)));
+      if (levelNeeded(checks) !== passes[0]) expect.fail(JSON.stringify(checks));
     }
   });
 
