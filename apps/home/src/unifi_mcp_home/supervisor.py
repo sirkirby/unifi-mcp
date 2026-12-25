@@ -42,7 +42,7 @@ CONNECTION = {
     "connecting": "connecting to your relay",
     "connected": "",
     "offline": "your relay cannot be reached; trying again",
-    "refused": "your relay no longer accepts this home; run setup again",
+    "refused": "your relay no longer accepts this home; link it again on the control page",
 }
 
 Command = Callable[[str], list[str]]
@@ -191,7 +191,7 @@ class Supervisor:
         self._poll = poll
         self._said = ""
         self._page_port = page_port
-        # The control page, while it is on: what it says about itself, for the status.
+        # What the control page says about itself, for the status.
         self._page: Callable[[], dict | None] = lambda: None
 
     def _say(self, state: str, detail: str = "", children: list[Child] = (), saved: HomeSettings | None = None) -> None:
@@ -199,7 +199,7 @@ class Supervisor:
         status = {
             "state": state,
             "detail": detail,
-            "location": saved.relay.location_name if saved else None,
+            "location": saved.relay.location_name if saved and saved.relay else None,
             "products": {
                 item.product.name: {"limit": item.limit, "doors": item.doors, "key": item.key}
                 for item in saved.products
@@ -239,15 +239,13 @@ class Supervisor:
             group.create_task(self._run_page())
 
     async def _run_page(self) -> None:
-        """Keep the control page running while it is on, whatever happens to the servers."""
+        """Keep the control page running, whatever happens to the servers. It is how a home is set up."""
         child, task, runs = None, None, None
         try:
             while True:
                 try:
-                    page = access.load(self._config_dir)
+                    page = access.prepare(self._config_dir)
                     wanted, self._page = page.listens_as, lambda: None
-                except NotSetUp:
-                    page, wanted, self._page = None, None, lambda: None
                 except (SettingsError, OSError) as error:
                     page, wanted = None, None
                     said = {"state": "error", "detail": str(error)}
@@ -289,11 +287,15 @@ class Supervisor:
             try:
                 saved = home.load(self._config_dir)
             except NotSetUp:
-                self._say("waiting", "run: docker exec -it unifi-mcp setup")
+                self._say("waiting", f"open {access.ANYWHERE} in a browser to set it up")
                 await asyncio.sleep(self._poll)
                 continue
             except SettingsError as error:
                 self._say("error", str(error))
+                await asyncio.sleep(self._poll)
+                continue
+            if saved.relay is None:
+                self._say("waiting", f"open {access.ANYWHERE} in a browser and link your relay", saved=saved)
                 await asyncio.sleep(self._poll)
                 continue
             await self._run_until_changed(saved, seen)

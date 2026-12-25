@@ -87,6 +87,7 @@ class Running:
         self.run_dir = tmp_path / "run"
         self.status_file = self.run_dir / "status.json"
         names = {product.module: product.name for product in home.PRODUCTS.values()}
+        names["unifi_mcp_home.page"] = "page"
         self.supervisor = Supervisor(
             config.folder,
             self.run_dir,
@@ -170,7 +171,15 @@ async def test_it_waits_for_setup_then_starts_by_itself(config, tmp_path):
     config.file.unlink()
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "waiting")
-        assert not list(running.seen.iterdir())
+        assert "in a browser" in running.status()["detail"]
+        # Set up in a browser, a home has its consoles before it is linked. Nothing reaches out until then.
+        relay = config.data.pop("relay")
+        config.save()
+        await running.until(lambda: "link your relay" in running.status()["detail"])
+        assert running.status()["state"] == "waiting" and running.status()["location"] is None
+        await running.environment("page")
+        assert {path.name.partition("-")[0] for path in running.seen.iterdir()} == {"page"}
+        config.data["relay"] = relay
         config.save()
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.status()["products"] == {
@@ -207,7 +216,7 @@ async def test_a_server_that_stops_is_started_again_alone(config, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("state", "words"), [("offline", "cannot be reached"), ("refused", "run setup again"), ("connecting", "connecting")]
+    ("state", "words"), [("offline", "cannot be reached"), ("refused", "link it again"), ("connecting", "connecting")]
 )
 async def test_it_says_when_the_relay_is_not_connected(config, tmp_path, state, words):
     async with Running(config, tmp_path) as running:
@@ -354,7 +363,7 @@ def _change(*path, to, also=None):
     [
         _change("relay", "url", to="http://relay.example"),
         _change("relay", "token", to=""),
-        _change("relay", to=None),
+        _change("relay", to="SENTINEL"),
         _change("id", to=5),
         _change("products", to={}),
         _change("products", to=["network"]),
@@ -496,7 +505,7 @@ async def test_consoles_the_server_would_refuse_are_refused_before_it_starts(con
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "error")
         assert words in running.status()["detail"]
-        assert not list(running.seen.iterdir())
+        assert not [path for path in running.seen.iterdir() if not path.name.startswith("page-")]
 
 
 @pytest.mark.parametrize(

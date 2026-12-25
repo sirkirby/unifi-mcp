@@ -162,7 +162,8 @@ class ProductSettings:
 @dataclass(frozen=True)
 class HomeSettings:
     id: str
-    relay: RelaySettings
+    # None until the home is linked, which is the last step of setting it up.
+    relay: RelaySettings | None
     products: tuple[ProductSettings, ...]
 
 
@@ -238,7 +239,8 @@ def parse(data: dict) -> HomeSettings:
         both = {item.product.name for item in parse_products(off)} & {item.product.name for item in products}
         if both:
             raise SettingsError(f"{HOME_FILE} has {' and '.join(sorted(both))} both on and off")
-    return HomeSettings(data["id"], relay_from(data.get("relay")), products)
+    relay = relay_from(data["relay"]) if data.get("relay") is not None else None
+    return HomeSettings(data["id"], relay, products)
 
 
 def limit_of(name: str, options: dict) -> str:

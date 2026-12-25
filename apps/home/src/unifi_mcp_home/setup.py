@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from unifi_mcp_home import console as consoles
-from unifi_mcp_home import relay_link
+from unifi_mcp_home import linking, relay_link
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.answers import (
     TITLES,
@@ -34,9 +32,6 @@ from unifi_mcp_home.logins import WAIT, Logins
 from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.terminal import Terminal, two_lines
 from unifi_mcp_home.web import plain
-
-# More than a relay's address, a token and the name it gives this home ever take.
-ROOM_FOR_LINK = 4 * 1024
 
 
 class SetupStopped(Exception):
@@ -84,23 +79,15 @@ class Setup:
     async def _link_and_save(self, link: dict[str, str], base: str | None, apps: dict[str, dict]) -> str:
         """Use the home code, if there is one, and save everything in one step. The new settings' id."""
         while True:
-            # Nobody else can save meanwhile, so nothing they changed is lost and a code is not used in vain.
-            # The person is asked only outside of it: the page must not wait for someone who walked away.
-            with home.saving(self.config_dir, base):
-                try:
-                    # A code cuts off the device it replaces, so it is used only now that the rest is ready to save
-                    # and the disk has room for it.
-                    size = len(json.dumps(apps, indent=2)) + ROOM_FOR_LINK
-                    with home.room_for(self.config_dir / home.HOME_FILE, size) as save:
-                        relay = link if "location_name" in link else await self._use(link)
-                        saved = {"id": uuid.uuid4().hex, "relay": relay, **apps}
-                        home.parse(saved)
-                        save(saved)
-                    (self.config_dir / home.LINK_FILE).unlink(missing_ok=True)
-                    return saved["id"]
-                except LinkProblem as error:
-                    problem = error
-            link = self._after(problem, link)
+            try:
+                saved = await linking.link_and_save(self.config_dir, base, link, apps, self.link)
+            except LinkProblem as problem:
+                link = self._after(problem, link)
+                continue
+            if saved["relay"] is not link:
+                name = plain(saved["relay"]["location_name"])
+                self.terminal.say(f'\nLinked. Your relay knows this home as "{name}".')
+            return saved["id"]
 
     def _saved(self) -> dict:
         """The settings in use, when they are whole."""
@@ -114,29 +101,26 @@ class Setup:
     def _relay_choice(self, data: dict) -> dict[str, str]:
         """The link to keep, or the relay and code to use once everything else is answered."""
         ui = self.terminal
-        try:
-            unfinished = home.read_json(self.config_dir / home.LINK_FILE)
+        if unfinished := linking.unfinished(self.config_dir):
             if relay_link.is_attempt(unfinished):
                 ui.say("Carrying on with the home code you gave before.")
             else:
-                name = home.relay_from(unfinished).location_name
-                ui.say(f'Carrying on: this device is linked to your relay as "{plain(name)}".')
+                ui.say(f'Carrying on: this device is linked to your relay as "{plain(unfinished["location_name"])}".')
             return unfinished
-        except home.SettingsError:
-            pass
-        if data:
-            name = data["relay"]["location_name"]
+        linked = data.get("relay")
+        if linked:
+            name = linked["location_name"]
             refused = (self.status() or {}).get("state") == "refused"
             if not ui.yes(f'This device is linked to your relay as "{plain(name)}". Link it again?', refused):
-                return data["relay"]
+                return linked
         ui.say("On your computer, run:  npx unifi-mcp-worker connect")
         ui.say("It shows one line that holds your relay's address and a one-time home code.\n")
         if (code := self._ask_code()) is not None:
             return code
-        if not data:
+        if not linked:
             raise SetupStopped("Setup needs a home code.")
         ui.say("Then the link stays as it is.")
-        return data["relay"]
+        return linked
 
     def _ask_code(self) -> dict[str, str] | None:
         """A relay and code to use later, or nothing if the person goes back."""
@@ -147,24 +131,10 @@ class Setup:
                 self.terminal.say(
                     f"Your relay is {relay.removeprefix('https://')}. The code is used after your last answer."
                 )
-                return {"url": relay, "code": code, "token": relay_link.new_token()}
+                return linking.attempt(self.config_dir, relay, code)
             except LinkProblem as problem:
                 self.terminal.say(f"{problem}\n")
         return None
-
-    async def _use(self, attempt: dict[str, str]) -> dict[str, str]:
-        waiting = self.config_dir / home.LINK_FILE
-        # Saved first: if the answer is lost, or this stops, the same code and token work again.
-        home.write_private(waiting, attempt)
-        with home.room_for(waiting, ROOM_FOR_LINK) as save:
-            try:
-                made = await self.link(attempt["url"], attempt["code"], attempt["token"])
-            except CodeRefused:
-                waiting.unlink(missing_ok=True)
-                raise
-            save(made)
-        self.terminal.say(f'\nLinked. Your relay knows this home as "{plain(made["location_name"])}".')
-        return made
 
     def _after(self, problem: LinkProblem, attempt: dict[str, str]) -> dict[str, str]:
         """What to try once a code did not work."""
@@ -346,8 +316,7 @@ class Setup:
             return 0
         if status["settings"] == saved_id and status["state"] == "connected":
             ui.say("Connected. Go back to your computer to add your bot.")
-            if not status.get("page"):
-                ui.say("To change these settings in a browser later, run: docker exec -it unifi-mcp page")
+            ui.say("To change these settings later, open https://<this device's address>:8443 in a browser.")
             return 0
         waiting = status["settings"] != saved_id
         ui.say(f"Not connected yet: {'still starting' if waiting else status['detail'] or status['state']}.")

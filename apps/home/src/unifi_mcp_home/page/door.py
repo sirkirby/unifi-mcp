@@ -1,9 +1,11 @@
-"""Who gets in at home: the password, with a wait for those who guess, or a one-time code from the terminal."""
+"""Who gets in at home: whoever chooses the first password, then the password, with a wait for those who guess, or a
+one-time code from the terminal."""
 
 from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import secrets
 import time
 from collections.abc import Callable
@@ -56,6 +58,34 @@ class Door:
     _wrong: int = 0
     _wrong_since: float = 0
     _one_guess: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # Shown in the container's log when someone needs it. Another start makes another one.
+    setup_code: str = field(default_factory=lambda: secrets.token_hex(16), repr=False)
+
+    def way_in(self) -> str:
+        """What the sign-in screen has to ask for: ``password``, the ``first`` one, or that with the ``code`` that
+        shows this is the device's owner."""
+        if access.load(self.config_dir).password is not None:
+            return "password"
+        return "code" if access.holds_something(self.config_dir) else "first"
+
+    async def first_password(self, password: str, code: str, at_home: bool) -> str:
+        """A new session's token, for whoever chooses the page's first password."""
+        # Everything that can be refused is, before the slow part, so nobody can keep this device busy with it.
+        way = self.way_in()
+        if way == "password":
+            raise Refused("Someone chose a password already. Reload the page and sign in with it.")
+        proven = hmac.compare_digest(code.strip().lower().encode(), self.setup_code.encode())
+        if way == "code" and not proven:
+            raise Refused("That is not the code. Use the newest one in the container's log.")
+        if way == "first" and not at_home:
+            raise Refused("The first password can only be chosen from your home network.")
+        if problem := access.password_problem(password):
+            raise Refused(problem)
+        async with self._one_guess:
+            page = await asyncio.to_thread(access.first_password, self.config_dir, password, proven)
+        if page is None:
+            raise Refused("This home was set up in the meantime. Reload the page.")
+        return self._start(page)
 
     async def with_password(self, password: str) -> str:
         """A new session's token."""
@@ -93,10 +123,10 @@ class Door:
         if session is None:
             raise NotSignedIn
         try:
-            under = access.load(self.config_dir).password["salt"]
+            password = access.load(self.config_dir).password
         except access.home.SettingsError:
-            under = ""
-        if session.under != under or self._ended(session):
+            password = None
+        if password is None or session.under != password["salt"] or self._ended(session):
             del self._sessions[key]
             raise NotSignedIn
         if active:
@@ -134,6 +164,8 @@ class Door:
             if seconds := self._wait():
                 raise Wait(seconds)
             page = access.load(self.config_dir)
+            if page.password is None:
+                raise Refused("No password has been chosen yet. Reload the page.")
             if await asyncio.to_thread(page.is_password, password):
                 self._wrong = 0
                 return page

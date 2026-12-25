@@ -27,7 +27,7 @@ from unifi_mcp_home.page.door import Door, NotSignedIn, Refused, Session, Wait
 from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
 from unifi_mcp_home.page.terminal import PageQuestions
-from unifi_mcp_home.relay_link import CodeRefused
+from unifi_mcp_home.relay_link import CodeRefused, LinkProblem
 from unifi_mcp_home.terminal import Terminal
 
 PASSWORD = "SENTINEL the page's own"
@@ -60,8 +60,13 @@ def folder(tmp_path):
     saved["protect"].limit = "disrupt"
     relay = {"url": "https://relay.example", "token": "SENTINEL-relay", "location_name": "Home"}
     home.write_private(tmp_path / "home.json", {"id": "first", "relay": relay, **answers.write(saved)})
-    access.turn_on(tmp_path, "192.0.2.50:8443", PASSWORD)
+    _opened_at(tmp_path, "192.0.2.50:8443", PASSWORD)
     return tmp_path
+
+
+def _opened_at(folder, address, password) -> None:
+    """A page someone opens at *address*, with its password chosen."""
+    home.write_private(folder / "page.json", {**access._certificate(address), **access._password(password)})
 
 
 def _operations(folder, **parts) -> Operations:
@@ -76,7 +81,13 @@ def _operations(folder, **parts) -> Operations:
     async def check_key(_console, application, _key, trusted):
         return trusted if application == "access" else ""
 
-    return Operations(folder, **{"look_at": look_at, "sign_in": sign_in, "check_key": check_key, **parts})
+    async def link(relay, code, token):
+        if code.endswith("AAAA"):
+            raise CodeRefused("The relay did not accept that code.")
+        return {"url": relay, "token": token, "location_name": "Home"}
+
+    parts = {"look_at": look_at, "sign_in": sign_in, "check_key": check_key, "link": link, **parts}
+    return Operations(folder, **parts)
 
 
 def _someone() -> Session:
@@ -513,11 +524,24 @@ async def test_only_operations_can_be_called(folder, name):
         await _operations(folder).call(_someone(), name, {})
 
 
+CODES = [f"relay.example/#HOME-{group}-EFGH-IJKL-MNOP" for group in ("AAAA", "BBBB", "CCCC")]
+
+
+def _settings(folder) -> dict:
+    try:
+        return home.usable(folder)
+    except home.NotSetUp:
+        return {"id": ""}
+
+
 @pytest.mark.parametrize("seed", range(150))
 async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settings_are_saved(folder, caplog, seed):
     """Random people doing random things. The rules hold after every step, whatever it was."""
     caplog.set_level(logging.DEBUG)
     chance, consoles = random.Random(seed), dict(ANSWER_AT)
+    linked, lost, empty = [], [], seed % 3 == 0
+    if empty:  # Someone who sets up a new device.
+        (folder / "home.json").unlink()
     agreed = {("network", "SENTINEL-network-key"): {GATEWAY}, ("access", "SENTINEL-access-key"): {RECORDER}}
 
     async def look_at(address):
@@ -543,9 +567,24 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
         agreed.setdefault((application, key), set()).add(console)
         return trusted if application == "access" else ""
 
-    work = _operations(folder, look_at=look_at, sign_in=sign_in, check_key=check_key)
+    async def link(relay, code, token):
+        now = _settings(folder)
+        assert now["id"] == given["link_relay"]["base"], "a code is used only for the settings the person saw"
+        # The answer to the last one was lost, so the relay may have used it: only the same token gets the answer again.
+        assert not lost or lost[-1][0] != code or lost[-1][1] == token
+        lost.clear()
+        linked.append(token)
+        what = chance.choice(["works", "works", "refused", "lost"])
+        if what == "refused":
+            raise CodeRefused("The relay did not accept that code.")
+        if what == "lost":
+            lost.append((code, token))
+            raise LinkProblem("Could not reach the relay.")
+        return {"url": relay, "token": token, "location_name": "Home"}
+
+    work = _operations(folder, look_at=look_at, sign_in=sign_in, check_key=check_key, link=link)
     people = [_someone(), _someone()]
-    drafts, bases, said = ["none"], ["first"], []
+    drafts, bases, said = ["none"], ["" if empty else "first"], []
     for number in range(40):
         someone, base = chance.choice(people), chance.choice([bases[-1]] * 6 + bases)
         identity = chance.choice([*(c.identity for c in ANSWER_AT.values()), "nobody"])
@@ -578,19 +617,20 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
                 "trust": chance.choice(["", "f" * 64]),
             },
             "remove_key": {"base": base, "console": identity, "app": app},
+            "link_relay": {"base": base, "code": chance.choice(["", "talk", *CODES])},
         }
         name = chance.choice(list(given))
-        before = home.read_json(folder / "home.json")
+        before = _settings(folder)
         try:
             answer = await work.call(someone, name, given[name])
         except (BadRequest, Problem) as problem:
             said.append(str(problem))
-            assert home.read_json(folder / "home.json") == before, "a refusal changes nothing"
+            assert _settings(folder) == before, "a refusal changes nothing"
             continue
         said.append(json.dumps(answer))
         drafts.append(answer.get("draft", drafts[-1]))
-        after = home.read_json(folder / "home.json")
-        assert after["relay"] == before["relay"]
+        after = _settings(folder)
+        assert after.get("relay") == before.get("relay") or name == "link_relay"
         if after != before:
             assert after["id"] == answer["base"] and before["id"] == given[name]["base"]
             bases.append(after["id"])
@@ -607,7 +647,8 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
                             assert where in {(c.host, c.fingerprint) for c in agreed[product, key]}, (
                                 "a key is used only where it was tried"
                             )
-    assert "SENTINEL" not in "".join(said) + caplog.text + "".join(map(repr, people))
+    told = "".join(said) + caplog.text + "".join(map(repr, people))
+    assert "SENTINEL" not in told and "EFGH" not in told and not any(token in told for token in linked)
 
 
 def test_setup_and_the_page_never_undo_each_other(folder):
@@ -827,12 +868,11 @@ async def test_a_password_set_in_the_terminal_wins_over_whatever_happens_at_that
         door.session(mine)
 
 
-async def test_turning_the_page_off_ends_sessions_at_once(door, folder):
+async def test_without_its_file_no_session_goes_on(door, folder):
     token = await door.with_password(PASSWORD)
-    access.turn_off(folder)
+    (folder / "page.json").unlink()
     with pytest.raises(NotSignedIn):
         door.session(token)
-    assert not (folder / "page.json").exists()
 
 
 async def test_sessions_do_not_add_up(door):
@@ -843,7 +883,7 @@ async def test_sessions_do_not_add_up(door):
 
 def test_the_password_is_saved_as_a_slow_hash(tmp_path, monkeypatch):
     monkeypatch.undo()
-    access.turn_on(tmp_path, "192.0.2.50:8443", PASSWORD)
+    _opened_at(tmp_path, "192.0.2.50:8443", PASSWORD)
     text = (tmp_path / "page.json").read_text()
     assert "SENTINEL" not in text and (tmp_path / "page.json").stat().st_mode & 0o077 == 0
     page = access.load(tmp_path)
@@ -855,6 +895,160 @@ def test_the_password_is_saved_as_a_slow_hash(tmp_path, monkeypatch):
 def test_a_made_password_is_one_a_person_could_have_been_asked_for():
     made = {access.new_password() for _ in range(50)}
     assert len(made) == 50 and not any(access.password_problem(password) for password in made)
+
+
+# -- the first password --------------------------------------------------------
+
+
+@pytest.fixture
+def new_door(tmp_path):
+    access.prepare(tmp_path)
+    return Door(tmp_path)
+
+
+async def test_whoever_comes_first_to_an_empty_device_chooses_the_password(new_door, tmp_path):
+    assert new_door.way_in() == "first"
+    with pytest.raises(Refused, match="No password has been chosen"):
+        await new_door.with_password("")
+    with pytest.raises(Refused, match="at least"):
+        await new_door.first_password("short", "", True)
+    with pytest.raises(Refused, match="home network"):
+        await new_door.first_password(PASSWORD, "", False)
+    given = await asyncio.gather(
+        *(new_door.first_password(f"{PASSWORD} {n}", "", True) for n in range(5)), return_exceptions=True
+    )
+    assert sum(isinstance(token, str) for token in given) == 1, "only one of them is first"
+    assert new_door.way_in() == "password"
+    before = (tmp_path / "page.json").read_bytes()
+    for code in ("", new_door.setup_code):
+        with pytest.raises(Refused, match="already"):
+            await new_door.first_password("another password", code, True)
+    assert (tmp_path / "page.json").read_bytes() == before
+
+
+@pytest.mark.parametrize("file", ["home.json", "link.json"])
+@pytest.mark.parametrize("text", ["{}", "not even JSON"])
+async def test_a_device_that_holds_a_login_asks_for_the_code_from_its_log(new_door, tmp_path, file, text):
+    """Without it, whoever is first on the network after an update would get to use that login."""
+    (tmp_path / file).write_text(text)
+    assert new_door.way_in() == "code"
+    for code in ("", "0" * 32, "\u00e9", new_door.setup_code[:-1]):
+        with pytest.raises(Refused, match="not the code"):
+            await new_door.first_password(PASSWORD, code, True)
+    assert access.load(tmp_path).password is None
+    new_door.session(await new_door.first_password(PASSWORD, f" {new_door.setup_code} ", False))
+    assert new_door.setup_code not in repr(new_door)
+
+
+async def test_a_login_saved_at_that_very_moment_still_asks_for_the_code(new_door, tmp_path, monkeypatch):
+    real = access._password
+
+    def meanwhile(password):
+        (tmp_path / "home.json").write_text("{}")
+        return real(password)
+
+    monkeypatch.setattr(access, "_password", meanwhile)
+    with pytest.raises(Refused, match="in the meantime"):
+        await new_door.first_password(PASSWORD, "", True)
+    assert access.load(tmp_path).password is None
+
+
+async def test_nobody_can_keep_the_device_busy_with_first_passwords(folder, door, monkeypatch):
+    monkeypatch.setattr(access, "_hash", lambda *_: pytest.fail("the slow part, for someone who is refused"))
+    for code in ("", door.setup_code):
+        with pytest.raises(Refused):
+            await door.first_password("another password", code, True)
+
+
+def test_a_damaged_password_is_not_taken_for_none(folder):
+    data = home.read_json(folder / "page.json")
+    for damaged in (None, "", {}, {"salt": "00"}, {"salt": "zz", "hash": "00"}):
+        home.write_private(folder / "page.json", {**data, "password": damaged})
+        with pytest.raises(home.SettingsError):
+            access.load(folder)
+        with pytest.raises(home.SettingsError):
+            access.first_password(folder, PASSWORD, proven=True)
+
+
+def test_the_first_start_makes_a_certificate_and_an_old_one_is_renewed(tmp_path, monkeypatch):
+    first = access.prepare(tmp_path)
+    assert first.password is None and access.prepare(tmp_path) == first
+    _opened_at(tmp_path, "unifi.example.com:8443", PASSWORD)
+    before = access.load(tmp_path)
+    assert access.prepare(tmp_path) == before
+    monkeypatch.setattr(access, "RENEW_BEFORE", access.CERTIFICATE_LASTS)
+    after = access.prepare(tmp_path)
+    assert after.fingerprint != before.fingerprint
+    assert (after.password, after.address) == (before.password, before.address)
+
+
+# -- setting up a new home -----------------------------------------------------
+
+
+async def test_a_new_home_is_set_up_from_nothing(tmp_path):
+    work, someone = _operations(tmp_path), _someone()
+
+    async def ask(name, **given):
+        return await work.call(someone, name, given)
+
+    shown = await ask("settings")
+    assert (shown["base"], shown["relay"], shown["consoles"], shown["unfinished_link"]) == ("", None, [], False)
+    with pytest.raises(Problem, match="console first"):
+        await ask("link_relay", base="", code=CODES[1])
+    found = await ask("look_at_console", base="", address=GATEWAY.host)
+    login = {"username": "bot", "password": "SENTINEL-typed"}
+    offered = await ask("sign_in_to_console", base="", draft=found["draft"], **login)
+    assert {app["name"]: (app["use"], app["limit"]) for app in offered["apps"]}["network"] == (True, "look")
+    base = (await ask("save_console", base="", draft=found["draft"], apps=["network"]))["base"]
+    assert home.load(tmp_path).relay is None
+    with pytest.raises(Outdated):
+        await ask("link_relay", base="", code=CODES[1])
+    with pytest.raises(Problem, match="whole line"):
+        await ask("link_relay", base=base, code="HOME-BBBB-EFGH-IJKL-MNOP")
+    done = await ask("link_relay", base=base, code=CODES[1])
+    saved = home.load(tmp_path)
+    assert (saved.id, saved.relay.url, saved.relay.location_name) == (done["base"], "https://relay.example", "Home")
+    assert [item.product.name for item in saved.products] == ["network"]
+    shown = await ask("settings")
+    assert shown["relay"] == {"location": "Home", "address": "relay.example"}
+    assert saved.relay.token not in json.dumps(shown)
+
+
+async def test_a_code_whose_answer_was_lost_can_be_carried_on_with(folder):
+    sent, lose = [], [True, True, False]
+
+    async def link(relay, code, token):
+        sent.append((relay, code, token))
+        if lose[len(sent) - 1]:
+            raise LinkProblem("Could not reach the relay.")
+        return {"url": relay, "token": token, "location_name": "Cabin"}
+
+    work, before = _operations(folder, link=link), (folder / "home.json").read_bytes()
+    for code in (CODES[1], CODES[1].lower().replace("#home", "#HOME")):
+        with pytest.raises(Problem, match="Could not reach"):
+            await work.call(_someone(), "link_relay", {"base": "first", "code": code})
+        assert (await work.call(_someone(), "settings", {}))["unfinished_link"] is True
+        assert (folder / "home.json").read_bytes() == before
+    await work.call(_someone(), "link_relay", {"base": "first", "code": ""})
+    assert len({token for *_, token in sent}) == 1, "another token would be refused"
+    assert home.load(folder).relay.location_name == "Cabin" and not (folder / "link.json").exists()
+    assert home.usable(folder)["products"] == json.loads(before)["products"]
+    with pytest.raises(Problem, match="Paste the line"):
+        await work.call(_someone(), "link_relay", {"base": home.load(folder).id, "code": " "})
+
+
+async def test_settings_that_cannot_be_used_are_not_taken_for_a_new_home(folder):
+    (folder / "home.json").write_text("{}")
+    before = (folder / "home.json").read_bytes()
+    for name, given in (
+        ("settings", {}),
+        ("look_at_console", {"base": "", "address": GATEWAY.host}),
+        ("link_relay", {"base": "", "code": CODES[1]}),
+        ("set_limits", {"base": "", "apps": {}}),
+    ):
+        with pytest.raises(Problem):
+            await _operations(folder).call(_someone(), name, given)
+    assert (folder / "home.json").read_bytes() == before
 
 
 # -- the address --------------------------------------------------------------
@@ -873,7 +1067,7 @@ def test_a_made_password_is_one_a_person_could_have_been_asked_for():
 )
 def test_an_address_is_kept_as_a_browser_names_it(tmp_path, text, address, url):
     assert access.parse_address(text) == address
-    access.turn_on(tmp_path, address, PASSWORD)
+    _opened_at(tmp_path, address, PASSWORD)
     page = access.load(tmp_path)
     assert page.url == url
     assert page.tls().minimum_version == ssl.TLSVersion.TLSv1_2
@@ -889,8 +1083,23 @@ def test_an_address_that_cannot_work_is_refused(text):
 
 
 def test_an_address_on_the_internet_is_noticed():
-    assert access.is_public("8.8.8.8:8443")
-    assert not any(map(access.is_public, ("192.168.1.50:8443", "nas.home:8443", "[fd00::50]:8443", "100.64.0.1:8443")))
+    assert access.is_public("8.8.8.8")
+    assert not any(map(access.is_public, ("192.168.1.50", "nas.home", "fd00::50", "100.64.0.1", "172.17.0.1", "")))
+
+
+def test_it_answers_at_this_device_and_not_at_a_name_someone_else_could_point_here(tmp_path):
+    page = access.prepare(tmp_path)
+    for host in ("192.168.1.50:8443", "10.0.0.2", "[fd00::50]:9443", "[::1]", "localhost:8443", "nas:8443", "nas.local",
+                 "unifi-mcp.home.arpa:9000", "pi.tail1234.ts.net:8443", "my_nas.lan"):  # fmt: skip
+        assert page.answers_to(host), host
+    for host in ("", "evil.example:8443", "evil.example", "nas.local.evil.example", "evil.example#.lan", ".lan",
+                 "192.168.1.50.evil.example", "nas.local:8443:1", "[fd00::50", "a b.lan", "nas.local\n"):  # fmt: skip
+        assert not page.answers_to(host), host
+    access.move(tmp_path, "unifi.example.com:443")
+    page = access.load(tmp_path)
+    assert page.url == "https://unifi.example.com"
+    assert page.answers_to("unifi.example.com") and page.answers_to("unifi.example.com:8443")
+    assert page.answers_to("192.168.1.50:8443") and not page.answers_to("other.example.com")
 
 
 # -- over the network ---------------------------------------------------------
@@ -1004,7 +1213,8 @@ async def test_someone_else_saving_is_not_a_failure_or_a_change(browser, folder,
 
 
 @pytest.mark.parametrize(
-    "path", ["/call/settings", "/call/status_now", "/call/set_limits", "/call/nothing", "/password"]
+    "path",
+    ["/call/settings", "/call/status_now", "/call/set_limits", "/call/link_relay", "/call/nothing", "/password"],
 )
 @pytest.mark.parametrize("token", ["", "x", "Bearer x"])
 async def test_nothing_works_without_a_session(browser, path, token):
@@ -1017,8 +1227,8 @@ async def test_nothing_works_without_a_session(browser, path, token):
     ("headers", "expected"),
     [
         ({"Host": "evil.example"}, 421),
-        ({"Host": "192.0.2.50"}, 421),
-        ({"Host": "192.0.2.50:8444"}, 421),
+        ({"Host": "192.0.2.50.evil.example:8443"}, 421),
+        ({"Host": "192.0.2.51:8443"}, 403),
         ({"Origin": "https://evil.example"}, 403),
         ({"Origin": "https://192.0.2.50:8444"}, 403),
         ({"Origin": "http://192.0.2.50:8443"}, 403),
@@ -1050,6 +1260,21 @@ async def test_what_is_not_understood_is_refused_without_repeating_it(browser, c
             assert status == 400 and "SENTINEL" not in str(said)
     assert (await browser.ask("/call/settings", data="x" * 70000))[0] == 413
     assert (await browser.ask("/../home.json", method="GET"))[0] == 404
+    assert "SENTINEL" not in caplog.text
+
+
+async def test_the_code_for_the_first_password_is_in_the_log_once(browser, folder, door, caplog):
+    caplog.set_level(logging.INFO)
+    assert (await browser.ask("/way-in"))[1] == {"way": "password"} and door.setup_code not in caplog.text
+    home.write_private(folder / "page.json", access._certificate(None))
+    for _ in range(3):
+        assert (await browser.ask("/way-in"))[1] == {"way": "code"}
+    assert caplog.text.count(door.setup_code) == 1
+    status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": "0" * 32})
+    assert (status, said["error"]) == (403, "refused")
+    status, said, _ = await browser.ask("/first-password", {"password": PASSWORD, "code": door.setup_code})
+    browser.token = said["session"]
+    assert status == 200 and (await browser.ask("/call/settings"))[0] == 200
     assert "SENTINEL" not in caplog.text
 
 
@@ -1164,30 +1389,18 @@ class Person(Terminal):
         return "\n".join(self.heard)
 
 
-def test_the_page_is_off_until_someone_turns_it_on(folder):
-    access.turn_off(folder)
-    assert PageQuestions(Person(), folder).run() == 0
-    assert not (folder / "page.json").exists(), "going on without reading turns nothing on"
-    person = Person(
-        ("Turn it on", "y"),
-        ("address", "192.168.1.500"),
-        ("address", "8.8.8.8"),
-        ("Use it anyway", "n"),
-        ("address", "192.168.1.50"),
-    )
-    assert PageQuestions(person, folder).run() == 0
-    page = access.load(folder)
-    assert page.url == "https://192.168.1.50:8443" and page.url in person.screen
-    assert "-p 192.168.1.50:8443:8443" in person.screen
+def test_the_terminal_says_how_to_open_the_page_and_can_choose_its_password(tmp_path):
+    person = Person(("like to do", "2"))
+    assert PageQuestions(person, tmp_path).run() == 0
+    page = access.load(tmp_path)
+    assert page.url in person.screen and "-p 8443:8443" in person.screen and "Nobody has chosen" in person.screen
     assert page.fingerprint[:32] in person.screen and page.fingerprint[32:] in person.screen
     assert page.is_password(re.search(r"Password:  (\S+)", person.screen)[1])
 
 
 def test_an_own_password_has_to_be_long_and_typed_twice(folder):
-    access.turn_off(folder)
     person = Person(
-        ("Turn it on", "y"),
-        ("address", "nas.home"),
+        ("like to do", "3"),
         ("strong password", "n"),
         ("Password", "short"),
         ("Password", "long enough by far"),
@@ -1198,7 +1411,6 @@ def test_an_own_password_has_to_be_long_and_typed_twice(folder):
     PageQuestions(person, folder).run()
     assert access.load(folder).is_password("long enough by far")
     assert "long enough by far" not in person.screen
-    assert "<this device's IP address>:8443:8443" in person.screen
 
 
 async def test_the_terminal_always_gets_you_back_in(folder, door):
@@ -1209,12 +1421,16 @@ async def test_the_terminal_always_gets_you_back_in(folder, door):
     PageQuestions(person, folder).run()
     await door.with_password(re.search(r"Password:  (\S+)", person.screen)[1])
     before = access.load(folder)
-    PageQuestions(Person(("like to do", "4"), ("address", "192.168.1.60:9443")), folder).run()
+    given = (
+        ("address", "192.168.1.500"),
+        ("address", "8.8.8.8"),
+        ("Use it anyway", "n"),
+        ("address", "unifi.example.com"),
+    )
+    PageQuestions(Person(("like to do", "4"), *given), folder).run()
     after = access.load(folder)
-    assert after.url == "https://192.168.1.60:9443" and after.fingerprint != before.fingerprint
+    assert after.url == "https://unifi.example.com:8443" and after.fingerprint != before.fingerprint
     assert after.password == before.password
-    PageQuestions(Person(("like to do", "5")), folder).run()
-    assert not (folder / "page.json").exists()
 
 
 def test_a_password_that_was_not_saved_is_not_shown(folder, monkeypatch):
@@ -1233,29 +1449,18 @@ def test_going_back_changes_nothing(folder):
         assert (folder / "page.json").read_bytes() == before
 
 
-def test_the_page_can_be_turned_off_without_settings(folder):
-    """It runs without them, so it must not take a working setup to close it."""
-    (folder / "home.json").unlink()
-    PageQuestions(Person(("like to do", "3")), folder).run()
-    PageQuestions(Person(("like to do", "5")), folder).run()
-    assert not (folder / "page.json").exists()
-
-
-def test_a_page_file_that_cannot_be_used_can_be_cleared(folder):
+def test_a_page_file_that_cannot_be_used_can_be_made_new(folder):
     home.write_private(folder / "page.json", {"address": "192.0.2.50:8443"})
     with pytest.raises(home.SettingsError, match="not complete"):
         access.load(folder)
-    PageQuestions(Person(), folder).run()
-    assert not (folder / "page.json").exists()
-
-
-def test_the_page_waits_for_setup(tmp_path):
+    settings = (folder / "home.json").read_bytes()
     person = Person()
-    assert PageQuestions(person, tmp_path).run() == 1
-    assert "Set up this device first" in person.screen
+    PageQuestions(person, folder).run()
+    assert access.load(folder).is_password(re.search(r"Password:  (\S+)", person.screen)[1])
+    assert (folder / "home.json").read_bytes() == settings
 
 
-async def test_the_supervisor_runs_the_page_while_it_is_on(tmp_path, monkeypatch):
+async def test_the_page_is_there_from_the_first_start_and_sets_up_the_home(tmp_path, monkeypatch):
     """The real page process, beside servers that are only pretended."""
     monkeypatch.setattr(access, "SCRYPT", REAL_COST)
     monkeypatch.setattr(
@@ -1263,6 +1468,7 @@ async def test_the_supervisor_runs_the_page_while_it_is_on(tmp_path, monkeypatch
     )
     (tmp_path / "config").mkdir()
     config = Config(tmp_path / "config")
+    config.file.unlink()
     port = _free_port()
     async with Running(config, tmp_path) as running:
         fake = running.supervisor._command
@@ -1270,30 +1476,31 @@ async def test_the_supervisor_runs_the_page_while_it_is_on(tmp_path, monkeypatch
             [sys.executable, "-m", module] if module == "unifi_mcp_home.page" else fake(module)
         )
         running.supervisor._page_port = port
-        await running.until(lambda: running.status()["state"] == "connected")
-        assert running.status()["page"] is None
-        with pytest.raises(OSError):
-            await asyncio.open_connection("127.0.0.1", port)
-
-        access.turn_on(config.folder, f"127.0.0.1:{port}", PASSWORD)
-        page = access.load(config.folder)
+        await running.until(lambda: (running.status().get("page") or {}).get("state") == "running")
+        assert running.status()["state"] == "waiting" and running.status()["page"]["url"] == access.ANYWHERE
+        page, url, token = access.load(config.folder), f"https://127.0.0.1:{port}", ""
         pin = aiohttp.Fingerprint(bytes.fromhex(page.fingerprint))
-        token = ""
 
         async def ask(path: str, body: dict) -> dict:
-            headers = {"Origin": page.url, "X-Session": token}
+            headers = {"Origin": url, "X-Session": token}
             async with aiohttp.ClientSession() as http:
-                async with http.post(page.url + path, json=body, headers=headers, ssl=pin) as answer:
+                async with http.post(url + path, json=body, headers=headers, ssl=pin) as answer:
                     return await answer.json()
 
+        way = None
         async with asyncio.timeout(20):
-            while not token:
+            while way is None:
                 try:
-                    token = (await ask("/sign-in", {"password": PASSWORD}))["session"]
+                    way = (await ask("/way-in", {}))["way"]
                 except aiohttp.ClientError:
                     await asyncio.sleep(0.1)
-        await running.until(lambda: (running.status()["page"] or {}).get("state") == "running")
-        assert running.status()["page"]["url"] == page.url
+        assert way == "first"
+        token = (await ask("/first-password", {"password": PASSWORD, "code": ""}))["session"]
+        shown = await ask("/call/settings", {})
+        assert (shown["base"], shown["relay"], shown["consoles"]) == ("", None, [])
+
+        config.save()  # What adding a console and linking would have saved.
+        await running.until(lambda: running.status()["state"] == "connected")
         change = {"base": "first", "apps": {"network": {"limit": "change", "doors": False}}}
         saved = await ask("/call/set_limits", change)
         await running.until(
@@ -1301,14 +1508,7 @@ async def test_the_supervisor_runs_the_page_while_it_is_on(tmp_path, monkeypatch
         )
         now = await ask("/call/status_now", {})
         assert (now["base"], now["running"], now["state"]) == (saved["base"], saved["base"], "connected")
-
-        access.turn_off(config.folder)
-        await running.until(lambda: running.status()["page"] is None)
-        with pytest.raises(OSError):
-            await asyncio.open_connection("127.0.0.1", port)
-        config.file.unlink()
-        access.turn_on(config.folder, f"127.0.0.1:{port}", PASSWORD)
-        await running.until(lambda: running.status()["state"] == "waiting" and running.status()["page"])
+        assert running.status()["page"]["restarts"] == 0, "whoever saved stays signed in"
     with pytest.raises(OSError):
         await asyncio.open_connection("127.0.0.1", port)
 

@@ -25,7 +25,7 @@ export async function homeReady(config) {
       message: held ? `"${clean(code.location_name)}" used your home code but is not connected.`
         : `The home code for "${clean(code.location_name)}" has not been used yet.`,
       choices: [
-        { title: "Wait for it (setup on the device is still going)", value: true },
+        { title: "Wait for it (the device is still being set up)", value: true },
         { title: "Get a new code", value: false },
       ],
     })) return waitForHome(config, code.id);
@@ -85,9 +85,11 @@ async function linkHome(config, homes) {
 
   const until = new Date(made.expires_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   console.log(chalk.bold("\nOn the device that stays on at home (a Raspberry Pi, NAS or mini PC with Docker), run:\n"));
-  console.log(chalk.cyan(`  docker run -d --name unifi-mcp --restart unless-stopped -v unifi-mcp:/config ${IMAGE}`));
-  console.log(chalk.cyan("  docker exec -it unifi-mcp setup"));
-  console.log("\nWhen it asks for your home code, paste this whole line:\n");
+  console.log(chalk.cyan(`  docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mcp:/config ${IMAGE}`));
+  console.log("\nThen open this in your browser, with that device's address in it, and follow the page:\n");
+  console.log(chalk.cyan("  https://<device address>:8443"));
+  console.log("\nYour browser warns you the first time, because the device signs its own certificate.");
+  console.log("When the page asks for your home code, paste this whole line:\n");
   console.log(chalk.yellow.bold(`  ${new URL(publicOrigin(config)).host}/#${made.code}`));
   console.log(`\nIt works once, until ${until}. Give it only to that device.`);
   return waitForHome(config, made.id);
@@ -136,7 +138,7 @@ async function waitForHome(config, id) {
 
 async function confirmHome(config, id, home) {
   // Anyone who saw the code could have used it first, so the person checks the device itself.
-  if (await confirm(`"${clean(home.location_name)}" connected. Does your device say "Connected"?`, false)) {
+  if (await confirm(`"${clean(home.location_name)}" connected. Does its page say "Connected"?`, false)) {
     if (!await confirmHomeCode(config, id)) return changedSince(config);
     remember(config, home);
     forgetCode(config);

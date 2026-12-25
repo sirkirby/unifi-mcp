@@ -1,4 +1,4 @@
-"""Serve the page and its operations over TLS, to a browser that opened it at its own address and to nothing else."""
+"""Serve the page and its operations over TLS, to a browser that opened it at this device and to nothing else."""
 
 from __future__ import annotations
 
@@ -103,10 +103,8 @@ class Refusals:
 
 
 def make_app(page: access.PageSettings, door: Door, operations: Operations) -> web.Application:
-    """The page at one address. Another address needs another app."""
-    own_origin = page.url
-    own_host = own_origin.removeprefix("https://")
     refusals = Refusals()
+    said_code = False
 
     @web.middleware
     async def guard(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]):
@@ -139,12 +137,18 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
 
     def _refusal(request: web.Request) -> web.Response | None:
         """Turn away whatever this page did not send itself, before it is read or counted as a guess."""
-        if request.headers.getall("Host", []) != [own_host]:
+        hosts = request.headers.getall("Host", [])
+        if len(hosts) != 1 or not page.answers_to(hosts[0]):
             # Another name for this device may belong to someone else's page.
-            return _problem(421, "bad_request", "Open the page at the address it was set up with.")
+            return _problem(
+                421,
+                "bad_request",
+                "Open the page at this device's own address, such as https://192.168.1.50:8443. To use a name of your "
+                "own, add it with: docker exec -it unifi-mcp page",
+            )
         if request.method in ("GET", "HEAD"):
             return None
-        if request.headers.getall("Origin", []) != [own_origin]:
+        if request.headers.getall("Origin", []) != [f"https://{hosts[0]}"]:
             return _problem(403, "bad_request", "Only the page itself can ask that.")
         if request.headers.getall("Content-Type", []) != ["application/json"]:
             return _problem(415, "bad_request", "Only JSON is understood here.")
@@ -183,6 +187,20 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
         logger.info("Someone signed in to the control page (%s)", how)
         return _answer(200, {"session": token})
 
+    async def way_in(_request: web.Request) -> web.Response:
+        nonlocal said_code
+        way = await asyncio.to_thread(door.way_in)
+        if way == "code" and not said_code:
+            said_code = True
+            # Whoever can read the log can read the settings too, so this tells them nothing they could not take.
+            logger.info("To choose the control page's first password, use this code: %s", door.setup_code)
+        return _answer(200, {"way": way})
+
+    async def first_password(request: web.Request) -> web.Response:
+        given = texts(await body(request), "password", "code")
+        at_home = not access.is_public(request.remote or "")
+        return await let_in(door.first_password(*given, at_home), "first password")
+
     async def with_password(request: web.Request) -> web.Response:
         return await let_in(door.with_password(*texts(await body(request), "password")), "password")
 
@@ -208,6 +226,8 @@ def make_app(page: access.PageSettings, door: Door, operations: Operations) -> w
     app = web.Application(middlewares=[guard], client_max_size=MAX_BODY)
     for path, (name, kind) in FILES.items():
         app.router.add_get(path, file(name, kind))
+    app.router.add_post("/way-in", way_in)
+    app.router.add_post("/first-password", first_password)
     app.router.add_post("/sign-in", with_password)
     app.router.add_post("/sign-in-with-code", with_code)
     app.router.add_post("/sign-out", sign_out)
