@@ -301,7 +301,7 @@ async def rename_device(
     permission_category="devices",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def adopt_device(
     mac_address: Annotated[
@@ -862,7 +862,7 @@ async def list_rogue_aps(
     permission_category="devices",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def trigger_rf_scan(
     ap_mac: Annotated[
@@ -1031,7 +1031,7 @@ async def set_device_led(
     permission_category="devices",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_device_outdoor_mode(
     mac_address: Annotated[str, Field(description="MAC address of the access point (from unifi_list_devices)")],

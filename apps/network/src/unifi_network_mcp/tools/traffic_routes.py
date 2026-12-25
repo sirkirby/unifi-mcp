@@ -60,7 +60,7 @@ CLIENTs with valid unicast MAC addresses, through a verified WAN or VPN client n
     permission_category="traffic_routes",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_traffic_route(
     name: Annotated[str, Field(description="Human-readable route name (maximum 128 characters)")],
@@ -245,7 +245,7 @@ At least one field must be provided.""",
     permission_category="traffic_routes",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_traffic_route(
     route_id: Annotated[
@@ -398,7 +398,7 @@ addresses and a verified WAN or VPN client network.""",
     permission_category="traffic_routes",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_traffic_route(
     route_id: Annotated[
