@@ -1,4 +1,4 @@
-import { levelOf } from "./access.mjs";
+import { isLevel, levelOf } from "./access.mjs";
 import { publicOrigin } from "./config.mjs";
 import { clean } from "./display.mjs";
 import { VERSION, isLater } from "./version.mjs";
@@ -239,7 +239,8 @@ const TOO_OLD = "Your relay is too old for this. Run 'unifi-mcp-worker upgrade',
 
 /** Only what the relay says it did counts as done. */
 function confirmed(answer, level) {
-  if (!answer || levelOf(answer) !== level) throw new Error("The relay did not confirm what the bot may do.");
+  const says = isLevel(answer?.level) || typeof answer?.read_only === "boolean";
+  if (!says || levelOf(answer) !== level) throw new Error("The relay did not confirm what the bot may do.");
   return answer;
 }
 

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { buildLocationTokenRequest, parseLocationTokenResponse } from "../../src/lib/api.mjs";
+import { buildLocationTokenRequest, createPairing, parseLocationTokenResponse, setAccess } from "../../src/lib/api.mjs";
 
 describe("api", () => {
   it("builds location token request correctly", () => {
@@ -32,5 +32,24 @@ describe("api", () => {
     });
     assert.equal(result.relayToken, "tok-abc-123");
     assert.equal(result.locationId, "loc_xyz");
+  });
+});
+
+describe("what the relay confirms", () => {
+  const config = { admin_token: "x", oauth: { public_origin: "https://relay.example" } };
+  const answers = (t, body) => t.mock.method(globalThis, "fetch", async () => Response.json(body));
+
+  it("counts only an answer that says what the bot may do", async (t) => {
+    answers(t, { key: "k", code: "c" });
+    for (const level of ["look", "change", "disrupt"]) {
+      await assert.rejects(setAccess(config, "k", level), /did not confirm/);
+      await assert.rejects(createPairing(config, level), /did not confirm/);
+    }
+  });
+
+  it("takes read_only from a relay that knows only that", async (t) => {
+    answers(t, { code: "c", read_only: false });
+    assert.equal((await createPairing(config, "disrupt")).code, "c");
+    await assert.rejects(createPairing(config, "look"), /did not confirm/);
   });
 });

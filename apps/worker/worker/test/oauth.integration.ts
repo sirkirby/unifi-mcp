@@ -690,6 +690,7 @@ describe("grant lifecycle", () => {
     const kept = await grants();
     const old = await json(admin("agent-tokens", "POST", { name: "first" }), 201);
     await json(admin("agent-tokens", "POST", { name: "first", read_only: false }), 201);
+    expect((await admin("agent-tokens", "POST", { name: "first", level: null, read_only: false })).status).toBe(400);
     expect((await mcp(old.token, "initialize", {}, {}, "/mcp")).status).toBe(401);
     expect((await admin("agent-tokens/first", "DELETE")).status).toBe(204);
     await json(admin("agent-tokens", "POST", { name: "first" }), 201);

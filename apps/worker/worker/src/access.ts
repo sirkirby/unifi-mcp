@@ -70,16 +70,26 @@ export interface Registration {
  * The level it takes to run a tool where it is registered. Labels from servers
  * that did not yet sort their own changes called opening a port or disarming an
  * alarm an ordinary change, so every write there counts as disruptive. So does
- * a server's dispatcher that is not read-only, since it runs whatever it is given.
+ * a server's dispatcher that is not read-only, since it runs whatever it is given,
+ * and a tool that does not say outright that it is not destructive.
  */
 function levelAt({ tool, sortsChanges }: Registration): AccessLevel {
   if (tool.annotations?.readOnlyHint === true && toolOperation([tool]) !== "write") return "look";
-  const ordinary = sortsChanges && !isServerDispatcher(tool.name) && toolEffect([tool]) === "change";
+  const ordinary =
+    sortsChanges &&
+    tool.annotations?.destructiveHint === false &&
+    !isServerDispatcher(tool.name) &&
+    toolEffect([tool]) === "change";
   return ordinary ? "change" : "disrupt";
 }
 
-/** The least a tool's declared writes ask for. One location's declaration holds at every other. */
+/**
+ * The least a tool's declared writes ask for. One location's declaration holds at every other, as it
+ * does for the relay tool that runs it.
+ */
 function levelDeclared(tool: ToolInfo): AccessLevel {
+  const { readOnlyHint, destructiveHint } = tool.annotations ?? {};
+  if (destructiveHint === true && readOnlyHint !== true) return "disrupt";
   if (toolOperation([tool]) !== "write") return "look";
   return toolEffect([tool]) === "change" ? "change" : "disrupt";
 }

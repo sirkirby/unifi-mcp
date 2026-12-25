@@ -3087,7 +3087,7 @@ describe("access levels", () => {
     for (const way of ["by its own name", "through its relay tool", "through unifi_execute", "in a batch"]) {
       const [entry, args] = WAYS[way]("protect_rename_camera", "unifi_change");
       const result = outcome(await relay.handleToolCall(entry, args, change));
-      expect(result.error).toMatch(/too old to say which of its changes are ordinary.*needs the disrupt level/);
+      expect(result.error).toMatch(/too old to say which changes are ordinary.*needs the disrupt level/);
     }
     expect(relay.sendToolCall).toHaveBeenCalledTimes(1);
     expect(await relay.handleToolCall("unifi_change", { tool: "protect_rename_camera" }, scopeOf("disrupt"))).toMatchObject({ success: true });
@@ -3095,13 +3095,51 @@ describe("access levels", () => {
 
   it("does not take one server's change tool for another's", async () => {
     const relay = createScopedRelay();
-    const network = { ...labelled("unifi_rename_client", false, false, "update", "none"), server_origin: NETWORK };
+    const second = "unifi-protect-mcp#2";
     await registerLocation(relay, "home", {
-      type: "register", protocol_version: 1, token: "t", location_name: "home", capabilities: [],
-      tools: [PROTECT_CHANGE, labelled("protect_rename_camera", false, false, "update", "none"), network],
+      type: "register", protocol_version: 1, token: "t", location_name: "home", capabilities: ["console_targeting_v1"],
+      servers: [[PROTECT, "a"], [second, "b"]].map(([server, console], i) => (
+        { server, consoles: [{ console, identity: `mac:02:00:00:00:00:0${i}`, default_site: null }] })),
+      tools: [PROTECT_CHANGE, labelled("protect_rename_camera", false, false, "update", "none"),
+        { ...labelled("protect_rename_light", false, false, "update", "none"), server_origin: second }],
     });
-    expect(await relay.handleToolCall("protect_rename_camera", {}, scopeOf("change"))).toMatchObject({ success: true });
-    expect(await relay.handleToolCall("unifi_rename_client", {}, scopeOf("change"))).toMatchObject({ success: false });
+    expect(await relay.handleToolCall("protect_rename_camera", { console: "a", confirm: false }, scopeOf("change"))).toMatchObject({ success: true });
+    expect(await relay.handleToolCall("protect_rename_light", { console: "b", confirm: false }, scopeOf("change"))).toMatchObject({ success: false, error: expect.stringContaining("too old to say") });
+  });
+
+  // Such a relay names two servers of one product alike, or not at all.
+  it.each([["the same name", { server_origin: PROTECT }], ["no name", { server_origin: undefined }]])(
+    "wants disrupt for every write through a relay that gives two servers %s", async (_, origin) => {
+      const relay = createScopedRelay();
+      await registerLocation(relay, "home", {
+        type: "register", protocol_version: 1, token: "t", location_name: "home", capabilities: [],
+        tools: [PROTECT_CHANGE, labelled("protect_open_port", false, false, "create")].map((tool) => ({ ...tool, ...origin })),
+      });
+      for (const restart of [false, true]) {
+        if (restart) relay.rebuildInMemoryState();
+        expect(await relay.handleToolCall("protect_open_port", {}, scopeOf("change")))
+          .toMatchObject({ success: false, error: expect.stringContaining("server or relay too old") });
+      }
+      expect(await relay.handleToolCall("protect_open_port", {}, scopeOf("disrupt"))).toMatchObject({ success: true });
+    });
+
+  it("wants disrupt for a change that does not say it is not destructive", async () => {
+    const { annotations: _, ...silent } = labelled("protect_silent", false, false, "update", "none");
+    const relay = await relayWith([PROTECT_CHANGE, { ...silent, annotations: { readOnlyHint: false } }]);
+    expect(await relay.handleToolCall("protect_silent", {}, scopeOf("change"))).toMatchObject({ success: false });
+    expect(await relay.handleToolCall("protect_silent", {}, scopeOf("disrupt"))).toMatchObject({ success: true });
+  });
+
+  it("does not list a change that another home labels destructive", async () => {
+    const relay = createScopedRelay();
+    await home(relay, "a", "a", [PROTECT_CHANGE, labelled("protect_rename_camera", false, false, "update", "none")]);
+    const { permission_action: _, risk: __, ...undeclared } = labelled("protect_rename_camera", false, true, "update");
+    await home(relay, "bb", "bb", [undeclared]);
+    const index = await relay.handleToolCall("unifi_tool_index", {}, scopeOf("change"));
+    expect(index.data.tools).toEqual([]);
+    expect(await relay.handleToolCall("unifi_change", { tool: "protect_rename_camera", arguments: { console: "a" } }, scopeOf("change")))
+      .toMatchObject({ success: false });
+    expect(relay.sendToolCall).not.toHaveBeenCalled();
   });
 
   it("sees the Network server's change tool, whose name the relay answers itself", async () => {

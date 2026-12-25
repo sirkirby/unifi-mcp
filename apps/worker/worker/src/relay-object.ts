@@ -463,7 +463,7 @@ function levelDenied(toolName: string, level: AccessLevel, places: Registration[
 function beyondOrdinary(places: Registration[]): string {
   if (places.some(({ tool }) => isServerDispatcher(tool.name))) return "runs other tools";
   if (toolEffect(places.map(({ tool }) => tool)) === "change") {
-    return "comes from a server too old to say which of its changes are ordinary (upgrade that server)";
+    return "comes from a server or relay too old to say which changes are ordinary (upgrade both there)";
   }
   return EFFECT_MEANING.disrupt;
 }
@@ -667,7 +667,10 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
         tool.serverOrigin = row.server_origin as string;
       }
       // Noted before the names the worker answers itself are left out: Network's change tool is one of them.
-      if (isServerDispatcher(tool.name) && tool.name.endsWith("_change")) {
+      // A relay without console targeting gives two servers of one product the same name, so the change tool
+      // of one could vouch for the other's labels: there, no server counts as sorting its changes.
+      const tellsServersApart = this.locationServers.get(locationId) != null;
+      if (tellsServersApart && tool.serverOrigin && isServerDispatcher(tool.name) && tool.name.endsWith("_change")) {
         this.changeTools.add(changeToolKey(locationId, tool, tool.name));
       }
       if (WORKER_OWNED_TOOL_NAMES.has(tool.name)) {
@@ -1163,7 +1166,8 @@ export class RelayObject extends DurableObject<Env> implements RelayStub {
       return jsonResponse({ error: `name exceeds maximum length of ${MAX_AGENT_TOKEN_NAME_LENGTH} characters` }, 400);
     }
 
-    const wanted = { level: body.level ?? undefined, read_only: body.read_only ?? undefined };
+    // A null read_only has always meant the default. A null level names no level, so it is refused.
+    const wanted = { level: body.level, read_only: body.read_only ?? undefined };
     const valid = requestedLevel(wanted);
     if ("error" in valid) {
       return jsonResponse({ error: valid.error }, 400);
