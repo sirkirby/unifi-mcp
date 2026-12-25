@@ -149,7 +149,7 @@ Use -1 for unlimited bandwidth. Changes affect all clients assigned to this grou
     permission_category="usergroups",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_usergroup(
     group_id: Annotated[

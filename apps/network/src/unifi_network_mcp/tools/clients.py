@@ -760,7 +760,7 @@ async def unauthorize_guest(
 
 @server.tool(
     name="unifi_set_client_ip_settings",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     description="""Set fixed IP address and/or local DNS record for a client device.
 
 Allows configuring:
