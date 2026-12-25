@@ -65,7 +65,7 @@ ORDINARY_CHANGES = {
         "unifi_locate_device": "A blinking light.",
         "unifi_rename_client": "A client with a confusing name.",
         "unifi_rename_device": "A device with a confusing name.",
-        "unifi_set_client_ip_settings": "One client gets another free address, as it could give itself, or its local name stops answering.",
+        "unifi_set_client_ip_settings": "One client gets another address, as it could give itself, or loses its local name.",
         "unifi_set_device_led": "A light on or off.",
         "unifi_set_site_leds": "Every device light on or off.",
         "unifi_toggle_qos_rule_enabled": "Traffic slowed down, or no longer held back.",
