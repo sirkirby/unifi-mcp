@@ -24,51 +24,37 @@
   <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@450;500;550;600;650;700;750;800&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
   <link rel="stylesheet" href="../styles.css">
 </head>
-<body>
-  <nav class="site-nav" aria-label="Primary">
-    <div class="shell nav-inner">
-      <a class="brand" href="/" aria-label="UniFi MCP home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
-            <path d="M2 8 L6 4 L10 8 L6 12 Z"></path><path d="M14 8 L10 4 M14 8 L10 12"></path>
-          </svg>
-        </span>
-        <span>UniFi MCP</span>
-      </a>
-      <div class="nav-links">
-        <a href="../#products">Products</a><a href="../#safety">Safety</a><a href="../#install">Install</a>
-      </div>
-      <div class="nav-actions">
-        <a class="github-link" href="https://github.com/sirkirby/unifi-mcp">GitHub <span data-stars>★ 1,326</span></a>
-        <a class="sponsor-link" href="./" aria-label="Sponsor UniFi MCP" aria-current="page">
-          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 14.25l-.345-.666C3.612 9.73 1 7.197 1 4.25 1 2.178 2.678.5 4.75.5 6.13.5 7.365 1.31 8 2.476 8.635 1.31 9.87.5 11.25.5 13.322.5 15 2.178 15 4.25c0 2.947-2.612 5.48-6.655 9.334L8 14.25z"></path>
-          </svg>
-        </a>
-        <a class="button primary" href="../#install">Get started</a>
-      </div>
-    </div>
-  </nav>
-
-  <main>
-    <section class="hero">
-      <div class="shell hero-inner">
-        <p class="kicker">Independent maintenance</p>
-        <h1>Support the work.</h1>
-        <p class="hero-lead">UniFi MCP is independently maintained. Sponsorship funds the practical work required to keep its controller interfaces, safety model, packages, and documentation useful as the surrounding platforms change.</p>
-        <div class="hero-actions">
-          <a class="button primary" href="https://github.com/sponsors/sirkirby">Sponsor on GitHub</a>
+<body class="sponsorship">
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap nav">
+<a href="/" class="brand"><svg viewBox="0 0 36 32" fill="none" stroke="currentColor" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16 13 5l11 11-11 11zM22 5l11 11-11 11"/></svg>UniFi MCP</a>
+<nav aria-label="Primary"><a href="/#tools">Tools</a>
+<a href="/#api">API</a>
+<a href="/#relay">Connect a bot</a>
+<a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Docs ↗</a></nav>
+<a class="git" href="https://github.com/sirkirby/unifi-mcp"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6V20c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1a2.6 2.6 0 0 1 .8-1.6c-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.2-3.2 0 0 1-.3 3.2 1.2a11.6 11.6 0 0 1 5.9 0C17.3 4.3 18.3 4.6 18.3 4.6c.7 1.7.3 2.9.2 3.2.7.8 1.2 1.9 1.2 3.2 0 4.5-2.8 5.5-5.4 5.8.5.4.8 1.1.8 2.2v3.8c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></svg>GitHub <span data-stars>★ 1,326</span></a>
+<a class="fund" href="/sponsor/" aria-label="Sponsor UniFi MCP" title="Sponsor UniFi MCP"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C10 19 2 14.4 2 8.3A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.3C22 14.4 14 19 12 21Z"/></svg><span>Sponsor</span></a>
+<a href="/#products" class="btn sm">Get started <span>→</span></a>
+</div></header>
+<main id="main">
+    <section class="giving">
+      <div class="wrap hero-inner">
+        <p class="eyebrow">Independent maintenance</p>
+        <h1>Sponsor <em>UniFi MCP.</em></h1>
+        <p class="hero-lead">When a UniFi update changes how a tool works, someone has to catch it, test the fix on real hardware and ship a release. Your sponsorship helps cover that work.</p>
+        <div class="actions">
+          <a class="btn fund-btn" href="https://github.com/sponsors/sirkirby">Sponsor on GitHub ↗</a><small>Monthly or one-time support for Chris Kirby</small>
         </div>
       </div>
     </section>
 
-    <section class="section" aria-labelledby="support-makes-possible">
-      <div class="shell">
+    <section class="slice" aria-labelledby="support-makes-possible">
+      <div class="wrap">
         <div class="section-intro">
-          <p class="kicker">Maintenance in practice</p>
+          <p class="eyebrow">Maintenance in practice</p>
           <h2 id="support-makes-possible">What support makes possible</h2>
           <p>Funding goes toward the recurring work behind a dependable open-source project.</p>
         </div>
@@ -81,12 +67,12 @@
       </div>
     </section>
 
-    <section class="section" aria-labelledby="project-boundaries">
-      <div class="shell">
+    <section class="slice" aria-labelledby="project-boundaries">
+      <div class="wrap">
         <div class="section-intro">
-          <p class="kicker">Trust commitments</p>
+          <p class="eyebrow">Trust commitments</p>
           <h2 id="project-boundaries">Project boundaries</h2>
-          <p>Sponsorship sustains the work; it does not change the project’s safety or roadmap standards.</p>
+          <p>The same rules apply to everyone who uses or supports UniFi MCP.</p>
         </div>
         <div class="safety-grid">
           <article><h3>No paywall</h3><p>Core packages, plugins, documentation, and safety patterns remain open source under the MIT license.</p></article>
@@ -95,10 +81,9 @@
         </div>
       </div>
     </section>
-  </main>
-
+  <section class="wrap thanks"><h2>Thank you to our sponsors.</h2><a class="textlink" href="/">← Back to UniFi MCP</a></section></main>
   <footer class="site-footer">
-    <div class="shell footer-grid">
+    <div class="wrap footer-grid">
       <div class="footer-about">
         <a class="brand" href="/">
           <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8 L6 4 L10 8 L6 12 Z"></path><path d="M14 8 L10 4 M14 8 L10 12"></path></svg></span>
@@ -107,12 +92,11 @@
         <p>Open-source interfaces for agents and applications working with UniFi infrastructure.</p>
       </div>
       <div><h2>MCP servers</h2><ul><li><a href="https://pypi.org/project/unifi-network-mcp/">Network</a></li><li><a href="https://pypi.org/project/unifi-protect-mcp/">Protect</a></li><li><a href="https://pypi.org/project/unifi-access-mcp/">Access</a></li><li><a href="https://pypi.org/project/unifi-sitemanager-mcp/">Site Manager</a></li><li><a href="https://pypi.org/project/unifi-innerspace-mcp/">InnerSpace</a></li><li><a href="https://pypi.org/project/unifi-drive-mcp/">Drive</a></li></ul></div>
-      <div><h2>Applications</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api">API server</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">Relay sidecar</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">Worker gateway</a></li></ul></div>
-      <div><h2>Project</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Documentation</a></li><li><a href="https://github.com/sirkirby/unifi-mcp">GitHub</a></li><li><a href="./" aria-current="page">Sponsor</a></li><li><a href="../privacy.html">Privacy</a></li><li><a href="../llms.txt">llms.txt</a></li></ul></div>
+      <div><h2>Applications</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api">API server</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">Relay sidecar</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/home">Home</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">Worker gateway</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Documentation</a></li><li><a href="https://github.com/sirkirby/unifi-mcp">GitHub</a></li><li><a href="/sponsor/" class="foot-heart">♥ Sponsor</a></li><li><a href="/privacy.html">Privacy</a></li><li><a href="/llms.txt">llms.txt</a></li></ul></div>
     </div>
-    <div class="shell footer-bottom"><span>MIT License · © 2025–2026 contributors</span><span>Independent project. Not affiliated with Ubiquiti Inc. UniFi is a trademark of its respective owner.</span></div>
+    <div class="wrap footer-bottom"><span>MIT License · © 2025–2026 contributors</span><span>Independent project. Not affiliated with Ubiquiti Inc. UniFi is a trademark of its respective owner.</span></div>
   </footer>
-
   <script src="../app.js" defer></script>
 </body>
 </html>

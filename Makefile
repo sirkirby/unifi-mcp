@@ -1,4 +1,4 @@
-.PHONY: help sync build check test lint format format-check format-fix manifest generate api-action-catalog \
+.PHONY: help sync build check test lint format format-check format-fix manifest generate site-catalog check-site-catalog api-action-catalog \
        check-api-action-catalog server-manifests skill-references check-skill-references check-generated \
        support-skills check-support-skills pre-commit ci core-test shared-test catalog-test protocol-smoke \
        protocol-smoke-no-sync docs-test relay-test network-test protect-test access-test sitemanager-test innerspace-test drive-test home-test test-parallel \
@@ -116,6 +116,13 @@ manifest:
 	$(MAKE) api-action-catalog
 	$(MAKE) skill-references
 	$(MAKE) server-manifests
+	$(MAKE) site-catalog
+
+site-catalog:
+	uv run python scripts/generate_site_catalog.py
+
+check-site-catalog:
+	uv run python scripts/generate_site_catalog.py --check
 
 api-action-catalog:
 	uv run --package unifi-api-server python scripts/generate_api_action_catalog.py
@@ -158,7 +165,7 @@ worker-page:
 check-worker-page:
 	uv run --package unifi-mcp-home python scripts/generate_worker_page.py --check
 
-check-generated: check-skill-references check-api-action-catalog check-support-skills check-worker-page
+check-generated: check-site-catalog check-skill-references check-api-action-catalog check-support-skills check-worker-page
 
 dogfood:
 	uv run --no-project --quiet python scripts/dogfood.py

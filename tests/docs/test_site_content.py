@@ -25,6 +25,7 @@ SITE_ORIGIN = "https://unifimcp.com"
 REPOSITORY_URL = "https://github.com/sirkirby/unifi-mcp"
 
 PRODUCT_LINKS = {
+    "unifi-mcp-home": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/home",
     "unifi-api-server": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/api",
     "unifi-mcp-relay": "https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay",
     "unifi-mcp-worker": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker",
@@ -599,7 +600,7 @@ class ResponsiveLayoutContractTests(unittest.TestCase):
             css,
         )
         self.assertIn(
-            ".safety-grid, .outcome-grid, .next-paths { grid-template-columns: 1fr; }",
+            ".safety-grid, .outcome-grid { grid-template-columns: 1fr; }",
             css,
         )
 
@@ -736,7 +737,13 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
             for _, attributes in parser.start_tags
             if "data-product" in attributes
         }
-        for product, count in manifest_counts().items():
+        catalog = json.loads(Path("docs/data/tools.json").read_text())
+        self.assertEqual(set(catalog), set(MANIFESTS))
+        self.assertEqual(set(product_elements), set(MANIFESTS))
+        for product, path in MANIFESTS.items():
+            manifest = json.loads(path.read_text())
+            count = len(manifest["module_map"])
+            self.assertCountEqual([t["name"] for t in catalog[product]], manifest["module_map"].keys())
             if product == "innerspace" and not INNERSPACE_RELEASED:
                 continue  # the homepage lists released servers only
             with self.subTest(product=product):
@@ -1217,7 +1224,9 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_landing_page_keeps_three_product_paths(self):
         homepage = Path("docs/index.html").read_text(encoding="utf-8")
-        self.assertIn("<h2>Three product paths, built for different jobs.</h2>", homepage)
+        self.assertIn("<h2>Where will your code run?</h2>", homepage)
+        for path in ("On your network", "In your own app", "In a cloud agent"):
+            self.assertIn(f"<h3>{path}</h3>", homepage)
         self.assertEqual(homepage.count('class="product-number"'), 3)
 
     def test_unreleased_site_manager_is_not_presented_as_installable(self):

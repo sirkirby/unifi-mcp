@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>UniFi MCP — Safe, local-first tools for agents and applications</title>
-  <meta name="description" content="Open-source MCP servers and a standalone HTTP API for building safe UniFi automations while keeping controllers on infrastructure you control.">
+  <title>UniFi MCP — Automate UniFi on your terms</title>
+  <meta name="description" content="Automate UniFi with six open-source MCP servers, a REST and GraphQL API, or a bot connected through Home and your own Cloudflare relay.">
   <meta name="theme-color" content="#0b1014">
   <link rel="canonical" href="https://unifimcp.com/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="UniFi MCP">
-  <meta property="og:title" content="UniFi MCP — Safe, local-first tools for agents and applications">
+  <meta property="og:title" content="UniFi MCP — Automate UniFi on your terms">
   <meta property="og:description" content="Give agents and applications structured access to UniFi without exposing your controllers to the public internet.">
   <meta property="og:url" content="https://unifimcp.com/">
   <meta property="og:image" content="https://unifimcp.com/assets/hero-readme.jpg">
@@ -17,14 +17,14 @@
   <meta property="og:image:height" content="675">
   <meta property="og:image:alt" content="UniFi MCP product overview">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="UniFi MCP — Safe, local-first tools for agents and applications">
+  <meta name="twitter:title" content="UniFi MCP — Automate UniFi on your terms">
   <meta name="twitter:description" content="Safe, local-first UniFi interfaces for agents, applications, and remote MCP clients.">
   <meta name="twitter:image" content="https://unifimcp.com/assets/hero-readme.jpg">
   <meta name="twitter:image:alt" content="UniFi MCP product overview">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@450;500;550;600;650;700;750;800&amp;family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
   <link rel="stylesheet" href="styles.css">
   <script type="application/ld+json">
   {
@@ -54,6 +54,7 @@
           {"@type": "SoftwareApplication", "name": "unifi-drive-mcp", "url": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/drive"},
           {"@type": "SoftwareApplication", "name": "unifi-api-server", "url": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/api"},
           {"@type": "SoftwareApplication", "name": "unifi-mcp-relay", "url": "https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay"},
+          {"@type": "SoftwareApplication", "name": "unifi-mcp-home", "url": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/home"},
           {"@type": "SoftwareApplication", "name": "unifi-mcp-worker", "url": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker"}
         ]
       }
@@ -62,77 +63,84 @@
   </script>
 </head>
 <body>
-  <nav class="site-nav" aria-label="Primary">
-    <div class="shell nav-inner">
-      <a class="brand" href="/" aria-label="UniFi MCP home">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
-            <path d="M2 8 L6 4 L10 8 L6 12 Z"></path><path d="M14 8 L10 4 M14 8 L10 12"></path>
-          </svg>
-        </span>
-        <span>UniFi MCP</span>
-      </a>
-      <div class="nav-links">
-        <a href="#products">Products</a><a href="#safety">Safety</a><a href="#install">Install</a>
-      </div>
-      <div class="nav-actions">
-        <a class="github-link" href="https://github.com/sirkirby/unifi-mcp">GitHub <span data-stars>★ 1,326</span></a>
-        <a class="sponsor-link" href="sponsor/" aria-label="Sponsor UniFi MCP">
-          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <path d="M8 14.25l-.345-.666C3.612 9.73 1 7.197 1 4.25 1 2.178 2.678.5 4.75.5 6.13.5 7.365 1.31 8 2.476 8.635 1.31 9.87.5 11.25.5 13.322.5 15 2.178 15 4.25c0 2.947-2.612 5.48-6.655 9.334L8 14.25z"></path>
-          </svg>
-        </a>
-        <a class="button primary" href="#install">Get started</a>
-      </div>
-    </div>
-  </nav>
-
-  <main>
-    <section class="hero">
-      <div class="shell hero-inner">
-        <p class="kicker">Open source · MIT licensed</p>
-        <h1>Give agents safe access to your UniFi stack.</h1>
-        <p class="hero-lead">Keep your controllers behind the firewall. Preview changes before they run. Build advanced automation on infrastructure you control.</p>
-        <div class="hero-actions">
-          <a class="button primary" href="#install">Get started</a>
-          <a class="button secondary" href="#products">Explore the products</a>
-        </div>
-        <div class="proof-row" aria-label="Project overview">
-          <div><strong>370+ MCP tools</strong><span>Across Network, Protect, Access, Site Manager, InnerSpace, and Drive.</span></div>
-          <div><strong>REST + GraphQL</strong><span>A standalone API for apps and automation.</span></div>
-          <div><strong>Local first</strong><span>Optional Cloud Relay for remote MCP access.</span></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="section product-section" id="products">
-      <div class="shell">
-        <div class="section-intro">
-          <p class="kicker">Choose an interface</p>
-          <h2>Three product paths, built for different jobs.</h2>
-          <p>Use MCP with an existing MCP client, use the API for an application or MCP adapter, or add the Cloud Relay when an MCP client needs a remote route home.</p>
-        </div>
-
-        <article class="product-block product-agents">
-          <div class="product-heading">
-            <p class="product-number">01</p>
-            <div>
-              <h3>MCP for agents</h3>
-              <p>Independent servers share a consistent discovery, confirmation, and policy model. Network, Protect, Access, InnerSpace, and Drive talk to the consoles you name, one or several per server; Site Manager reads your whole UI account from Ubiquiti's cloud. Run one or combine them.</p>
-            </div>
-          </div>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap nav">
+<a href="/" class="brand"><svg viewBox="0 0 36 32" fill="none" stroke="currentColor" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16 13 5l11 11-11 11zM22 5l11 11-11 11"/></svg>UniFi MCP</a>
+<nav aria-label="Primary"><a href="/#tools">Tools</a>
+<a href="/#api">API</a>
+<a href="/#relay">Connect a bot</a>
+<a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Docs ↗</a></nav>
+<a class="git" href="https://github.com/sirkirby/unifi-mcp"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6V20c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1a2.6 2.6 0 0 1 .8-1.6c-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.2-3.2 0 0 1-.3 3.2 1.2a11.6 11.6 0 0 1 5.9 0C17.3 4.3 18.3 4.6 18.3 4.6c.7 1.7.3 2.9.2 3.2.7.8 1.2 1.9 1.2 3.2 0 4.5-2.8 5.5-5.4 5.8.5.4.8 1.1.8 2.2v3.8c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></svg>GitHub <span data-stars>★ 1,326</span></a>
+<a class="fund" href="/sponsor/" aria-label="Sponsor UniFi MCP" title="Sponsor UniFi MCP"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C10 19 2 14.4 2 8.3A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.3C22 14.4 14 19 12 21Z"/></svg><span>Sponsor</span></a>
+<a href="/#products" class="btn sm">Get started <span>→</span></a>
+</div></header>
+<main id="main">
+<section class="hero"><div class="wrap split"><div class="lead">
+<div class="eyebrow"><i></i>Open source &nbsp; / &nbsp; MIT License</div>
+<h1>Automate UniFi<br><em>on your terms.</em></h1>
+<p>Build with six MCP servers and a standalone REST and GraphQL API. Connect Grok Bot, Muse, Claude or ChatGPT to your network through a relay you host.</p>
+<div class="actions"><a href="#tools" class="btn"><b>Explore <span data-total>370+</span> tools</b> <span>↓</span></a><a href="#relay" class="btn plain">Connect a bot <span>→</span></a></div>
+</div><img width="675" height="565" src="assets/rack.svg" alt="Isometric illustration of a network rack and access point with MCP, HTTP API and relay interfaces."></div>
+<div class="band"><div class="wrap products">
+<a href="#tools" data-filter="network"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>Network</a>
+<a href="#tools" data-filter="protect"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="m15 10 7-4v12l-7-4z"/></svg>Protect</a>
+<a href="#tools" data-filter="access"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21V4h14v17M14 12h1"/></svg>Access</a>
+<a href="#tools" data-filter="drive"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 8h10M7 12h10M7 16h2"/></svg>Drive</a>
+<a href="#tools" data-filter="innerspace"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM10 3v8h11M3 15h7v6"/></svg>InnerSpace</a>
+<a href="#tools" data-filter="sitemanager"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 2 4 4 0 0 1-1 8z"/></svg>Site Manager</a>
+</div></div></section>
+<section class="slice" id="discovery"><div class="wrap discovery">
+<div>
+<div class="eyebrow">MCP &nbsp; / &nbsp; Meta-tools</div>
+<h2>A big catalog.<br>A small tool list.</h2>
+<p>Some MCP clients cap the number of tools they can use. The Network server lists just <strong data-initial>8</strong> by default. With meta-tools, your agent can search <strong data-network>218</strong> operations and run the one it needs without loading the whole catalog.</p>
+<p>Separate meta-tools for reads, ordinary changes and disruptive actions let your client treat a lookup differently from a reboot.</p>
+<a class="textlink" href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/tool-index.md">How meta-tools work ↗</a>
+</div>
+<div class="demo">
+<div class="demo-head"><span>Network</span><code>tools/list</code></div>
+<div class="matrix" aria-hidden="true"></div>
+<div class="legend"><span><b data-initial>8</b> listed by default</span><span><b data-eager>223</b> in eager mode</span></div>
+<div class="walk"><strong>“Which devices are offline?”</strong>
+<div class="steps" role="group" aria-label="Meta-tool example"><button aria-pressed="true">1 &nbsp; Find</button><button aria-pressed="false">2 &nbsp; Read</button></div>
+<div aria-live="polite"><code id="helper"></code><p id="helper-copy"></p></div></div>
+</div>
+</div></section>
+<section id="routine" class="slice"><div id="build" class="wrap routine">
+<div><div class="eyebrow">Personal automation</div><h2>Put your assistant to work.</h2>
+<p>Schedule a check in your assistant or ask on demand. These examples need only look access to the relevant apps through your relay.</p>
+<div id="routines" role="group" aria-label="Assistant examples"><button>Morning check</button><button>Visitors</button><button>Storage</button></div><a class="textlink" href="#relay">Connect your assistant →</a></div>
+<div class="brief" aria-live="polite"><div class="eyebrow">Example routine &nbsp; / &nbsp; 07:00 daily</div>
+<blockquote>“Check for offline access points and cameras that stopped recording. Tell me what needs attention.”</blockquote>
+<div class="reply"><strong>One camera needs a look</strong><p>All four access points are online. The garage camera is connected, but recording is off. The other three cameras are recording.</p></div>
+</div></div></section>
+<section id="products" class="slice"><div class="wrap">
+<div class="eyebrow">Getting started</div><h2>Where will your code run?</h2>
+<div class="routes">
+<article><div class="product-number">01 / LOCAL</div><h3>On your network</h3><p>Run individual MCP servers with Claude Code, Codex or another local client. Use a plugin for guided setup, or configure a server directly.</p><a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md">Guided setup ↗</a><a href="https://github.com/sirkirby/unifi-mcp/blob/main/QUICKSTART.md">Manual setup ↗</a><a href="#install">Install commands ↓</a></article>
+<article><div class="product-number">02 / APPLICATION</div><h3>In your own app</h3><p>Run the independent API in Docker for an app or MCP adapter. Use scoped keys for REST and GraphQL reads, REST actions and event streams.</p><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api#quickstart">Start the API ↗</a><a href="#api">See example requests ↓</a></article>
+<article><div class="product-number">03 / REMOTE</div><h3>In a cloud agent</h3><p>Deploy the relay to your Cloudflare account. Run Home on an always-on Docker host and connect a compatible remote MCP client.</p><a href="#relay">See how it connects ↓</a><a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/connect-your-bot.md">Read the setup guide ↗</a></article>
+</div></div></section>
+<section class="slice" id="tools"><div class="wrap">
+<div class="eyebrow">Tool explorer &nbsp; / &nbsp; 06 servers</div><h2><span data-total>370+</span> tools for UniFi.</h2>
+<p>Browse the operations behind the <a class="inline" href="#discovery">meta-tools</a> across all six servers. Search by name or task. Open a result for details.</p>
+<div id="explorer" hidden>
+<div class="search"><input type="search" aria-label="Search tools" placeholder="Search tools, e.g. firewall, camera, disk…"><small id="matches" aria-live="polite"></small></div>
+<div class="filters" role="group" aria-label="Filter by server"></div><div id="results"></div><button class="more">Show more ↓</button>
+</div>
+<details class="directory"><summary>Server guides and release status</summary>
           <div class="server-list">
-            <div class="server-row network" data-product="network" data-tool-count="224">
+            <div class="server-row network" data-product="network" data-tool-count="218">
               <div><h4>Network <span>Stable</span></h4><p>Inventory, clients, routing, Wi-Fi, firewall policy, traffic, and controlled configuration.</p></div>
-              <div class="server-meta"><strong>224 tools</strong><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/network">unifi-network-mcp</a></div>
+              <div class="server-meta"><strong>218 tools</strong><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/network">unifi-network-mcp</a></div>
             </div>
-            <div class="server-row protect" data-product="protect" data-tool-count="71">
+            <div class="server-row protect" data-product="protect" data-tool-count="65">
               <div><h4>Protect <span>Stable</span></h4><p>Cameras, events, detections, recordings, devices, and incident investigation workflows.</p></div>
-              <div class="server-meta"><strong>71 tools</strong><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/protect">unifi-protect-mcp</a></div>
+              <div class="server-meta"><strong>65 tools</strong><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/protect">unifi-protect-mcp</a></div>
             </div>
-            <div class="server-row access" data-product="access" data-tool-count="37">
+            <div class="server-row access" data-product="access" data-tool-count="31">
               <div><h4>Access <span>Stable</span></h4><p>Doors, visitors, credentials, policies, devices, and activity records.</p></div>
-              <div class="server-meta"><strong>37 tools</strong><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/access">unifi-access-mcp</a></div>
+              <div class="server-meta"><strong>31 tools</strong><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/access">unifi-access-mcp</a></div>
             </div>
             <div class="server-row sitemanager" data-product="sitemanager" data-tool-count="9" data-release="released">
               <div><h4>Site Manager <span>Beta</span></h4><p>Read-only, account-wide hosts, sites, devices, ISP metrics, and SD-WAN status. Requests go to Ubiquiti's cloud at api.ui.com with one account key.</p></div>
@@ -147,111 +155,41 @@
               <div class="server-meta"><strong>23 tools</strong><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/drive">unifi-drive-mcp</a></div>
             </div>
           </div>
-        </article>
-
-        <div class="product-pair">
-          <article class="product-block">
-            <div class="product-heading compact">
-              <p class="product-number">02</p>
-              <div><h3>HTTP API for applications</h3><p><code>unifi-api-server</code> runs independently from the MCP servers while sharing the same <code>unifi-core</code> manager layer.</p></div>
-            </div>
-            <ul class="feature-list">
-              <li>Typed REST reads across Network, Protect, Access, InnerSpace, and Drive</li>
-              <li>Optional Site Manager cloud connection for account-wide reads</li>
-              <li>Read-only GraphQL over consumer-facing resource shapes</li>
-              <li>REST actions for supported controller operations</li>
-              <li>SSE streams, scoped API keys, and audit records</li>
-              <li>Encrypted controller credentials and an administrative control-plane UI</li>
-            </ul>
-            <div class="text-links">
-              <a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api">API README</a>
-              <a href="https://github.com/sirkirby/unifi-mcp/pkgs/container/unifi-api-server">Container</a>
-              <a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/openapi-reference.md">OpenAPI</a>
-              <a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/graphql-reference.md">GraphQL</a>
-            </div>
-          </article>
-
-          <article class="product-block">
-            <div class="product-heading compact">
-              <p class="product-number">03</p>
-              <div><h3>Remote MCP through the Cloud Relay</h3><p>An optional paired path for reaching local MCP servers without opening inbound controller or MCP ports.</p></div>
-            </div>
-            <p class="relay-flow"><span>Remote MCP client</span><b>→</b><span>Worker gateway</span><b>→</b><span>outbound WebSocket</span><b>→</b><span>Relay sidecar</span><b>→</b><span>local MCP servers over HTTP</span></p>
-            <div class="role-list">
-              <p><strong>Worker gateway</strong> exposes the authenticated Cloudflare-hosted MCP endpoint, with agent tokens or opt-in OAuth for ChatGPT and Claude connectors, brokers locations, and is managed by the npm CLI.</p>
-              <p><strong>Relay sidecar</strong> discovers configured local servers and maintains the outbound connection.</p>
-            </div>
-            <p class="muted">With more than one console in view, each call names its target. Reads can span several consoles on request. A change names one console and runs only after its own preview.</p>
-            <div class="text-links">
-              <a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">unifi-mcp-worker</a>
-              <a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">unifi-mcp-relay</a>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section momentum" aria-labelledby="momentum-title">
-      <div class="shell">
-        <div class="section-intro split-intro">
-          <div><p class="kicker">Open-source momentum</p><h2 id="momentum-title">Used in more places. Improved by more people.</h2></div>
-          <p>Separate windows keep unlike signals honest. Figures come from a committed snapshot rather than page-view tracking.</p>
-        </div>
-        <div data-project-stats>
-          <dl class="metrics">
-            <div><dt>Python downloads</dt><dd data-stat="python">—</dd><dd class="metric-period">Trailing 30 days</dd></div>
-            <div><dt>Container pulls</dt><dd data-stat="containers">—</dd><dd class="metric-period">Lifetime across six GHCR images</dd></div>
-            <div><dt>Community pull requests</dt><dd data-stat="community">—</dd><dd class="metric-period">Merged in the last 90 days</dd></div>
-          </dl>
-          <p class="metrics-note"><span data-stat="contributors">—</span> distinct community contributors in the same 90-day window. Updated <time data-stat="updated">—</time>. Sources: <a href="https://pypistats.org/">PyPI Stats</a> and <a href="https://github.com/sirkirby/unifi-mcp">GitHub</a>.</p>
-        </div>
-      </div>
-    </section>
-
-    <section class="section" id="safety">
-      <div class="shell">
-        <div class="section-intro">
-          <p class="kicker">Control and safety</p>
-          <h2>Useful access without giving up the boundary.</h2>
-          <p>UniFi MCP makes the control points explicit. Scope controller credentials appropriately and choose exposure settings that match your environment.</p>
-        </div>
-        <div class="safety-grid">
-          <article><p class="item-label">Private by design</p><h3>Keep controllers local.</h3><p>Local use needs no inbound public port. The controller can remain private on your network.</p></article>
-          <article><p class="item-label">Confirmation mode</p><h3>Review mutations first.</h3><p>The default mode previews unconfirmed changes. An agent can confirm an ordinary single-console write directly unless preview tokens are required. Set human approval prompts in your client.</p></article>
-          <article><p class="item-label">Policy gates</p><h3>Set hard limits.</h3><p>Disable create, update, or delete behavior globally or at server and category scope. Tools that erase data stay off until you open their gate.</p></article>
-          <article><p class="item-label">Response redaction</p><h3>Protect sensitive fields.</h3><p>Known secret-bearing values are redacted by default when a response leaves the server boundary.</p></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section outcomes" id="build">
-      <div class="shell">
-        <div class="section-intro">
-          <p class="kicker">What users build</p>
-          <h2>Operational work, expressed in plain language.</h2>
-          <p>The tools stay close to real controller capabilities; reusable plugin skills turn them into repeatable workflows.</p>
-        </div>
-        <div class="outcome-grid">
-          <article><h3>Network operations</h3><p>Inventory, health, policy review, and controlled configuration changes, plus a read-only view of every console on the account.</p></article>
-          <article><h3>Protect investigations</h3><p>Event, detection, recording, and incident workflows grounded in controller data.</p></article>
-          <article><h3>Access workflows</h3><p>Door, visitor, credential, and activity work with explicit mutation controls.</p></article>
-          <article><h3>Cross-product context</h3><p>Join network, camera, and access evidence, with optional remote MCP access.</p></article>
-          <article><h3>Plugin skills</h3><p>Package repeatable operational workflows and domain guidance for an agent.</p></article>
-          <article><h3>Typed applications</h3><p>Build dashboards and integrations on the standalone REST and GraphQL API.</p></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section install" id="install">
-      <div class="shell">
+</details>
+</div></section>
+<section id="relay" class="slice"><div class="wrap split"><div>
+<div class="eyebrow">Cloud Relay &nbsp; / &nbsp; Home</div><h2>Reach your network from a cloud agent.</h2>
+<p>Connect Grok Bot, Claude, Claude Duet or ChatGPT with OAuth. For Meta Muse, send the setup message in chat and sign in for read access. The Home container connects outbound to your Worker, and reconnects after interruptions. No router port forwarding is needed.</p>
+<ol><li>Use Node.js 22+ to deploy to your Cloudflare account.</li><li>Start one container on an always-on Docker host. On a trusted network, open its local HTTPS page on port 8443 and set the password right away.</li><li>Pair your bot. Use Connections to rename it, adjust access or disconnect it. Enable passkeys for remote management if you want it.</li></ol>
+<div class="cmd"><code>npx unifi-mcp-worker connect</code><button class="copy">Copy</button></div>
+<div class="ref"><a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/connect-your-bot.md">Connect your bot ↗</a><a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/home/README.md#from-away">Remote access ↗</a><a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/home/README.md#your-bots">Manage connections ↗</a></div>
+<div class="ref"><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker#quick-start">Worker gateway ↗</a><a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay#quick-start">Relay sidecar ↗</a></div>
+</div><div class="policy">
+<div class="caption"><span><i></i>Interactive example</span><span>Network</span></div>
+<h3>Lab assistant</h3><p>Try changing either permission. The lower level sets the limit for this bot.</p>
+<div id="limits"></div><div id="outcomes" aria-live="polite"></div>
+<small>Simulation only · No connection to your network</small></div>
+</div></section>
+<section id="api" class="slice"><div class="wrap code-layout">
+<div><div class="eyebrow">Interface examples</div><h2>List network clients.</h2><p>Give your agent a tool or send the request yourself. The API and MCP servers use the same UniFi managers and run independently.</p><div class="ref"><a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/openapi-reference.md">REST reference ↗</a><a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/graphql-reference.md">GraphQL reference ↗</a></div></div>
+<div class="terminal"><div class="bar" id="code-tabs" role="group" aria-label="Example request format"><button>REST</button><button>GraphQL</button><button>MCP</button><button class="copy" aria-label="Copy request">Copy</button></div>
+<pre id="snippet"></pre><div id="explain"></div></div>
+</div></section>
+<section class="slice" id="safety"><div class="wrap"><div class="eyebrow">Access and data</div><h2>Know what leaves your network.</h2>
+<div class="routes"><article><h3>Local servers</h3><p>Five servers talk directly to your consoles. Site Manager uses its own account-wide key to read Ubiquiti’s cloud API. Your AI provider can see the results you give your agent.</p><a href="https://github.com/sirkirby/unifi-mcp/blob/main/PRIVACY.md">Data flows ↗</a></article>
+<article><h3>Changes</h3><p>Start with read access. Set hard limits on writes and require preview tokens where needed. Your client controls when a person must approve an action.</p><a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md">Permissions ↗</a></article>
+<article><h3>Remote access</h3><p>Cloudflare handles relayed requests and replies. Optional passkey access gives you full control of Home through your Worker, including changes to console logins.</p><a href="https://github.com/sirkirby/unifi-mcp/blob/main/SECURITY.md">Security model ↗</a></article></div></div></section>
+    <section class="slice install" id="install">
+      <div class="wrap">
         <div class="section-intro">
           <p class="kicker">Install</p>
-          <h2>Start with the MCP path that fits your client.</h2>
-          <p>The default route includes the server, agent skills, and guided setup. Direct package and container options are here when you want to configure things yourself. You can also hand the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md">agent installation guide</a> to your coding agent. Already using the plugins? Read the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md">plugin upgrade guide</a> before updating. The Site Manager server reads a whole UI account from Ubiquiti's cloud and needs only its own <a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/configuration.md">Site Manager API key</a>.</p>
+          <h2>Install a local server.</h2>
+          <p>Install a plugin for guided setup, or choose a package format. Give the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md">agent installation guide</a> to your coding agent. Already using the plugins? Read the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md">plugin upgrade guide</a> before updating. The Site Manager server reads a whole UI account from Ubiquiti's cloud and needs only its own <a href="https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/configuration.md">Site Manager API key</a>.</p>
         </div>
         <div class="install-card">
           <div class="install-tabs" role="tablist" aria-label="MCP installation methods">
             <button type="button" role="tab" id="tab-plugin" aria-selected="true" aria-controls="panel-plugin" data-install-tab="plugin">Claude Code</button>
+            <button type="button" role="tab" id="tab-codex" aria-selected="false" aria-controls="panel-codex" tabindex="-1" data-install-tab="codex">Codex</button>
             <button type="button" role="tab" id="tab-openclaw" aria-selected="false" aria-controls="panel-openclaw" tabindex="-1" data-install-tab="openclaw">OpenClaw</button>
             <button type="button" role="tab" id="tab-uvx" aria-selected="false" aria-controls="panel-uvx" tabindex="-1" data-install-tab="uvx">uvx</button>
             <button type="button" role="tab" id="tab-docker" aria-selected="false" aria-controls="panel-docker" tabindex="-1" data-install-tab="docker">Docker</button>
@@ -267,6 +205,13 @@
 
 <span class="comment"># Run its guided setup</span>
 <span class="command">/unifi-network:unifi-network-setup</span></code></pre>
+          </div>
+          <div role="tabpanel" id="panel-codex" aria-labelledby="tab-codex" class="install-panel" data-install-panel="codex" hidden>
+            <button type="button" class="copy-button" data-copy>Copy</button>
+<pre><code>codex plugin marketplace add sirkirby/unifi-mcp
+
+<span class="comment"># Install UniFi Network in Codex's plugin browser.
+# Ask Codex to run the UniFi Network setup skill.</span></code></pre>
           </div>
           <div role="tabpanel" id="panel-openclaw" aria-labelledby="tab-openclaw" class="install-panel" data-install-panel="openclaw" hidden>
             <button type="button" class="copy-button" data-copy>Copy</button>
@@ -297,10 +242,8 @@ uvx <span class="value">unifi-drive-mcp@latest</span></code></pre>
           </div>
           <div role="tabpanel" id="panel-docker" aria-labelledby="tab-docker" class="install-panel" data-install-panel="docker" hidden>
             <button type="button" class="copy-button" data-copy>Copy</button>
-<pre><code>docker run -i --rm \
-  -e <span class="command">UNIFI_HOST</span>=<span class="value">192.168.1.1</span> \
-  -e <span class="command">UNIFI_USERNAME</span>=<span class="value">admin</span> \
-  -e <span class="command">UNIFI_PASSWORD</span>=<span class="value">your-password</span> \
+<pre><code><span class="comment"># Set UNIFI_HOST, UNIFI_USERNAME and UNIFI_PASSWORD in a private .env file first</span>
+docker run -i --rm --env-file .env \
   <span class="value">ghcr.io/sirkirby/unifi-network-mcp:latest</span>
 
 <span class="comment"># Or run Network, Protect, and Access together with Compose</span>
@@ -310,8 +253,7 @@ docker compose -f docker/docker-compose.yml up -d</code></pre>
           </div>
           <div role="tabpanel" id="panel-claude" aria-labelledby="tab-claude" class="install-panel" data-install-panel="claude" hidden>
             <button type="button" class="copy-button" data-copy>Copy</button>
-<pre><code><span class="comment">// claude_desktop_config.json</span>
-{
+<pre><code>{
   <span class="value">"mcpServers"</span>: {
     <span class="value">"unifi-network"</span>: {
       <span class="value">"command"</span>: <span class="value">"uvx"</span>,
@@ -339,31 +281,46 @@ pipx install <span class="value">unifi-drive-mcp</span>
 <span class="command">unifi-network-mcp</span></code></pre>
           </div>
         </div>
-
-        <div class="next-paths">
-          <article><h3>Building an app or MCP adapter?</h3><p>Start the independent API server with its <a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api#quickstart">Docker quickstart</a>, then use the <a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api">API README</a> as the operational reference.</p></article>
-          <article><h3>Connecting an always-on bot?</h3><p>Follow <a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/connect-your-bot.md">Connect Your Bot</a> for Grok Bot, Claude, ChatGPT and others: one command on your computer and one container at home. To run the parts yourself, install the <a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker#quick-start">Worker gateway</a>, then the <a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay#quick-start">Relay sidecar</a>.</p></article>
-        </div>
-      </div>
-    </section>
-
-    <section class="section faq" id="faq">
-      <div class="shell faq-layout">
+<div class="ref"><a href="https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md">Plugin setup ↗</a><a href="https://github.com/sirkirby/unifi-mcp/blob/main/QUICKSTART.md">Manual setup ↗</a></div>
+</div></section>
+    <section class="slice faq" id="faq">
+      <div class="wrap faq-layout">
         <div class="section-intro"><p class="kicker">FAQ</p><h2>Useful context before you connect.</h2></div>
         <div class="faq-list">
           <details open><summary>Is this an official Ubiquiti project?</summary><p>No. UniFi MCP is an independent, community-maintained open-source project and is not affiliated with Ubiquiti.</p></details>
-          <details><summary>Does local use require a cloud service?</summary><p>No. The Network, Protect, Access, InnerSpace, and Drive servers and the API can run on your network with local controller access. The Cloud Relay is optional and only needed for remote MCP clients. The Site Manager server is the exception: it always reads Ubiquiti's cloud API at api.ui.com, even when it runs locally, and its key covers the whole UI account.</p></details>
-          <details><summary>How are changes kept under control?</summary><p>Confirmation mode previews mutations by default. Operators can add policy gates that prevent create, update, or delete behavior at multiple scopes.</p></details>
+          <details><summary>Does local use require a cloud service?</summary><p>No. The Network, Protect, Access, InnerSpace, and Drive servers and the API can run on your network with local controller access. The optional Cloud Relay connects remote clients and can also carry remote management requests. The Site Manager server is the exception: it always reads Ubiquiti's cloud API at api.ui.com, even when it runs locally, and its key covers the whole UI account.</p></details>
+          <details><summary>How are changes kept under control?</summary><p>Unconfirmed changes return a preview by default. Agents can confirm ordinary single-console writes directly unless you require preview tokens. Choose when your client should ask you. Operators can add policy gates that prevent create, update, or delete behavior at multiple scopes.</p></details>
           <details><summary>Which controllers are supported?</summary><p>The project targets supported UniFi Network, Protect, Access, InnerSpace, and Drive environments, with compatibility varying by product, controller, firmware, and exposed API surface. The Site Manager server needs no controller access: it reads the consoles on a UI account through Ubiquiti's cloud API. Check the component README for current requirements.</p></details>
           <details><summary>Can I use my own MCP client?</summary><p>Yes. Every server exposes stdio. Optional HTTP transport supports clients that connect through Streamable HTTP or SSE-compatible paths.</p></details>
           <details><summary>How can I contribute?</summary><p>Start with the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md">contributor guide</a>, open an issue, or join a discussion. Documentation, compatibility reports, and focused pull requests all help.</p></details>
         </div>
       </div>
     </section>
-  </main>
+    <section class="slice momentum" aria-labelledby="momentum-title">
+      <div class="wrap">
+        <div class="section-intro split-intro">
+          <div><p class="kicker">Community</p><h2 id="momentum-title">UniFi MCP in numbers.</h2></div>
+          <p>Downloads and pulls include updates and repeat installs.</p>
+        </div>
+        <div data-project-stats>
+          <dl class="metrics">
+            <div><dt>Python downloads</dt><dd data-stat="python">—</dd><dd class="metric-period">Trailing 30 days</dd></div>
+            <div><dt>Container pulls</dt><dd data-stat="containers">—</dd><dd class="metric-period">Lifetime across tracked GHCR images</dd></div>
+            <div><dt>Community pull requests</dt><dd data-stat="community">—</dd><dd class="metric-period">Merged in the last 90 days</dd></div>
+          </dl>
+          <p class="metrics-note"><span data-stat="contributors">—</span> distinct community contributors in the same 90-day window. Updated <time data-stat="updated">—</time>. Data from <a href="https://pypistats.org/">PyPI Stats</a> and <a href="https://github.com/sirkirby/unifi-mcp">GitHub</a>.</p>
+        </div>
+      </div>
+    </section>
+<section id="support" class="slice"><div class="wrap support">
+<div><div class="eyebrow"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C10 19 2 14.4 2 8.3A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.3C22 14.4 14 19 12 21Z"/></svg> Independent open source</div><h2>Help keep UniFi MCP open.</h2>
+<p>Sponsors help pay for testing on real UniFi hardware, the AI tools we use in development, and the work of keeping releases and documentation current.</p></div>
+<div><a class="btn fund-btn" href="https://github.com/sponsors/sirkirby"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C10 19 2 14.4 2 8.3A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.3C22 14.4 14 19 12 21Z"/></svg> Sponsor on GitHub ↗</a><a class="textlink" href="/sponsor/">What sponsorship funds →</a></div>
+</div></section>
+</main>
 
   <footer class="site-footer">
-    <div class="shell footer-grid">
+    <div class="wrap footer-grid">
       <div class="footer-about">
         <a class="brand" href="/">
           <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8 L6 4 L10 8 L6 12 Z"></path><path d="M14 8 L10 4 M14 8 L10 12"></path></svg></span>
@@ -372,12 +329,12 @@ pipx install <span class="value">unifi-drive-mcp</span>
         <p>Open-source interfaces for agents and applications working with UniFi infrastructure.</p>
       </div>
       <div><h2>MCP servers</h2><ul><li><a href="https://pypi.org/project/unifi-network-mcp/">Network</a></li><li><a href="https://pypi.org/project/unifi-protect-mcp/">Protect</a></li><li><a href="https://pypi.org/project/unifi-access-mcp/">Access</a></li><li><a href="https://pypi.org/project/unifi-sitemanager-mcp/">Site Manager</a></li><li><a href="https://pypi.org/project/unifi-innerspace-mcp/">InnerSpace</a></li><li><a href="https://pypi.org/project/unifi-drive-mcp/">Drive</a></li></ul></div>
-      <div><h2>Applications</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api">API server</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">Relay sidecar</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">Worker gateway</a></li></ul></div>
-      <div><h2>Project</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Documentation</a></li><li><a href="https://github.com/sirkirby/unifi-mcp">GitHub</a></li><li><a href="sponsor/">Sponsor</a></li><li><a href="privacy.html">Privacy</a></li><li><a href="llms.txt">llms.txt</a></li></ul></div>
+      <div><h2>Applications</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api">API server</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">Relay sidecar</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/home">Home</a></li><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">Worker gateway</a></li></ul></div>
+      <div><h2>Project</h2><ul><li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Documentation</a></li><li><a href="https://github.com/sirkirby/unifi-mcp">GitHub</a></li><li><a href="/sponsor/" class="foot-heart">♥ Sponsor</a></li><li><a href="/privacy.html">Privacy</a></li><li><a href="/llms.txt">llms.txt</a></li></ul></div>
     </div>
-    <div class="shell footer-bottom"><span>MIT License · © 2025–2026 contributors</span><span>Independent project. Not affiliated with Ubiquiti Inc. UniFi is a trademark of its respective owner.</span></div>
+    <div class="wrap footer-bottom"><span>MIT License · © 2025–2026 contributors</span><span>Independent project. Not affiliated with Ubiquiti Inc. UniFi is a trademark of its respective owner.</span></div>
   </footer>
-
   <script src="app.js" defer></script>
+  <script src="explore.js" defer></script>
 </body>
 </html>
