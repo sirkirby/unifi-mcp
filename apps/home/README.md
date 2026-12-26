@@ -2,7 +2,7 @@
 
 One container that runs the UniFi MCP servers you choose and the relay that connects them to your bots. You set it up and manage it in your browser. It calls out to your own Cloudflare relay, and your bots talk to that, so nothing has to be opened in your router.
 
-[Connect Your Bot](../../docs/connect-your-bot.md) walks through the whole setup. On the device that stays on at home, it comes down to one command:
+[Connect Your Bot](../../docs/connect-your-bot.md) walks through the whole setup. Use a trusted network. This command publishes the control page on port 8443. Open it and set the first password right away.
 
 ```bash
 docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
@@ -12,7 +12,7 @@ Then open `https://<that device's address>:8443` in your browser, such as `https
 
 ## Set it up
 
-Your browser warns you the first time, because the container signs its own certificate. Go on, and the page takes you through it:
+Home signs its own certificate. Before continuing past the browser warning, compare the certificate fingerprint with the one from `docker exec -it unifi-mcp page` on the device. Then follow the setup page.
 
 1. **A password for the page.** On a new device, whoever opens the page first chooses it, so do this right after you start the container.
 2. **Your console's address and a login.** The page shows which console answered before it asks for a password, and finds the apps it runs. You can add more consoles, such as a separate recorder or NAS. Use a local UniFi account made just for this, and give it the View Only role if your bots will only look.

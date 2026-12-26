@@ -1,6 +1,6 @@
 # Tools — InnerSpace Server
 
-24 domain tools (without the six meta-tools) over a console's UniFi InnerSpace application: nine reads and 15 [writes](#writes). To install the server, see the [README](../README.md#install). Every read returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`; the writes return a preview or a verified result, described [below](#writes).
+24 domain tools (excluding meta-tools) over a console's UniFi InnerSpace application: nine reads and 15 [writes](#writes). To install the server, see the [README](../README.md#install). Every read returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`; the writes return a preview or a verified result, described [below](#writes).
 
 The examples use made-up ids and values. Responses leave out any single value the console did not send, so a real response may have fewer fields than shown.
 

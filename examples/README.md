@@ -171,29 +171,7 @@ result = await session.call_tool(
 
 ## What Happened to TypeScript?
 
-**Short version:** Removed due to Node.js compatibility issues and limited practical value.
-
-**Long version:**
-
-The original plan included TypeScript examples with `isolated-vm` for sandboxed
-code execution. They were removed for four reasons:
-
-- Node.js v25.x broke `isolated-vm` compilation.
-- Claude Desktop already has code execution built in.
-- A custom code-execution runtime belongs to the application, not every MCP
-  server deployment.
-- Python examples are simpler for existing MCP clients. Custom applications can
-  use [`unifi-api-server`](../apps/api/) directly.
-
-The **server features** (tool index, `unifi_read`) work with ANY MCP client - you don't need our TypeScript examples to use them.
-
-For a custom runtime, use GraphQL for field-selective reads or REST for typed
-resource reads. Process the results inside the application's own isolation
-boundary, invoke supported operations through `POST /v1/actions/{tool_name}`,
-and use SSE for live events. If the final client requires MCP, an MCP adapter
-can expose tools while using `unifi-api-server` as its backend.
-
----
+The experimental TypeScript examples were retired. For a TypeScript application, start with the [HTTP API](../apps/api/README.md#quickstart) and use the [REST](../apps/api/docs/openapi-reference.md) or [GraphQL](../apps/api/docs/graphql-reference.md) reference.
 
 ## See Also
 

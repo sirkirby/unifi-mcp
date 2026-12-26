@@ -1,6 +1,6 @@
 # Install UniFi MCP with an agent
 
-Last reviewed: 2026-12-20
+Last reviewed: 2026-12-26
 
 This guide is written for both people and coding agents. It separates three
 things that are easy to confuse:
@@ -11,9 +11,9 @@ things that are easy to confuse:
 3. A **manual MCP install** registers a published UniFi MCP package with a
    client that already supports MCP.
 
-Install only the UniFi products the user needs. Network, Protect, and Access
-are separate servers; loading all three adds tools and context that may not be
-useful for a particular deployment.
+Install only the UniFi products the user needs. Each application
+has its own server. Start with the products the user wants and keep the
+default lazy discovery mode unless the client needs direct tools.
 
 Site Manager is a fourth server of a different kind. It reads every console,
 site and device on a UI account from Ubiquiti's cloud API at `api.ui.com`, with

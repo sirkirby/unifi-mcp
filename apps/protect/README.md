@@ -2,7 +2,7 @@
 # UniFi Protect MCP Server
 
 <p align="center">
-  <img src="../../assets/hero-protect.svg" alt="UniFi Protect MCP Server" width="720">
+  <img src="https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/assets/hero-protect.svg" alt="UniFi Protect MCP Server" width="720">
 </p>
 
 MCP server exposing UniFi Protect tools for AI assistants and other MCP-capable
@@ -17,6 +17,8 @@ and SSE events.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
+
+[Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md) · [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/tools.md) · [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/permissions.md) · [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/troubleshooting.md)
 
 ## Install
 
@@ -82,7 +84,7 @@ Once connected, just ask your AI agent in natural language:
 
 > "What sensors triggered alerts today and what were the readings?"
 
-All camera and event queries are read-only by default. Mutations (camera settings, light controls) use a **preview-then-confirm** flow.
+To see the proposed change first, leave `confirm` unset in the default mode. An agent can confirm ordinary single-console writes directly unless you require preview tokens. Set approval prompts in the client. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
 
 ## Configure
 
@@ -248,7 +250,7 @@ Compact mode is the recommended default when building summaries or feeding event
 
 - [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md) -- Full env var reference, YAML config, Protect-specific options
 - [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/permissions.md) -- Permission system, category defaults, how to enable mutations
-- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/tools.md) -- All 71 tools organized by category
+- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/tools.md) -- All 71 tools, including meta-tools, organized by category
 - [Event Streaming](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/events.md) -- Real-time event architecture, MCP resources, polling
 - [Troubleshooting and support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/troubleshooting.md) -- Reviewed support evidence, connection issues, SSL, missing tools
 

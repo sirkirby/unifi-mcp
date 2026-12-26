@@ -322,7 +322,7 @@ def pinned_counts(root: Path = Path(".")) -> dict[str, int]:
 
 
 def manifest_counts() -> dict[str, int]:
-    """Published tool counts: every manifest tool, except Site Manager, InnerSpace and Drive (domain tools only)."""
+    """The individual catalogs count entries, including helpers where the catalog lists them."""
     refs = _plugin_tool_refs()
     counts: dict[str, int] = {}
     for product, path in MANIFESTS.items():
@@ -750,6 +750,35 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
                 self.assertIn(product, product_elements)
                 self.assertEqual(product_elements[product], str(count))
 
+    def test_sponsorship_routes_and_commitments_are_preserved(self):
+        site = Path("docs/index.html").read_text()
+        sponsor = Path("docs/sponsor/index.html").read_text()
+        funding = Path(".github/FUNDING.yml").read_text()
+        readme = Path("README.md").read_text()
+        self.assertIn("https://unifimcp.com/sponsor/", funding)
+        self.assertIn("https://unifimcp.com/sponsor/", readme)
+        self.assertIn("sirkirby", funding)
+        for content in (site, sponsor, readme):
+            self.assertIn("https://github.com/sponsors/sirkirby", content)
+        for section in ("header", "main", "footer"):
+            self.assertIn('href="/sponsor/"', site.split("<" + section, 1)[1].split("</" + section + ">", 1)[0])
+        for commitment in ("No paywall", "No safety shortcuts", "No purchased feature queue"):
+            self.assertIn(commitment, sponsor)
+
+    def test_home_privacy_covers_storage_and_remote_access(self):
+        for path in (Path("PRIVACY.md"), Path("docs/privacy.html")):
+            policy = path.read_text().lower()
+            for fact in (
+                "docker volume",
+                "backups",
+                "public part of each passkey",
+                "session storage",
+                "including console credentials, in transit",
+                "off by default",
+                "full control of home",
+            ):
+                self.assertIn(fact, policy)
+
     def test_discovery_files_exist(self):
         for path in DISCOVERY_FILES:
             with self.subTest(path=path):
@@ -958,9 +987,14 @@ class ContentReconciliationTests(unittest.TestCase):
             for path in paths:
                 with self.subTest(product=product, path=path):
                     content = path.read_text(encoding="utf-8")
+                    expected = (
+                        len(json.loads(MANIFESTS[product].read_text())["module_map"])
+                        if path == Path("README.md")
+                        else counts[product]
+                    )
                     self.assertTrue(
-                        states_count(content, counts[product]),
-                        f"{path} must state the current {product} tool count ({counts[product]})",
+                        states_count(content, expected),
+                        f"{path} must state the current {product} tool count ({expected})",
                     )
 
     def test_app_pages_state_no_other_total(self):
@@ -1042,7 +1076,7 @@ class ContentReconciliationTests(unittest.TestCase):
     def test_server_status_table_matches_manifests_and_current_stability(self):
         readme = Path("README.md").read_text(encoding="utf-8")
         homepage = Path("docs/index.html").read_text(encoding="utf-8")
-        counts = manifest_counts()
+        counts = {key: len(json.loads(path.read_text())["module_map"]) for key, path in MANIFESTS.items()}
 
         for product in ("Network", "Protect", "Access"):
             with self.subTest(product=product):

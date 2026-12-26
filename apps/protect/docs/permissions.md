@@ -11,8 +11,8 @@ Controls how the server handles mutating tool calls globally.
 | `UNIFI_TOOL_PERMISSION_MODE` | All servers | `confirm`, `bypass` | `confirm` |
 | `UNIFI_PROTECT_TOOL_PERMISSION_MODE` | Protect only | `confirm`, `bypass` | inherits global |
 
-- **`confirm`** (default) — mutating tools require the preview-then-confirm flow before executing
-- **`bypass`** — skips confirmation for all mutations; intended for automation workflows
+- **`confirm`** (default) returns a preview unless the caller sends `confirm=true`. For ordinary single-console writes, the caller can do this on the first call unless preview tokens are required. Configure human approval in your client.
+- **`bypass`** confirms eligible writes automatically. Policy gates still apply. Writes with multiple consoles configured need a target-bound preview token. Tools that erase data or can break reachability always require an explicit confirmation and preview token.
 
 The server-specific variable takes priority over the global one.
 
@@ -36,7 +36,7 @@ Accepted values: `true`, `1`, `yes`, `on` (case-insensitive). Unset means the ne
 
 ## Protect Categories
 
-No gate is set by default, so every mutation is allowed and goes through preview-then-confirm. Operations affect physical security hardware, so consider denying the categories you do not use.
+Ordinary create, update and delete gates default to allowed. Other limits still apply. Operations affect physical security hardware, so consider denying the categories you do not use.
 
 The `<CATEGORY>` segment is the config key in the left column. `tools_manifest.json`
 records a singular shorthand per tool (`camera`, `light`, `chime`) that the server maps
@@ -88,7 +88,7 @@ or deep understanding, and a policy that is already off stay routine. The tool's
 
 ### Zero config (default)
 
-No configuration needed. All tools work — reads execute immediately, mutations require confirmation (preview-then-confirm). This is the safest default.
+No configuration needed. Reads run immediately. An unconfirmed change returns a preview when policy allows it. This is the safest default.
 
 ### Restrict to camera and device control only
 
@@ -109,7 +109,7 @@ UNIFI_POLICY_PROTECT_DELETE=false
 UNIFI_POLICY_PROTECT_CREATE=false
 ```
 
-### Full bypass for automation
+### Automatic confirmation for eligible writes
 
 ```bash
 UNIFI_PROTECT_TOOL_PERMISSION_MODE=bypass
@@ -129,10 +129,10 @@ UNIFI_POLICY_PROTECT_UPDATE=true
 
 ## Confirmation Flow
 
-When `UNIFI_PROTECT_TOOL_PERMISSION_MODE=confirm` (default), mutating tools follow a two-step pattern:
+When `UNIFI_PROTECT_TOOL_PERMISSION_MODE=confirm` (default), use this two-step pattern to review a change:
 
 1. Call without `confirm` — returns a preview of the change, no mutation occurs
-2. Call with `confirm=true` — executes the mutation
+2. Repeat the call with `confirm=true` and the preview token when required
 
 This applies even when a policy gate permits the action.
 

@@ -2,7 +2,7 @@
 # UniFi Drive MCP Server
 
 <p align="center">
-  <img src="../../assets/hero-drive.svg" alt="UniFi Drive MCP Server" width="720">
+  <img src="https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/assets/hero-drive.svg" alt="UniFi Drive MCP Server" width="720">
 </p>
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server for **UniFi Drive**, the storage application on UniFi NAS consoles (UNAS Pro, UNAS Pro 8, and similar). It lets an AI assistant read storage pools, RAID state, disk SMART health and shared drives, and manage the NAS's file services: turn SMB, NFS or Time Machine on or off, and add, change or remove NFS client connections. It can also create an empty shared drive on a storage pool.
@@ -22,6 +22,8 @@ Nothing here can lose data on the NAS. There are no tools to erase a disk, delet
 ## The NAS is its own console
 
 A UNAS is a separate UniFi OS console, not part of the gateway, and it is not reachable through the Network application. Point this server at the NAS itself and log in with a **local** UniFi OS account on it. A UI.com account with MFA cannot log in here. The server reads its host, port and login from `UNIFI_DRIVE_*` only: the shared `UNIFI_HOST`, `UNIFI_USERNAME` and `UNIFI_PASSWORD` name the gateway and are never used or sent to the NAS.
+
+[Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/configuration.md) · [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/tools.md) · [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/permissions.md) · [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/troubleshooting.md)
 
 ## Install
 

@@ -4,14 +4,14 @@
   <img src="docs/assets/hero-readme.jpg" alt="UniFi MCP — AI agents for your UniFi infrastructure" width="720">
 </p>
 
-Ask your bot or AI assistant about your UniFi network, cameras, doors and storage, and let it make changes when you say so.
+Automate your UniFi network, cameras, doors and storage. Use six [MCP servers](#servers) with a local assistant, build a service with the [REST and GraphQL API](#rest--graphql-api), or [connect a cloud bot](#connect-a-bot) through a relay you host.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
 
 ## Connect a bot
 
-Give Grok Bot, Claude, ChatGPT or another always-on bot a safe way to see your UniFi home. On your computer, with [Node.js](https://nodejs.org/) 22 or newer, run:
+Give Grok Bot, Muse, Claude, Claude Duet or ChatGPT read access to your UniFi home. On your computer, with [Node.js](https://nodejs.org/) 22 or newer, run:
 
 ```bash
 npx unifi-mcp-worker connect
@@ -62,7 +62,7 @@ Open `codex`, run `/plugins` and install `unifi-network`. Then ask Codex to use 
 | `unifi-sitemanager` | Every console on your UI account, read-only, from Ubiquiti's cloud |
 | `unifi-intelligence` | Investigations that use Network and Protect together. Needs both of those plugins |
 
-Each one installs the same way: change the name in the commands above. To update a plugin you already have, see the [upgrade guide](docs/plugin-upgrade.md).
+Pick the plugin for your application in the client marketplace. To update a plugin you already have, see the [upgrade guide](docs/plugin-upgrade.md).
 
 ### Install with your agent
 
@@ -106,13 +106,13 @@ tool list, and run one harmless read-only check.
 
 ## Servers
 
-UniFi MCP is a set of [Model Context Protocol](https://modelcontextprotocol.io/) servers, one per UniFi application. Bots and plugins use the same servers.
+UniFi MCP is a set of [Model Context Protocol](https://modelcontextprotocol.io/) servers, one per UniFi application. Bots and plugins use the same servers. The counts below cover product operations and exclude discovery and execution helpers. [Meta-tools](docs/tool-index.md) keep the initial list small. For example, an agent can find `unifi_list_devices` with `unifi_tool_index` and run it through `unifi_read` without loading the full catalog. [Search all tools](https://unifimcp.com/#tools).
 
-| Server | Status | Tools | Package | What it covers |
+| Server | Status | Operations | Package | What it covers |
 |--------|--------|-------|---------|----------------|
-| [Network](apps/network/) | Stable | 224 | [`unifi-network-mcp`](https://pypi.org/project/unifi-network-mcp/) | Devices, clients, Wi-Fi, routing, firewall, VPN and traffic |
-| [Protect](apps/protect/) | Stable | 71 | [`unifi-protect-mcp`](https://pypi.org/project/unifi-protect-mcp/) | Cameras, events, detections and recordings |
-| [Access](apps/access/) | Stable | 37 | [`unifi-access-mcp`](https://pypi.org/project/unifi-access-mcp/) | Doors, credentials, visitors and policies |
+| [Network](apps/network/) | Stable | 218 | [`unifi-network-mcp`](https://pypi.org/project/unifi-network-mcp/) | Devices, clients, Wi-Fi, routing, firewall, VPN and traffic |
+| [Protect](apps/protect/) | Stable | 65 | [`unifi-protect-mcp`](https://pypi.org/project/unifi-protect-mcp/) | Cameras, events, detections and recordings |
+| [Access](apps/access/) | Stable | 31 | [`unifi-access-mcp`](https://pypi.org/project/unifi-access-mcp/) | Doors, credentials, visitors and policies |
 | [Site Manager](apps/sitemanager/) | Beta | 9 | [`unifi-sitemanager-mcp`](https://pypi.org/project/unifi-sitemanager-mcp/) | Every console and site on a UI account, read-only |
 | [InnerSpace](apps/innerspace/) | Beta | 24 | [`unifi-innerspace-mcp`](https://pypi.org/project/unifi-innerspace-mcp/) | Floor plans, walls and device placements |
 | [Drive](apps/drive/) | Beta | 23 | [`unifi-drive-mcp`](https://pypi.org/project/unifi-drive-mcp/) | Storage, disks, shared drives and file services on a UniFi NAS |
@@ -164,7 +164,7 @@ Setup asks for what it needs, so most people never edit a setting. When you want
 
 With more than one console in view, every call names its target in `console`. Reads can span several consoles on request. A change names one console and runs only after its own preview. See [Console Targeting](apps/worker/README.md#console-targeting).
 
-The relay does not include Site Manager unless you add it to `UNIFI_RELAY_SERVERS`. Think before you do: a relay token for that home could then read the whole UI account. InnerSpace and Drive are left out by default too.
+The relay does not include Site Manager unless you add it to `UNIFI_RELAY_SERVERS`. Think before you do: a relay token for that home could then read the whole UI account. The standalone relay also omits InnerSpace and Drive by default. Home lets you enable each of the five local apps and set its access limit.
 
 ### REST + GraphQL API
 

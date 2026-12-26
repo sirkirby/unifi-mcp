@@ -37,8 +37,8 @@ Permission mode controls how mutating tools (create, update, delete) behave when
 
 | Mode | Behavior |
 |------|----------|
-| `confirm` (default) | Mutations return a preview first; execution requires `confirm=true` |
-| `bypass` | Mutations execute immediately without a confirmation step; an explicit `confirm=false` still returns a preview, and `reachability` and `erases_data` tools always preview ([Risk classes](#risk-classes)) |
+| `confirm` (default) | Unconfirmed changes return a preview. An agent can send `confirm=true` on the first call for ordinary single-console changes unless preview tokens are required |
+| `bypass` | Eligible writes confirm automatically. Multi-console writes still need a preview token. An explicit `confirm=false` returns a preview, and `reachability` and `erases_data` tools always preview ([Risk classes](#risk-classes)) |
 
 ### How Confirmation Works
 
@@ -93,7 +93,7 @@ A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS`. Any p
 | `UNIFI_<SERVER>_REQUIRE_PREVIEW_TOKEN` | Per-server, wins over global | `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true` |
 | `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | All servers | `300` (default), clamped to 10 to 3600 |
 
-The mode applies to tool calls on the Network, Protect, Access, InnerSpace and Drive MCP servers, including calls made through `unifi_read`, `unifi_change` and `unifi_disrupt`. The API server's action endpoint does not read these variables: it requires its own preview token for `erases_data` and `reachability` actions only (see [Risk classes on the API server](#risk-classes-on-the-api-server)). The setting is read at startup. An unrecognized value counts as `true`. `bypass` mode executes mutations without a preview, so it requires no token; the server logs a warning at startup when both are set.
+The mode applies to tool calls on the Network, Protect, Access, InnerSpace and Drive MCP servers, including calls made through `unifi_read`, `unifi_change` and `unifi_disrupt`. The API server's action endpoint does not read these variables: it requires its own preview token for `erases_data` and `reachability` actions only (see [Risk classes on the API server](#risk-classes-on-the-api-server)). The setting is read at startup. An unrecognized value counts as `true`. For eligible single-console operations, `bypass` overrides this optional token setting and the server logs a warning when both are set. Multi-console writes still need a target-bound preview token. Tools marked `erases_data` or `reachability` always require a preview and explicit confirmation.
 
 What a token proves is narrow: the server produced a preview for exactly this request. It does not prove a human read it, because an agent can call the preview and then execute with its token. It guarantees that a preview always exists for a client to show, and that the executed request is the one that was previewed. Human approval still belongs to the MCP client.
 
