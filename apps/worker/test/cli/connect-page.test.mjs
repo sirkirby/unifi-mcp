@@ -10,7 +10,7 @@ it("the Connect Your Bot page gives the steps connect shows", () => {
   const plain = page.replaceAll("`", "").replace(/ +/g, " ");
   for (const bot of BOTS) {
     bot.steps("https://<your-relay>/oauth/mcp").forEach((step, index) => {
-      const line = `${index + 1}. ${step.replace(/ +/g, " ")}`;
+      const line = `${index + 1}. ${[step].flat().join(" ")}`;
       assert.ok(plain.includes(line), `${bot.title}: ${line}`);
     });
   }

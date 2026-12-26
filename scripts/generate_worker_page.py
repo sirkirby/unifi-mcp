@@ -14,7 +14,7 @@ import sys
 from importlib import resources
 from pathlib import Path
 
-from unifi_mcp_home.page.server import FILES, HEADERS
+from unifi_mcp_home.page.server import EDITION, FILES, HEADERS, edition
 
 WORKER = Path(__file__).resolve().parents[1] / "apps/worker"
 # These say something about the server, not about the page.
@@ -31,6 +31,7 @@ def render() -> dict[Path, str]:
             "type": kind if picture else f"{kind}; charset=utf-8",
             "base64" if picture else "text": base64.b64encode(content).decode() if picture else content.decode(),
         }
+    files[EDITION] = {"type": "text/javascript; charset=utf-8", "text": edition()}
     headers = {name: value for name, value in HEADERS.items() if name not in OWN}
     return {
         WORKER / "worker/src/page-files.json": json.dumps(
