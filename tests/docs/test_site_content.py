@@ -773,6 +773,7 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
                 "backups",
                 "public part of each passkey",
                 "session storage",
+                "two minutes or more",
                 "including console credentials, in transit",
                 "off by default",
                 "full control of home",

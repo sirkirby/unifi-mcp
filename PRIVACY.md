@@ -83,7 +83,7 @@ Responses redact known secret fields by default. You choose its bind address, st
 
 The Home container publishes its control page on port 8443 by default. Keep it on a trusted network. The private Docker volume holds console logins, API keys, the relay token and page settings. Protect backups like the volume itself. Turning off an app keeps its login. Removing a console deletes its saved credentials from Home but leaves existing backups intact.
 
-Away from home is off by default. Enabling it gives registered devices full control of Home through your Cloudflare Worker. Home stores the public part of each passkey and checks it locally. The browser keeps the session in session storage. Signing out ends the session. The page requires sign-in again after 30 minutes of inactivity or 12 hours total.
+Away from home is off by default. Enabling it gives registered devices full control of Home through your Cloudflare Worker. Home stores the public part of each passkey and checks it locally. The browser keeps the session in session storage. Signing out ends the session. The page requires sign-in again after 30 minutes of inactivity or 12 hours total. Home can resume the same remote session after a brief relay interruption without extending those limits. If the connection is down for two minutes or more, you need your passkey again.
 
 The Worker forwards management requests and responses while the page is connected. It processes what you enter there, including console credentials, in transit. It does not store controller credentials. Anyone who controls the Worker deployment can change how it handles this traffic. You can remove a registered device or disable remote access under Sign-in. Bot credentials cannot open the page.
 

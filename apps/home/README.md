@@ -74,7 +74,7 @@ After that, open the address shown there, such as `https://unifi-mcp-relay.your-
 - **It gives full access,** including what bots may do and console logins. Whoever controls your Cloudflare account can change the relay and see what you type, so turn on two-step sign-in there.
 - **Lost a device?** Remove it under **Sign-in**. It is signed out right away, and a link it made to add another one stops working.
 - **Do your devices share a password manager,** such as 1Password or iCloud Keychain? Then each of them has the passkeys of all of them. A device that has one already can just sign in, without being added. When you lose one of them, first shut it out of the password manager, or it also gets the new passkeys. Then remove every device that shares it, and add the others again.
-- **You may have to sign in again** when the connection between your home and the relay was interrupted, such as after an update.
+- **Home can keep you signed in through a brief interruption.** If Home loses its connection to the relay for two minutes or more, use your passkey again. Reconnecting does not reset the 30-minute idle limit or the 12-hour session limit.
 - **It turns itself off** when you link this home to another relay, or set a new password with `docker exec -it unifi-mcp page`. Turn it on again and add your devices again.
 - **"Your relay does not know this yet"?** Update the relay with `npx unifi-mcp-worker@latest upgrade`.
 - **Another device took this home's place?** Two devices are using the same relay token, such as a copy of the `/config` volume. If you did not do that, make a new [home code](../worker/README.md#home-codes) and link this home again.
