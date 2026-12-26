@@ -2,6 +2,7 @@
 name = "unifi-mcp-relay"
 dynamic = ["version"]
 description = "MCP relay: bridges local MCP servers to a Cloudflare Worker gateway"
+readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "websockets>=17.0.1",
@@ -26,6 +27,12 @@ dependencies = [
     # console a resource URI names with them (Core 0.4.126).
     "unifi-core>=0.4.126,<0.5",
 ]
+
+[project.urls]
+Homepage = "https://unifimcp.com/"
+Documentation = "https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay"
+Repository = "https://github.com/sirkirby/unifi-mcp"
+Issues = "https://github.com/sirkirby/unifi-mcp/issues"
 
 [project.scripts]
 unifi-mcp-relay = "unifi_mcp_relay.__main__:main"

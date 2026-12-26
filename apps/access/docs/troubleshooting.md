@@ -169,7 +169,7 @@ in the deny direction: a misnamed variable set to `false` blocks nothing.
 **Check:**
 1. Ensure `-i` flag is set (stdin must be open for stdio transport)
 2. Check logs: `docker logs <container>`
-3. Verify all required env vars are set (`UNIFI_ACCESS_HOST` plus credentials)
+3. If the process stays up but only reports setup status, configure the console host and credentials in the [server settings](configuration.md) and restart. A missing host starts setup mode. Let the server detect the console type automatically.
 
 ### Cannot connect to controller from Docker
 

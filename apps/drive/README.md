@@ -8,7 +8,7 @@
 A [Model Context Protocol](https://modelcontextprotocol.io) server for **UniFi Drive**, the storage application on UniFi NAS consoles (UNAS Pro, UNAS Pro 8, and similar). It lets an AI assistant read storage pools, RAID state, disk SMART health and shared drives, and manage the NAS's file services: turn SMB, NFS or Time Machine on or off, and add, change or remove NFS client connections. It can also create an empty shared drive on a storage pool.
 
 [![PyPI](https://img.shields.io/pypi/v/unifi-drive-mcp)](https://pypi.org/project/unifi-drive-mcp/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
 
 ## Status: beta
@@ -100,13 +100,13 @@ Set these variables in the server's process environment. The server does not loa
 | `UNIFI_DRIVE_MCP_CONTENT_MODE` | `adaptive` | MCP content mode for this server |
 | `UNIFI_DRIVE_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-named fields in responses |
 
-With certificate checks off, the server logs one warning at startup. Pin the certificate or turn verification on; see [TLS verification](../../docs/tls-verification.md). The full list, including the NAS operation gate, HTTP, diagnostics and tracing, is in [docs/configuration.md](docs/configuration.md).
+With certificate checks off, the server logs one warning at startup. Pin the certificate or turn verification on; see [TLS verification](https://github.com/sirkirby/unifi-mcp/blob/main/docs/tls-verification.md). The full list, including the NAS operation gate, HTTP, diagnostics and tracing, is in [docs/configuration.md](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/configuration.md).
 
-HTTP is opt-in, listens on port 3004 by default, and takes a bearer token from `UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form; falls back to `UNIFI_MCP_HTTP_AUTH_TOKEN`). `UNIFI_DRIVE_MCP_HTTP_AUTH_TRUSTED_NETWORKS` names an authenticating proxy's address that skips the token for this server only. Anyone who reaches the endpoint can call the write tools, so set a token before serving HTTP to anything but loopback. The opt-in `drive` Docker Compose profile runs the published image; see [Docker Compose](docs/configuration.md#docker-compose). The Cloud Relay does not include this server unless you add it to `UNIFI_RELAY_SERVERS`.
+HTTP is opt-in, listens on port 3004 by default, and takes a bearer token from `UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form; falls back to `UNIFI_MCP_HTTP_AUTH_TOKEN`). `UNIFI_DRIVE_MCP_HTTP_AUTH_TRUSTED_NETWORKS` names an authenticating proxy's address that skips the token for this server only. Anyone who reaches the endpoint can call the write tools, so set a token before serving HTTP to anything but loopback. The opt-in `drive` Docker Compose profile runs the published image; see [Docker Compose](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/configuration.md#docker-compose). The Cloud Relay does not include this server unless you add it to `UNIFI_RELAY_SERVERS`.
 
 ### NAS operation gate
 
-Every tool call takes a slot at this server's operation gate for the NAS before it reaches the NAS. Reads run side by side up to a cap, and confirmed writes run one at a time in the order they arrive. The guarantee is per server process: two servers, or two copies of one, pointed at the same NAS do not coordinate. `UNIFI_DRIVE_WRITE_HOLD_SECONDS` (default 120), `UNIFI_DRIVE_CALL_WAIT_SECONDS` (25) and `UNIFI_DRIVE_READ_CONCURRENCY` (8) tune it, falling back to the shared `UNIFI_*` values. A call refused as busy sends nothing to the NAS and says so. See [docs/configuration.md](docs/configuration.md#nas-operation-gate) for the write outcomes (`mutation_applied`).
+Every tool call takes a slot at this server's operation gate for the NAS before it reaches the NAS. Reads run side by side up to a cap, and confirmed writes run one at a time in the order they arrive. The guarantee is per server process: two servers, or two copies of one, pointed at the same NAS do not coordinate. `UNIFI_DRIVE_WRITE_HOLD_SECONDS` (default 120), `UNIFI_DRIVE_CALL_WAIT_SECONDS` (25) and `UNIFI_DRIVE_READ_CONCURRENCY` (8) tune it, falling back to the shared `UNIFI_*` values. A call refused as busy sends nothing to the NAS and says so. See [docs/configuration.md](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/configuration.md#nas-operation-gate) for the write outcomes (`mutation_applied`).
 
 ## Tools
 
@@ -143,13 +143,13 @@ Write (preview first; `confirm=true` applies):
 | `drive_remove_nfs_connection` | `nfs_connections` (delete) | Stops a client from mounting anything |
 | `drive_create_shared_drive` | `shared_drives` (create) | Creates a shared drive on a storage pool, with no members, encryption or quota unless given one |
 
-See [docs/tools.md](docs/tools.md) for parameters and behavior. IDs returned here belong to the Drive tool family; do not pass them to the Network, Protect, Access, Site Manager or InnerSpace servers.
+See [docs/tools.md](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/tools.md) for parameters and behavior. IDs returned here belong to the Drive tool family; do not pass them to the Network, Protect, Access, Site Manager or InnerSpace servers.
 
-The same functionality is also available through [`unifi-api-server`](../api/README.md#unifi-drive-console-product): every one of the eighteen reads over REST, GraphQL and catalog actions, and the five writes as preview-first catalog actions. Its write preview is request-only, and it honours `UNIFI_DRIVE_READ_ONLY` but not the `UNIFI_POLICY_DRIVE_*` gates.
+The same functionality is also available through [`unifi-api-server`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#unifi-drive-console-product): every one of the eighteen reads over REST, GraphQL and catalog actions, and the five writes as preview-first catalog actions. Its write preview is request-only, and it honours `UNIFI_DRIVE_READ_ONLY` but not the `UNIFI_POLICY_DRIVE_*` gates.
 
 ### No support bundle
 
-The Drive server has no `drive_get_support_bundle` tool. Support bundles are one closed privacy schema shared by the Network, Protect and Access servers (`unifi_core/support_bundle.py`), and Drive isn't part of it. Adding it would change that contract for all three servers. For a Drive problem, run `drive_get_system_info` for the firmware version, use `drive_setup_status` when the server is in setup mode, and fill in the bug form's fields by hand; see [Reporting a problem](docs/troubleshooting.md#reporting-a-problem).
+The Drive server has no `drive_get_support_bundle` tool. Support bundles are one closed privacy schema shared by the Network, Protect and Access servers (`unifi_core/support_bundle.py`), and Drive isn't part of it. Adding it would change that contract for all three servers. For a Drive problem, run `drive_get_system_info` for the firmware version, use `drive_setup_status` when the server is in setup mode, and fill in the bug form's fields by hand; see [Reporting a problem](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/troubleshooting.md#reporting-a-problem).
 
 ### NFS on UniFi Drive
 
@@ -168,7 +168,7 @@ UNIFI_POLICY_DRIVE_FILE_SERVICES_UPDATE=false     # no SMB/NFS/Time Machine togg
 UNIFI_POLICY_DRIVE_UPDATE=false                   # no updates of any kind on this server
 ```
 
-`UNIFI_DRIVE_READ_ONLY=true` refuses every write. See [docs/permissions.md](docs/permissions.md).
+`UNIFI_DRIVE_READ_ONLY=true` refuses every write. See [docs/permissions.md](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/permissions.md).
 
 ## Usage examples
 
@@ -184,11 +184,11 @@ UNIFI_POLICY_DRIVE_UPDATE=false                   # no updates of any kind on th
 
 ## Documentation
 
-- [Configuration](docs/configuration.md): the NAS login, more than one NAS, TLS, settings, operation gate, HTTP, Docker Compose, registration modes
-- [Permissions](docs/permissions.md): previews, permission mode, policy gates, read-only mode, redaction
-- [Tool catalog](docs/tools.md): the 23 tools, parameters, NFS behavior and write previews
-- [Troubleshooting](docs/troubleshooting.md): setup mode, login and access errors, file services and NFS, TLS, Docker
-- [MCP discovery and meta-tools](../../docs/tool-index.md): `tools/list`, `drive_tool_index`, `drive_read`, `drive_change` and `drive_disrupt`
+- [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/configuration.md): the NAS login, more than one NAS, TLS, settings, operation gate, HTTP, Docker Compose, registration modes
+- [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/permissions.md): previews, permission mode, policy gates, read-only mode, redaction
+- [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/tools.md): the 23 tools, parameters, NFS behavior and write previews
+- [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/drive/docs/troubleshooting.md): setup mode, login and access errors, file services and NFS, TLS, Docker
+- [MCP discovery and meta-tools](https://github.com/sirkirby/unifi-mcp/blob/main/docs/tool-index.md): `tools/list`, `drive_tool_index`, `drive_read`, `drive_change` and `drive_disrupt`
 
 ## Development
 
@@ -202,8 +202,8 @@ make run          # Run the server locally
 make pre-commit   # Format, manifests, lint and test
 ```
 
-See the root [CONTRIBUTING.md](../../CONTRIBUTING.md) for the full monorepo workflow.
+See the root [CONTRIBUTING.md](https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md) for the full monorepo workflow.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)

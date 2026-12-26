@@ -17,7 +17,7 @@ Give Grok Bot, Claude, ChatGPT or another always-on bot a safe way to see your U
 npx unifi-mcp-worker connect
 ```
 
-It sets up a private relay in your own free Cloudflare account, then shows you the two commands to run on a device that stays on at home, such as a Raspberry Pi, NAS or mini PC with Docker. After that it helps you add your bot. You open no ports and edit no files, and bots can only look unless you allow more.
+The command creates a relay in your Cloudflare account. Run the **one Docker command** it prints on a Raspberry Pi, NAS or other always-on device at home. Docker publishes the setup page on port 8443. Use a trusted network and set the page password immediately. Finish setup in your browser, then return to your computer to add the bot. It starts with read access. The relay connects outbound, so you don't need router port forwarding.
 
 **[Connect Your Bot](docs/connect-your-bot.md)** has every step.
 
@@ -96,7 +96,7 @@ tool list, and run one harmless read-only check.
 
 ## You stay in control
 
-- **Changes are previewed first.** By default a change does nothing until it's confirmed in a second step, so your agent can show you what will happen and ask.
+- **Preview a change before applying it.** In the default mode, a write without confirmation returns a preview. An agent can confirm an ordinary single-console write on its first call unless you require preview tokens. Set your client's approval prompts separately if you want to be asked. Multi-console writes and tools that can erase data or break reachability require a preview token.
 - **You decide what it may do.** Make a server look-only, or turn off creating, updating or deleting for any part of it. Tools that erase data stay off until you turn them on. See [permissions](docs/permissions.md).
 - **Secrets stay out of the chat.** Wi-Fi passphrases, VPN keys, tokens and door PINs come back as `***REDACTED***` [unless you turn that off](docs/configuration.md#secret-redaction).
 - **The servers run on your side.** They talk straight to your console. Site Manager is the exception: it reads your account from Ubiquiti's cloud at `https://api.ui.com`. Bots elsewhere reach your servers only through a relay you set up.

@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** 2026-12-20
+**Last updated:** 2026-12-26
 
 ## Summary
 
@@ -18,7 +18,7 @@ Your AI Agent <--local--> MCP Server (on your machine) <--your network--> UniFi 
 
 - **No telemetry.** We do not collect usage data, error reports, or analytics of any kind.
 - **No network traffic.** We do not monitor, log, or transmit your network traffic or device data.
-- **No credentials.** Your UniFi username, password, and API keys are stored only in your local environment variables or config files. They are never sent to us or any third party.
+- **No credentials collected by the maintainers.** See [Home](#home-and-its-control-page), [the API](#self-hosted-api-server-optional) and [Site Manager](#site-manager-cloud-requests) for where your credentials go.
 - **No personal data.** We do not collect names, email addresses, IP addresses, or any identifying information.
 - **No cookies or tracking.** The MCP servers have no web interface, no cookies and no tracking pixels. The optional [self-hosted API server](#self-hosted-api-server-optional) has an administration UI for its operator.
 
@@ -26,14 +26,14 @@ Your AI Agent <--local--> MCP Server (on your machine) <--your network--> UniFi 
 
 ### Local Mode (default)
 
-For the Network, Protect and Access servers, all data stays on your machine and your local network:
+The local controller connection for Network, Protect and Access works as follows.
 
 1. Your AI agent sends a tool call to the MCP server (running locally)
 2. The MCP server queries your UniFi controller over your local network (HTTPS)
 3. The controller responds with the requested data
 4. The MCP server formats and returns the result to your AI agent
 
-**No data leaves your network.**
+**Your agent receives the results.** If it uses a cloud model, it can send those results to the model provider. Check its privacy and retention settings.
 
 ### Site Manager cloud requests
 
@@ -50,7 +50,7 @@ Your AI Agent <--local--> Site Manager server (on your machine) <--internet--> U
 **In Site Manager mode:**
 - Ubiquiti sees the API key and each request, under Ubiquiti's own privacy terms
 - The key is account-wide: it reads every console on the UI account, not one console
-- The key is never taken from, or shared with, the console credentials the other servers use, and no console credential is sent to the cloud
+- The key is never taken from, or shared with, the console credentials the other servers use, and Site Manager requests never carry console credentials
 - The server is read-only and stores nothing; the account holder's name, email and role are never returned to the agent
 - The Cloud Relay does not include this server by default. If you add it to the relay, a relay token for that location can read the whole account
 
@@ -79,19 +79,31 @@ The Drive server is local-first: it logs in to the UniFi NAS you name with a loc
 
 Responses redact known secret fields by default. You choose its bind address, state volume, encryption-key handling and audit retention; see the [API server README](apps/api/README.md).
 
+### Home and its control page
+
+The Home container publishes its control page on port 8443 by default. Keep it on a trusted network. The private Docker volume holds console logins, API keys, the relay token and page settings. Protect backups like the volume itself. Turning off an app keeps its login. Removing a console deletes its saved credentials from Home but leaves existing backups intact.
+
+Away from home is off by default. Enabling it gives registered devices full control of Home through your Cloudflare Worker. Home stores the public part of each passkey and checks it locally. The browser keeps the session in session storage. Signing out ends the session. The page requires sign-in again after 30 minutes of inactivity or 12 hours total.
+
+The Worker forwards management requests and responses while the page is connected. It processes what you enter there, including console credentials, in transit. It does not store controller credentials. Anyone who controls the Worker deployment can change how it handles this traffic. You can remove a registered device or disable remote access under Sign-in. Bot credentials cannot open the page.
+
+For pairing codes and grants issued through Home, the Worker records a hash of the issuing relay token to bind access to that home.
+
+See [Home setup and device management](apps/home/README.md).
+
 ### Relay Mode (optional)
 
 If you choose to enable the [cloud relay](packages/unifi-mcp-relay/), your tool calls are proxied through a Cloudflare Worker:
 
 1. Your local relay sidecar connects **outbound** to the Cloudflare Worker via WebSocket
 2. Tool calls from remote agents are forwarded through the Worker to your local sidecar
-3. The sidecar executes the call against your local UniFi controller and returns the result
+3. The sidecar forwards the request to the selected MCP server and returns its result
 
 **In relay mode:**
 - The Cloudflare Worker processes tool calls in transit but does not store them
 - Communication is encrypted (WSS/TLS)
 - Access is scoped by an agent token or an OAuth grant you control
-- No inbound ports are exposed on your network
+- The relay needs no router port forwarding. The Home setup page is a separate local listener.
 - Rotate or delete a token to stop access through that token. OAuth connections have separate grants.
 
 #### Optional OAuth connections
@@ -125,7 +137,7 @@ Worker and its namespace.
 If you set an OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`), the MCP servers send trace spans to the collector you configured. Without an endpoint, no spans leave the server process. Retention follows your collector's settings.
 
 - A span records the MCP method, the tool name, the JSON-RPC request ID and the timing, not tool arguments or results.
-- A call through the meta tools (`unifi_execute`, `unifi_batch` and their Protect and Access counterparts), which the `lazy` and `meta_only` registration modes rely on, carries the meta tool's name, not the name of the tool it runs.
+- A call through the meta tools (`unifi_read`, `unifi_change`, `unifi_disrupt` and their Protect and Access counterparts), which the `lazy` and `meta_only` registration modes rely on, carries the meta tool's name, not the name of the tool it runs.
 - A failed request records its error message in the span status. For `resources/read`, the SDK's message contains the requested resource URI, so a failed Protect camera snapshot read records the camera ID (`Error creating resource from template protect://cameras/<camera_id>/snapshot`).
 - Tools return their errors as results. If an exception escapes a request handler anyway, the SDK also records its type, message and stack trace on the span.
 
@@ -134,8 +146,8 @@ If you set an OTLP endpoint (`OTEL_EXPORTER_OTLP_ENDPOINT`), the MCP servers sen
 | Service | When Used | What It Sees |
 |---------|-----------|-------------|
 | **Your UniFi Controller** | Network, Protect, Access, InnerSpace and Drive servers | Tool requests (queries, mutations) over your local network; for InnerSpace, the console login, read requests and confirmed layout writes; for Drive, the NAS login and its requests |
-| **Ubiquiti Site Manager API (`api.ui.com`)** | Only if you run the Site Manager server | Your Site Manager API key and every read request it makes, over HTTPS |
-| **Cloudflare Workers** | Only if you enable relay mode | Encrypted tool calls in transit and relay access records, including [OAuth data](#optional-oauth-connections) when enabled |
+| **Ubiquiti Site Manager API (`api.ui.com`)** | If you use the Site Manager server or the API’s Site Manager connection | Your Site Manager API key and every read request it makes, over HTTPS |
+| **Cloudflare Workers** | Only if you enable relay mode | Tool calls and optional remote page requests in transit, plus relay access records, including [OAuth data](#optional-oauth-connections) when enabled |
 | **Your OTLP collector** | Only if you set an OTLP endpoint | Trace spans: MCP method, tool name, request ID, timing, error messages of failed requests |
 | **PyPI** | Only during installation | Standard package download (pip/uv install) |
 | **GitHub** | Only during plugin installation | Plugin source code download |
@@ -144,11 +156,11 @@ We do not integrate with any analytics, advertising, or data broker services.
 
 ## Your Controller Credentials
 
-- Credentials are stored in your local environment variables, an env file your launcher loads, the plugin's Claude Code options, or a per-user settings file such as `~/.config/unifi-mcp/<product>.env` and its `<product>.d/` console files
+- Standalone MCP credentials are stored in your local environment variables, an env file your launcher loads, the plugin's Claude Code options, or a per-user settings file such as `~/.config/unifi-mcp/<product>.env` and its `<product>.d/` console files
 - They are read at startup and used to authenticate with your controller
 - The MCP servers never log them, send them anywhere but the console they belong to, or store them in a database. The optional API server stores the credentials of the controllers you register, encrypted, in its own database
 - API keys (if used) follow the same local-only pattern
-- The exception is the Site Manager API key: it is stored locally the same way, but the Site Manager server sends it to Ubiquiti's cloud API with every request, because that is the only place it works
+- The Site Manager MCP server and the optional API account connection send their separate Site Manager key to Ubiquiti’s `api.ui.com`. The API keeps its copy encrypted in its database. Remote Home setup passes console credentials through your Worker as described above.
 
 MCP and API responses redact known controller secret fields by default, including Wi-Fi passphrases, VPN private or preshared keys, whole VPN configuration blobs (imported WireGuard/OpenVPN config files, which embed private keys and certificates), API tokens, device-SSH credentials and the site management key (the stored SSH password hash, management key and API token are reported only as present or absent), Protect stream URLs/aliases, and credential token/PIN values. Redaction is controlled by policy, not per request: keep `UNIFI_REDACT_SENSITIVE_FIELDS=true` for normal AI-agent use, and set the global flag or a server-specific override such as `UNIFI_NETWORK_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_PROTECT_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_SITEMANAGER_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_INNERSPACE_REDACT_SENSITIVE_FIELDS=false`, `UNIFI_DRIVE_REDACT_SENSITIVE_FIELDS=false`, or `UNIFI_API_REDACT_SENSITIVE_FIELDS=false` only for trusted local administration workflows that require raw secret values.
 
@@ -156,7 +168,7 @@ Redaction targets secret/credential material, not hardware inventory. Some read-
 
 ## Data Retention
 
-The MCP servers store **nothing** on disk. They have no database and write no log files: logs go to standard error, and your MCP client or service manager decides what is kept. Login sessions, preview tokens and firewall snapshots stay in process memory, and when the MCP server process stops, none of it persists. All data lives on your UniFi controller, or for Site Manager on your UI account at Ubiquiti. The optional API server and Cloud Relay keep the state described in [Self-hosted API server](#self-hosted-api-server-optional) and [Relay Mode](#relay-mode-optional).
+The MCP servers store **nothing** on disk. They have no database and write no log files: logs go to standard error, and your MCP client or service manager decides what is kept. Login sessions, preview tokens and firewall snapshots stay in process memory, and when the MCP server process stops, none of it persists. All data lives on your UniFi controller, or for Site Manager on your UI account at Ubiquiti. Home keeps its settings in [a Docker volume](#home-and-its-control-page). The optional API server and Cloud Relay keep the state described in [Self-hosted API server](#self-hosted-api-server-optional) and [Relay Mode](#relay-mode-optional).
 
 ## Children's Privacy
 

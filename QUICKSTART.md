@@ -52,7 +52,7 @@ Lazy tool registration is the default. You normally do not need to set `UNIFI_TO
 
 ## Site Manager (cloud account)
 
-The Site Manager server is separate from the three console servers. It needs
+The Site Manager server is separate from the five console servers. It needs
 no console host or login: it reads every host, site and device on a UI account
 through Ubiquiti's cloud API at `https://api.ui.com`, using one Site Manager API
 key. Every request goes to that fixed cloud address, even when your client runs

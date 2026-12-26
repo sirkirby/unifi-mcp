@@ -156,7 +156,7 @@ export UNIFI_MCP_ENABLE_DNS_REBINDING_PROTECTION=false
 **Check:**
 1. Ensure `-i` flag is set (stdin must be open for stdio transport)
 2. Check logs: `docker logs <container>`
-3. Verify all required env vars are set (`UNIFI_HOST`, `UNIFI_USERNAME`, `UNIFI_PASSWORD`)
+3. If the process stays up but only reports setup status, configure the console host and credentials in the [server settings](configuration.md) and restart. A missing host starts setup mode. Let the server detect the console type automatically. Network can also read limited inventory with a local API key alone on supported consoles.
 
 ### "ModuleNotFoundError" in Docker
 

@@ -11,8 +11,8 @@ Controls how the server handles mutating tool calls globally.
 | `UNIFI_TOOL_PERMISSION_MODE` | All servers | `confirm`, `bypass` | `confirm` |
 | `UNIFI_NETWORK_TOOL_PERMISSION_MODE` | Network only | `confirm`, `bypass` | inherits global |
 
-- **`confirm`** (default) — mutating tools require the preview-then-confirm flow before executing
-- **`bypass`** — skips confirmation for all mutations; intended for automation workflows
+- **`confirm`** (default) returns a preview unless the caller sends `confirm=true`. For ordinary single-console writes, the caller can do this on the first call unless preview tokens are required. Configure human approval in your client.
+- **`bypass`** confirms eligible writes automatically. Policy gates still apply. Writes with multiple consoles configured need a target-bound preview token. Tools that erase data or can break reachability always require an explicit confirmation and preview token.
 
 The server-specific variable takes priority over the global one.
 
@@ -200,7 +200,7 @@ UNIFI_POLICY_NETWORK_PORT_FORWARDS_UPDATE=true
 UNIFI_POLICY_NETWORK_DELETE=false
 ```
 
-### Full bypass for automation (no confirmations, all mutations)
+### Automatic confirmation for eligible writes
 
 ```bash
 UNIFI_NETWORK_TOOL_PERMISSION_MODE=bypass

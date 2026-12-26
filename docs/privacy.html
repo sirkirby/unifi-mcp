@@ -163,7 +163,7 @@
     <a href="/" class="back-link">&larr; Back to UniFi MCP</a>
 
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated: December 20, 2026</p>
+    <p class="updated">Last updated: December 26, 2026</p>
 
     <div class="summary">
       UniFi MCP has several independently operated surfaces. Local MCP servers can keep controller traffic on infrastructure you control. The Site Manager server always sends its requests to Ubiquiti's cloud API. The optional self-hosted API stores operator-managed state, the optional Cloud Relay passes tool traffic through Cloudflare and stores routing metadata, and this documentation site makes limited third-party requests.
@@ -207,6 +207,12 @@
       <li>An administrator can also add one Site Manager cloud connection. Its key is stored encrypted in the same database and is never returned. The API then sends that key to Ubiquiti's <code>api.ui.com</code> for Site Manager reads, and any API key with the read scope can read the whole account through it.</li>
     </ul>
 
+    <h2 id="home">Home and its control page</h2>
+    <p>The Home container publishes its control page on port 8443 by default. Keep it on a trusted network. The private Docker volume holds console logins, API keys, the relay token and page settings. Protect backups like the volume itself. Turning off an app keeps its login. Removing a console deletes its saved credentials from Home but leaves existing backups intact.</p>
+    <p>Away from home is off by default. Enabling it gives registered devices full control of Home through your Cloudflare Worker. Home stores the public part of each passkey and checks it locally. The browser keeps the session in session storage. Signing out ends the session. The page requires sign-in again after 30 minutes of inactivity or 12 hours total.</p>
+    <p>The Worker forwards management requests and responses while the page is connected. It processes what you enter there, including console credentials, in transit. It does not store controller credentials. Anyone who controls the Worker deployment can change how it handles this traffic. You can remove a registered device or disable remote access under Sign-in. Bot credentials cannot open the page.</p>
+    <p>For pairing codes and grants issued through Home, the Worker records a hash of the issuing relay token to bind access to that home.</p>
+
     <h2>Cloud Relay (Optional)</h2>
     <p>The Cloud Relay pairs a Cloudflare Worker gateway with a Relay sidecar on the operator's network. Tool-call arguments and results pass through Cloudflare in transit before reaching the sidecar and local MCP server, then return through the same path.</p>
 
@@ -248,7 +254,7 @@
     <p>The committed project-statistics snapshot is loaded from this site. Live star and package-version requests are optional enhancements; blocking them leaves the static page and snapshot usable. Following external links, installing packages, or using GitHub Sponsors contacts those providers under their own policies.</p>
 
     <h2>Operator Choices and Retention</h2>
-    <p>Retention depends on which components an operator enables. A local MCP-only deployment does not create the API or Worker databases; running the Site Manager server sends requests to Ubiquiti's cloud but stores nothing locally. Enabling the API creates local SQLite state and any configured logs. Enabling Cloud Relay creates Worker routing/catalog records and sends tool traffic through Cloudflare. Operators can remove API state volumes, revoke API keys, rotate relay tokens, destroy the Worker deployment, change audit retention, and disable optional components they do not need.</p>
+    <p>Home settings persist in the Docker volume until changed or removed. Deleting the container leaves that volume and any backups intact. A local MCP-only deployment does not create the API or Worker databases; running the Site Manager server sends requests to Ubiquiti's cloud but stores nothing locally. Enabling the API creates local SQLite state and any configured logs. Enabling Cloud Relay creates Worker routing/catalog records and sends tool traffic through Cloudflare. Operators can remove API state volumes, revoke API keys, rotate relay tokens, destroy the Worker deployment, change audit retention, and disable optional components they do not need.</p>
 
     <h2>Changes to This Policy</h2>
     <p>Policy changes are dated here and committed to the <a href="https://github.com/sirkirby/unifi-mcp">repository</a>. The repository history is the record of changes to these project-specific descriptions.</p>
