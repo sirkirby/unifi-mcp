@@ -19,7 +19,7 @@ function storage() {
 
 // Run the real header before deferred scripts, then record every visible change.
 async function visit(page, localStorage, github) {
-  const header = read(page).split('</header>')[0];
+  const header = read(page).match(/<header\b[^>]*>([\s\S]*?)<\/header\s*>/i)[1];
   const changes = [];
   const stars = {
     value: header.match(/<span data-stars>([^<]*)<\/span>/)[1],
@@ -46,7 +46,7 @@ async function visit(page, localStorage, github) {
       return { ok: true, json: async () => data };
     }
   });
-  for (const [, script] of header.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+  for (const [, script] of header.matchAll(/<script\s*>([\s\S]*?)<\/script\s*>/gi)) {
     vm.runInContext(script, context);
   }
   const initial = stars.textContent;
