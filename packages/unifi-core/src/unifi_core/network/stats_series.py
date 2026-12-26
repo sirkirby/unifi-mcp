@@ -234,10 +234,14 @@ def _reducer(field: str) -> Callable[[List[Tuple[float, float]]], float]:
     return lambda points: sum(value * weight for value, weight in points) / sum(weight for _, weight in points)
 
 
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
 def _point_weight(point: Mapping[str, Any]) -> float:
     """A point's duration, the weight of its averages; 1 when it reports none."""
     duration = point.get("duration")
-    if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration > 0:
+    if _is_finite_number(duration) and duration > 0:
         return duration
     return 1
 
@@ -256,7 +260,7 @@ def _point_values(point: Mapping[str, Any], fields: Mapping[str, str], nested: O
     """Yield ``(legacy name, series name, value)`` for each metric of one series point."""
     for source, target in fields.items():
         value = point.get(source)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if _is_finite_number(value):
             yield target, source, value
     if nested:
         group, key = nested
@@ -265,7 +269,7 @@ def _point_values(point: Mapping[str, Any], fields: Mapping[str, str], nested: O
                 continue
             for source, target in fields.items():
                 value = entry.get(source)
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if _is_finite_number(value):
                     yield f"{entry[key]}-{target}", source, value
 
 
@@ -291,7 +295,7 @@ def legacy_rows(
     for row in rows:
         for point in row.get("series") or []:
             timestamp = point.get("timestamp") if isinstance(point, dict) else None
-            if not isinstance(timestamp, int) or not start_ms <= timestamp < end_ms:
+            if type(timestamp) is not int or not start_ms <= timestamp < end_ms:
                 continue
             bucket = collected.setdefault(_bucket_start(timestamp, granularity, tz), {})
             weight = _point_weight(point)
@@ -338,7 +342,7 @@ def _row_identity(row: Mapping[str, Any]) -> Tuple[Tuple[str, Any], ...]:
 
 
 def _timestamps(points: Iterable[Any]) -> List[int]:
-    return [p["timestamp"] for p in points if isinstance(p, dict) and isinstance(p.get("timestamp"), int)]
+    return [p["timestamp"] for p in points if isinstance(p, dict) and type(p.get("timestamp")) is int]
 
 
 def refine_rows(coarse: Iterable[Mapping[str, Any]], fine: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -375,7 +379,7 @@ def refine_rows(coarse: Iterable[Mapping[str, Any]], fine: Iterable[Mapping[str,
         series = [
             point
             for point in coarse_points
-            if isinstance(point, dict) and isinstance(point.get("timestamp"), int) and point["timestamp"] < cut
+            if isinstance(point, dict) and type(point.get("timestamp")) is int and point["timestamp"] < cut
         ]
         series += [point for point in _unique_by_timestamp(fine_points or []) if point["timestamp"] >= cut]
         refined.append({**row, "series": series})
@@ -390,7 +394,7 @@ def _unique_by_timestamp(points: Iterable[Any]) -> List[Any]:
     unique = []
     for point in points:
         stamp = point.get("timestamp") if isinstance(point, dict) else None
-        if isinstance(stamp, int) and stamp not in seen:
+        if type(stamp) is int and stamp not in seen:
             seen.add(stamp)
             unique.append(point)
     return unique
