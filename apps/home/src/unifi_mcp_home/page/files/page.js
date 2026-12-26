@@ -1,6 +1,7 @@
 // The control page. Everything a device or person named is put on the screen as text, never as markup.
 
 import { BOTS } from "./bots.js";
+import { EDITION } from "./edition.js";
 
 // At home this page is all there is at its address. The relay serves it for each home under a name of its own.
 const AWAY = location.pathname.startsWith("/manage/");
@@ -738,7 +739,10 @@ function toCopy(text, what) {
 function showCode(bot, name, { id, address, code }) {
   const WAITING = "Waiting for it to sign in…";
   const now = el("p", { class: "gap", role: "status" }, WAITING);
-  const steps = bot.steps(address).map((step) => (step.includes(address) ? el("li", {}, step.replace(address, "").trim(), toCopy(address, "address")) : el("li", {}, step)));
+  const steps = bot.steps(address).map((step) => {
+    const [what, copied] = [step].flat();
+    return el("li", {}, what, copied && toCopy(copied, copied === address ? "address" : "message"));
+  });
   let over = false;
   ask(`Connect ${name}`, [el("ol", {}, steps, el("li", {}, "Your browser opens your relay's sign-in page. Check that its address starts with ", el("code", {}, new URL(address).origin + "/"), ". Enter this code there, then approve.", toCopy(code, "code"))),
     el("p", { class: "soft small" }, "The code works once, for 10 minutes. Enter it only on that page, never in a chat. Keep this open until the bot has signed in."), now], "Stop", async (form) => {
@@ -971,7 +975,11 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
     saving = false;
     dialog.showModal();
   }
-  (form.querySelector("input[type=radio]:checked") ?? form.querySelector("input") ?? go).focus();
+  dialog.scrollTop = 0;
+  const input = form.querySelector("input[type=radio]:checked") ?? form.querySelector("input");
+  // Where there is only something to read, it starts at the top, however long it is.
+  if (input) input.focus();
+  else go.focus({ preventScroll: true });
 }
 
 dialog.addEventListener("cancel", (event) => {
@@ -1089,6 +1097,27 @@ function changePassword() {
   }, { saves: true });
 }
 
+// -- an open page that was updated -------------------------------------------
+
+const EDITION_EVERY = 5 * 60 * 1000;
+let editionAsked = Date.now();
+
+/** Say so when whoever serves this page has another version by now, signed in or not. Not knowing is no reason to. */
+async function lookAtEdition() {
+  if (document.hidden || Date.now() - editionAsked < EDITION_EVERY) return;
+  editionAsked = Date.now();
+  let now = "";
+  try {
+    const answer = await fetch("edition.js", { credentials: "omit", redirect: "error" });
+    if (answer.ok) [, now] = /"([0-9a-f]{64})"/.exec(await answer.text()) ?? [];
+  } catch { /* It asks again later. */ }
+  const notice = document.getElementById("renewed");
+  if (!now || now === EDITION || notice.firstChild) return;
+  notice.append(el("div", { class: "wrap" }, el("div", { class: "note" }, el("p", {}, "This page has been updated. If you were changing something, finish that first."),
+    el("div", { class: "acts gap" }, button("Reload", () => location.reload())))));
+}
+setInterval(lookAtEdition, 60 * 1000);
+
 // -- start -------------------------------------------------------------------
 
 function start() {
@@ -1105,5 +1134,8 @@ addEventListener("hashchange", () => {
   scrollTo(0, 0);
   lookAtBots();
 });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && data) follow(); });
+document.addEventListener("visibilitychange", () => {
+  lookAtEdition();
+  if (!document.hidden && data) follow();
+});
 start();

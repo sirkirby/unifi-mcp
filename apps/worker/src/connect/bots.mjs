@@ -59,8 +59,12 @@ async function addBot(config, bot) {
   const pairing = await patiently(() => createPairing(config, level, { name }));
 
   console.log(chalk.bold(`\nAdd it to ${clean(name)}:\n`));
-  bot.steps(chalk.cyan(`${relay}/oauth/mcp`)).forEach((step, index) => console.log(`  ${index + 1}. ${step}`));
-  const next = bot.steps("").length + 1;
+  const steps = bot.steps(`${relay}/oauth/mcp`);
+  steps.forEach((step, index) => {
+    const [what, copied] = [step].flat();
+    console.log(`  ${index + 1}. ${what}${copied ? `  ${chalk.cyan(copied)}` : ""}`);
+  });
+  const next = steps.length + 1;
   console.log(`  ${next}. Your browser opens your relay's sign-in page. Check that its address starts with exactly ${relay}/`);
   console.log(`  ${next + 1}. Paste this code there, choose Review access, check it, then Approve:\n`);
   console.log(chalk.yellow.bold(`       ${pairing.code}`));

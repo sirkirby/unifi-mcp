@@ -5,12 +5,11 @@ import { afterEach, expect, it } from "vitest";
 import { generateToken } from "../src/auth";
 import { OAuthState } from "../src/oauth-state";
 import type { Env } from "../src/types";
+import { CHECKED_TWICE, PER_MINUTE, withinOneMinute } from "./page-limit";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
 const address = `${origin}/oauth/mcp`;
-// The same as the limit in wrangler.toml.
-const PER_MINUTE = 120;
 const CLIENT = "https://app.example/client.json";
 
 afterEach(reset);
@@ -235,20 +234,20 @@ it("tells a token nothing that was replaced while a bot was being shut out", asy
   expect(await sql("SELECT state FROM oauth_grants")).toEqual([{ state: "revoked" }]);
 });
 
-it("counts what one address asks, apart from the page and its connection", async () => {
+it("counts what one address asks, apart from the page and its connection", () => withinOneMinute(async (round) => {
   const home = await newHome("Home");
   const from = (address: string) => post("/manage/connections", home.token, { do: "list" }, "POST", { "CF-Connecting-IP": address });
   const answers: Response[] = [];
-  for (let n = 0; n <= PER_MINUTE; n += 1) answers.push(await from("198.51.100.7"));
+  for (let n = 0; n <= PER_MINUTE; n += 1) answers.push(await from(`198.51.100.${round}7`));
   expect(answers.map(({ status }) => status).lastIndexOf(200)).toBe(PER_MINUTE - 1);
   const last = answers.at(-1)!;
   expect([last.status, last.headers.get("Retry-After"), await last.json()]).toEqual([429, "60", { error: "wait" }]);
-  expect((await from("198.51.100.8")).status).toBe(200);
-  const link = await send("/manage/link", { headers: { Upgrade: "websocket", Authorization: `Bearer ${home.token}`, "CF-Connecting-IP": "198.51.100.7" } });
+  expect((await from(`198.51.100.${round}8`)).status).toBe(200);
+  const link = await send("/manage/link", { headers: { Upgrade: "websocket", Authorization: `Bearer ${home.token}`, "CF-Connecting-IP": `198.51.100.${round}7` } });
   expect(link.status).toBe(101);
   link.webSocket!.accept();
   link.webSocket!.close();
-});
+}), CHECKED_TWICE);
 
 it("takes nothing it does not know, and says no token", async () => {
   await admin("oauth/enable");

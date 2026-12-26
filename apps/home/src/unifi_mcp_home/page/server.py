@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import logging
 import signal
 import socket
@@ -26,6 +27,9 @@ FILES = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/icon.png": ("icon.png", "image/png"),
 }
+# Which version of the files above this is. The page takes it along when it opens, and asks again now and then, to say
+# when it is an old one.
+EDITION = "/edition.js"
 # A header, not a cookie: browsers send a cookie to every port of an address, so to other apps on the same device too.
 SESSION = "X-Session"
 MAX_BODY = 64 * 1024
@@ -48,6 +52,15 @@ HEADERS = {
     "X-Frame-Options": "DENY",
     "Server": "unifi-mcp",
 }
+
+
+def _read(name: str) -> bytes:
+    return resources.files("unifi_mcp_home.page").joinpath("files", name).read_bytes()
+
+
+def edition() -> str:
+    files = b"".join(hashlib.sha256(_read(name)).digest() for name, _ in FILES.values())
+    return f'export const EDITION = "{hashlib.sha256(files).hexdigest()}";\n'
 
 
 def _answer(status: int, body: dict) -> web.Response:
@@ -115,9 +128,7 @@ def make_app(page: access.PageSettings, asks: Asks) -> web.Application:
             return _problem(415, "bad_request", "Only JSON is understood here.")
         return None
 
-    def file(name: str, kind: str) -> Callable[[web.Request], Awaitable[web.Response]]:
-        content = resources.files("unifi_mcp_home.page").joinpath("files", name).read_bytes()
-
+    def file(content: bytes, kind: str) -> Callable[[web.Request], Awaitable[web.Response]]:
         async def send(_request: web.Request) -> web.Response:
             return web.Response(body=content, content_type=kind, charset=None if kind == "image/png" else "utf-8")
 
@@ -138,7 +149,8 @@ def make_app(page: access.PageSettings, asks: Asks) -> web.Application:
 
     app = web.Application(middlewares=[guard], client_max_size=MAX_BODY)
     for path, (name, kind) in FILES.items():
-        app.router.add_get(path, file(name, kind))
+        app.router.add_get(path, file(_read(name), kind))
+    app.router.add_get(EDITION, file(edition().encode(), "text/javascript"))
     app.router.add_post("/{path:.*}", ask)
     return app
 
