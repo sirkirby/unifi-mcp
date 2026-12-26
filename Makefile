@@ -63,6 +63,7 @@ check-doc-packages:
 	uv run python scripts/check_package_descriptions.py
 
 docs-test:
+	node --test tests/docs/star-count.test.mjs
 	uv run python testsupport/run_unittest.py -s tests/docs -p 'test_*.py' -v
 
 test:
