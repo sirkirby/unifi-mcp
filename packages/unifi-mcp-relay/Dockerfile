@@ -14,6 +14,7 @@ RUN pip install --upgrade pip && pip install uv
 # Copy workspace root and all member pyproject.toml files (uv needs them to resolve)
 COPY pyproject.toml uv.lock ./
 COPY packages/unifi-mcp-relay/pyproject.toml packages/unifi-mcp-relay/pyproject.toml
+COPY packages/unifi-mcp-relay/README.md packages/unifi-mcp-relay/README.md
 COPY packages/unifi-core/pyproject.toml packages/unifi-core/pyproject.toml
 COPY packages/unifi-mcp-shared/pyproject.toml packages/unifi-mcp-shared/pyproject.toml
 COPY apps/network/pyproject.toml apps/network/pyproject.toml
