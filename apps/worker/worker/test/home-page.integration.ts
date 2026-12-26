@@ -4,10 +4,10 @@ import { env as bindings } from "cloudflare:workers";
 import { afterEach, expect, it } from "vitest";
 import { HOME_PAGE_LIMITS, networkOf } from "../src/home-page";
 import type { Env } from "../src/types";
+import { PER_MINUTE, withinOneMinute } from "./page-limit";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
-const PER_MINUTE = 120;
 const nobody = "00000000-0000-4000-8000-000000000000";
 
 afterEach(reset);
@@ -228,11 +228,11 @@ it("counts all addresses of one IPv6 network as one", () => {
   expect(["2001:db8:1:3::1", "::1", "192.0.2.1", "unknown"].map(networkOf)).toEqual(["2001:db8:1:3", "0:0:0:0", "192.0.2.1", "unknown"]);
 });
 
-it("counts what one address sends", async () => {
+it("counts what one address sends", () => withinOneMinute(async (round) => {
   const { token, location_id } = await newHome();
   await connect(token);
   const states: number[] = [];
-  const [busy, other] = [{ "CF-Connecting-IP": "198.51.100.1" }, { "CF-Connecting-IP": "198.51.100.2" }];
+  const [busy, other] = [{ "CF-Connecting-IP": `198.51.100.${round}1` }, { "CF-Connecting-IP": `198.51.100.${round}2` }];
   for (let n = 0; n <= PER_MINUTE; n += 1) states.push((await ask(location_id, "/way-in", busy)).status);
   expect(states.lastIndexOf(200)).toBe(PER_MINUTE - 1);
   expect(states.at(-1)).toBe(429);
@@ -241,11 +241,11 @@ it("counts what one address sends", async () => {
   expect((await ask(location_id, "/way-in", busy)).status).toBe(429);
   expect((await ask(location_id, "/way-in", other)).status).toBe(200);
   expect((await upgrade(token, busy)).status).toBe(101);
-});
+}));
 
-it("counts before it asks a home, so made-up homes cost nothing", async () => {
-  const from = { "CF-Connecting-IP": "198.51.100.3" };
+it("counts before it asks a home, so made-up homes cost nothing", () => withinOneMinute(async (round) => {
+  const from = { "CF-Connecting-IP": `198.51.100.${round}3` };
   const states: number[] = [];
   for (let n = 0; n <= PER_MINUTE; n += 1) states.push((await ask(crypto.randomUUID(), "/way-in", from)).status);
   expect([states.lastIndexOf(503), states.at(-1)]).toEqual([PER_MINUTE - 1, 429]);
-});
+}));
