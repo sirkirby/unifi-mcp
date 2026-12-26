@@ -274,6 +274,32 @@ def test_shape_firewall_policy_list_applies_filters_and_shapes() -> None:
     assert shape_firewall_policy_list([], site="default")["note"]
 
 
+def test_shape_firewall_policy_list_says_when_only_predefined_policies_were_left_out() -> None:
+    predefined = [{"_id": f"p{i}", "name": f"Default {i}", "predefined": True} for i in range(3)]
+    custom = {"_id": "u1", "name": "Mine", "enabled": True, "action": "ALLOW", "index": 1}
+
+    only_predefined = shape_firewall_policy_list(predefined, site="default", include_predefined=False)
+    assert only_predefined["policies"] == []
+    assert "Predefined policies left out: 3." in only_predefined["note"]
+    assert "include_predefined=true" in only_predefined["note"]
+    assert "legacy" not in only_predefined["note"]
+
+    mixed = shape_firewall_policy_list([*predefined, custom], site="default", include_predefined=False)
+    assert [policy["id"] for policy in mixed["policies"]] == ["u1"]
+    assert "note" not in mixed
+    # A filter that matches nothing says nothing about the site.
+    assert "note" not in shape_firewall_policy_list(
+        [*predefined, custom], site="default", include_predefined=False, search="other"
+    )
+
+    listed = shape_firewall_policy_list(predefined, site="default", include_predefined=True)
+    assert listed["total_count"] == 3
+    assert "note" not in listed
+
+    empty = shape_firewall_policy_list([], site="default", include_predefined=False)
+    assert "unifi_list_legacy_firewall_rules" in empty["note"]
+
+
 def test_shape_firewall_policy_list_summary_surfaces_port_matching() -> None:
     policies = [
         {

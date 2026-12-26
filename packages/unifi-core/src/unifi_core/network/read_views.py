@@ -1190,10 +1190,19 @@ def shape_firewall_policy_list(
     enabled_only: bool = False,
     limit: int = 50,
     summary: bool = True,
+    include_predefined: bool = True,
 ) -> dict[str, Any]:
-    """Apply firewall policy filters and curated/full projection."""
+    """Apply firewall policy filters and curated/full projection.
+
+    Pass every policy the controller returned and leave predefined ones out with
+    ``include_predefined=False``: only then can the note tell a zone-based site
+    without user-defined policies from one that returned no policies at all.
+    """
     raw = [_raw(policy) for policy in policies]
     controller_policy_count = len(raw)
+    if not include_predefined:
+        raw = [policy for policy in raw if not policy.get("predefined", False)]
+    listed_policy_count = len(raw)
     if enabled_only:
         raw = [policy for policy in raw if policy.get("enabled", False)]
     if action and action.strip():
@@ -1253,6 +1262,11 @@ def shape_firewall_policy_list(
     }
     if controller_policy_count == 0:
         response["note"] = LEGACY_ENGINE_HINT
+    elif listed_policy_count == 0:
+        response["note"] = (
+            f"No user-defined firewall policies. Predefined policies left out: {controller_policy_count}. "
+            "Set include_predefined=true to list them."
+        )
     return response
 
 
