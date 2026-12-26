@@ -36,6 +36,12 @@ dependencies = [
     "typing-extensions>=4.16.0",
 ]
 
+[project.urls]
+Homepage = "https://unifimcp.com/"
+Documentation = "https://github.com/sirkirby/unifi-mcp/tree/main/apps/drive"
+Repository = "https://github.com/sirkirby/unifi-mcp"
+Issues = "https://github.com/sirkirby/unifi-mcp/issues"
+
 [project.optional-dependencies]
 # OTLP trace export, enabled by OTEL_EXPORTER_OTLP_ENDPOINT; the container image installs it.
 otel = ["unifi-mcp-shared[otel]"]

@@ -13,7 +13,7 @@ preview-before-confirm for all mutations.
 Use this server when an existing AI assistant or other MCP-capable client needs
 UniFi Network tools. Software integrating over HTTP, including automation
 services, code-execution runtimes, and MCP adapters, should use
-[`unifi-api-server`](../api/) for REST and GraphQL reads, actions, and SSE
+[`unifi-api-server`](https://github.com/sirkirby/unifi-mcp/tree/main/apps/api) for REST and GraphQL reads, actions, and SSE
 events. The calling application must sandbox generated code and enforce its
 resource limits.
 
@@ -36,7 +36,7 @@ Then run the interactive setup to configure your controller connection:
 
 This walks you through entering your controller host, credentials, and permission preferences. Credentials are given as a file or command provider, never typed into chat. Setup saves the result as the plugin's Claude Code options, which apply in every project; a password or API key entered as an option is stored in the system keychain. Start a new Claude Code session after setup to connect.
 
-Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](../../docs/plugin-upgrade.md).
+Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### Codex
 
@@ -46,7 +46,7 @@ Register the marketplace, then install `unifi-network` from Codex's `/plugins` U
 codex plugin marketplace add sirkirby/unifi-mcp
 ```
 
-After installing, ask Codex to use the UniFi Network setup skill. Setup saves a version-pinned MCP server entry with your controller settings in Codex's `config.toml` and prompts you to restart Codex. After each plugin upgrade, re-run setup with `--refresh`.
+After installing, ask Codex to use the UniFi Network setup skill. The plugin supplies the server and reads your private settings from `~/.config/unifi-mcp/network.env`. Use `--refresh` once to migrate a pre-1.0 Codex entry. See [installation](https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md) and [plugin upgrades](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### PyPI / Docker
 
@@ -67,7 +67,7 @@ cd unifi-mcp && uv sync
 
 Device and client tools name the MAC they act on `mac_address`. If you have stored
 calls from before Network 0.34.0, see the
-[MAC parameter migration guide](docs/mac-parameter-migration.md).
+[MAC parameter migration guide](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/mac-parameter-migration.md).
 
 Once connected, just ask your AI agent in natural language:
 
@@ -115,11 +115,11 @@ prove stored configuration, not packet-level enforcement. Existing Core NAT
 methods retain their return shapes; controller mutation exceptions now carry
 safe fixed guidance instead of raw response text.
 
-For an approved packet test, use the [IPv4 DNS redirect recipe](../../plugins/unifi-network/skills/firewall-auditor/references/dns-redirect.md). It covers a single client and synthetic destination, including same-subnet return traffic and cleanup.
+For an approved packet test, use the [IPv4 DNS redirect recipe](https://github.com/sirkirby/unifi-mcp/blob/main/plugins/unifi-network/skills/firewall-auditor/references/dns-redirect.md). It covers a single client and synthetic destination, including same-subnet return traffic and cleanup.
 
 ## Configure
 
-Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](docs/configuration.md) for migration examples.
+Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) for migration examples.
 
 With no controller host configured, the server still starts in setup mode: it tells the client how to configure it, offers only the read-only `unifi_setup_status` tool, and makes no controller connections.
 
@@ -139,7 +139,7 @@ UNIFI_NETWORK_PASSWORD=your-password # Admin password
 # UNIFI_NETWORK_EVENT_BUFFER_TTL=300     # Positive lifetime in seconds; invalid values prevent startup
 ```
 
-**Fallback:** Existing `UNIFI_*` variables (e.g., `UNIFI_HOST`) continue to work. The server checks for `UNIFI_NETWORK_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_NETWORK_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_NETWORK_*` credentials (see [Configuration](docs/configuration.md)).
+**Fallback:** Existing `UNIFI_*` variables (e.g., `UNIFI_HOST`) continue to work. The server checks for `UNIFI_NETWORK_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_NETWORK_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_NETWORK_*` credentials (see [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md)).
 
 ### API-key inventory and session authentication
 
@@ -316,11 +316,11 @@ Each device record now includes additional fields alongside the existing MAC, na
 
 ## Documentation
 
-- [Configuration](docs/configuration.md) — Full env var reference, YAML config, controller type detection
-- [Permissions](docs/permissions.md) — Permission system, category defaults, how to enable high-risk tools
-- [Tool Catalog](docs/tools.md) — All 224 tools organized by category
-- [Transports](docs/transports.md) — stdio, Streamable HTTP, and SSE setup
-- [Troubleshooting and support bundles](docs/troubleshooting.md) — Reviewed support evidence, connection issues, SSL, missing tools
+- [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) — Full env var reference, YAML config, controller type detection
+- [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/permissions.md) — Permission system, category defaults, how to enable high-risk tools
+- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) — All 224 tools organized by category
+- [Transports](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/transports.md) — stdio, Streamable HTTP, and SSE setup
+- [Troubleshooting and support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/troubleshooting.md) — Reviewed support evidence, connection issues, SSL, missing tools
 
 ## Development
 
@@ -333,8 +333,8 @@ make manifest     # Regenerate tools_manifest.json
 make pre-commit   # All of the above
 ```
 
-See the root [CONTRIBUTING.md](../../CONTRIBUTING.md) for the full monorepo workflow.
+See the root [CONTRIBUTING.md](https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md) for the full monorepo workflow.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)

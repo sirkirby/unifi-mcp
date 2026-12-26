@@ -12,10 +12,10 @@ the Alarm Manager with safe-by-default permissions and preview-before-confirm
 for all mutations.
 
 Software integrating over HTTP, including automation services and MCP adapters,
-should use [`unifi-api-server`](../api/) for REST and GraphQL reads, actions,
+should use [`unifi-api-server`](https://github.com/sirkirby/unifi-mcp/tree/main/apps/api) for REST and GraphQL reads, actions,
 and SSE events.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
 
 ## Install
@@ -37,7 +37,7 @@ Then run the interactive setup to configure your controller connection:
 
 This walks you through entering your controller host, credentials, and permission preferences. Credentials are given as a file or command provider, never typed into chat. Setup saves the result as the plugin's Claude Code options, which apply in every project; a password or API key entered as an option is stored in the system keychain. Start a new Claude Code session after setup to connect.
 
-Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](../../docs/plugin-upgrade.md).
+Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### Codex
 
@@ -47,7 +47,7 @@ Register the marketplace, then install `unifi-protect` from Codex's `/plugins` U
 codex plugin marketplace add sirkirby/unifi-mcp
 ```
 
-After installing, ask Codex to use the UniFi Protect setup skill. Setup saves a version-pinned MCP server entry with your controller settings in Codex's `config.toml` and prompts you to restart Codex. After each plugin upgrade, re-run setup with `--refresh`.
+After installing, ask Codex to use the UniFi Protect setup skill. The plugin supplies the server and reads your private settings from `~/.config/unifi-mcp/protect.env`. Use `--refresh` once to migrate a pre-1.0 Codex entry. See [installation](https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md) and [plugin upgrades](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### PyPI / Docker
 
@@ -86,7 +86,7 @@ All camera and event queries are read-only by default. Mutations (camera setting
 
 ## Configure
 
-Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](docs/configuration.md) for migration examples.
+Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md) for migration examples.
 
 With no controller host configured, the server still starts in setup mode: it tells the client how to configure it, offers only the read-only `protect_setup_status` tool, and makes no controller connections.
 
@@ -122,7 +122,7 @@ validated before writing; controller failures can still leave a partial update.
 Failed updates return an error with the settings that applied, so callers can
 inspect the current state before retrying.
 
-**Fallback:** The shared `UNIFI_*` variables (e.g., `UNIFI_HOST`) also work. The server checks for `UNIFI_PROTECT_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_PROTECT_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_PROTECT_*` credentials (see [Configuration](docs/configuration.md)).
+**Fallback:** The shared `UNIFI_*` variables (e.g., `UNIFI_HOST`) also work. The server checks for `UNIFI_PROTECT_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_PROTECT_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_PROTECT_*` credentials (see [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md)).
 
 ### MCP response size
 
@@ -246,11 +246,11 @@ Compact mode is the recommended default when building summaries or feeding event
 
 ## Documentation
 
-- [Configuration](docs/configuration.md) -- Full env var reference, YAML config, Protect-specific options
-- [Permissions](docs/permissions.md) -- Permission system, category defaults, how to enable mutations
-- [Tool Catalog](docs/tools.md) -- All 71 tools organized by category
-- [Event Streaming](docs/events.md) -- Real-time event architecture, MCP resources, polling
-- [Troubleshooting and support bundles](docs/troubleshooting.md) -- Reviewed support evidence, connection issues, SSL, missing tools
+- [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md) -- Full env var reference, YAML config, Protect-specific options
+- [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/permissions.md) -- Permission system, category defaults, how to enable mutations
+- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/tools.md) -- All 71 tools organized by category
+- [Event Streaming](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/events.md) -- Real-time event architecture, MCP resources, polling
+- [Troubleshooting and support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/troubleshooting.md) -- Reviewed support evidence, connection issues, SSL, missing tools
 
 ## Development
 
@@ -263,8 +263,8 @@ make manifest     # Regenerate tools_manifest.json
 make pre-commit   # All of the above
 ```
 
-See the root [CONTRIBUTING.md](../../CONTRIBUTING.md) for the full monorepo workflow.
+See the root [CONTRIBUTING.md](https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md) for the full monorepo workflow.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)

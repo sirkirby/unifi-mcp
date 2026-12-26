@@ -10,7 +10,7 @@ cycle.
 - Adding a new type
 - Adding a new enum value
 - Adding an optional argument with a default value
-- Broadening nullability (required → optional)
+- Making a required input optional or guaranteeing a previously nullable output
 
 ## Breaking changes (require deprecation cycle)
 
@@ -18,7 +18,7 @@ cycle.
 - Removing a type
 - Removing an enum value
 - Narrowing a type (e.g., `String` → `Int`)
-- Narrowing nullability (optional → required without a default)
+- Requiring an optional input without a default or allowing a previously non-null output to be null
 - Renaming a field, type, or enum value (= remove + add)
 
 ## Deprecation cycle
@@ -38,4 +38,6 @@ artifact but not the live schema must have had a `deprecation_reason` set in
 the artifact, otherwise the gate fails. Fields inside a namespace are not
 checked by this gate; the SDL drift gate shows their removal in the
 regenerated `schema.graphql` diff, so apply the deprecation cycle to them in
-review.
+review. Compare the SDL against the last release as well. Once both code and
+the checked-in schema change together, the drift check cannot detect a break
+from a previous release.

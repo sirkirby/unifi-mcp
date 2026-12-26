@@ -8,14 +8,14 @@ and MCP adapters that need typed access to UniFi Network, Protect, Access, Inner
 
 Two paths — pick the one that matches what you have. Both end with the admin
 URL and the bootstrap key printed in your terminal so you can paste and sign
-in. **No `UNIFI_API_DB_KEY` to generate, no `.env` file, no `docker exec`
-incantations.** The disk-encryption key and the bootstrap admin API key are
+in. The standalone block uses `docker exec` to fetch the key for you.
+You don't need to create an `.env` file. The credential-encryption key and the bootstrap admin API key are
 both auto-generated on first boot and persisted inside the container's
 named volume.
 
 ### A. Local clone (developing or testing changes)
 
-Uses [`docker/docker-compose-api.yml`](../../docker/docker-compose-api.yml),
+Uses [`docker/docker-compose-api.yml`](https://github.com/sirkirby/unifi-mcp/blob/main/docker/docker-compose-api.yml),
 which builds from source and exposes the API on `localhost:8089`.
 
 ```bash
@@ -50,7 +50,7 @@ Once you're signed in:
 - **Register a controller** via the **Controllers** tab (or `POST /v1/controllers`).
 - **Optionally add a Site Manager cloud connection** via the **Site Manager**
   tab, to read every console on a UI account from Ubiquiti's cloud. See
-  [Site Manager cloud connection](#site-manager-cloud-connection).
+  [Site Manager cloud connection](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#site-manager-cloud-connection).
 - **Mint your own keys** via the **Keys** tab — pick `read`, `write`, or `admin`
   scope per consumer. Once you have a personal key saved, revoke
   `bootstrap-admin` and delete `/var/lib/unifi-api/bootstrap-admin-key`.
@@ -124,7 +124,7 @@ but neither depends on the other being running. Choose based on the consumer:
 - **Hobbyist with Claude Code:** run only the MCP servers; skip `unifi-api-server`.
 - **App developer building on the API:** run only `unifi-api-server` via Docker.
 - **Tool builder who wants both:** run both as parallel containers (see
-  [`docs/docker-compose.example.yml`](docs/docker-compose.example.yml)).
+  [`docs/docker-compose.example.yml`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/docker-compose.example.yml)).
 
 The HTTP layer is FastAPI; GraphQL is Strawberry on top of the same projection
 types REST uses, so consumer-facing field names are identical across the two
@@ -208,7 +208,7 @@ REST, GraphQL, and action responses redact known controller secret fields by def
 > Site Manager support needs `unifi-api-server` 0.28.0 or later.
 
 The API server serves the same nine read-only reads as the
-[Site Manager MCP server](../sitemanager/): hosts, sites, devices, ISP metrics
+[Site Manager MCP server](https://github.com/sirkirby/unifi-mcp/tree/main/apps/sitemanager): hosts, sites, devices, ISP metrics
 and SD-WAN configurations for a whole UI account, read from Ubiquiti's cloud
 API at `https://api.ui.com`. That destination is fixed and cannot be
 configured.
@@ -341,7 +341,7 @@ A probe without a connection answers `503` with `"ok": false` and
 ## InnerSpace console product
 
 The API server serves the nine reads and the 15 write actions of the
-[InnerSpace MCP server](../innerspace/) for a controller that
+[InnerSpace MCP server](https://github.com/sirkirby/unifi-mcp/tree/main/apps/innerspace) for a controller that
 declares the `innerspace` product. It reaches the console's InnerSpace
 application through a console login session, through the same `unifi-core`
 managers as the MCP server. The reads need `unifi-api-server` 0.34.2 or later,
@@ -382,7 +382,7 @@ query parameter, and call the same manager methods:
 |---|---|
 | REST | `GET /v1/sites/{site_id}/innerspace/status`, `GET /v1/sites/{site_id}/innerspace/project`, `GET /v1/sites/{site_id}/innerspace/floor-plans`, `GET /v1/sites/{site_id}/innerspace/floor-plans/{plan_id}/walls`, `GET /v1/sites/{site_id}/innerspace/floor-plans/{plan_id}/devices`, `GET /v1/sites/{site_id}/innerspace/floor-plans/{plan_id}/asset`, `GET /v1/sites/{site_id}/innerspace/access-points`, `GET /v1/sites/{site_id}/innerspace/switches`, `GET /v1/sites/{site_id}/innerspace/inventory` |
 | GraphQL | The `innerspace` namespace: `status`, `project`, `floorPlans`, `walls`, `placedDevices`, `accessPoints`, `switches`, `inventory`, `planAsset` |
-| Actions | `POST /v1/actions/{tool_name}` for the nine `innerspace_*` read tools (writes: see [Writing InnerSpace](#writing-innerspace)) |
+| Actions | `POST /v1/actions/{tool_name}` for the nine `innerspace_*` read tools (writes: see [Writing InnerSpace](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#writing-innerspace)) |
 
 The path `site_id` is the controller site of the other console products and is
 **ignored** for InnerSpace. The InnerSpace site filter is the query parameter
@@ -420,7 +420,7 @@ with the `write` scope. There is no REST write route and no GraphQL mutation.
 | `project` | `innerspace_set_project_unit` |
 
 The arguments are the MCP tool's, without `confirm` (see the
-[InnerSpace tools](../innerspace/docs/tools.md)); an unknown argument is refused. Field names match the reads (`x1`, `y1`,
+[InnerSpace tools](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/tools.md)); an unknown argument is refused. Field names match the reads (`x1`, `y1`,
 `x2`, `y2`, `variant`, `wall_type_id`, ...). Every write that takes lengths
 needs `unit`. A batch takes at most 100 creates or updates, or 50 removes.
 
@@ -449,7 +449,7 @@ needs `unit`. A batch takes at most 100 creates or updates, or 50 removes.
   `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` (and their server-wide and
   global forms), refuse previews and confirmed calls with HTTP `403` and a
   `denied` audit row. Removals and `innerspace_set_plan_scale` are `DELETE`
-  actions. See [permissions](../../docs/permissions.md).
+  actions. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
 - Failures keep the action endpoint's generic contract: HTTP `200`,
   `success: false`, fixed text, the error class audited.
 
@@ -505,7 +505,7 @@ MAC addresses, serial numbers and plan geometry are not redacted.
 ## UniFi Drive console product
 
 The API server serves the eighteen reads and the five preview-first writes of the
-[Drive MCP server](../drive/) for a controller that declares the `drive`
+[Drive MCP server](https://github.com/sirkirby/unifi-mcp/tree/main/apps/drive) for a controller that declares the `drive`
 product. A UNAS is its own UniFi OS console, so its controller record points
 at the NAS, not the gateway. It reads and writes the NAS's UniFi Drive
 application through a console login session, through the same `unifi-core`
@@ -715,7 +715,7 @@ you need.
 | `UNIFI_API_HTTP_PORT` | `8080` | Listen port; `serve --port` overrides it |
 | `UNIFI_API_HTTP_CORS_ORIGINS` | _none_ | Browser origins allowed to call the API, comma-separated, for example `https://app.example.com,https://ops.example.com`. In `config.yaml`, `http.cors_origins` is a list |
 | `UNIFI_API_LOGGING_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
-| `UNIFI_API_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-looking response fields (falls back to `UNIFI_REDACT_SENSITIVE_FIELDS`); see [Sensitive response fields](#sensitive-response-fields) |
+| `UNIFI_API_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-looking response fields (falls back to `UNIFI_REDACT_SENSITIVE_FIELDS`); see [Sensitive response fields](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#sensitive-response-fields) |
 | `UNIFI_API_GATE_WRITE_HOLD_SECONDS` | `120` | How long one write to a controller application may hold its turn (10 to 3600) before requests queued behind it are refused as busy |
 | `UNIFI_API_GATE_CALL_WAIT_SECONDS` | `25` | How long a request waits for its turn before it is refused as busy (1 to 3600) |
 | `UNIFI_API_GATE_READ_CONCURRENCY` | `8` | Reads per controller application that may run at once (1 to 64) |
@@ -751,7 +751,7 @@ only, not to the MCP servers, which have their own
 Per-controller credentials are stored encrypted in the state DB after the first
 `POST /v1/controllers` call — no controller credentials in env vars. The
 optional Site Manager cloud key is stored the same way and is never read from
-the environment; see [Site Manager cloud connection](#site-manager-cloud-connection).
+the environment; see [Site Manager cloud connection](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#site-manager-cloud-connection).
 
 ### More than one controller
 
@@ -806,18 +806,18 @@ local account without MFA.
 
 ## Documentation
 
-- [MAC parameter migration](../network/docs/mac-parameter-migration.md) for Network MCP and API action calls.
+- [MAC parameter migration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/mac-parameter-migration.md) for Network MCP and API action calls.
 
 - **Reference docs** are auto-generated and drift-gated. Browse them in-repo or
   via the live exploration UIs:
-  - [REST OpenAPI spec (JSON)](openapi.json)
-  - [REST reference (markdown)](docs/openapi-reference.md)
-  - [GraphQL SDL](src/unifi_api/graphql/schema.graphql)
-  - [GraphQL reference (markdown)](docs/graphql-reference.md)
+  - [REST OpenAPI spec (JSON)](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/openapi.json)
+  - [REST reference (markdown)](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/openapi-reference.md)
+  - [GraphQL SDL](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/src/unifi_api/graphql/schema.graphql)
+  - [GraphQL reference (markdown)](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/graphql-reference.md)
   - **Live exploration:** Swagger UI at `/v1/docs`, GraphiQL at `/v1/graphql`
-- [`docs/README.md`](docs/README.md) — index linking all artifacts plus
+- [`docs/README.md`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/README.md) — index linking all artifacts plus
   deployment patterns
-- [`docs/graphql-versioning.md`](docs/graphql-versioning.md) — schema
+- [`docs/graphql-versioning.md`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/graphql-versioning.md) — schema
   versioning policy
 
 ## Development
@@ -872,4 +872,4 @@ This is the harness that should run on every release tag.
 
 ## License
 
-See the repository root [LICENSE](../../LICENSE) file. MIT License, © 2025 Chris Kirby.
+See the repository root [LICENSE](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE) file. MIT License, © 2025 Chris Kirby.

@@ -11,6 +11,7 @@
 | unifi-innerspace-mcp | Latest release (beta) |
 | unifi-drive-mcp | Latest release (beta) |
 | unifi-api-server | Latest release (beta) |
+| Home container and control page | Latest release |
 | unifi-mcp-relay | Latest release (beta) |
 | unifi-mcp-worker | Latest release (beta) |
 
@@ -153,6 +154,7 @@ We recommend running at least these controller versions for security and API com
 - MCP server code (`apps/network/`, `apps/protect/`, `apps/access/`, `apps/sitemanager/`, `apps/innerspace/`, `apps/drive/`)
 - API server (`apps/api/`)
 - Shared packages (`packages/unifi-core/`, `packages/unifi-mcp-shared/`)
+- Home container and its local and remote control page (`apps/home/`)
 - Relay sidecar (`packages/unifi-mcp-relay/`)
 - Cloudflare Worker relay and CLI (`apps/worker/`)
 - Claude Code plugins (`plugins/`)
@@ -165,5 +167,5 @@ The following are **not** maintained by this project. Report issues to their res
 - Ubiquiti's Site Manager API service at `api.ui.com` (report to [Ubiquiti](https://community.ui.com))
 - [aiounifi](https://github.com/Kane610/aiounifi) library
 - [pyunifiprotect](https://github.com/uilibs/uiprotect) library
-- [py-unifi-access](https://github.com/sirkirby/py-unifi-access) library
+- [py-unifi-access](https://pypi.org/project/py-unifi-access/) library
 - MCP protocol specification (report to [modelcontextprotocol](https://github.com/modelcontextprotocol/specification))

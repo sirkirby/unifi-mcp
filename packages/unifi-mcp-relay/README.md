@@ -85,11 +85,11 @@ Before running the relay, you need:
    ```
    This deploys the relay gateway and generates your authentication tokens.
 
-2. **Local MCP servers** running with HTTP transport enabled (`UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true` when the server is not a container's main process; see [HTTP deployment](../../apps/network/docs/transports.md#http-deployment-security)). When a server sets `UNIFI_MCP_HTTP_AUTH_TOKEN`, give the relay the same token in `UNIFI_RELAY_SERVER_TOKENS`, a JSON object of server URL to token. Every URL must also be in `UNIFI_RELAY_SERVERS`, and a server that has a token may not redirect. With Docker Compose, set it in the shell that runs `docker compose`, not in the shared `.env`, which every container reads. Keep the backend on loopback or a trusted container network. Docker Compose publishes backend ports on host loopback while the relay uses service names on the container network. Only the authenticated Worker gateway should be reachable by remote clients; see the [transport security model](../../SECURITY.md#mcp-transport-trust-boundary).
+2. **Local MCP servers** running with HTTP transport enabled (`UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true` when the server is not a container's main process; see [HTTP deployment](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/transports.md#http-deployment-security)). When a server sets `UNIFI_MCP_HTTP_AUTH_TOKEN`, give the relay the same token in `UNIFI_RELAY_SERVER_TOKENS`, a JSON object of server URL to token. Every URL must also be in `UNIFI_RELAY_SERVERS`, and a server that has a token may not redirect. With Docker Compose, set it in the shell that runs `docker compose`, not in the shared `.env`, which every container reads. Keep the backend on loopback or a trusted container network. Docker Compose publishes backend ports on host loopback while the relay uses service names on the container network. Only the authenticated Worker gateway should be reachable by remote clients; see the [transport security model](https://github.com/sirkirby/unifi-mcp/blob/main/SECURITY.md#mcp-transport-trust-boundary).
 
 ## Multi-Location Support
 
-The relay + worker architecture supports multiple locations. Each location runs its own relay sidecar with a unique token and location name. The worker routes every call to a console, by the [console targeting rules](../../apps/worker/README.md#console-targeting): with one console in view nothing changes; with more, every call names its console, reads fan out only on request, and a change runs on exactly one console. Tool discovery is deduplicated across locations in the worker's tool index.
+The relay + worker architecture supports multiple locations. Each location runs its own relay sidecar with a unique token and location name. The worker routes every call to a console, by the [console targeting rules](https://github.com/sirkirby/unifi-mcp/blob/main/apps/worker/README.md#console-targeting): with one console in view nothing changes; with more, every call names its console, reads fan out only on request, and a change runs on exactly one console. Tool discovery is deduplicated across locations in the worker's tool index.
 
 ### Consoles
 
@@ -136,7 +136,7 @@ Protocol version 1. The relay announces the capabilities `fan_out_v1`,
   answers `resource_result` with the server's `resources/read` result or an
   `error`. Fixed resources and templates are listed separately, so a server
   that fails one list keeps the other. The worker serves resources from 1.10.0
-  ([MCP Resources](../../apps/worker/README.md#mcp-resources)).
+  ([MCP Resources](https://github.com/sirkirby/unifi-mcp/blob/main/apps/worker/README.md#mcp-resources)).
 
 Requires `unifi-mcp-shared` 0.6.56 or later on the local servers, which
 publish their consoles and classification in the tool index. A server with
@@ -150,7 +150,7 @@ evidence tools, `unifi_get_incident_evidence` and
 `protect_get_incident_evidence`, like any other read-only tool, and the worker
 validates and combines what each location returns. Local product servers
 serve the evidence tools directly. See the
-[contract and combine rules](../../docs/incident-evidence.md#relay-and-worker-consumers).
+[contract and combine rules](https://github.com/sirkirby/unifi-mcp/blob/main/docs/incident-evidence.md#relay-and-worker-consumers).
 
 ## Architecture
 

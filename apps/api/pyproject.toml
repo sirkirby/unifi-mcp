@@ -94,6 +94,12 @@ dependencies = [
     "jsonschema>=4.23,<5",
 ]
 
+[project.urls]
+Homepage = "https://unifimcp.com/"
+Documentation = "https://github.com/sirkirby/unifi-mcp/tree/main/apps/api"
+Repository = "https://github.com/sirkirby/unifi-mcp"
+Issues = "https://github.com/sirkirby/unifi-mcp/issues"
+
 [project.scripts]
 unifi-api-server = "unifi_api.cli:app"
 

@@ -52,7 +52,8 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 
 - **Connect a bot or app.** The page shows the steps for it, your relay's address and a code that works once, for 10 minutes. A bot you connect here reaches only this home, and starts with only looking.
 - **Choose what each bot may do.** That never goes past what your home allows, and holds from its next request.
-- **Rename or disconnect a bot,** or remove an access key. It loses access right away.
+- **Rename a bot** to make it easier to recognize. Its access stays the same.
+- **Disconnect a bot or remove an access key** to end that connection's access right away.
 
 A code nobody finished with ends when you choose **Stop**, set a new password on the page, remove a device or turn off access from away. Bots that are already connected stay.
 

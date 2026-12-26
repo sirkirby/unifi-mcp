@@ -4,7 +4,7 @@
 A [Model Context Protocol](https://modelcontextprotocol.io) server for UniFi InnerSpace, the floor-plan application that runs on a UniFi OS console. It lets an AI assistant read your project's floor plans, walls, placed devices, access points, switches and unplaced inventory, and, with confirmation, edit the layout: walls, wall types, attenuation objects, floor plan settings and the project unit.
 
 [![PyPI](https://img.shields.io/pypi/v/unifi-innerspace-mcp)](https://pypi.org/project/unifi-innerspace-mcp/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
 
 The InnerSpace server is in beta. In Claude Code, `/plugin install unifi-innerspace@unifi-plugins` installs it with a setup skill; or add it to your MCP client with `uvx` or Docker, as described below.
@@ -28,7 +28,7 @@ uvx unifi-innerspace-mcp@latest
 docker pull ghcr.io/sirkirby/unifi-innerspace-mcp:latest
 ```
 
-In Claude Code, Codex and OpenClaw, install the `unifi-innerspace` plugin (see above). For other clients, register it as shown in [Claude Desktop](#claude-desktop).
+In Claude Code, Codex and OpenClaw, install the `unifi-innerspace` plugin (see above). For other clients, register it as shown in [Claude Desktop](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/README.md#claude-desktop).
 
 ### Claude Desktop
 
@@ -75,22 +75,22 @@ Set these variables in the server's process environment. The server does not loa
 | Variable | Default | Purpose |
 |---|---|---|
 | `UNIFI_INNERSPACE_HOST` (or `UNIFI_HOST`) | none | Console address. Without it the server starts in setup mode and makes no request. |
-| `UNIFI_INNERSPACE_USERNAME`, `UNIFI_INNERSPACE_PASSWORD` | none | Console login. `_FILE` and `_COMMAND` forms follow the shared [credential provider](../../docs/credential-providers.md) rules. |
+| `UNIFI_INNERSPACE_USERNAME`, `UNIFI_INNERSPACE_PASSWORD` | none | Console login. `_FILE` and `_COMMAND` forms follow the shared [credential provider](https://github.com/sirkirby/unifi-mcp/blob/main/docs/credential-providers.md) rules. |
 | `UNIFI_INNERSPACE_PORT` | `443` | Console HTTPS port. |
 | `UNIFI_INNERSPACE_VERIFY_SSL` | `false` | Verify the console certificate. |
 | `UNIFI_INNERSPACE_SSL_FINGERPRINT` (or `UNIFI_SSL_FINGERPRINT`) | none | Pin the console certificate by SHA-256 fingerprint. |
 | `UNIFI_INNERSPACE_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-looking fields in responses. |
 | `UNIFI_TOOL_REGISTRATION_MODE` | `lazy` | `lazy`, `eager` or `meta_only`. |
 | `UNIFI_INNERSPACE_READ_ONLY` | `false` | Refuse every write, previews included. |
-| `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` | allowed | Turn off one kind of write; see [permissions](docs/permissions.md). |
+| `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` | allowed | Turn off one kind of write; see [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/permissions.md). |
 
-With certificate checks off, the server logs one warning at its first connection. Pin the certificate or turn verification on; see [TLS verification](../../docs/tls-verification.md). The full list, including HTTP, diagnostics and tracing, is in [docs/configuration.md](docs/configuration.md).
+With certificate checks off, the server logs one warning at its first connection. Pin the certificate or turn verification on; see [TLS verification](https://github.com/sirkirby/unifi-mcp/blob/main/docs/tls-verification.md). The full list, including HTTP, diagnostics and tracing, is in [docs/configuration.md](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/configuration.md).
 
-HTTP is opt-in, listens on port 3005 by default, and takes a bearer token from `UNIFI_INNERSPACE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form). The floor plans describe a building, so set a token before serving HTTP to anything but loopback. The opt-in `innerspace` Docker Compose profile runs the published image; see [Docker Compose](docs/configuration.md#docker-compose).
+HTTP is opt-in, listens on port 3005 by default, and takes a bearer token from `UNIFI_INNERSPACE_MCP_HTTP_AUTH_TOKEN` (or its `_FILE` form). The floor plans describe a building, so set a token before serving HTTP to anything but loopback. The opt-in `innerspace` Docker Compose profile runs the published image; see [Docker Compose](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/configuration.md#docker-compose).
 
 ## Features
 
-24 domain tools: nine reads and 15 writes. See [docs/tools.md](docs/tools.md).
+24 domain tools: nine reads and 15 writes. See [docs/tools.md](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/tools.md).
 
 | Read | What it returns |
 |---|---|
@@ -113,7 +113,7 @@ HTTP is opt-in, listens on port 3005 by default, and takes a bearer token from `
 | `innerspace_rename_floor_plan`, `innerspace_set_floor_attenuation`, `innerspace_reorder_floor_plans`, `innerspace_set_plan_scale` | A plan's title, floor attenuation and scale line, and the order of the plans |
 | `innerspace_set_project_unit` | The unit the app displays lengths in |
 
-Every write returns a preview unless called with `confirm=true`, then reads the console back: a write the read-back does not show is reported as a failure, and an unknown outcome as a failure to read before retrying. Writes are refused while InnerSpace is not installed or not running. Policy gates and `UNIFI_INNERSPACE_READ_ONLY` apply as on the other servers; see [docs/permissions.md](docs/permissions.md).
+Every write returns a preview unless called with `confirm=true`, then reads the console back: a write the read-back does not show is reported as a failure, and an unknown outcome as a failure to read before retrying. Writes are refused while InnerSpace is not installed or not running. Policy gates and `UNIFI_INNERSPACE_READ_ONLY` apply as on the other servers; see [docs/permissions.md](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/permissions.md).
 
 A floor plan's image is available as an MCP resource, fetched on demand: `innerspace://plans/{plan_id}/image` for a PNG, `innerspace://plans/{plan_id}/image.jpg` for a JPEG. With more than one console the URI names its console after the scheme (`innerspace://consoles/<console>/plans/{plan_id}/image`). `innerspace_get_plan_asset` returns the right URI.
 
@@ -121,17 +121,17 @@ IDs returned here belong to the InnerSpace tool family. They are not the ids the
 
 **Not supported:** creating or deleting floor plans, replacing or uploading plan images, removing wall types or attenuation-object types, placing or moving devices, support bundle, events or websocket stream, and anything outside InnerSpace. Presence of the application is checked at the first read, not probed at startup.
 
-There is no support bundle: the bundle is one closed schema shared by the Network, Protect and Access servers, so adding a product changes that contract. Report an InnerSpace problem with the details in [Reporting a problem](docs/troubleshooting.md#reporting-a-problem).
+There is no support bundle: the bundle is one closed schema shared by the Network, Protect and Access servers, so adding a product changes that contract. Report an InnerSpace problem with the details in [Reporting a problem](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/troubleshooting.md#reporting-a-problem).
 
-The same nine reads and 15 writes are also available through [`unifi-api-server`](../api/README.md#innerspace-console-product), which never returns plan image bytes.
+The same nine reads and 15 writes are also available through [`unifi-api-server`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#innerspace-console-product), which never returns plan image bytes.
 
 ## Documentation
 
-- [Configuration](docs/configuration.md): login, more than one console, TLS, settings, HTTP, Docker Compose, registration modes
-- [Permissions](docs/permissions.md): confirmation, policy gates, read-only mode, what limits access, redaction
-- [Tool catalog](docs/tools.md): the 24 tools, arguments, the write results, coordinates and the image conversion
-- [Troubleshooting](docs/troubleshooting.md): setup mode, access errors, not installed or not running, TLS
-- [MCP discovery and meta-tools](../../docs/tool-index.md): `tools/list`, `innerspace_tool_index`, `innerspace_read`, `innerspace_change` and `innerspace_disrupt`
+- [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/configuration.md): login, more than one console, TLS, settings, HTTP, Docker Compose, registration modes
+- [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/permissions.md): confirmation, policy gates, read-only mode, what limits access, redaction
+- [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/tools.md): the 24 tools, arguments, the write results, coordinates and the image conversion
+- [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/troubleshooting.md): setup mode, access errors, not installed or not running, TLS
+- [MCP discovery and meta-tools](https://github.com/sirkirby/unifi-mcp/blob/main/docs/tool-index.md): `tools/list`, `innerspace_tool_index`, `innerspace_read`, `innerspace_change` and `innerspace_disrupt`
 
 ## Development
 
@@ -145,8 +145,8 @@ make run          # Run the server locally (lazy mode)
 make pre-commit   # Format, manifests, lint and test
 ```
 
-See the root [CONTRIBUTING.md](../../CONTRIBUTING.md) for the full monorepo workflow.
+See the root [CONTRIBUTING.md](https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md) for the full monorepo workflow.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)

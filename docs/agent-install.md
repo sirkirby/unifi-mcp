@@ -27,8 +27,8 @@ it needs its own host and a local account on the NAS; see
 [Drive (UniFi NAS)](#drive-unifi-nas).
 
 InnerSpace is a console server for the floor-plan application on a UniFi OS
-console. Offer it when the user wants to read or edit floor plans, walls or
-device placements; see [InnerSpace (console login)](#innerspace-console-login).
+console. Offer it when the user wants to inspect floor plans and
+device placements or edit walls, attenuation and plan settings. See [InnerSpace (console login)](#innerspace-console-login).
 
 ## Instructions for the installing agent
 

@@ -21,17 +21,17 @@ It signs you in to Cloudflare, sets up your relay and asks what to call your hom
 
 ## 2. Set up your home device
 
-Run the command it shows you on the device that stays on:
+Run the command it shows you on the device that stays on. Docker publishes port 8443 on the host. Use a trusted network and set the page password immediately. You don't need to forward a port on your router.
 
 ```bash
 docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
 ```
 
-Then open `https://<that device's address>:8443` in your browser, such as `https://192.168.1.50:8443`. Your browser warns you the first time, because the device signs its own certificate, so choose to go on. The page asks for:
+Then open `https://<that device's address>:8443` in your browser, such as `https://192.168.1.50:8443`. Your browser warns you the first time, because the device signs its own certificate, so [check the certificate fingerprint](../apps/home/README.md#the-page) before continuing. The page asks for:
 
 1. **A password for the page.** Whoever opens it first chooses it, so do this right away. If it asks you to sign in instead, [someone else was first](../apps/home/README.md#someone-else-chose-the-password).
 2. **Your console's address and the login you made.** The page shows which console answered before it asks for the password. If your cameras or files are on a separate recorder or NAS, add that too.
-3. **What your bots may do in each app.** You pick only looking, ordinary changes too, or everything. It's only looking unless you choose more. Unlocking doors is a separate choice. You can also add an API key here; see [API keys](#api-keys).
+3. **What your bots may do in each app.** Start with looking only. Where available, you can also allow ordinary changes or disruptive actions. Access has no ordinary-change level. Door locking and unlocking have a separate control. You can also add an API key here; see [API keys](#api-keys).
 4. **Your home code.** Paste the whole line from your computer. It holds your relay's address and the code.
 
 When the page says **Connected**, go back to your computer. It asks whether the page says Connected before any bot can reach it, in case someone else used your code.
@@ -88,18 +88,22 @@ Your browser then opens your relay's sign-in page. Check that its address starts
 | Get back into that page without its password | `docker exec -it unifi-mcp page` on the home device |
 | Add another bot | **Connections** on your home's page |
 | Change what one connected bot may do | **Connections** on your home's page |
-| See which bots are connected, or cut one off | **Connections** on your home's page |
+| Rename or disconnect a bot, or remove an access key | **Connections** on your home's page |
 | Move to a new home device | `npx unifi-mcp-worker connect` on your computer |
 | Check the home device | `docker exec unifi-mcp status` |
 | Update the home device | The three commands in [Update it](../apps/home/README.md#update-it) |
 
-Your home device's [page](../apps/home/README.md#the-page) works on your home network and has its own password.
+Your home device's [page](../apps/home/README.md#the-page) works on your home network and has its own password. You can also [register a passkey for access from away](../apps/home/README.md#from-away). This gives full control of the page. Leave it off if you only need bot access.
+
+A bot added under **Connections** reaches only that home. On a relay with several homes, shared connections also appear here. Manage them on your computer with `npx unifi-mcp-worker connect`. Renaming a bot preserves access. Disconnecting it or removing an access key ends that connection's access.
 
 A bot can make a change only if you allowed it in both places: when you added the bot, and for that app on the home device. To let a bot do more or less, change it under **Connections** on your home's page. It stays signed in. `connect` can do the same on your computer. If its new tools don't show up, refresh the connector in the bot's settings or start a new conversation.
 
 If a bot is told a change isn't on the relay's list of ordinary changes, update your relay with `npx unifi-mcp-worker@latest upgrade`.
 
-A bot stays connected while it's used. After 30 days without use, add it again. Relays older than 1.15.0 end every connection after 30 days, so update yours with `npx unifi-mcp-worker@latest upgrade`.
+The relay expires an OAuth grant after 30 days without use. Your bot may ask you to sign in again sooner. Relays older than 1.15.0 end every connection after 30 days, so update yours with `npx unifi-mcp-worker@latest upgrade`.
+
+If you can't add a connector, check that your plan and workspace allow remote MCP and that your bot supports OAuth or a bearer token. If Cloudflare returns error 1010 (HTTP 403) before a custom bot reaches the relay, have the bot send its own User-Agent instead of the default Python-urllib value.
 
 The bot has controls of its own too. Most let you choose, for each tool, whether it may run without asking you.
 
