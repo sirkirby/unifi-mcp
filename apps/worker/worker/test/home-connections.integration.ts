@@ -5,7 +5,7 @@ import { afterEach, expect, it } from "vitest";
 import { generateToken } from "../src/auth";
 import { OAuthState } from "../src/oauth-state";
 import type { Env } from "../src/types";
-import { PER_MINUTE, withinOneMinute } from "./page-limit";
+import { CHECKED_TWICE, PER_MINUTE, withinOneMinute } from "./page-limit";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
@@ -247,7 +247,7 @@ it("counts what one address asks, apart from the page and its connection", () =>
   expect(link.status).toBe(101);
   link.webSocket!.accept();
   link.webSocket!.close();
-}));
+}), CHECKED_TWICE);
 
 it("takes nothing it does not know, and says no token", async () => {
   await admin("oauth/enable");

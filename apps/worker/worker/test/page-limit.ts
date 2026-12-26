@@ -1,5 +1,7 @@
 /** The same as `PAGE_LIMIT` in wrangler.toml. */
 export const PER_MINUTE = 120;
+/** Time enough for `withinOneMinute` to check twice on a slow machine. */
+export const CHECKED_TWICE = 60_000;
 
 /**
  * The limiter starts again with each minute of the clock. A check that such a moment fell into is made once more, with
