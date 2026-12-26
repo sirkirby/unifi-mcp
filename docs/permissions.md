@@ -10,7 +10,7 @@ There are two independent concepts:
 
 | Concept | What it controls |
 |---------|-----------------|
-| **Permission Mode** | Whether mutations require a preview-then-confirm step |
+| **Permission Mode** | How tools handle a change when the caller omits `confirm` |
 | **Policy Gates** | Hard on/off switches that disable specific actions entirely |
 
 ### Site Manager: nothing to gate
@@ -33,7 +33,7 @@ The rest of this page applies to the Network, Protect, Access, InnerSpace and Dr
 
 ## Permission Mode
 
-Permission mode controls how mutating tools (create, update, delete) behave when called. Read-only tools are unaffected by this setting.
+Every mutating MCP tool implements preview-then-confirm. Call it with `confirm=false`, review the proposed change, then repeat the same arguments with `confirm=true` and the `preview_token` if one was returned. Permission mode controls what happens when the caller omits `confirm`. It leaves reads unchanged.
 
 | Mode | Behavior |
 |------|----------|
@@ -72,7 +72,7 @@ Resolution order: most specific wins.
 
 ### Preview Tokens (opt-in)
 
-In `confirm` mode the server does not check that a preview came first: a client can send `confirm=true` on its first call. Preview tokens close that gap. When they are enabled, every preview response carries a `preview_token`, and a call with `confirm=true` is refused unless it sends back a token issued for the same tool and the same arguments.
+For ordinary writes with one console configured, the server accepts `confirm=true` without proof of a prior preview by default. To enforce the two steps, keep `confirm` mode and set `UNIFI_REQUIRE_PREVIEW_TOKEN=true`. The server then requires a token issued for the same tool and arguments. A token proves that the client requested a preview. Configure approval prompts in the client if a person must review the change.
 
 ```json
 {

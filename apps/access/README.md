@@ -81,7 +81,7 @@ Once connected, just ask your AI agent in natural language:
 
 > "Audit door policies — which doors allow access outside business hours?"
 
-To see the proposed change first, leave `confirm` unset in the default mode. An agent can confirm ordinary single-console writes directly unless you require preview tokens. Set approval prompts in the client. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
+Preview a change with `confirm=false`, review it, then repeat with `confirm=true` and any returned preview token. For ordinary single-console writes, the server accepts confirmation on the first call by default. To enforce both steps, keep `confirm` mode and set `UNIFI_REQUIRE_PREVIEW_TOKEN=true`. Set approval prompts in the client. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
 
 ## Configure
 
