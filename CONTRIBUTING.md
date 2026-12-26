@@ -46,7 +46,7 @@ The Monorepo Layout table below and the Development Workflow section are the fas
 ## Prerequisites
 
 - Python 3.13+
-- Node.js 22+ for the Cloudflare Worker app
+- Node.js 22+ for the Cloudflare Worker app and documentation site tests
 - [uv](https://docs.astral.sh/uv/) (package manager)
 
 ## Setup

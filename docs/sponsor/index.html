@@ -36,6 +36,15 @@
 <a href="/#relay">Connect a bot</a>
 <a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Docs ↗</a></nav>
 <a class="git" href="https://github.com/sirkirby/unifi-mcp"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6V20c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1a2.6 2.6 0 0 1 .8-1.6c-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.2-3.2 0 0 1-.3 3.2 1.2a11.6 11.6 0 0 1 5.9 0C17.3 4.3 18.3 4.6 18.3 4.6c.7 1.7.3 2.9.2 3.2.7.8 1.2 1.9 1.2 3.2 0 4.5-2.8 5.5-5.4 5.8.5.4.8 1.1.8 2.2v3.8c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></svg>GitHub <span data-stars>★ 1,326</span></a>
+<script>
+// Restore the last live count while parsing the header, before deferred scripts run.
+try {
+  const stars = JSON.parse(localStorage.getItem('unifimcp.githubStars'));
+  if (Number.isSafeInteger(stars) && stars >= 0) {
+    document.querySelector('[data-stars]').textContent = '★ ' + stars.toLocaleString();
+  }
+} catch { /* Storage may be disabled. Keep the static count. */ }
+</script>
 <a class="fund" href="/sponsor/" aria-label="Sponsor UniFi MCP" title="Sponsor UniFi MCP"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C10 19 2 14.4 2 8.3A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.3C22 14.4 14 19 12 21Z"/></svg><span>Sponsor</span></a>
 <a href="/#products" class="btn sm">Get started <span>→</span></a>
 </div></header>

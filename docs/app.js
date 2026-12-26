@@ -176,7 +176,6 @@ function renderProjectStats(snapshot) {
   setText('[data-stat="community"]', numberFormat.format(snapshot.community.merged_pull_requests));
   setText('[data-stat="contributors"]', numberFormat.format(snapshot.community.contributors));
   setText('[data-stat="updated"]', dateText);
-  setText('[data-stars]', formatStars(snapshot.github.stars));
 }
 
 async function fetchJSON(url) {
@@ -189,13 +188,19 @@ async function fetchJSON(url) {
   }
 }
 
-async function refreshStars(fallback) {
-  if (isNonNegativeInteger(fallback)) setText('[data-stars]', formatStars(fallback));
+async function refreshStars() {
+  var node = document.querySelector('[data-stars]');
+  if (!node) return;
 
   var repository = await fetchJSON('https://api.github.com/repos/sirkirby/unifi-mcp');
-  if (repository && isNonNegativeInteger(repository.stargazers_count)) {
-    setText('[data-stars]', formatStars(repository.stargazers_count));
-  }
+  if (!repository || !Number.isSafeInteger(repository.stargazers_count) || repository.stargazers_count < 0) return;
+
+  var count = repository.stargazers_count;
+  var text = formatStars(count);
+  if (node.textContent !== text) node.textContent = text;
+  try {
+    localStorage.setItem('unifimcp.githubStars', String(count));
+  } catch { /* The live count still works without storage. */ }
 }
 
 async function refreshPackageVersions() {
@@ -258,18 +263,11 @@ document.querySelectorAll('[data-copy]').forEach(function (button) {
   });
 });
 
-(async function loadProjectStats() {
-  var snapshot = await fetchJSON('/data/project-stats.json');
-  var fallbackStars = null;
+if (document.querySelector('[data-project-stats]')) {
+  fetchJSON('/data/project-stats.json').then(renderProjectStats);
+}
 
-  if (validProjectStats(snapshot)) {
-    renderProjectStats(snapshot);
-    fallbackStars = snapshot.github.stars;
-  }
-
-  await refreshStars(fallbackStars);
-})();
-
+refreshStars();
 refreshPackageVersions();
 
 // Keep shared links to a specific install tab or panel usable.

@@ -132,7 +132,7 @@
       </tbody>
     </table>
 
-    <p>The committed project-statistics snapshot is loaded from this site. Live star and package-version requests are optional enhancements; blocking them leaves the static page and snapshot usable. Following external links, installing packages, or using GitHub Sponsors contacts those providers under their own policies.</p>
+    <p>The homepage loads a project statistics snapshot from this site. The homepage and sponsor page save the last public GitHub star count in your browser’s local storage so they can display it immediately on your next visit. Only the count is saved. Both pages work if you block storage or live requests. Following external links, installing packages, or using GitHub Sponsors contacts those providers under their own policies.</p>
 
     <h2>Operator Choices and Retention</h2>
     <p>Home settings persist in the Docker volume until changed or removed. Deleting the container leaves that volume and any backups intact. A local MCP-only deployment does not create the API or Worker databases; running the Site Manager server sends requests to Ubiquiti's cloud but stores nothing locally. Enabling the API creates local SQLite state and any configured logs. Enabling Cloud Relay creates Worker routing/catalog records and sends tool traffic through Cloudflare. Operators can remove API state volumes, revoke API keys, rotate relay tokens, destroy the Worker deployment, change audit retention, and disable optional components they do not need.</p>
