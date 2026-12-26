@@ -1,6 +1,7 @@
 // The control page. Everything a device or person named is put on the screen as text, never as markup.
 
 import { BOTS } from "./bots.js";
+import { EDITION } from "./edition.js";
 
 // At home this page is all there is at its address. The relay serves it for each home under a name of its own.
 const AWAY = location.pathname.startsWith("/manage/");
@@ -21,9 +22,6 @@ const dialog = document.getElementById("dialog");
 let data = null; // the settings as the home has them
 let edits = {}; // app name -> the level chosen here and not saved yet
 let status = null;
-let edition = ""; // which version of this page the first look found, which is the one that is open
-let editionAsked = 0;
-let renewed = false; // whoever serves this page has another version by now
 let elsewhere = false; // the settings changed while there were edits here
 let timer = 0;
 let turn = 0; // which look at the home is the newest; what an older one brings no longer counts
@@ -111,27 +109,12 @@ const load = async () => {
   if (!data.relay) settingUp = true;
 };
 
-/** Whether this page was updated while it is open here. Not knowing is no reason to say anything. */
-async function lookAtEdition() {
-  if (renewed || Date.now() - editionAsked < 5 * 60 * 1000) return;
-  editionAsked = Date.now();
-  try {
-    const answer = await fetch("edition", { credentials: "omit", redirect: "error" });
-    const now = answer.ok && await answer.text();
-    if (!now) return;
-    edition ||= now;
-    renewed = edition !== now;
-    if (renewed) draw();
-  } catch { /* It asks again later. */ }
-}
-
 /** Look what the home is doing, now and then again after a while. */
 async function follow() {
   clearTimeout(timer);
   if (!sessionStorage.getItem(SESSION)) return;
   const mine = ++turn;
   if (!document.hidden) {
-    lookAtEdition();
     const before = JSON.stringify([status, elsewhere, data]);
     try {
       const now = await call("status_now");
@@ -480,8 +463,6 @@ function draw() {
     else link.removeAttribute("aria-current");
   }
   main.replaceChildren(...[
-    renewed && el("div", { class: "note first", role: "status" }, el("p", {}, "This page has been updated.", unsaved() && " Save your changes first, then reload it."),
-      el("div", { class: "acts gap" }, button("Reload", () => location.reload(), "", { id: "reload" }))),
     elsewhere && el("div", { class: "note first bad", role: "alert" }, el("p", {}, "These settings were changed somewhere else in the meantime."),
       el("div", { class: "acts gap" }, button("Show them, and drop my changes", showThem, "", { id: "show-them" }))),
     status?.detail && kind === "bad" && el("p", { class: "note first bad" }, `${word}: ${status.detail}.`),
@@ -1116,6 +1097,27 @@ function changePassword() {
   }, { saves: true });
 }
 
+// -- an open page that was updated -------------------------------------------
+
+const EDITION_EVERY = 5 * 60 * 1000;
+let editionAsked = Date.now();
+
+/** Say so when whoever serves this page has another version by now, signed in or not. Not knowing is no reason to. */
+async function lookAtEdition() {
+  if (document.hidden || Date.now() - editionAsked < EDITION_EVERY) return;
+  editionAsked = Date.now();
+  let now = "";
+  try {
+    const answer = await fetch("edition.js", { credentials: "omit", redirect: "error" });
+    if (answer.ok) [, now] = /"([0-9a-f]{64})"/.exec(await answer.text()) ?? [];
+  } catch { /* It asks again later. */ }
+  const notice = document.getElementById("renewed");
+  if (!now || now === EDITION || notice.firstChild) return;
+  notice.append(el("div", { class: "wrap" }, el("div", { class: "note" }, el("p", {}, "This page has been updated. If you were changing something, finish that first."),
+    el("div", { class: "acts gap" }, button("Reload", () => location.reload())))));
+}
+setInterval(lookAtEdition, 60 * 1000);
+
 // -- start -------------------------------------------------------------------
 
 function start() {
@@ -1126,12 +1128,14 @@ function start() {
   else knock();
 }
 
-lookAtEdition();
 addEventListener("hashchange", () => {
   if (AWAY && NEW_DEVICE.test(location.hash)) return start();
   draw();
   scrollTo(0, 0);
   lookAtBots();
 });
-document.addEventListener("visibilitychange", () => { if (!document.hidden && data) follow(); });
+document.addEventListener("visibilitychange", () => {
+  lookAtEdition();
+  if (!document.hidden && data) follow();
+});
 start();

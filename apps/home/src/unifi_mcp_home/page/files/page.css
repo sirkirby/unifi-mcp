@@ -40,6 +40,7 @@ main{padding-block:clamp(26px,4vw,46px) 130px}
 .live.good::before{background:var(--look)}.live.bad::before{background:var(--disrupt)}
 .note{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-top:28px}
 .note.first{margin:0 0 24px}
+#renewed .note{margin:20px auto 0}
 .note.bad{border-color:var(--disrupt)}
 
 .lv{display:inline-flex;align-items:center;gap:10px;font-weight:600}

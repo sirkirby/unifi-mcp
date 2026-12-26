@@ -27,8 +27,9 @@ FILES = {
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/icon.png": ("icon.png", "image/png"),
 }
-# Which version of the files above this is. A page that is open asks now and then, to say when it is an old one.
-EDITION = "/edition"
+# Which version of the files above this is. The page takes it along when it opens, and asks again now and then, to say
+# when it is an old one.
+EDITION = "/edition.js"
 # A header, not a cookie: browsers send a cookie to every port of an address, so to other apps on the same device too.
 SESSION = "X-Session"
 MAX_BODY = 64 * 1024
@@ -58,7 +59,8 @@ def _read(name: str) -> bytes:
 
 
 def edition() -> str:
-    return hashlib.sha256(b"".join(hashlib.sha256(_read(name)).digest() for name, _ in FILES.values())).hexdigest()
+    files = b"".join(hashlib.sha256(_read(name)).digest() for name, _ in FILES.values())
+    return f'export const EDITION = "{hashlib.sha256(files).hexdigest()}";\n'
 
 
 def _answer(status: int, body: dict) -> web.Response:
@@ -148,7 +150,7 @@ def make_app(page: access.PageSettings, asks: Asks) -> web.Application:
     app = web.Application(middlewares=[guard], client_max_size=MAX_BODY)
     for path, (name, kind) in FILES.items():
         app.router.add_get(path, file(_read(name), kind))
-    app.router.add_get(EDITION, file(edition().encode(), "text/plain"))
+    app.router.add_get(EDITION, file(edition().encode(), "text/javascript"))
     app.router.add_post("/{path:.*}", ask)
     return app
 

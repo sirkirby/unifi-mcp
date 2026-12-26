@@ -49,7 +49,7 @@ const ask = (home: string, path = "/way-in", { body = "{}", method = "POST", ...
 
 it("serves the page, locked down, whether or not there is such a home", async () => {
   for (const [path, type] of [["/manage/", "text/html"], [`/manage/${nobody}`, "text/html"], ["/manage/page.js", "text/javascript"],
-    ["/manage/page.css", "text/css"], ["/manage/icon.svg", "image/svg+xml"], ["/manage/icon.png", "image/png"], ["/manage/edition", "text/plain"]]) {
+    ["/manage/page.css", "text/css"], ["/manage/icon.svg", "image/svg+xml"], ["/manage/icon.png", "image/png"], ["/manage/edition.js", "text/javascript"]]) {
     const answer = await SELF.fetch(origin + path);
     expect([answer.status, answer.headers.get("Content-Type")!.split(";")[0]]).toEqual([200, type]);
     expect(answer.headers.get("Content-Security-Policy")).toContain("default-src 'none'; script-src 'self'");
@@ -164,20 +164,31 @@ it("takes the newest connection of a home, and says so to whoever waits on the o
   expect(await (await ask(location_id)).json()).toEqual({ from: "new" });
 });
 
-it("tells a home whether anyone else was connected as it since", async () => {
-  const { token } = await newHome();
-  const same = async (headers = {}) => {
-    const ws = (await upgrade(token, headers)).webSocket!;
-    const hello = new Promise<{ same: boolean }>((resolve) => ws.addEventListener("message", (event) => resolve(JSON.parse(event.data as string)), { once: true }));
+it("tells a home that comes back whether anyone else was connected as it in between", async () => {
+  const { token, location_id } = await newHome();
+  const come = async (last?: string) => {
+    const ws = (await upgrade(token, last === undefined ? {} : { "X-Last-Turn": last })).webSocket!;
+    const hello = new Promise<{ turn: string; same: boolean }>((resolve) => ws.addEventListener("message", (event) => resolve(JSON.parse(event.data as string)), { once: true }));
     ws.accept();
-    return (await hello).same;
+    return hello;
   };
-  const [mine, other] = [{ "X-Link": "mine" }, { "X-Link": "other" }];
-  expect([await same(mine), await same(mine)]).toEqual([false, true]);
-  await evictDurableObject(env.HOME_PAGE.get(env.HOME_PAGE.idFromName((await connect(token)).home)));
-  // The one just now did not say who it was, as an older home does not.
-  expect([await same(mine), await same(mine)]).toEqual([false, true]);
-  expect([await same(other), await same(mine), await same(), await same(), await same(mine)]).toEqual([false, false, false, false, false]);
+  const first = await come();
+  expect([first.same, (await come("")).same]).toEqual([false, false]);
+  const mine = await come(first.turn);
+  expect(mine.same).toBe(false);
+  // It is still known after the object rested, or started again.
+  await evictDurableObject(env.HOME_PAGE.get(env.HOME_PAGE.idFromName(location_id)));
+  const again = await come(mine.turn);
+  expect([again.same, new Set([first.turn, mine.turn, again.turn]).size]).toEqual([true, 3]);
+  // Each turn is good once. Someone who comes without one, as an older home does, also ends it.
+  expect((await come(mine.turn)).same).toBe(false);
+  const last = await come();
+  await come();
+  expect((await come(last.turn)).same).toBe(false);
+  // A connection counts, whether or not its greeting ever arrived.
+  const before = await come();
+  await upgrade(token, { "X-Last-Turn": before.turn });
+  expect((await come(before.turn)).same).toBe(false);
 });
 
 it("does not pass on an answer it cannot use", async () => {

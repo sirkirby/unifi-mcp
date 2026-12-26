@@ -1337,8 +1337,9 @@ async def test_the_page_is_served_locked_down(browser):
 
 
 async def test_an_open_page_can_tell_that_there_is_another_version(browser, monkeypatch):
-    status, now, headers = await browser.ask("/edition", method="GET")
-    assert status == 200 and re.fullmatch(r"[0-9a-f]{64}", now) and headers["Cache-Control"] == "no-store"
+    status, now, headers = await browser.ask("/edition.js", method="GET")
+    assert status == 200 and re.fullmatch(r'export const EDITION = "[0-9a-f]{64}";\n', now)
+    assert headers["Cache-Control"] == "no-store" and headers["Content-Type"].startswith("text/javascript")
     assert now == pageserver.edition()
     read = pageserver._read
     for changed, _ in pageserver.FILES.values():

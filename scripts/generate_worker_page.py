@@ -31,7 +31,7 @@ def render() -> dict[Path, str]:
             "type": kind if picture else f"{kind}; charset=utf-8",
             "base64" if picture else "text": base64.b64encode(content).decode() if picture else content.decode(),
         }
-    files[EDITION] = {"type": "text/plain; charset=utf-8", "text": edition()}
+    files[EDITION] = {"type": "text/javascript; charset=utf-8", "text": edition()}
     headers = {name: value for name, value in HEADERS.items() if name not in OWN}
     return {
         WORKER / "worker/src/page-files.json": json.dumps(

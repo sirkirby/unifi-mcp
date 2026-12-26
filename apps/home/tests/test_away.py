@@ -352,8 +352,8 @@ class StandIn:
     """A relay as the Worker is one, for a single home."""
 
     def __init__(self) -> None:
-        self.refuse_with, self.sockets, self.tokens, self.links = 0, [], [], []
-        self.knows = True
+        self.refuse_with, self.sockets, self.tokens, self.lasts = 0, [], [], []
+        self.counts, self.greets, self.turn = True, True, ""
         self.answers: asyncio.Queue = asyncio.Queue()
 
     async def link(self, request: web.Request) -> web.StreamResponse:
@@ -362,9 +362,15 @@ class StandIn:
             return web.Response(status=self.refuse_with)
         socket = web.WebSocketResponse()
         await socket.prepare(request)
-        self.links.append(request.headers.get("X-Link"))
-        same = {"same": self.links[-2:-1] == self.links[-1:]} if self.knows else {}
-        await socket.send_json({"type": "home", "location_id": HOME, **same})
+        last = request.headers.get("X-Last-Turn", "")
+        self.lasts.append(last)
+        same, self.turn = last != "" and last == self.turn, f"SENTINEL-turn-{len(self.lasts)}"
+        if not self.greets:
+            await socket.close()
+            return socket
+        await socket.send_json(
+            {"type": "home", "location_id": HOME, **({"turn": self.turn, "same": same} if self.counts else {})}
+        )
         self.sockets.append(socket)
         async for message in socket:
             await self.answers.put(json.loads(message.data))
@@ -470,10 +476,10 @@ async def test_a_relay_is_let_go_when_nobody_can_tell_whether_it_is_still_wanted
     assert devices.load(folder) is None and len(relay.sockets) == 1
 
 
-async def _signed_in(relay, link, operations, url) -> str:
+async def _signed_in(link, operations, phone) -> str:
     await operations.call(Session("", 0, 0), "turn_on_away", {})
     await _until(lambda: link.state == "on")
-    return (await _over(link).add(Phone(origin=url)))[1]["session"]
+    return (await _over(link).add(phone))[1]["session"]
 
 
 async def _lost_and_back(relay, link) -> None:
@@ -483,9 +489,12 @@ async def _lost_and_back(relay, link) -> None:
     await _until(lambda: len(relay.sockets) == count + 1 and link.door is not None)
 
 
-async def test_nobody_is_signed_out_by_a_connection_that_was_gone_for_a_moment(standing):
+async def test_nobody_is_signed_out_by_a_connection_that_was_gone_for_a_moment(standing, caplog):
     relay, link, operations, url = standing
-    session = await _signed_in(relay, link, operations, url)
+    caplog.set_level("DEBUG")
+    phone = Phone(origin=url)
+    session = await _signed_in(link, operations, phone)
+    nonce = await _over(link).nonce()
     relay.refuse_with = 500
     await relay.sockets[-1].close()
     await _until(lambda: link.state == "offline")
@@ -493,33 +502,55 @@ async def test_nobody_is_signed_out_by_a_connection_that_was_gone_for_a_moment(s
     link.look_again()
     await _until(lambda: link.state == "on")
     await _lost_and_back(relay, link)
-    assert (await _over(link).ask("/call/settings", token=session))[0] == 200
-    assert len(relay.links) == 3 and len(set(relay.links)) == 1 and len(relay.links[0]) >= 32
-    assert relay.links[0] not in json.dumps(await operations.call(Session("", 0, 0), "status_now", {}))
+    status, settings = await _over(link).ask("/call/settings", token=session)
+    assert status == 200 and (await _over(link).sign_in(phone, nonce))[0] == 200
+    assert relay.lasts == ["", "SENTINEL-turn-1", "SENTINEL-turn-2"]
+    shown = json.dumps([settings, await operations.call(Session("", 0, 0), "status_now", {})])
+    assert "SENTINEL-turn" not in shown + caplog.text
 
 
-@pytest.mark.parametrize("why", ["another device in between", "an older relay", "it was replaced"])
-async def test_what_lets_someone_in_ends_when_another_device_may_have_been_this_home(standing, why):
+@pytest.mark.parametrize(
+    "why",
+    [
+        "another device in between",
+        "and the next greeting was lost",
+        "an older relay",
+        "it was replaced",
+        "too long ago",
+    ],
+)
+async def test_what_lets_someone_in_ends_when_another_device_may_have_been_this_home(standing, why, monkeypatch):
     """Whoever stood in for this home at the relay for a moment may have been handed all of it."""
     relay, link, operations, url = standing
-    session = await _signed_in(relay, link, operations, url)
+    phone = Phone(origin=url)
+    session = await _signed_in(link, operations, phone)
     nonce, code = await _over(link).nonce(), link.door.new_code()
     if why == "another device in between":
-        relay.links.append("someone else")
+        relay.turn = "someone else's"
     elif why == "an older relay":
-        relay.knows = False
+        relay.counts = False
+    elif why == "too long ago":
+        monkeypatch.setattr(away, "KEPT_FOR", 0)
     if why == "it was replaced":
         await relay.sockets[-1].close(code=4000)
         await _until(lambda: link.state == "replaced")
-        # Even if the relay were to call it the same.
+        # The turn it had is still the last one here, so only the home itself can end it.
         await operations.call(Session("", 0, 0), "turn_on_away", {})
+        await _until(lambda: link.state == "on")
+    elif why == "and the next greeting was lost":
+        relay.turn, relay.greets = "someone else's", False
+        await relay.sockets[-1].close()
+        await _until(lambda: len(relay.lasts) == 2 and link.state == "offline")
+        relay.greets = True
+        link.look_again()
         await _until(lambda: link.state == "on")
     else:
         await _lost_and_back(relay, link)
     after = _over(link)
     assert (await after.ask("/call/settings", token=session))[0] == 401
-    assert (await after.sign_in(Phone(origin=url), nonce))[0] == 403
+    assert (await after.sign_in(phone, nonce))[0] == 403
     assert (await after.ask("/device", {"code": code}))[0] == 403
+    assert (await after.sign_in(phone))[0] == 200
 
 
 @pytest.mark.parametrize(
@@ -563,7 +594,7 @@ async def test_off_and_on_at_once_is_another_connection(standing, folder):
     link.look_again()
     await _until(lambda: link.door is not None and link.door is not first)
     assert (await _over(link).add(Phone(origin=url)))[0] == 200
-    assert relay.links[0] != relay.links[-1]
+    assert set(relay.lasts) == {""}
 
 
 async def test_an_answer_that_cannot_be_sent_is_an_ordinary_failure(standing, monkeypatch, caplog):
