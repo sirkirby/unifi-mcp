@@ -1,0 +1,2234 @@
+{
+  "network": [
+    {
+      "name": "unifi_adopt_device",
+      "title": "Adopt Device",
+      "action": "create",
+      "summary": "Adopt a pending device into the Unifi Network by MAC address"
+    },
+    {
+      "name": "unifi_archive_alarm",
+      "title": "Archive Alarm",
+      "action": "update",
+      "summary": "Archive (resolve/dismiss) a specific alarm by its ID"
+    },
+    {
+      "name": "unifi_archive_all_alarms",
+      "title": "Archive All Alarms",
+      "action": "update",
+      "summary": "Archive (resolve/dismiss) all active alarms"
+    },
+    {
+      "name": "unifi_authorize_guest",
+      "title": "Authorize Guest",
+      "action": "update",
+      "summary": "Authorize a guest client to access the guest network by MAC address"
+    },
+    {
+      "name": "unifi_block_client",
+      "title": "Block Client",
+      "action": "update",
+      "summary": "Block a client/device from the network by MAC address"
+    },
+    {
+      "name": "unifi_compare_firewall_snapshots",
+      "title": "Compare Firewall Snapshots",
+      "action": "read",
+      "summary": "Compare two firewall snapshots from unifi_save_firewall_snapshot and return only what changed: records added and removed (whole), and for changed records just the fields that differ. Leave after_snapshot_id out to compare against the firewall as it…"
+    },
+    {
+      "name": "unifi_configure_port_aggregation",
+      "title": "Configure Port Aggregation",
+      "action": "update",
+      "summary": "Configure link aggregation (LACP/LAG) on a switch. Bonds consecutive ports for increased bandwidth. Most switches support up to 8 aggregate sessions. Ports must be sequential and same speed. The master port override must include:…"
+    },
+    {
+      "name": "unifi_configure_port_mirror",
+      "title": "Configure Port Mirror",
+      "action": "update",
+      "summary": "Configure port mirroring on a switch. Mirrors traffic from one port to a destination port for packet capture/analysis. Most switches support only 1 mirror session. Set op_mode='mirror' and mirror_port_idx on the source port's override. Send only the…"
+    },
+    {
+      "name": "unifi_create_acl_rule",
+      "title": "Create ACL Rule",
+      "action": "create",
+      "summary": "Create a new MAC ACL rule for Layer 2 access control within a VLAN. Uses the same field names as unifi_list_acl_rules output — source_macs, destination_macs, network_id, action, etc. Empty MAC list = match any device. Optionally apply a netmask…"
+    },
+    {
+      "name": "unifi_create_ap_group",
+      "title": "Create Ap Group",
+      "action": "create",
+      "summary": "Create a new AP group to control which APs broadcast which SSIDs. Requires confirmation."
+    },
+    {
+      "name": "unifi_create_backup",
+      "title": "Create Backup",
+      "action": "create",
+      "summary": "Create a new backup of the controller configuration. Returns the backup metadata on success. Requires confirmation."
+    },
+    {
+      "name": "unifi_create_client_group",
+      "title": "Create Client Group",
+      "action": "create",
+      "summary": "Create a new client group (network member group). Groups organize devices by MAC address for use in OON policies and firewall rules. Requires confirmation."
+    },
+    {
+      "name": "unifi_create_content_filter",
+      "title": "Create Content Filter",
+      "action": "create",
+      "summary": "Create a content filtering profile with a non-empty blocked_categories list and exactly one non-empty client_macs or network_ids scope. Profiles start disabled with an ALWAYS all-day schedule unless those fields are explicitly set. Requires…"
+    },
+    {
+      "name": "unifi_create_dns_record",
+      "title": "Create DNS Record",
+      "action": "create",
+      "summary": "Create a new static DNS record. Required: key (hostname, e.g. 'myhost.example.com'), value (IP or target hostname), record_type ('A'/'AAAA'/'CNAME'/'MX'/'TXT'/'SRV'). Optional: enabled (bool, default true), ttl (int, 0=default 300s), port (int, for…"
+    },
+    {
+      "name": "unifi_create_dynamic_dns",
+      "title": "Create Dynamic DNS",
+      "action": "create",
+      "summary": "Create a new Dynamic DNS provider entry. Required: host_name (hostname to keep updated, e.g. 'home.example.com'), service (provider: 'dyndns'/'noip'/'namecheap'/'cloudflare'/'custom'/...). Optional: interface ('wan' [default] or 'wan2'), login…"
+    },
+    {
+      "name": "unifi_create_firewall_group",
+      "title": "Create Firewall Group",
+      "action": "create",
+      "summary": "Create a new firewall group (address or port group). group_type must be 'address-group' (for IPs/CIDRs), 'ipv6-address-group', or 'port-group' (for port numbers/ranges). IMPORTANT: group_type cannot be changed after creation. members format:…"
+    },
+    {
+      "name": "unifi_create_firewall_policy",
+      "title": "Create Firewall Policy",
+      "action": "create",
+      "summary": "Create a V2 zone-based firewall policy with schema validation. Required: name, action (ALLOW/BLOCK/REJECT), source (zone_id + matching_target), destination (same structure). For specific IP targeting: matching_target='IP',…"
+    },
+    {
+      "name": "unifi_create_firewall_zone",
+      "title": "Create Firewall Zone",
+      "action": "create",
+      "summary": "Create a new firewall zone. Zones group networks for zone-based firewall policy targeting. Network assignment happens separately via firewall_zone_id on unifi_update_network. Requires UNIFI_NETWORK_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST…"
+    },
+    {
+      "name": "unifi_create_ips_suppression",
+      "title": "Create IPS Suppression",
+      "action": "create",
+      "summary": "Suppress an IPS signature for all traffic, or for one address or CIDR subnet in one direction, and verify persistence. Adds to the signature's existing suppression. Suppressing hides real detections and requires confirmation; the preview shows the…"
+    },
+    {
+      "name": "unifi_create_nat_rule",
+      "title": "Create Nat Rule",
+      "action": "create",
+      "summary": "Create an IPv4 V2 NAT rule (DNAT, SNAT or MASQUERADE) with verified readback; disabled by default. Requires Network session credentials. The assigned rule_index is chosen again at confirmation. These IDs are scoped to the V2 NAT tool family — do not…"
+    },
+    {
+      "name": "unifi_create_network",
+      "title": "Create Network",
+      "action": "create",
+      "summary": "Create a new network (LAN/VLAN) with schema validation. Guest creation requires an explicit, verified built-in Hotspot firewall_zone_id and network isolation disabled. Guest previews validate the live zone; confirmed creates verify both guest…"
+    },
+    {
+      "name": "unifi_create_oon_policy",
+      "title": "Create OON Policy",
+      "action": "create",
+      "summary": "Create a new OON (Object-Oriented Network) policy for internet access scheduling, app blocking, bandwidth limiting, or VPN routing. IMPORTANT: qos and route must be full nested dicts (not the flattened qos_enabled/route_enabled booleans from list…"
+    },
+    {
+      "name": "unifi_create_port_forward",
+      "title": "Create Port Forward",
+      "action": "create",
+      "summary": "Create a new port forwarding rule on your Unifi Network controller using schema validation. Requires confirmation."
+    },
+    {
+      "name": "unifi_create_port_profile",
+      "title": "Create Port Profile",
+      "action": "create",
+      "summary": "Create a new port profile. forward values: 'native' (access port), 'all' (trunk), or 'customize' (selective trunk). Port State (Active/Disabled) is a separate controller setting that these port-profile tools do not currently expose. tagged_vlan_mgmt…"
+    },
+    {
+      "name": "unifi_create_qos_rule",
+      "title": "Create QoS Rule",
+      "action": "create",
+      "summary": "Create a new QoS rule on the Unifi Network controller. Requires confirmation."
+    },
+    {
+      "name": "unifi_create_route",
+      "title": "Create Route",
+      "action": "create",
+      "summary": "Create a new static route for advanced routing configuration."
+    },
+    {
+      "name": "unifi_create_simple_port_forward",
+      "title": "Create Simple Port Forward",
+      "action": "create",
+      "summary": "Create a port forward using a simplified schema. Returns a preview unless confirm=true."
+    },
+    {
+      "name": "unifi_create_simple_qos_rule",
+      "title": "Create Simple QoS Rule",
+      "action": "create",
+      "summary": "Create a QoS rule using a simplified high-level schema. Returns a preview unless confirm=true."
+    },
+    {
+      "name": "unifi_create_traffic_route",
+      "title": "Create Traffic Route",
+      "action": "create",
+      "summary": "Create a narrowly scoped Traffic Route (policy-based route). Requires confirmation."
+    },
+    {
+      "name": "unifi_create_usergroup",
+      "title": "Create Usergroup",
+      "action": "create",
+      "summary": "Create a new user group (bandwidth profile) with optional speed limits."
+    },
+    {
+      "name": "unifi_create_voucher",
+      "title": "Create Voucher",
+      "action": "create",
+      "summary": "Create hotspot voucher(s) for guest network access."
+    },
+    {
+      "name": "unifi_create_wlan",
+      "title": "Create WLAN",
+      "action": "create",
+      "summary": "Create a new Wireless LAN (WLAN/SSID) with schema validation. Confirmed creates are read back and report exact persisted, dropped, and controller-coerced fields; a failed result may still identify a created WLAN for cleanup. Requires confirmation."
+    },
+    {
+      "name": "unifi_delete_acl_rule",
+      "title": "Delete ACL Rule",
+      "action": "delete",
+      "summary": "Delete a MAC ACL rule. Requires confirmation. WARNING: Removing an ALLOW rule may block device communication. Removing a BLOCK rule may open access."
+    },
+    {
+      "name": "unifi_delete_ap_group",
+      "title": "Delete Ap Group",
+      "action": "delete",
+      "summary": "Delete an AP group by ID. Requires confirmation. WARNING: APs in this group may lose their SSID assignments."
+    },
+    {
+      "name": "unifi_delete_backup",
+      "title": "Delete Backup",
+      "action": "delete",
+      "summary": "Delete a backup file from the controller. Use unifi_list_backups to find filenames. Requires confirmation."
+    },
+    {
+      "name": "unifi_delete_client_group",
+      "title": "Delete Client Group",
+      "action": "delete",
+      "summary": "Delete a client group. Requires confirmation. WARNING: Deleting a group may affect OON policies and firewall rules that reference it."
+    },
+    {
+      "name": "unifi_delete_content_filter",
+      "title": "Delete Content Filter",
+      "action": "delete",
+      "summary": "Delete a content filtering profile. Requires confirmation. WARNING: Deleting a profile removes DNS-based blocking for all targeted clients/networks."
+    },
+    {
+      "name": "unifi_delete_dns_record",
+      "title": "Delete DNS Record",
+      "action": "delete",
+      "summary": "Delete a static DNS record. Use unifi_list_dns_records to find record IDs. Requires confirmation."
+    },
+    {
+      "name": "unifi_delete_dynamic_dns",
+      "title": "Delete Dynamic DNS",
+      "action": "delete",
+      "summary": "Delete a Dynamic DNS entry. Use unifi_list_dynamic_dns to find entry IDs. Requires confirmation."
+    },
+    {
+      "name": "unifi_delete_firewall_group",
+      "title": "Delete Firewall Group",
+      "action": "delete",
+      "summary": "Delete a firewall group. Requires confirmation. WARNING: Firewall policies referencing this group via ip_group_id or port_group_id may break."
+    },
+    {
+      "name": "unifi_delete_firewall_policy",
+      "title": "Delete Firewall Policy",
+      "action": "delete",
+      "summary": "Delete a firewall policy by ID. Requires confirmation. WARNING: Removing an ALLOW rule may block traffic. Removing a BLOCK rule may open access."
+    },
+    {
+      "name": "unifi_delete_firewall_zone",
+      "title": "Delete Firewall Zone",
+      "action": "delete",
+      "summary": "Delete a firewall zone by ID. System-defined zones cannot be deleted. Requires UNIFI_NETWORK_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console) and session authentication. The ID must come from unifi_list_firewall_zones; it is a V2 controller…"
+    },
+    {
+      "name": "unifi_delete_ips_suppression",
+      "title": "Delete IPS Suppression",
+      "action": "delete",
+      "summary": "Remove an IPS signature's suppression, or one of its targets, and verify persistence. Removing the last target removes the suppression. Requires confirmation; the preview shows the signature's live before/after entries."
+    },
+    {
+      "name": "unifi_delete_nat_rule",
+      "title": "Delete Nat Rule",
+      "action": "delete",
+      "summary": "Delete a manual V2 NAT rule and verify its absence. Requires Network session credentials. These IDs are scoped to the V2 NAT tool family — do not pass them to port-forward or Integration API tools."
+    },
+    {
+      "name": "unifi_delete_network",
+      "title": "Delete Network",
+      "action": "delete",
+      "summary": "Delete a LAN/VLAN network by ID. Requires confirmation. Only LAN-class networks (purpose corporate/guest/vlan-only) are deletable; WAN uplinks and VPN networkconf entries are refused. WARNING: dependent WLANs, clients, routes, and firewall policies…"
+    },
+    {
+      "name": "unifi_delete_oon_policy",
+      "title": "Delete OON Policy",
+      "action": "delete",
+      "summary": "Delete an OON policy. Requires confirmation. WARNING: This will remove the policy and all associated firewall rules that were auto-generated from it."
+    },
+    {
+      "name": "unifi_delete_port_forward",
+      "title": "Delete Port Forward",
+      "action": "delete",
+      "summary": "Delete a port forwarding rule by ID. Requires confirmation. WARNING: This permanently removes the rule; external access to the forwarded service will stop. It cannot be undone - you must recreate the rule to restore it."
+    },
+    {
+      "name": "unifi_delete_port_profile",
+      "title": "Delete Port Profile",
+      "action": "delete",
+      "summary": "Delete a port profile. System profiles with attr_no_delete=true cannot be deleted. WARNING: Switch ports using this profile will revert to defaults. Requires confirmation."
+    },
+    {
+      "name": "unifi_delete_vpn_client",
+      "title": "Delete VPN Client",
+      "action": "delete",
+      "summary": "Delete a VPN client configuration by ID. Requires confirmation."
+    },
+    {
+      "name": "unifi_delete_wlan",
+      "title": "Delete WLAN",
+      "action": "delete",
+      "summary": "Delete a WLAN/SSID by ID. Requires confirmation. WARNING: All devices using this SSID will be disconnected."
+    },
+    {
+      "name": "unifi_force_provision_device",
+      "title": "Force Provision Device",
+      "action": "update",
+      "summary": "Force re-provision a device, pushing the current configuration from the controller to the device. Works on any UniFi device (switches, APs, gateways). Useful after manual changes or to resolve config drift. Requires confirmation."
+    },
+    {
+      "name": "unifi_force_reconnect_client",
+      "title": "Force Reconnect Client",
+      "action": "update",
+      "summary": "Force a client to reconnect to the network (kick) by MAC address"
+    },
+    {
+      "name": "unifi_forget_client",
+      "title": "Forget Client",
+      "action": "update",
+      "summary": "Remove/forget a client from the controller's known client history by MAC address. This permanently deletes the client record including its name, notes, fixed IP settings, and historical stats. The client will reappear as a new unknown device if it…"
+    },
+    {
+      "name": "unifi_get_acl_rule_details",
+      "title": "Get ACL Rule Details",
+      "action": "read",
+      "summary": "Get detailed configuration for a specific MAC ACL rule by ID. Returns the same field names as unifi_list_acl_rules."
+    },
+    {
+      "name": "unifi_get_alerts",
+      "title": "Get Alerts",
+      "action": "read",
+      "summary": "Get recent alerts from the Unifi Network controller"
+    },
+    {
+      "name": "unifi_get_anomalies",
+      "title": "Get Anomalies",
+      "action": "read",
+      "summary": "Get network anomaly detection events."
+    },
+    {
+      "name": "unifi_get_ap_group_details",
+      "title": "Get Ap Group Details",
+      "action": "read",
+      "summary": "Get details of a specific AP group by ID, including member APs and WLANs."
+    },
+    {
+      "name": "unifi_get_autobackup_settings",
+      "title": "Get Autobackup Settings",
+      "action": "read",
+      "summary": "Get auto-backup settings (enabled state, schedule, retention count, cloud backup)."
+    },
+    {
+      "name": "unifi_get_client_details",
+      "title": "Get Client Details",
+      "action": "read",
+      "summary": "Returns client data for one client by MAC address. By default (summary=false) returns the full raw client object — all controller-reported fields, with the typed/normalized shape (ISO timestamps, derived status, null-safe name/hostname) layered on…"
+    },
+    {
+      "name": "unifi_get_client_dpi_traffic",
+      "title": "Get Client DPI Traffic",
+      "action": "read",
+      "summary": "Get per-client DPI traffic data by application or category. On Network 9.x+ this reads the v2 traffic aggregate for the window (default: last 24h); older controllers fall back to the legacy per-site/per-client DPI endpoint, which has no window.…"
+    },
+    {
+      "name": "unifi_get_client_group_details",
+      "title": "Get Client Group Details",
+      "action": "read",
+      "summary": "Get detailed configuration for a specific client group by ID."
+    },
+    {
+      "name": "unifi_get_client_sessions",
+      "title": "Get Client Sessions",
+      "action": "read",
+      "summary": "Get client association sessions (connect time, disconnect time, duration, AP), newest first, for one client or all clients. For individual connect, disconnect and roaming events, use the event log instead."
+    },
+    {
+      "name": "unifi_get_client_stats",
+      "title": "Get Client Stats",
+      "action": "read",
+      "summary": "Get a client's traffic time-series from the controller's per-client report. summary.upload_bytes is what the client sent and summary.download_bytes what it received (the report's rx_bytes/tx_bytes, counted from the network side). Pass start/end to…"
+    },
+    {
+      "name": "unifi_get_client_wifi_details",
+      "title": "Get Client Wifi Details",
+      "action": "read",
+      "summary": "Get detailed WiFi statistics for a single wireless client including signal, noise, satisfaction, tx/rx rates, retries, roam count, channel, radio, ESSID, and more."
+    },
+    {
+      "name": "unifi_get_content_filter_details",
+      "title": "Get Content Filter Details",
+      "action": "read",
+      "summary": "Get detailed configuration for a specific content filtering profile by ID. Returns the full profile including categories, client MACs, network IDs, safe search settings, and allow/block lists."
+    },
+    {
+      "name": "unifi_get_dashboard",
+      "title": "Get Dashboard",
+      "action": "read",
+      "summary": "Get the pre-aggregated site dashboard. Defaults to a compact summary that omits high-volume activity/history series; pass summary=false to preserve raw dashboard entries."
+    },
+    {
+      "name": "unifi_get_device_details",
+      "title": "Get Device Details",
+      "action": "read",
+      "summary": "Returns device data for one device by MAC address. By default (summary=false) returns the full raw device object — all controller-reported fields including radio tables, port tables, system stats, WAN info, firmware details. Set summary=true to trim…"
+    },
+    {
+      "name": "unifi_get_device_radio",
+      "title": "Get Device Radio",
+      "action": "read",
+      "summary": "Get radio configuration and live statistics for a device with radios (AP, or UDM/gateway with built-in WiFi). Returns per-band config (channel, tx_power, channel width, min_rssi) and live stats (actual tx_power, channel utilization, client count,…"
+    },
+    {
+      "name": "unifi_get_device_stats",
+      "title": "Get Device Stats",
+      "action": "read",
+      "summary": "Returns historical traffic time-series (rx/tx bytes, client counts) for one device by MAC or _id. Duration: hourly/daily/weekly/monthly. For APs, includes avg/max client counts and WiFi quality metrics. For current device status instead of stats,…"
+    },
+    {
+      "name": "unifi_get_dns_record_details",
+      "title": "Get DNS Record Details",
+      "action": "read",
+      "summary": "Get details for a specific DNS record by ID."
+    },
+    {
+      "name": "unifi_get_dpi_stats",
+      "title": "Get DPI Stats",
+      "action": "read",
+      "summary": "List the DPI restriction rules (per-application and per-category block or rate-limit rules) and the restriction groups that bundle them. Despite the name, this is configuration, not traffic: for DPI statistics use unifi_get_site_dpi_traffic or…"
+    },
+    {
+      "name": "unifi_get_dynamic_dns_entry_details",
+      "title": "Get Dynamic DNS Entry Details",
+      "action": "read",
+      "summary": "Get details for a specific Dynamic DNS entry by ID. The provider password/token is redacted."
+    },
+    {
+      "name": "unifi_get_event_types",
+      "title": "Get Event Types",
+      "action": "read",
+      "summary": "Get recently observed exact event keys for filtering events."
+    },
+    {
+      "name": "unifi_get_firewall_group_details",
+      "title": "Get Firewall Group Details",
+      "action": "read",
+      "summary": "Get detailed configuration for a specific firewall group by ID."
+    },
+    {
+      "name": "unifi_get_firewall_policy_details",
+      "title": "Get Firewall Policy Details",
+      "action": "read",
+      "summary": "Get detailed configuration for a specific firewall policy by ID."
+    },
+    {
+      "name": "unifi_get_firewall_policy_order",
+      "title": "Get Firewall Policy Order",
+      "action": "read",
+      "summary": "Get the order of the user-defined firewall policies between two zones through the V2 API, as V2 policy IDs split into before_predefined_ids and after_predefined_ids. Requires Network session credentials. These IDs are scoped to the V2 firewall…"
+    },
+    {
+      "name": "unifi_get_firewall_policy_ordering",
+      "title": "Get Firewall Policy Ordering",
+      "action": "read",
+      "summary": "Get user-defined firewall policy ordering for a source/destination firewall zone pair. Returns policy IDs from the UniFi public integration API (UUIDs); these IDs are scoped to the ordering tool family — pass them ONLY to…"
+    },
+    {
+      "name": "unifi_get_gateway_settings",
+      "title": "Get Gateway Settings",
+      "action": "read",
+      "summary": "Get the gateway (USG) settings: security (GeoIP filtering, SYN cookies, ICMP redirects, DNS verification), NAT/UPnP (UPnP, NAT-PMP, MSS clamp), connection-tracking ALG modules (FTP/GRE/H.323/PPTP/SIP/TFTP), hardware offloading, and conntrack…"
+    },
+    {
+      "name": "unifi_get_gateway_stats",
+      "title": "Get Gateway Stats",
+      "action": "read",
+      "summary": "Get gateway WAN/LAN performance history including bandwidth, CPU, and memory utilization."
+    },
+    {
+      "name": "unifi_get_incident_evidence",
+      "title": "Get Incident Evidence",
+      "action": "read",
+      "summary": "Collects bounded, read-only Network event evidence for one incident window. Returns a unifi-incident-evidence-view by default: every source's coverage, failures and budget usage plus a bounded list of record citations, with omitted records counted;…"
+    },
+    {
+      "name": "unifi_get_ips_events",
+      "title": "Get IPS Events",
+      "action": "read",
+      "summary": "Get IPS/IDS security events (intrusion detection/prevention alerts). Reads the legacy IPS endpoint and, when it is empty or gone (Network 10.x), the SECURITY category of the v2 system log, where threat blocks are recorded. For other security event…"
+    },
+    {
+      "name": "unifi_get_lldp_neighbors",
+      "title": "Get Lldp Neighbors",
+      "action": "read",
+      "summary": "Get LLDP neighbor discovery table for a switch. Shows what devices are connected to each port by their LLDP-advertised chassis ID and descriptions. Use unifi_list_devices to find switch MAC addresses."
+    },
+    {
+      "name": "unifi_get_mdns_settings",
+      "title": "Get Mdns Settings",
+      "action": "read",
+      "summary": "Get site-wide mDNS service settings and read-only network scope."
+    },
+    {
+      "name": "unifi_get_mgmt_settings",
+      "title": "Get Mgmt Settings",
+      "action": "read",
+      "summary": "Get the site's device management (mgmt) settings, read-only: device SSH state and user name, password-auth flag, authorised-key count, whether an SSH password, password hash, management key and API token are stored (presence only; values never…"
+    },
+    {
+      "name": "unifi_get_nat_rule",
+      "title": "Get Nat Rule",
+      "action": "read",
+      "summary": "Get a NAT rule from the V2 controller API. These IDs are scoped to the V2 NAT tool family — do not pass them to port-forward or Integration API tools."
+    },
+    {
+      "name": "unifi_get_network_details",
+      "title": "Get Network Details",
+      "action": "read",
+      "summary": "Get details for a specific network by ID. By default (summary=false) returns the full raw network configuration. Set summary=true to trim to selected sections via include (basic, dhcp, ipv6, vpn, wan, all)."
+    },
+    {
+      "name": "unifi_get_network_health",
+      "title": "Get Network Health",
+      "action": "read",
+      "summary": "Returns per-subsystem health for WAN, WWW, LAN, WLAN, and VPN: status, device counts (gateways/switches/APs, adopted, disconnected, pending), active user counts, and WAN/WWW details (WAN IP, ISP, latency, drops, last speed test, per-WAN…"
+    },
+    {
+      "name": "unifi_get_network_stats",
+      "title": "Get Network Stats",
+      "action": "read",
+      "summary": "Get network statistics from the Unifi Network controller"
+    },
+    {
+      "name": "unifi_get_oon_policy_details",
+      "title": "Get OON Policy Details",
+      "action": "read",
+      "summary": "Get detailed configuration for a specific OON policy by ID. Returns the full policy object including secure, qos, route sections and targets."
+    },
+    {
+      "name": "unifi_get_pdu_outlets",
+      "title": "Get PDU Outlets",
+      "action": "read",
+      "summary": "Return per-outlet state for a UniFi Smart Power PDU (UP6 / USP-Strip). Combines the device's sensed outlet_table (live relay_state, cycle_enabled, has_relay, has_metering) with the controller's desired outlet_overrides so callers see both reported…"
+    },
+    {
+      "name": "unifi_get_port_forward",
+      "title": "Get Port Forward",
+      "action": "read",
+      "summary": "Get a specific port forwarding rule by ID from your Unifi Network controller."
+    },
+    {
+      "name": "unifi_get_port_profile_details",
+      "title": "Get Port Profile Details",
+      "action": "read",
+      "summary": "Get detailed configuration for a specific port profile by ID. Returns full profile including VLAN, isolation, PoE, STP, 802.1X, storm control, and QoS settings."
+    },
+    {
+      "name": "unifi_get_port_stats",
+      "title": "Get Port Stats",
+      "action": "read",
+      "summary": "Get switch or gateway port statistics. With mac_address alone, returns the live port table (speed, duplex, PoE, errors, MAC count, rates and enabled state). Pass port_indices for Network 11 history over up to 24 hours. Each port has samples with…"
+    },
+    {
+      "name": "unifi_get_qos_rule_details",
+      "title": "Get QoS Rule Details",
+      "action": "read",
+      "summary": "Get details for a specific QoS rule by ID."
+    },
+    {
+      "name": "unifi_get_rf_scan_results",
+      "title": "Get RF Scan Results",
+      "action": "read",
+      "summary": "Get RF spectrum scan results for an access point. Returns per-channel interference levels (dBm), utilization (%), and BSS counts for each radio band. Trigger a scan first with unifi_trigger_rf_scan if no results are available. Scans take 5-10…"
+    },
+    {
+      "name": "unifi_get_route_details",
+      "title": "Get Route Details",
+      "action": "read",
+      "summary": "Get detailed information about a specific static route by its ID"
+    },
+    {
+      "name": "unifi_get_site_dpi_traffic",
+      "title": "Get Site DPI Traffic",
+      "action": "read",
+      "summary": "Get actual DPI traffic data by application or category for the entire site. Shows real bandwidth usage per app/category, NOT restriction configuration. Use unifi_get_dpi_stats for restriction config instead. On Network 9.x+ this reads the v2 traffic…"
+    },
+    {
+      "name": "unifi_get_site_settings",
+      "title": "Get Site Settings",
+      "action": "read",
+      "summary": "Get current site settings: site identity, regulatory country code, timezone, connectivity monitor (enabled, uplink type) and NTP servers."
+    },
+    {
+      "name": "unifi_get_snmp_settings",
+      "title": "Get SNMP Settings",
+      "action": "read",
+      "summary": "Get current SNMP settings for the site: v1/v2c enabled state and community string, SNMPv3 enabled state and user name. The two services are independent flags on one record. The community string and the v3 password are returned by the controller and…"
+    },
+    {
+      "name": "unifi_get_speedtest_results",
+      "title": "Get Speedtest Results",
+      "action": "read",
+      "summary": "Get historical speedtest results including download, upload (Mbps), and latency (ms). On a multi-WAN site each result names its uplink in wan_networkgroup (e.g. WAN, WAN2) and interface_name; group by it rather than averaging across uplinks."
+    },
+    {
+      "name": "unifi_get_speedtest_status",
+      "title": "Get Speedtest Status",
+      "action": "read",
+      "summary": "Check the status of a running speedtest on the gateway."
+    },
+    {
+      "name": "unifi_get_switch_capabilities",
+      "title": "Get Switch Capabilities",
+      "action": "read",
+      "summary": "Get switch hardware capabilities including max ACL rules, max VLANs, max aggregation sessions, max mirror sessions, STP config, and jumbo frame status. Use unifi_list_devices to find switch MAC addresses."
+    },
+    {
+      "name": "unifi_get_switch_ports",
+      "title": "Get Switch Ports",
+      "action": "read",
+      "summary": "Get port assignments for a specific switch. Shows which port profile is assigned to each port, port names, and PoE mode. Use unifi_list_devices to find switch MAC addresses."
+    },
+    {
+      "name": "unifi_get_system_info",
+      "title": "Get System Info",
+      "action": "read",
+      "summary": "Returns controller version, uptime, hostname, device and client counts, update availability, and console CPU and memory usage. Use for basic 'is the controller healthy?' checks. For network subsystem status (WAN/LAN/WLAN), use…"
+    },
+    {
+      "name": "unifi_get_teleport_settings",
+      "title": "Get Teleport Settings",
+      "action": "read",
+      "summary": "Get the site's Teleport VPN settings: whether Teleport is enabled and its client address range (subnet_cidr, gateway-address form such as '192.168.2.1/24'). The UniFi UI does not show the range; the gateway picks it when Teleport is first enabled."
+    },
+    {
+      "name": "unifi_get_threat_management_settings",
+      "title": "Get Threat Management Settings",
+      "action": "read",
+      "summary": "Get site-wide threat management (IDS/IPS) and traffic identification settings."
+    },
+    {
+      "name": "unifi_get_threat_posture",
+      "title": "Get Threat Posture",
+      "action": "read",
+      "summary": "Get CyberSecure threat posture for HOUR, DAY, WEEK, or MONTH, including allowlisted gateway signature status. Requires Network session credentials. Counts and timestamps may be unknown (null); timestamps are milliseconds. Gateway device IDs are…"
+    },
+    {
+      "name": "unifi_get_top_clients",
+      "title": "Get Top Clients",
+      "action": "read",
+      "summary": "Rank clients by traffic inside a time window — the first call when working an upload or egress spike ('who sent data between 02:00 and 05:00?'). Sums the controller's per-client report over the window; upload_bytes is what each client sent,…"
+    },
+    {
+      "name": "unifi_get_traffic_flow_statistics",
+      "title": "Get Traffic Flow Statistics",
+      "action": "read",
+      "summary": "Aggregated UniFi Traffic Flows summary (Insights > Flows 'Flow Summary'). Returns risk and region count breakdowns plus Top-Talker rankings for a preset period: top clients, top destinations, top applications (by bytes), top blocked clients, and top…"
+    },
+    {
+      "name": "unifi_get_traffic_flows",
+      "title": "Get Traffic Flows",
+      "action": "read",
+      "summary": "Query historical UniFi Traffic Flows (Insights > Flows). Returns completed flow records — source/destination (incl. ports and resolved destination domains), service, risk, action, bytes, and timestamps — for a time window, with server-side filtering…"
+    },
+    {
+      "name": "unifi_get_traffic_route_details",
+      "title": "Get Traffic Route Details",
+      "action": "read",
+      "summary": "Get detailed information for a specific traffic route by ID."
+    },
+    {
+      "name": "unifi_get_usergroup_details",
+      "title": "Get Usergroup Details",
+      "action": "read",
+      "summary": "Get detailed information about a specific user group by its ID"
+    },
+    {
+      "name": "unifi_get_voucher_details",
+      "title": "Get Voucher Details",
+      "action": "read",
+      "summary": "Get detailed information about a specific voucher by its ID"
+    },
+    {
+      "name": "unifi_get_vpn_client_details",
+      "title": "Get VPN Client Details",
+      "action": "read",
+      "summary": "Get details for a specific VPN client by ID."
+    },
+    {
+      "name": "unifi_get_vpn_server_details",
+      "title": "Get VPN Server Details",
+      "action": "read",
+      "summary": "Get details for a specific VPN server by ID."
+    },
+    {
+      "name": "unifi_get_wlan_details",
+      "title": "Get WLAN Details",
+      "action": "read",
+      "summary": "Get details for a specific WLAN by ID."
+    },
+    {
+      "name": "unifi_list_acl_rules",
+      "title": "List ACL Rules",
+      "action": "read",
+      "summary": "List MAC ACL rules (Policy Engine) for Layer 2 access control. These rules control which devices can communicate at Layer 2 within a VLAN."
+    },
+    {
+      "name": "unifi_list_active_routes",
+      "title": "List Active Routes",
+      "action": "read",
+      "summary": "List all active routes from the device routing table."
+    },
+    {
+      "name": "unifi_list_alarms",
+      "title": "List Alarms",
+      "action": "read",
+      "summary": "Returns active alarms (security alerts, connectivity issues, firmware warnings). Each alarm includes id, key, message, timestamp, archived state, source_view and, when available, severity, actor MAC and IP. The same ID in unifi_list_events can…"
+    },
+    {
+      "name": "unifi_list_ap_groups",
+      "title": "List Ap Groups",
+      "action": "read",
+      "summary": "List all AP groups configured on the controller. AP groups control which access points broadcast which SSIDs. Returns group names, IDs, and associated AP/WLAN memberships."
+    },
+    {
+      "name": "unifi_list_available_channels",
+      "title": "List Available Channels",
+      "action": "read",
+      "summary": "List allowed RF channels for the site's regulatory domain. Returns per-band channel lists with DFS status and max power. Useful for planning channel assignments."
+    },
+    {
+      "name": "unifi_list_backups",
+      "title": "List Backups",
+      "action": "read",
+      "summary": "List available backups on the controller. Returns filename, datetime, size, and version for each backup."
+    },
+    {
+      "name": "unifi_list_blocked_clients",
+      "title": "List Blocked Clients",
+      "action": "read",
+      "summary": "Lists clients/devices currently blocked from the network. Each entry includes mac, hostname, name, last_seen, blocked. Pass an entry's mac to unifi_unblock_client as mac_address."
+    },
+    {
+      "name": "unifi_list_client_groups",
+      "title": "List Client Groups",
+      "action": "read",
+      "summary": "List client groups (network member groups). Groups organize devices by MAC address for use in OON policies and firewall rules."
+    },
+    {
+      "name": "unifi_list_clients",
+      "title": "List Clients",
+      "action": "read",
+      "summary": "Returns connected clients with mac, name, hostname, ip, status (online/offline), connection type (wired/wireless), and for wireless clients: ssid, signal_dbm, channel, radio. Clients with a DHCP reservation also carry fixed_ip. Filter by filter_type…"
+    },
+    {
+      "name": "unifi_list_content_filters",
+      "title": "List Content Filters",
+      "action": "read",
+      "summary": "List content filtering profiles. Profiles control DNS-based category blocking, safe search enforcement (GOOGLE, YOUTUBE, BING), and domain allow/block lists. Profiles can target specific clients by MAC or entire networks by ID. Common categories:…"
+    },
+    {
+      "name": "unifi_list_devices",
+      "title": "List Devices",
+      "action": "read",
+      "summary": "Returns adopted device inventory with MAC, name, model, IP, firmware version, uptime, status (online/offline/upgrading/etc), device_category (ap/switch/gateway/pdu, or wan for a cable or cellular modem), upgradable flag, connection_network, uplink…"
+    },
+    {
+      "name": "unifi_list_dns_records",
+      "title": "List DNS Records",
+      "action": "read",
+      "summary": "List all static DNS records configured on the controller. Returns hostname, value, record type, enabled state, and TTL for each record."
+    },
+    {
+      "name": "unifi_list_dpi_applications",
+      "title": "List DPI Applications",
+      "action": "read",
+      "summary": "List DPI applications available for use in firewall rules and OON policies. Returns application names and their compound IDs. Supports name-based search. NOTE: The official API currently only returns categories 0-1 (IM, P2P). Streaming, social…"
+    },
+    {
+      "name": "unifi_list_dpi_categories",
+      "title": "List DPI Categories",
+      "action": "read",
+      "summary": "List DPI application categories (e.g., 'Instant messengers', 'Peer-to-peer networks', 'Media streaming services'). Categories group applications for DPI classification. Requires UNIFI_NETWORK_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console)."
+    },
+    {
+      "name": "unifi_list_dynamic_dns",
+      "title": "List Dynamic DNS",
+      "action": "read",
+      "summary": "List all Dynamic DNS provider entries configured on the controller. Returns hostname, service/provider, WAN interface, login, and options for each entry. The provider password/token is redacted."
+    },
+    {
+      "name": "unifi_list_events",
+      "title": "List Events",
+      "action": "read",
+      "summary": "Returns timestamped event log entries (client connects/disconnects, device state changes, firmware updates, config changes) sorted newest-first. Filter by within_hours (default 24), an exact event_type key (use unifi_get_event_types for recently…"
+    },
+    {
+      "name": "unifi_list_firewall_groups",
+      "title": "List Firewall Groups",
+      "action": "read",
+      "summary": "List firewall groups (address and port groups) used as reusable objects in firewall policies. Address groups contain IP addresses/CIDRs, port groups contain port numbers/ranges. These are referenced by firewall policies via ip_group_id and…"
+    },
+    {
+      "name": "unifi_list_firewall_policies",
+      "title": "List Firewall Policies",
+      "action": "read",
+      "summary": "List firewall policies configured on the Unifi Network controller. Returns V2 zone-based targeting (zone_id, matching_target, matching_target_type, IPs, network IDs, client MACs, IP/port groups, port matching)."
+    },
+    {
+      "name": "unifi_list_firewall_zones",
+      "title": "List Firewall Zones",
+      "action": "read",
+      "summary": "List controller firewall zones (V2 API) with the network IDs assigned to each (networks; resolve them with unifi_list_networks). Returned IDs are V2 controller ObjectIDs, not Integration API UUIDs; use them with the firewall-zone CRUD tools and…"
+    },
+    {
+      "name": "unifi_list_ips_suppressions",
+      "title": "List IPS Suppressions",
+      "action": "read",
+      "summary": "List IPS signature suppressions (one entry per signature and target, with scope global, source, destination, or both) and detection exclusions. Use to explain missing IPS events or audit stale suppressions. The controller records no creation time."
+    },
+    {
+      "name": "unifi_list_legacy_firewall_rules",
+      "title": "List Legacy Firewall Rules",
+      "action": "read",
+      "summary": "List legacy pre-zone-based firewall rules from the UniFi controller. Use this on sites that still use the legacy firewall engine and return no V2 zone-based firewall policies. Returns ruleset, rule_index, action (lowercase accept/drop/reject),…"
+    },
+    {
+      "name": "unifi_list_matter_nodes",
+      "title": "List Matter Nodes",
+      "action": "read",
+      "summary": "List Matter nodes commissioned through the UniFi Network console (Network 11+). Setup/pairing codes are never returned. Requires Network session authentication. Each node's thread_client_id links to the matching client record returned by…"
+    },
+    {
+      "name": "unifi_list_nat_rules",
+      "title": "List Nat Rules",
+      "action": "read",
+      "summary": "List NAT rules from the V2 controller API. These IDs are scoped to the V2 NAT tool family — do not pass them to port-forward or Integration API tools."
+    },
+    {
+      "name": "unifi_list_networks",
+      "title": "List Networks",
+      "action": "read",
+      "summary": "Returns configured networks (LAN, WAN, VLAN-only) with name, purpose, IP subnet, VLAN ID, DHCP settings, and enabled state. ip_subnet is the controller's gateway-address form (gateway IP plus prefix, e.g. '192.168.1.1/24' for the 192.168.1.0/24…"
+    },
+    {
+      "name": "unifi_list_oon_policies",
+      "title": "List OON Policies",
+      "action": "read",
+      "summary": "List OON (Object-Oriented Network) policies. These policies control internet access schedules (bedtime blackouts), application blocking (social media, streaming), QoS, and policy-based routing."
+    },
+    {
+      "name": "unifi_list_port_forwards",
+      "title": "List Port Forwards",
+      "action": "read",
+      "summary": "List all port forwarding rules on your Unifi Network controller."
+    },
+    {
+      "name": "unifi_list_port_profiles",
+      "title": "List Port Profiles",
+      "action": "read",
+      "summary": "List all port profiles (port configurations) on the controller. Port profiles define VLAN assignment, port isolation, PoE mode, STP, 802.1X, and storm control settings. Profiles are assigned to switch ports via port overrides."
+    },
+    {
+      "name": "unifi_list_qos_rules",
+      "title": "List QoS Rules",
+      "action": "read",
+      "summary": "List all QoS rules on the Unifi Network controller for the current site."
+    },
+    {
+      "name": "unifi_list_rogue_aps",
+      "title": "List Rogue Aps",
+      "action": "read",
+      "summary": "List neighboring/rogue APs detected by your access points. Defaults to a compact 100-record page; pass summary=false for raw records in the selected page. Filters apply before pagination, limit is at most 500, and pagination metadata includes…"
+    },
+    {
+      "name": "unifi_list_routes",
+      "title": "List Routes",
+      "action": "read",
+      "summary": "List all user-defined static routes for the current site."
+    },
+    {
+      "name": "unifi_list_thread_networks",
+      "title": "List Thread Networks",
+      "action": "read",
+      "summary": "List Thread networks detected by the UniFi Network console (Network 11+), including border routers, channel, extended PAN ID, and Matter fabrics. Requires Network session authentication. To inspect Thread end-device clients or join against…"
+    },
+    {
+      "name": "unifi_list_traffic_routes",
+      "title": "List Traffic Routes",
+      "action": "read",
+      "summary": "List all traffic routes (policy-based routing rules) for the current site."
+    },
+    {
+      "name": "unifi_list_usergroups",
+      "title": "List Usergroups",
+      "action": "read",
+      "summary": "List all user groups (bandwidth profiles) for the current site."
+    },
+    {
+      "name": "unifi_list_vouchers",
+      "title": "List Vouchers",
+      "action": "read",
+      "summary": "List hotspot vouchers for the current site."
+    },
+    {
+      "name": "unifi_list_vpn_clients",
+      "title": "List VPN Clients",
+      "action": "read",
+      "summary": "List all configured VPN clients (Wireguard, OpenVPN, etc)."
+    },
+    {
+      "name": "unifi_list_vpn_servers",
+      "title": "List VPN Servers",
+      "action": "read",
+      "summary": "List all configured VPN servers (Wireguard, OpenVPN, L2TP, etc). Teleport is not a VPN server record and never appears here, even when the UI's Settings overview lists it under VPN Server; read it with unifi_get_teleport_settings."
+    },
+    {
+      "name": "unifi_list_wlans",
+      "title": "List Wlans",
+      "action": "read",
+      "summary": "List configured Wireless LANs (WLANs) on the Unifi Network controller."
+    },
+    {
+      "name": "unifi_locate_device",
+      "title": "Locate Device",
+      "action": "update",
+      "summary": "Toggle device locate mode (LED blinking) to physically identify a device. Works on any UniFi device (switches, APs, gateways). Requires confirmation."
+    },
+    {
+      "name": "unifi_lookup_by_ip",
+      "title": "Lookup By IP",
+      "action": "read",
+      "summary": "Quick IP-to-client lookup. Returns essential fields (hostname, name, mac, is_online, last_seen) to minimize token usage."
+    },
+    {
+      "name": "unifi_power_cycle_port",
+      "title": "Power Cycle Port",
+      "action": "update",
+      "summary": "Power cycle PoE on a specific switch port. This briefly cuts power to the connected PoE device, causing it to reboot. Requires confirmation."
+    },
+    {
+      "name": "unifi_reboot_device",
+      "title": "Reboot Device",
+      "action": "update",
+      "summary": "Reboot a specific device by MAC address"
+    },
+    {
+      "name": "unifi_recent_events",
+      "title": "Recent Events",
+      "action": "read",
+      "summary": "Get recent events from the in-memory websocket buffer. This is fast (no API call) and returns events received via the real-time websocket stream. Supports filtering by exact event_type key, client/device mac, and limit. Use this for real-time…"
+    },
+    {
+      "name": "unifi_rename_client",
+      "title": "Rename Client",
+      "action": "update",
+      "summary": "Rename a client/device in the Unifi Network controller by MAC address"
+    },
+    {
+      "name": "unifi_rename_device",
+      "title": "Rename Device",
+      "action": "update",
+      "summary": "Rename a device in the Unifi Network controller by MAC address"
+    },
+    {
+      "name": "unifi_reorder_firewall_policies",
+      "title": "Reorder Firewall Policies",
+      "action": "update",
+      "summary": "Reorder user-defined firewall policies for a source/destination firewall zone pair. Pass the complete orderedFirewallPolicyIds object obtained from unifi_get_firewall_policy_ordering (beforeSystemDefined + afterSystemDefined arrays). These IDs are…"
+    },
+    {
+      "name": "unifi_revoke_voucher",
+      "title": "Revoke Voucher",
+      "action": "delete",
+      "summary": "Revoke/delete a hotspot voucher by its ID, preventing further use"
+    },
+    {
+      "name": "unifi_save_firewall_snapshot",
+      "title": "Save Firewall Snapshot",
+      "action": "read",
+      "summary": "Read the whole firewall configuration fresh (policies, zones, firewall groups, legacy rules) and keep it on the server as a snapshot. Returns its snapshot_id and counts, not the records. Take one before a firewall change and pass its ID to…"
+    },
+    {
+      "name": "unifi_set_acl_rule_order",
+      "title": "Set ACL Rule Order",
+      "action": "update",
+      "summary": "Reorder the MAC ACL rule chain for one network. Pass every rule ID from unifi_list_acl_rules for that network, in the new order. The IDs are checked against a fresh read before the write, and the saved order is read back afterwards. Requires…"
+    },
+    {
+      "name": "unifi_set_client_fixed_ap",
+      "title": "Set Client Fixed Ap",
+      "action": "update",
+      "summary": "Enable or disable a wireless client's fixed access-point association. Enabling requires the MAC address of an adopted access point. Disabling preserves the controller's inactive AP MAC. This legacy write requires Network session authentication."
+    },
+    {
+      "name": "unifi_set_client_ip_settings",
+      "title": "Set Client IP Settings",
+      "action": "update",
+      "summary": "Set fixed IP address and/or local DNS record for a client device."
+    },
+    {
+      "name": "unifi_set_device_ip_settings",
+      "title": "Set Device IP Settings",
+      "action": "update",
+      "summary": "Set an adopted device's IP settings: DHCP, or a static address with netmask, gateway and DNS. Static mode keeps current values for fields not given. Gateways are refused; their addresses come from the network settings. Requires confirmation; the…"
+    },
+    {
+      "name": "unifi_set_device_led",
+      "title": "Set Device Led",
+      "action": "update",
+      "summary": "Set the LED override state on a specific device. Use 'on' to force LEDs on, 'off' to force them off, or 'default' to use site-wide setting. Requires confirmation."
+    },
+    {
+      "name": "unifi_set_device_outdoor_mode",
+      "title": "Set Device Outdoor Mode",
+      "action": "update",
+      "summary": "Set an access point's outdoor mode override, which decides the channels it may use (in ETSI countries outdoor APs may not use 5 GHz channels 36-64). 'default' follows the model's own setting; 'on' or 'off' forces it. Refused for devices that do not…"
+    },
+    {
+      "name": "unifi_set_firewall_policy_order",
+      "title": "Set Firewall Policy Order",
+      "action": "update",
+      "summary": "Reorder the user-defined firewall policies between two zones through the V2 API, with a read-back of the applied order. Pass every current policy ID from unifi_get_firewall_policy_order. Requires confirmation and Network session credentials. These…"
+    },
+    {
+      "name": "unifi_set_jumbo_frames",
+      "title": "Set Jumbo Frames",
+      "action": "update",
+      "summary": "Enable or disable jumbo frames on a switch. Note: the UniFi controller requires jumbo frames to be enabled via the UI at least once before the API can toggle it. If you get JumboFrameChangeNotAllowed, enable it in the UI first. Requires confirmation."
+    },
+    {
+      "name": "unifi_set_outlet_state",
+      "title": "Set Outlet State",
+      "action": "update",
+      "summary": "Set per-outlet relay state (on/off) and optionally cycle_enabled on a UniFi Smart Power PDU (UP6 / USP-Strip). The controller stores per-outlet desired state in the outlet_overrides array on the device document; this tool reads the existing array,…"
+    },
+    {
+      "name": "unifi_set_site_leds",
+      "title": "Set Site Leds",
+      "action": "update",
+      "summary": "Toggle all device LEDs site-wide on or off. This sets the global LED policy for the site — individual device overrides take precedence. Requires confirmation."
+    },
+    {
+      "name": "unifi_set_switch_port_profile",
+      "title": "Set Switch Port Profile",
+      "action": "update",
+      "summary": "Assign port profiles and other per-port overrides on a switch. Send only the ports to change: each entry, matched by port_idx, replaces that port's whole override (include every field the port should keep; read them with unifi_get_switch_ports), and…"
+    },
+    {
+      "name": "unifi_subscribe_events",
+      "title": "Subscribe Events",
+      "action": "read",
+      "summary": "Returns a handle describing how to subscribe to live network events. Provides the MCP resource URI for the event stream and pointers to the buffered-event tool, plus whether the websocket listener is running (listening) and attached (attached,…"
+    },
+    {
+      "name": "unifi_toggle_device",
+      "title": "Toggle Device",
+      "action": "update",
+      "summary": "Enable or disable a device without unadopting it. A disabled device remains adopted but stops passing traffic. Requires confirmation."
+    },
+    {
+      "name": "unifi_toggle_firewall_policy",
+      "title": "Toggle Firewall Policy",
+      "action": "update",
+      "summary": "Enable or disable a specific firewall policy by ID."
+    },
+    {
+      "name": "unifi_toggle_nat_rule",
+      "title": "Toggle Nat Rule",
+      "action": "update",
+      "summary": "Set a manual V2 NAT rule's enabled state explicitly; setting its current state is a no-op. Pass only the fields you want to change — current values are automatically preserved. A full fetch-merge-put can overwrite a concurrent edit between fetch and…"
+    },
+    {
+      "name": "unifi_toggle_oon_policy",
+      "title": "Toggle OON Policy",
+      "action": "update",
+      "summary": "Toggle an OON policy on or off. Fetches the current state, flips the enabled flag, and sends the update. Requires confirmation."
+    },
+    {
+      "name": "unifi_toggle_port_forward",
+      "title": "Toggle Port Forward",
+      "action": "update",
+      "summary": "Toggle a port forwarding rule on or off on your Unifi Network controller."
+    },
+    {
+      "name": "unifi_toggle_qos_rule_enabled",
+      "title": "Toggle QoS Rule Enabled",
+      "action": "update",
+      "summary": "Enable or disable a specific QoS rule by ID. Requires confirmation."
+    },
+    {
+      "name": "unifi_toggle_traffic_route",
+      "title": "Toggle Traffic Route",
+      "action": "update",
+      "summary": "Toggle a traffic route on/off by ID."
+    },
+    {
+      "name": "unifi_toggle_wlan",
+      "title": "Toggle WLAN",
+      "action": "update",
+      "summary": "Toggle a WLAN/SSID on or off. Requires confirmation."
+    },
+    {
+      "name": "unifi_trigger_rf_scan",
+      "title": "Trigger RF Scan",
+      "action": "update",
+      "summary": "Trigger an RF spectrum scan on an access point. Requires confirmation. The scan takes 5-10 minutes to complete. Some APs have a dedicated scanning radio and scan without going offline; others briefly go off-channel which may cause momentary client…"
+    },
+    {
+      "name": "unifi_trigger_speedtest",
+      "title": "Trigger Speedtest",
+      "action": "update",
+      "summary": "Trigger a speedtest on the gateway device. Returns immediately; use unifi_get_speedtest_status to poll for results."
+    },
+    {
+      "name": "unifi_unauthorize_guest",
+      "title": "Unauthorize Guest",
+      "action": "update",
+      "summary": "Revoke authorization for a guest client by MAC address"
+    },
+    {
+      "name": "unifi_unblock_client",
+      "title": "Unblock Client",
+      "action": "update",
+      "summary": "Unblock a previously blocked client/device by MAC address"
+    },
+    {
+      "name": "unifi_update_acl_rule",
+      "title": "Update ACL Rule",
+      "action": "update",
+      "summary": "Update an existing MAC ACL rule. Pass only the fields you want to change — current values are automatically preserved. Uses the same field names as unifi_list_acl_rules output: name, acl_index, action, enabled, network_id, source_macs,…"
+    },
+    {
+      "name": "unifi_update_ap_group",
+      "title": "Update Ap Group",
+      "action": "update",
+      "summary": "Update an existing AP group's configuration. Pass only the fields you want to change — current values are automatically preserved. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_autobackup_settings",
+      "title": "Update Autobackup Settings",
+      "action": "update",
+      "summary": "Update auto-backup settings. Pass only the fields you want to change — current values are automatically preserved. Fields: autobackup_enabled (bool), autobackup_cron_expr (str, cron format), autobackup_days (int, retention days),…"
+    },
+    {
+      "name": "unifi_update_client_group",
+      "title": "Update Client Group",
+      "action": "update",
+      "summary": "Update an existing client group. Pass only the fields you want to change — current values are automatically preserved. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_content_filter",
+      "title": "Update Content Filter",
+      "action": "update",
+      "summary": "Update an existing content filtering profile. Pass only the fields you want to change — current values are automatically preserved. client_macs and network_ids are additive — both can be set and the filter applies to all. Safe search valid values:…"
+    },
+    {
+      "name": "unifi_update_device_radio",
+      "title": "Update Device Radio",
+      "action": "update",
+      "summary": "Update radio settings for a specific band on a device with radios (AP, or UDM/gateway with built-in WiFi). Supports tx_power_mode, tx_power (custom dBm), channel, ht (channel width), min_rssi_enabled, min_rssi, assisted_roaming_enabled (802.11k/v),…"
+    },
+    {
+      "name": "unifi_update_dns_record",
+      "title": "Update DNS Record",
+      "action": "update",
+      "summary": "Update an existing DNS record. Pass only the fields you want to change — current values are automatically preserved. Fields: key (str), value (str), record_type ('A'/'AAAA'/'CNAME'/'MX'/'TXT'/'SRV'), enabled (bool), ttl (int), port (int), priority…"
+    },
+    {
+      "name": "unifi_update_dynamic_dns",
+      "title": "Update Dynamic DNS",
+      "action": "update",
+      "summary": "Update an existing Dynamic DNS entry. Pass only the fields you want to change — current values are automatically preserved. Fields: host_name (str), service (str), server (str), login (str), x_password (str), interface ('wan'/'wan2'), custom_service…"
+    },
+    {
+      "name": "unifi_update_firewall_group",
+      "title": "Update Firewall Group",
+      "action": "update",
+      "summary": "Update an existing firewall group. Pass only the fields you want to change — current values are automatically preserved. Accepted fields are name and members; group_type cannot be changed. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_firewall_policy",
+      "title": "Update Firewall Policy",
+      "action": "update",
+      "summary": "Update specific fields of an existing V2 zone-based firewall policy by ID. Accepts: name, description, action (ALLOW/BLOCK/REJECT), enabled, source, destination, protocol, ip_version, logging, connection_state_type, connection_states, schedule.…"
+    },
+    {
+      "name": "unifi_update_firewall_zone",
+      "title": "Update Firewall Zone",
+      "action": "update",
+      "summary": "Rename an existing firewall zone by ID. Only the name is mutable; network membership is managed via firewall_zone_id on the network. Requires UNIFI_NETWORK_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console) and session authentication. The ID must…"
+    },
+    {
+      "name": "unifi_update_gateway_settings",
+      "title": "Update Gateway Settings",
+      "action": "update",
+      "summary": "Update gateway (USG) settings. Pass only the fields you want to change; current values (including nested sub-objects) are automatically preserved via deep-merge. Security: geo_ip_filtering_enabled (bool), geo_ip_filtering_block ('block'/'allow'),…"
+    },
+    {
+      "name": "unifi_update_mdns_settings",
+      "title": "Update Mdns Settings",
+      "action": "update",
+      "summary": "Update site-wide mDNS service mode, predefined services, or custom services. Pass only the fields you want to change — current values are automatically preserved. Each provided service list replaces the entire list. Mode 'all' requires both service…"
+    },
+    {
+      "name": "unifi_update_nat_rule",
+      "title": "Update Nat Rule",
+      "action": "update",
+      "summary": "Update a manual V2 NAT rule with verified fresh readback. Pass only the fields you want to change — current values are automatically preserved. A full fetch-merge-put can overwrite a concurrent edit between fetch and PUT. Requires Network session…"
+    },
+    {
+      "name": "unifi_update_network",
+      "title": "Update Network",
+      "action": "update",
+      "summary": "Update specific fields of an existing network (LAN/VLAN). Pass only the fields you want to change — current values are automatically preserved. Every network field below is a key inside the update_data dict, not a top-level argument, e.g.…"
+    },
+    {
+      "name": "unifi_update_oon_policy",
+      "title": "Update OON Policy",
+      "action": "update",
+      "summary": "Update an existing OON policy. Pass only the fields you want to change — current values are automatically preserved. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_port_forward",
+      "title": "Update Port Forward",
+      "action": "update",
+      "summary": "Update specific fields of an existing port forwarding rule using schema validation. Pass only the fields you want to change — current values are automatically preserved. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_port_profile",
+      "title": "Update Port Profile",
+      "action": "update",
+      "summary": "Update an existing port profile. Pass only the fields you want to change — current values are automatically preserved. Note: system profiles with attr_no_edit=true cannot be modified. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_qos_rule",
+      "title": "Update QoS Rule",
+      "action": "update",
+      "summary": "Update specific fields of an existing QoS rule. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_route",
+      "title": "Update Route",
+      "action": "update",
+      "summary": "Update an existing static route's properties."
+    },
+    {
+      "name": "unifi_update_snmp_settings",
+      "title": "Update SNMP Settings",
+      "action": "update",
+      "summary": "Update SNMP settings for the site: v1/v2c (enabled, community) and SNMPv3 (enabled_v3, username, x_password). The two services are independent; disabling one leaves the other listening. Pass only the fields you want to change — current values are…"
+    },
+    {
+      "name": "unifi_update_switch_stp",
+      "title": "Update Switch Stp",
+      "action": "update",
+      "summary": "Update STP (Spanning Tree Protocol) configuration for a switch. stp_priority valid values: 4096, 8192, 12288, ..., 61440 (default: 32768). stp_version: 'stp' or 'rstp' (default). Requires confirmation."
+    },
+    {
+      "name": "unifi_update_teleport_settings",
+      "title": "Update Teleport Settings",
+      "action": "update",
+      "summary": "Change the Teleport VPN client address range (subnet_cidr), for example to move it off a range that collides with networks remote clients visit. Pass only the fields you want to change — current values are automatically preserved; subnet_cidr is the…"
+    },
+    {
+      "name": "unifi_update_threat_management_settings",
+      "title": "Update Threat Management Settings",
+      "action": "update",
+      "summary": "Update site-wide IPS mode/category selection or traffic identification settings and verify persistence. Pass only the fields you want to change — current values are automatically preserved. Use separate calls for IPS and traffic identification…"
+    },
+    {
+      "name": "unifi_update_traffic_route",
+      "title": "Update Traffic Route",
+      "action": "update",
+      "summary": "Update a traffic route's settings."
+    },
+    {
+      "name": "unifi_update_usergroup",
+      "title": "Update Usergroup",
+      "action": "update",
+      "summary": "Update an existing user group's name or bandwidth limits."
+    },
+    {
+      "name": "unifi_update_vpn_client_state",
+      "title": "Update VPN Client State",
+      "action": "update",
+      "summary": "Enable or disable a specific VPN client by ID. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_vpn_server_alternate_address",
+      "title": "Update VPN Server Alternate Address",
+      "action": "update",
+      "summary": "Update the advertised alternate hostname or IPv4 address for a WireGuard VPN server. Pass only the fields you want to change — current values are automatically preserved. Requires Network session authentication and confirmation; verifies persistence…"
+    },
+    {
+      "name": "unifi_update_vpn_server_state",
+      "title": "Update VPN Server State",
+      "action": "update",
+      "summary": "Enable or disable a specific VPN server by ID. Requires confirmation."
+    },
+    {
+      "name": "unifi_update_wlan",
+      "title": "Update WLAN",
+      "action": "update",
+      "summary": "Update specific fields of an existing WLAN (SSID). Pass only the fields you want to change — current values are automatically preserved. Every WLAN field below is a key inside the update_data dict, not a top-level argument, e.g.…"
+    },
+    {
+      "name": "unifi_upgrade_device",
+      "title": "Upgrade Device",
+      "action": "update",
+      "summary": "Initiate a firmware upgrade for a device by MAC address (uses cached firmware by default)"
+    }
+  ],
+  "protect": [
+    {
+      "name": "protect_acknowledge_event",
+      "title": "Acknowledge Event",
+      "action": "update",
+      "summary": "Acknowledge an event by marking it as a favorite on the NVR. This is the closest equivalent to 'marking as read' in the Protect system. Requires confirm=True to apply."
+    },
+    {
+      "name": "protect_alarm_arm",
+      "title": "Alarm Arm",
+      "action": "update",
+      "summary": "Arms a UniFi Protect Alarm Manager profile. On consoles running the UniFi OS Alarm Manager (Global mode) the profile is armed through its v2 action endpoint and the result is verified against the controller state (arming/armed); legacy consoles use…"
+    },
+    {
+      "name": "protect_alarm_create_rule",
+      "title": "Alarm Create Rule",
+      "action": "create",
+      "summary": "Creates a new alarm rule via POST. Body uses the canonical alarm rule shape returned by protect_alarm_list_rules/protect_alarm_get_rule: title, enabled, triggers, actions, and scope. Take trigger_id and action_id values from…"
+    },
+    {
+      "name": "protect_alarm_delete_rule",
+      "title": "Alarm Delete Rule",
+      "action": "delete",
+      "summary": "Deletes an alarm rule (automation) by id. Requires confirm=True to apply — otherwise returns a preview showing the rule that would be deleted. Destructive — the rule and its configured webhook actions cannot be recovered through the API."
+    },
+    {
+      "name": "protect_alarm_disarm",
+      "title": "Alarm Disarm",
+      "action": "update",
+      "summary": "Disarms the UniFi Protect Alarm Manager. On consoles running the UniFi OS Alarm Manager (Global mode) every active profile is disarmed through its v2 action endpoint, or only profile_id when given (an id or, in Global mode, a name; a blank value is…"
+    },
+    {
+      "name": "protect_alarm_fire_webhook",
+      "title": "Alarm Fire Webhook",
+      "action": "update",
+      "summary": "Fires every alarm rule whose Webhook trigger has the given trigger_id (the rule's own webhook id, not a catalog trigger_id), as if the webhook had been called; the rules' actions run for real. Needs a Protect API key: UNIFI_PROTECT_API_KEY, or…"
+    },
+    {
+      "name": "protect_alarm_get_catalog",
+      "title": "Alarm Get Catalog",
+      "action": "read",
+      "summary": "Returns the triggers and actions a UniFi OS Alarm Manager (Global-mode) console accepts in alarm rules, read from the Alarm Manager manifest. Each trigger has trigger_id, title, category_id, category_title and options_schema (the JSON schema of the…"
+    },
+    {
+      "name": "protect_alarm_get_rule",
+      "title": "Alarm Get Rule",
+      "action": "read",
+      "summary": "Fetches a single UniFi Protect alarm rule by id (normalized: id, title, enabled, triggers, actions, scope, stats), including AI-powered alarms."
+    },
+    {
+      "name": "protect_alarm_get_status",
+      "title": "Alarm Get Status",
+      "action": "read",
+      "summary": "Returns the current armed/disarmed state of the UniFi Protect Alarm Manager, including the active profile, raw status string, armed-at timestamp, and any breach info. Use this to check whether the security system is currently active."
+    },
+    {
+      "name": "protect_alarm_list_profiles",
+      "title": "Alarm List Profiles",
+      "action": "read",
+      "summary": "Lists all configured UniFi Protect Alarm Manager profiles with their id, name, state, state_set_at timestamp, activation delay, schedule count, automation count, id_family, and arm_compatible flag. On Global-mode consoles (id_family…"
+    },
+    {
+      "name": "protect_alarm_list_rules",
+      "title": "Alarm List Rules",
+      "action": "read",
+      "summary": "Lists every UniFi Protect alarm rule, including AI-powered alarms (e.g. AI Natural Language). Each rule is normalized to id, title, enabled, triggers, actions, scope, and stats. Use protect_alarm_get_rule for a single rule."
+    },
+    {
+      "name": "protect_alarm_update_rule",
+      "title": "Alarm Update Rule",
+      "action": "update",
+      "summary": "Updates an alarm rule. Pass only the fields you want to change — current values are automatically preserved. Field keys use the canonical alarm rule shape returned by protect_alarm_list_rules/protect_alarm_get_rule: title, enabled, triggers,…"
+    },
+    {
+      "name": "protect_create_liveview",
+      "title": "Create Liveview",
+      "action": "create",
+      "summary": "Validates input for creating a new liveview with the given name and camera IDs. Note: liveview creation is not directly supported by the uiprotect Python API; this tool validates camera IDs and returns a preview. Use the Protect web UI to create…"
+    },
+    {
+      "name": "protect_delete_known_face",
+      "title": "Delete Known Face",
+      "action": "delete",
+      "summary": "Delete or remove a UniFi Protect face recognition group. This is destructive. Requires confirm=True to apply; otherwise returns a preview of the exact group."
+    },
+    {
+      "name": "protect_delete_known_license_plate",
+      "title": "Delete Known License Plate",
+      "action": "delete",
+      "summary": "Delete or remove a UniFi Protect license-plate recognition group. This is destructive. Requires confirm=True to apply; otherwise returns a preview of the exact group."
+    },
+    {
+      "name": "protect_delete_liveview",
+      "title": "Delete Liveview",
+      "action": "delete",
+      "summary": "Validates a liveview for deletion by ID. Note: liveview deletion is not directly supported by the uiprotect Python API; this tool returns information about the liveview. Use the Protect web UI to delete liveviews."
+    },
+    {
+      "name": "protect_delete_recording",
+      "title": "Delete Recording",
+      "action": "delete",
+      "summary": "Explains how to remove recordings for a camera in a time range. It deletes nothing: Protect has no API to delete individual recordings, and the NVR manages retention by its storage settings. Every call returns that explanation as an error, with or…"
+    },
+    {
+      "name": "protect_detection_search_labels",
+      "title": "Detection Search Labels",
+      "action": "read",
+      "summary": "List the detection-search filter vocabulary supported by this controller. Returns the legal label values (colors, vehicle types, smart detection types, event types, etc.) that the 'Find Anything' panel offers. Use the returned values as labels for…"
+    },
+    {
+      "name": "protect_export_clip",
+      "title": "Export Clip",
+      "action": "read",
+      "summary": "Exports a video clip from a camera for a specified time range. Returns metadata about the export (size, duration) but not the video data itself (too large for MCP responses). Maximum duration is 2 hours. For timelapse exports, pass fps (4=60x,…"
+    },
+    {
+      "name": "protect_get_ai_settings",
+      "title": "Get Ai Settings",
+      "action": "read",
+      "summary": "Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags."
+    },
+    {
+      "name": "protect_get_camera",
+      "title": "Get Camera",
+      "action": "read",
+      "summary": "Returns detailed information for a single camera including firmware, IP address, MAC, mic/speaker settings, IR/HDR mode, stream channels, smart detection types, and PTZ capability. Use to inspect one camera."
+    },
+    {
+      "name": "protect_get_camera_analytics",
+      "title": "Get Camera Analytics",
+      "action": "read",
+      "summary": "Returns motion and smart detection analytics for a camera including current detection state, last-detected timestamps for each type (person, vehicle, animal, etc.), and zone counts. For historical events, use the events API tools."
+    },
+    {
+      "name": "protect_get_camera_streams",
+      "title": "Get Camera Streams",
+      "action": "read",
+      "summary": "Returns RTSP/RTSPS stream URLs for a camera organized by channel (High, Medium, Low). Includes resolution, FPS, and bitrate for each stream. Use to connect a video player or integration to camera feeds."
+    },
+    {
+      "name": "protect_get_event",
+      "title": "Get Event",
+      "action": "read",
+      "summary": "Get detailed information for a single event by ID. Returns event type, camera, timestamps, score, smart detection types, thumbnail info, and recognized Known Face and license-plate (LPR) identity fields when Protect provides them."
+    },
+    {
+      "name": "protect_get_event_thumbnail",
+      "title": "Get Event Thumbnail",
+      "action": "read",
+      "summary": "Get the thumbnail picture for an event, returned as an image. Thumbnails are generated after an event ends; in-progress events may not have thumbnails yet. Optionally specify width/height to resize."
+    },
+    {
+      "name": "protect_get_firmware_status",
+      "title": "Get Firmware Status",
+      "action": "read",
+      "summary": "Returns firmware update availability for the NVR and all adopted devices (cameras, lights, sensors, viewers, chimes, bridges, doorlocks). Use to check whether any device needs a firmware update."
+    },
+    {
+      "name": "protect_get_health",
+      "title": "Get Health",
+      "action": "read",
+      "summary": "Returns NVR health summary including CPU load and temperature, memory usage, and storage utilization. Use to diagnose performance issues or storage pressure."
+    },
+    {
+      "name": "protect_get_incident_evidence",
+      "title": "Get Incident Evidence",
+      "action": "read",
+      "summary": "Collects bounded, read-only Protect event evidence for one incident window. Returns a unifi-incident-evidence-view by default: every source's coverage, failures and budget usage plus a bounded list of record citations, with omitted records counted;…"
+    },
+    {
+      "name": "protect_get_recording_status",
+      "title": "Get Recording Status",
+      "action": "read",
+      "summary": "Returns the current recording state for one or all cameras. Shows recording mode (always, never, detections), whether actively recording, and available recording time range from NVR stats. Pass a camera_id to check a single camera, or omit for all…"
+    },
+    {
+      "name": "protect_get_snapshot",
+      "title": "Get Snapshot",
+      "action": "read",
+      "summary": "Fetches a JPEG snapshot from a camera. Set include_image=true to see the picture. When false (default), returns a resource URI instead. Pass a timestamp for a recorded frame."
+    },
+    {
+      "name": "protect_get_system_info",
+      "title": "Get System Info",
+      "action": "read",
+      "summary": "Returns NVR model, firmware version, uptime, storage usage, and connected device counts. Use for basic 'is the NVR healthy?' checks and capacity overview."
+    },
+    {
+      "name": "protect_list_ai_devices",
+      "title": "List Ai Devices",
+      "action": "read",
+      "summary": "List the AI Keys and AI Ports adopted by Protect: connection state, firmware, and for AI Ports the paired cameras and capacity."
+    },
+    {
+      "name": "protect_list_ai_policies",
+      "title": "List Ai Policies",
+      "action": "read",
+      "summary": "List the AI policies the NVR reports, with each policy's switch and camera scope."
+    },
+    {
+      "name": "protect_list_camera_detection_areas",
+      "title": "List Camera Detection Areas",
+      "action": "read",
+      "summary": "Lists a camera's crossing lines, smart-detect zones and loiter zones, read fresh from the NVR. Each area has its id, name, kind (line, zone or loiter_zone), object_types and, for a line, its direction. Motion zones are not included. Use the ids with…"
+    },
+    {
+      "name": "protect_list_cameras",
+      "title": "List Cameras",
+      "action": "read",
+      "summary": "Lists all cameras adopted by the Protect NVR with their name, model, connection state, recording mode, and whether they are currently recording. Use to get an overview of all cameras in the system."
+    },
+    {
+      "name": "protect_list_chimes",
+      "title": "List Chimes",
+      "action": "read",
+      "summary": "Lists all UniFi Protect chime devices with their name, connection state, volume, ring settings per camera, and available ringtones/tracks. Use to see chime configuration and which cameras trigger which chimes."
+    },
+    {
+      "name": "protect_list_events",
+      "title": "List Events",
+      "action": "read",
+      "summary": "Query events from the NVR with optional filters. Returns events from the Protect controller's database via REST API. Supports filtering by time range, event type (motion, smartDetectZone, ring, etc.), camera ID, and result limit. Face events include…"
+    },
+    {
+      "name": "protect_list_known_faces",
+      "title": "List Known Faces",
+      "action": "read",
+      "summary": "List UniFi Protect face recognition groups, including assigned Known Faces by default and unlabeled groups when group_types includes unknown. Returns metadata and controller image references only; image bytes are not fetched."
+    },
+    {
+      "name": "protect_list_known_license_plates",
+      "title": "List Known License Plates",
+      "action": "read",
+      "summary": "List UniFi Protect license-plate identities (vehicle recognition groups), including named/known license plates by default and unlabeled plate groups when group_types includes unknown. Each entry's `id` is the value to use in a `license_plate_known`…"
+    },
+    {
+      "name": "protect_list_lights",
+      "title": "List Lights",
+      "action": "read",
+      "summary": "Lists all UniFi Protect floodlight devices with their name, connection state, brightness level, PIR motion sensitivity, and paired camera. Use to get an overview of all lights in the system."
+    },
+    {
+      "name": "protect_list_liveviews",
+      "title": "List Liveviews",
+      "action": "read",
+      "summary": "Lists all liveview configurations from the Protect NVR. Each liveview defines a multi-camera layout with slots, camera assignments, and cycle settings. Shows name, layout grid size, slot count, camera count, and whether it is the default or global…"
+    },
+    {
+      "name": "protect_list_recordings",
+      "title": "List Recordings",
+      "action": "read",
+      "summary": "Returns recording availability information for a camera within a time range. Shows the recording window and whether footage exists. UniFi Protect stores recordings as continuous streams, not discrete segments. Defaults to the last 24 hours if no…"
+    },
+    {
+      "name": "protect_list_sensors",
+      "title": "List Sensors",
+      "action": "read",
+      "summary": "Lists all UniFi Protect sensor devices (motion, door/window, temperature, humidity, light level, leak detection). Shows connection state, battery status, current readings, and recent detection timestamps. Use to monitor environmental conditions and…"
+    },
+    {
+      "name": "protect_list_smart_detections",
+      "title": "List Smart Detections",
+      "action": "read",
+      "summary": "List smart detection events (person, vehicle, animal, package, etc.) with optional filters. Filters by detection type, camera, confidence score, and time range. Only returns events above the minimum confidence threshold (default 50, configurable via…"
+    },
+    {
+      "name": "protect_list_viewers",
+      "title": "List Viewers",
+      "action": "read",
+      "summary": "Lists all connected Protect viewers (e.g., UP-Viewer, Viewport) with their connection state, firmware version, and assigned liveview."
+    },
+    {
+      "name": "protect_merge_known_faces",
+      "title": "Merge Known Faces",
+      "action": "update",
+      "summary": "Merge one UniFi Protect face group into another. The target group survives and the source group is folded into it. Requires confirm=True to apply; otherwise returns a preview."
+    },
+    {
+      "name": "protect_ptz_move",
+      "title": "PTZ Move",
+      "action": "update",
+      "summary": "Moves a PTZ camera using normalized pan/tilt speeds. Requires confirm=True to execute. Use protect_ptz_zoom for zoom movement. Only works on PTZ-capable cameras."
+    },
+    {
+      "name": "protect_ptz_preset",
+      "title": "PTZ Preset",
+      "action": "update",
+      "summary": "Moves a PTZ camera to a saved preset position by slot number. Returns available presets for the camera. Requires confirm=True to execute. Only works on PTZ-capable cameras."
+    },
+    {
+      "name": "protect_ptz_zoom",
+      "title": "PTZ Zoom",
+      "action": "update",
+      "summary": "Zooms a PTZ camera using normalized zoom speed. Requires confirm=True to execute. This is separate from optical zoom settings."
+    },
+    {
+      "name": "protect_reboot_camera",
+      "title": "Reboot Camera",
+      "action": "update",
+      "summary": "Reboots a camera. The camera will be temporarily unavailable during reboot. Requires confirm=True to execute. Use with caution — active recordings will be interrupted."
+    },
+    {
+      "name": "protect_recent_events",
+      "title": "Recent Events",
+      "action": "read",
+      "summary": "Get recent events from the in-memory websocket buffer. This is fast (no API call) and returns events received via the real-time websocket stream. Supports filtering by event_type, camera_id, min_confidence, and limit. Face events include recognized…"
+    },
+    {
+      "name": "protect_rename_camera_detection_area",
+      "title": "Rename Camera Detection Area",
+      "action": "update",
+      "summary": "Renames one crossing line, smart-detect zone or loiter zone on a camera, chosen by kind and id (from protect_list_camera_detection_areas). Only the name changes. Protect replaces the whole list on write, so the list is read fresh, sent back with…"
+    },
+    {
+      "name": "protect_search_detections",
+      "title": "Search Detections",
+      "action": "read",
+      "summary": "Search detections across all cameras using Protect's 'Find Anything' filter vocabulary. Pass one or more labels of the form 'prefix:value' (e.g. 'vehicleType:truck', 'color:black', 'smartDetectType:vehicle'); labels are applied conjunctively. Call…"
+    },
+    {
+      "name": "protect_subscribe_events",
+      "title": "Subscribe Events",
+      "action": "read",
+      "summary": "Returns instructions for subscribing to real-time Protect events. Provides the MCP resource URI for the event stream and guidance on polling intervals. Use this to set up continuous event monitoring."
+    },
+    {
+      "name": "protect_toggle_recording",
+      "title": "Toggle Recording",
+      "action": "update",
+      "summary": "Enables or disables recording on a camera. When enabled, sets recording mode to 'always'. When disabled, sets to 'never'. Requires confirm=True to apply."
+    },
+    {
+      "name": "protect_toggle_rtsp",
+      "title": "Toggle Rtsp",
+      "action": "update",
+      "summary": "Enables or disables the RTSP/RTSPS stream on a camera channel. When enabled, the controller publishes the channel and assigns a stream alias; the RTSP/RTSPS URLs are returned. Choose the channel with quality (high, medium, low; default high).…"
+    },
+    {
+      "name": "protect_trigger_chime",
+      "title": "Trigger Chime",
+      "action": "update",
+      "summary": "Plays the chime tone on a specific chime device. Optionally override volume (0-100) and repeat times (1-6) for this playback only. The chime's default settings are used if not specified. Requires confirm=True to play the chime; otherwise returns a…"
+    },
+    {
+      "name": "protect_update_ai_policy",
+      "title": "Update Ai Policy",
+      "action": "update",
+      "summary": "Switch one NVR-wide AI policy on or off (preview, then confirm=True). Turning off face, plate or object-index policies needs the Protect AI destructive gate. Camera-scoped policies are refused; an 'outcome unknown' error means check…"
+    },
+    {
+      "name": "protect_update_camera_settings",
+      "title": "Update Camera Settings",
+      "action": "update",
+      "summary": "Updates camera settings such as IR LED mode, HDR mode, mic/speaker volume, status light, and motion detection. Requires confirm=True to apply. HDR and microphone volume require UNIFI_PROTECT_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console).…"
+    },
+    {
+      "name": "protect_update_chime",
+      "title": "Update Chime",
+      "action": "update",
+      "summary": "Updates chime settings. Without camera_id, updates global speaker volume (0-100), repeat times (1-6), or device name. With camera_id, updates that camera's ring volume or repeat_times while preserving other camera ring settings. Per-camera ring…"
+    },
+    {
+      "name": "protect_update_known_face",
+      "title": "Update Known Face",
+      "action": "update",
+      "summary": "Update UniFi Protect Known Face metadata. Pass only the fields you want to change; current values are automatically preserved. Supported fields: name, description, is_notification_enabled. Requires confirm=True to apply; otherwise returns a preview."
+    },
+    {
+      "name": "protect_update_known_license_plate",
+      "title": "Update Known License Plate",
+      "action": "update",
+      "summary": "Update UniFi Protect Known License Plate (license-plate identity) metadata. Pass only the fields you want to change; current values are automatically preserved. Supported fields: name, description, is_notification_enabled. Requires confirm=True to…"
+    },
+    {
+      "name": "protect_update_light",
+      "title": "Update Light",
+      "action": "update",
+      "summary": "Updates light settings such as on/off state, LED brightness level (1-6), PIR motion sensitivity (0-100), motion-triggered duration (15-900 seconds), status indicator light, and device name. Requires confirm=True to apply. Power, brightness,…"
+    },
+    {
+      "name": "protect_update_sensor_settings",
+      "title": "Update Sensor Settings",
+      "action": "update",
+      "summary": "Updates UniFi Protect sensor settings. Get sensor_id values from protect_list_sensors. Requires a Protect public API key: UNIFI_PROTECT_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console). Requires confirm=True to apply. Supported keys: name,…"
+    },
+    {
+      "name": "protect_update_viewer",
+      "title": "Update Viewer",
+      "action": "update",
+      "summary": "Updates a UniFi Protect viewer name or liveview assignment. Get viewer_id values from protect_list_viewers and liveview_id values from protect_list_liveviews. These IDs are scoped to the Protect viewer/liveview tool family - do not pass them to…"
+    }
+  ],
+  "access": [
+    {
+      "name": "access_create_credential",
+      "title": "Create Credential",
+      "action": "create",
+      "summary": "Create a new access credential (NFC card, PIN, or mobile credential) and assign it to a user. Requires confirm=true to execute. Only available via local proxy session."
+    },
+    {
+      "name": "access_create_visitor",
+      "title": "Create Visitor",
+      "action": "create",
+      "summary": "Create a visitor pass in the UniFi Access Developer API. The returned UUID is scoped to the Access Developer API visitor tool family — use it only with access_get_visitor and access_delete_visitor. Requires a UniFi Access API token and confirm=true…"
+    },
+    {
+      "name": "access_delete_visitor",
+      "title": "Delete Visitor",
+      "action": "delete",
+      "summary": "Delete a visitor pass through the UniFi Access Developer API, revoking its access; the controller retains a cancelled historical record. The UUID must come from access_list_visitors and is scoped to this visitor tool family — do not pass IDs from…"
+    },
+    {
+      "name": "access_get_activity_summary",
+      "title": "Get Activity Summary",
+      "action": "read",
+      "summary": "Get an aggregated activity summary for Access events over a time period. Shows event counts, breakdowns by type, and trends. Optionally scope to a single door. Only available via local proxy session."
+    },
+    {
+      "name": "access_get_credential",
+      "title": "Get Credential",
+      "action": "read",
+      "summary": "Returns detailed information for a single access credential including type, status, assigned user, and creation date."
+    },
+    {
+      "name": "access_get_device",
+      "title": "Get Device",
+      "action": "read",
+      "summary": "Returns detailed information for a single Access device including name, type, connection state, firmware version, MAC, and IP address."
+    },
+    {
+      "name": "access_get_device_configs",
+      "title": "Get Device Configs",
+      "action": "read",
+      "summary": "Returns a device's settings (its configs[] array) — the per-device settings the Access web UI edits, such as the reader voice greeting. Each entry is a {key, value, tag} record; tags group entries by category (device_setting, device_extra,…"
+    },
+    {
+      "name": "access_get_door",
+      "title": "Get Door",
+      "action": "read",
+      "summary": "Returns detailed information for a single door including lock state, configuration, and connected devices."
+    },
+    {
+      "name": "access_get_door_status",
+      "title": "Get Door Status",
+      "action": "read",
+      "summary": "Returns the current lock and position status for a single door. Lightweight alternative to access_get_door when you only need state info."
+    },
+    {
+      "name": "access_get_event",
+      "title": "Get Event",
+      "action": "read",
+      "summary": "Returns detailed information for a single access event including event type, door, user, timestamp, and result."
+    },
+    {
+      "name": "access_get_health",
+      "title": "Get Health",
+      "action": "read",
+      "summary": "Returns Access system health summary including API client and proxy session status. Use to verify connectivity and diagnose auth path issues."
+    },
+    {
+      "name": "access_get_policy",
+      "title": "Get Policy",
+      "action": "read",
+      "summary": "Returns detailed information for a single access policy including assigned doors, schedule, user groups, and configuration."
+    },
+    {
+      "name": "access_get_system_info",
+      "title": "Get System Info",
+      "action": "read",
+      "summary": "Returns Access controller model, firmware version, uptime, and connected device counts. Use for basic health checks and capacity overview."
+    },
+    {
+      "name": "access_get_visitor",
+      "title": "Get Visitor",
+      "action": "read",
+      "summary": "Return one visitor pass from the UniFi Access Developer API. The visitor UUID must come from access_list_visitors and is scoped to this visitor tool family — do not pass IDs from other Access user or credential tools."
+    },
+    {
+      "name": "access_list_credentials",
+      "title": "List Credentials",
+      "action": "read",
+      "summary": "Lists all access credentials (NFC cards, PINs, mobile credentials) with their type, status, and assigned user."
+    },
+    {
+      "name": "access_list_devices",
+      "title": "List Devices",
+      "action": "read",
+      "summary": "Lists all Access hardware devices (hubs, readers, relays, intercoms) with their name, type, connection state, and firmware version."
+    },
+    {
+      "name": "access_list_door_groups",
+      "title": "List Door Groups",
+      "action": "read",
+      "summary": "Lists all door groups configured on the Access controller. Door groups organize doors for policy assignment. Only available via local proxy session."
+    },
+    {
+      "name": "access_list_doors",
+      "title": "List Doors",
+      "action": "read",
+      "summary": "Lists all doors managed by the Access controller with their name, lock state, and connection status. Use to get an overview of all doors."
+    },
+    {
+      "name": "access_list_events",
+      "title": "List Events",
+      "action": "read",
+      "summary": "Query access events from the controller with optional filters. Returns events such as door unlocks, access denials, and system events. Supports filtering by time range, door, user, and result limit. For real-time buffer events use…"
+    },
+    {
+      "name": "access_list_policies",
+      "title": "List Policies",
+      "action": "read",
+      "summary": "Lists all access policies configured on the Access controller. Shows policy name, assigned doors, schedules, and user groups."
+    },
+    {
+      "name": "access_list_schedules",
+      "title": "List Schedules",
+      "action": "read",
+      "summary": "Lists all access schedules configured on the Access controller."
+    },
+    {
+      "name": "access_list_users",
+      "title": "List Users",
+      "action": "read",
+      "summary": "Lists all users registered in the Access controller with their access credentials and groups. Use to audit who has physical access or to look up a specific user."
+    },
+    {
+      "name": "access_list_visitors",
+      "title": "List Visitors",
+      "action": "read",
+      "summary": "List visitor passes from the UniFi Access Developer API. Returned UUIDs are scoped to the Access Developer API visitor tool family — pass them only to access_get_visitor and access_delete_visitor; do not pass them to other Access user or credential…"
+    },
+    {
+      "name": "access_lock_door",
+      "title": "Lock Door",
+      "action": "update",
+      "summary": "Lock a door immediately. This is a physical real-world action. Requires confirm=true to execute. Uses the Access API client when available, with local proxy fallback."
+    },
+    {
+      "name": "access_reboot_device",
+      "title": "Reboot Device",
+      "action": "update",
+      "summary": "Reboot an Access hardware device (hub, reader, relay, intercom). The device will be temporarily offline during reboot. Requires confirm=true to execute. Only available via local proxy session."
+    },
+    {
+      "name": "access_recent_events",
+      "title": "Recent Events",
+      "action": "read",
+      "summary": "Get recent events from the in-memory websocket buffer. Fast (no API call). Supports filtering by event type and door. Needs the Access API key. Use for real-time monitoring; use access_list_events for historical queries."
+    },
+    {
+      "name": "access_revoke_credential",
+      "title": "Revoke Credential",
+      "action": "delete",
+      "summary": "Revoke (delete) an access credential. This permanently removes the credential from the system. Requires confirm=true to execute. Only available via local proxy session."
+    },
+    {
+      "name": "access_subscribe_events",
+      "title": "Subscribe Events",
+      "action": "read",
+      "summary": "Returns instructions for subscribing to real-time Access events. Provides the MCP resource URI for the event stream and guidance on polling intervals. Use this to set up continuous event monitoring. Needs the Access API key."
+    },
+    {
+      "name": "access_unlock_door",
+      "title": "Unlock Door",
+      "action": "update",
+      "summary": "Unlock a door for a specified duration. This is a physical real-world action. Requires confirm=true to execute. Default duration is 2 seconds."
+    },
+    {
+      "name": "access_update_device_config",
+      "title": "Update Device Config",
+      "action": "update",
+      "summary": "Update a device's settings (its configs[] entries), e.g. the reader voice greeting. Pass 'updates' as a {key: value} map; only keys the device already exposes may be set (call access_get_device_configs first to discover them), and credential/secret…"
+    },
+    {
+      "name": "access_update_policy",
+      "title": "Update Policy",
+      "action": "update",
+      "summary": "Update an access policy's configuration. Supported fields include name, door_ids, schedule_id, user_group_ids, and enabled. Requires confirm=true to apply. Only available via local proxy session."
+    }
+  ],
+  "drive": [
+    {
+      "name": "drive_add_nfs_connection",
+      "title": "Add NFS Connection",
+      "action": "create",
+      "summary": "Allows a new NFS client (IP address or hostname) to mount one or more shared drives. Other clients are kept as they are. Drive checks the client name before saving. Requires confirm=true to execute; without it, returns a preview."
+    },
+    {
+      "name": "drive_create_shared_drive",
+      "title": "Create Shared Drive",
+      "action": "create",
+      "summary": "Creates a shared drive on a storage pool, as the Drive web app's Create Shared Drive form does: no members or groups (Drive administrators can reach it; add members in the web app), not encrypted, no quota unless quota_gb is given. The name must be…"
+    },
+    {
+      "name": "drive_get_disk_stats",
+      "title": "Get Disk Stats",
+      "action": "read",
+      "summary": "Returns each disk's temperature, read and write throughput (KB/s) and bad sector count over the last `hours`, summarized per disk. Buckets are 15 minutes under 7 days, 1 hour under 30 days, 6 hours beyond. Set include_samples for the per-bucket…"
+    },
+    {
+      "name": "drive_get_fan_profile",
+      "title": "Get Fan Profile",
+      "action": "read",
+      "summary": "Returns the NAS's fan mode and the modes it offers, with the names the Drive web app shows (Cooling, Balanced, Quiet). Read-only."
+    },
+    {
+      "name": "drive_get_file_services",
+      "title": "Get File Services",
+      "action": "read",
+      "summary": "Returns whether SMB, NFS and Time Machine are enabled on the NAS, and the network interfaces (address, link speed) clients connect to."
+    },
+    {
+      "name": "drive_get_network_throughput",
+      "title": "Get Network Throughput",
+      "action": "read",
+      "summary": "Returns the NAS's network throughput right now: data received and sent, in KB/s."
+    },
+    {
+      "name": "drive_get_rsync_settings",
+      "title": "Get Rsync Settings",
+      "action": "read",
+      "summary": "Returns whether the rsync service is on, whether a dedicated rsync account is set and its username (never its password), and whether SSH, which rsync needs, is on."
+    },
+    {
+      "name": "drive_get_shared_drive",
+      "title": "Get Shared Drive",
+      "action": "read",
+      "summary": "Returns one shared drive by ID (from drive_list_shared_drives). This endpoint omits the protection flags and member count that the list includes."
+    },
+    {
+      "name": "drive_get_smb_advanced_settings",
+      "title": "Get SMB Advanced Settings",
+      "action": "read",
+      "summary": "Returns whether SMB Trash for personal drives is on (files removed over SMB go to Trash instead of being deleted) and whether every personal drive could move to it."
+    },
+    {
+      "name": "drive_get_snapshot_overview",
+      "title": "Get Snapshot Overview",
+      "action": "read",
+      "summary": "Returns every shared and personal drive's snapshot settings and state: snapshot limit and count, locked and pending-deletion counts, space held, last and next snapshot time, whether snapshots are paused and why, and the schedule. A drive whose…"
+    },
+    {
+      "name": "drive_get_storage_usage",
+      "title": "Get Storage Usage",
+      "action": "read",
+      "summary": "Returns each storage pool's capacity, used and free space, and what the used space is used by: personal drives, shared drives, Microsoft 365 backups, snapshots and the rest (system and other data). pool_id is the id drive_list_storage_pools returns.…"
+    },
+    {
+      "name": "drive_get_system_info",
+      "title": "Get System Info",
+      "action": "read",
+      "summary": "Returns the NAS console's identity and health: name, model (e.g. UNASPRO8), MAC, UniFi OS firmware version and any available update, device state, uptime, CPU load and temperature, and memory."
+    },
+    {
+      "name": "drive_list_disks",
+      "title": "List Disks",
+      "action": "read",
+      "summary": "Lists the NAS's drive bays and SSD cache slots with the disk in each, its pool membership and SMART health. Empty bays are left out unless include_empty is true."
+    },
+    {
+      "name": "drive_list_groups",
+      "title": "List Groups",
+      "action": "read",
+      "summary": "Lists the UniFi OS user groups that shared drive access can be granted to, with id and name. These group IDs are scoped to UniFi Drive user groups; do not pass them as user or shared drive IDs."
+    },
+    {
+      "name": "drive_list_logs",
+      "title": "List Logs",
+      "action": "read",
+      "summary": "Lists the NAS's system log, newest first, as the Drive UI's System Log shows it: time, severity, category, type, event and message. Messages name the users, client addresses, drives and pools involved. Returns one page; pass next_cursor back as…"
+    },
+    {
+      "name": "drive_list_nfs_connections",
+      "title": "List NFS Connections",
+      "action": "read",
+      "summary": "Lists the NFS clients allowed to mount shared drives, with the shared drives each may mount and the export path to mount. NFS here is NFSv3 and maps every client user to one Drive user (no squash option)."
+    },
+    {
+      "name": "drive_list_shared_drives",
+      "title": "List Shared Drives",
+      "action": "read",
+      "summary": "Lists shared drives with their storage pool, usage, quota, status, encryption, snapshot and remote-backup flags. These IDs are scoped to the UniFi Drive tool family; pass them as shared_drives[].id to the drive_*_nfs_connection tools, not to other…"
+    },
+    {
+      "name": "drive_list_snapshots",
+      "title": "List Snapshots",
+      "action": "read",
+      "summary": "Lists one shared drive's snapshots, newest first (id, name, Drive's label, creation time, locked), by the shared drive's name from drive_list_shared_drives or drive_get_snapshot_overview. Snapshot IDs are scoped to that shared drive in the UniFi…"
+    },
+    {
+      "name": "drive_list_storage_pools",
+      "title": "List Storage Pools",
+      "action": "read",
+      "summary": "Lists storage pools with capacity, usage and status, and each pool's RAID groups: the RAID level in effect (current_level) versus the configured one (config_level), current and expected disk-failure protection, and rebuild or expansion progress. A…"
+    },
+    {
+      "name": "drive_list_users",
+      "title": "List Users",
+      "action": "read",
+      "summary": "Lists the NAS's users with username, full name, email, status, access level (owner, admin or user), console roles, personal drive and Active Directory flags, and last login. These user IDs are scoped to UniFi Drive users; do not pass them as shared…"
+    },
+    {
+      "name": "drive_remove_nfs_connection",
+      "title": "Remove NFS Connection",
+      "action": "delete",
+      "summary": "Removes an NFS client, so it can no longer mount any shared drive. Other clients are kept as they are. No data on the shared drives is touched. Requires confirm=true to execute; without it, returns a preview."
+    },
+    {
+      "name": "drive_set_file_service",
+      "title": "Set File Service",
+      "action": "update",
+      "summary": "Turns a file-sharing service on or off: smb, nfs or time_machine (Time Machine runs over SMB and needs SMB on). Turning a service off disconnects its clients. Turning NFS off keeps the NFS connection list, so it applies again when NFS is turned back…"
+    },
+    {
+      "name": "drive_update_nfs_connection",
+      "title": "Update NFS Connection",
+      "action": "update",
+      "summary": "Changes an existing NFS client's shared drives and/or async writes. Pass only the fields you want to change — current values are automatically preserved. shared_drives, when passed, replaces the client's whole list. Other clients are kept as they…"
+    }
+  ],
+  "innerspace": [
+    {
+      "name": "innerspace_create_attenuation_object_type",
+      "title": "Create InnerSpace Attenuation-Object Type",
+      "action": "create",
+      "summary": "Creates a project attenuation-object type. Attenuation objects use it with variant \"custom\" and its id. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_create_attenuation_objects",
+      "title": "Create InnerSpace Attenuation Objects",
+      "action": "create",
+      "summary": "Creates attenuation objects (areas that weaken the signal, such as shelving or a car) on one floor plan. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_create_wall_type",
+      "title": "Create InnerSpace Wall Type",
+      "action": "create",
+      "summary": "Creates a project wall type (a custom material). Walls use it with variant \"custom\" and its id. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_create_walls",
+      "title": "Create InnerSpace Walls",
+      "action": "create",
+      "summary": "Creates walls on one floor plan. Field names match innerspace_list_walls. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_get_plan_asset",
+      "title": "Get InnerSpace Plan Image",
+      "action": "read",
+      "summary": "Returns one floor plan's image metadata and the resource URI to read the image from. Read-only. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_get_project",
+      "title": "Get InnerSpace Project",
+      "action": "read",
+      "summary": "Returns the InnerSpace project: its title, floor plans, wall types and attenuation-object (RF obstacle) types. Lengths are in the project's unit unless unit is given; include_shapes adds every shape (large). Read-only. These IDs are scoped to the…"
+    },
+    {
+      "name": "innerspace_get_status",
+      "title": "Get InnerSpace Status",
+      "action": "read",
+      "summary": "Reports whether the InnerSpace application is installed and running on the UniFi OS console, with its installed version and any update available. Read-only. Run this first when other InnerSpace tools report that the application is not installed or…"
+    },
+    {
+      "name": "innerspace_list_access_points",
+      "title": "List InnerSpace Access Points",
+      "action": "read",
+      "summary": "Lists the access points in the InnerSpace project and where they are placed, in the project's unit unless unit is given. Optionally filtered by site. Read-only. These IDs are scoped to the InnerSpace tool family — do not pass them to other products'…"
+    },
+    {
+      "name": "innerspace_list_floor_plans",
+      "title": "List InnerSpace Floor Plans",
+      "action": "read",
+      "summary": "Lists the floor plans of the InnerSpace project with their scale and image placement. Optionally filtered by site. Read-only. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_list_inventory",
+      "title": "List InnerSpace Inventory",
+      "action": "read",
+      "summary": "Lists the devices the console has adopted that are not yet placed on a floor plan. Optionally filtered by site. Read-only. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_list_placed_devices",
+      "title": "List Placed InnerSpace Devices",
+      "action": "read",
+      "summary": "Lists the devices placed on one floor plan, in the project's unit unless unit is given. Cut at limit. Read-only. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_list_switches",
+      "title": "List InnerSpace Switches",
+      "action": "read",
+      "summary": "Lists the switches in the InnerSpace project and where they are placed, in the project's unit unless unit is given. Optionally filtered by site. Read-only. These IDs are scoped to the InnerSpace tool family — do not pass them to other products'…"
+    },
+    {
+      "name": "innerspace_list_walls",
+      "title": "List InnerSpace Walls",
+      "action": "read",
+      "summary": "Lists the walls of one floor plan in the plan's own coordinate frame, in the project's unit unless unit is given. Cut at limit. Read-only. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_remove_attenuation_objects",
+      "title": "Remove InnerSpace Attenuation Objects",
+      "action": "delete",
+      "summary": "Removes attenuation objects from one floor plan, at most 50 per call; their ids are in innerspace_get_project with include_shapes. The console has no undo. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not…"
+    },
+    {
+      "name": "innerspace_remove_walls",
+      "title": "Remove InnerSpace Walls",
+      "action": "delete",
+      "summary": "Removes walls from one floor plan, at most 50 per call. The console has no undo. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_rename_floor_plan",
+      "title": "Rename InnerSpace Floor Plan",
+      "action": "update",
+      "summary": "Changes a floor plan's title. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_reorder_floor_plans",
+      "title": "Reorder InnerSpace Floor Plans",
+      "action": "update",
+      "summary": "Sets the order of the floor plans, which is how InnerSpace stacks the floors. Name every plan once, lowest floor first. The plans are renumbered 1, 2, 3 ... in that order, so plans that now share an order value lose the tie and cannot be put back to…"
+    },
+    {
+      "name": "innerspace_set_floor_attenuation",
+      "title": "Set InnerSpace Floor Attenuation",
+      "action": "update",
+      "summary": "Sets the signal loss through one floor, which InnerSpace uses between stacked plans; null restores the app default. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to other products' tools."
+    },
+    {
+      "name": "innerspace_set_plan_scale",
+      "title": "Set InnerSpace Plan Scale",
+      "action": "delete",
+      "summary": "Replaces a floor plan's scale line: a line between two points and its real length. Destructive: every length on the plan is measured by it, and devices placed on the plan shift on the image (the preview counts them). Previews unless confirm=true.…"
+    },
+    {
+      "name": "innerspace_set_project_unit",
+      "title": "Set InnerSpace Project Unit",
+      "action": "update",
+      "summary": "Sets the unit the InnerSpace app displays lengths in: metric or imperial. Display only: stored positions do not change, but reads without a unit argument then answer in the new unit. Previews unless confirm=true."
+    },
+    {
+      "name": "innerspace_update_attenuation_object_type",
+      "title": "Update InnerSpace Attenuation-Object Type",
+      "action": "update",
+      "summary": "Changes a project attenuation-object type. The change applies to every object that uses it, on every plan; the preview counts them. Pass only the fields you want to change — current values are automatically preserved. Previews unless confirm=true.…"
+    },
+    {
+      "name": "innerspace_update_attenuation_objects",
+      "title": "Update InnerSpace Attenuation Objects",
+      "action": "update",
+      "summary": "Moves attenuation objects or changes their kind on one floor plan. Their ids are in innerspace_get_project with include_shapes. Pass only the fields you want to change — current values are automatically preserved. Previews unless confirm=true. These…"
+    },
+    {
+      "name": "innerspace_update_wall_type",
+      "title": "Update InnerSpace Wall Type",
+      "action": "update",
+      "summary": "Changes a project wall type. The change applies to every wall that uses it, on every plan; the preview counts them. Pass only the fields you want to change — current values are automatically preserved. Previews unless confirm=true. These IDs are…"
+    },
+    {
+      "name": "innerspace_update_walls",
+      "title": "Update InnerSpace Walls",
+      "action": "update",
+      "summary": "Moves walls or changes their material on one floor plan. Pass only the fields you want to change — current values are automatically preserved. Previews unless confirm=true. These IDs are scoped to the InnerSpace tool family — do not pass them to…"
+    }
+  ],
+  "sitemanager": [
+    {
+      "name": "sitemanager_get_host",
+      "title": "Get Host",
+      "action": "read",
+      "summary": "Returns one host by its Site Manager host id. Set include_reported_state for the full state the host reports (large). These IDs are scoped to the Site Manager tool family — do not pass them to Network, Protect, or Access tools."
+    },
+    {
+      "name": "sitemanager_get_isp_metrics",
+      "title": "Get ISP Metrics",
+      "action": "read",
+      "summary": "Returns WAN performance for every site the account can see: latency, download and upload speed, uptime, downtime and packet loss. Each site gets a summary over the window plus its most recent periods. Give duration, or begin_timestamp with…"
+    },
+    {
+      "name": "sitemanager_get_sdwan_config",
+      "title": "Get SD-WAN Config",
+      "action": "read",
+      "summary": "Returns one SD-WAN configuration with its settings, hubs and spokes."
+    },
+    {
+      "name": "sitemanager_get_sdwan_config_status",
+      "title": "Get SD-WAN Config Status",
+      "action": "read",
+      "summary": "Returns the deployment status of one SD-WAN configuration: generation status, errors and warnings, and per-hub and per-spoke state."
+    },
+    {
+      "name": "sitemanager_list_devices",
+      "title": "List Devices",
+      "action": "read",
+      "summary": "Lists UniFi devices grouped by the host that manages them, with model, status, firmware version and whether an update is available. Returns one page of hosts; pass next_cursor back as cursor for more. These IDs are scoped to the Site Manager tool…"
+    },
+    {
+      "name": "sitemanager_list_hosts",
+      "title": "List Hosts",
+      "action": "read",
+      "summary": "Lists the UniFi consoles and self-hosted servers linked to the account behind the Site Manager API key, with connection state, OS version, hardware model and installed applications. Returns one page; pass next_cursor back as cursor for more. These…"
+    },
+    {
+      "name": "sitemanager_list_sdwan_configs",
+      "title": "List SD-WAN Configs",
+      "action": "read",
+      "summary": "Lists the SD-WAN configurations on the account behind the Site Manager API key. An account with none returns an empty list."
+    },
+    {
+      "name": "sitemanager_list_sites",
+      "title": "List Sites",
+      "action": "read",
+      "summary": "Lists the sites on every host the account behind the Site Manager API key can see, with device and client counts, ISP details and WAN health. Returns one page; pass next_cursor back as cursor for more. These IDs are scoped to the Site Manager tool…"
+    },
+    {
+      "name": "sitemanager_query_isp_metrics",
+      "title": "Query ISP Metrics",
+      "action": "read",
+      "summary": "Returns WAN performance for named sites, each optionally with its own time range. Read-only: it changes nothing. Take host_id and site_id from sitemanager_list_sites. partial is true when some requested sites were left out."
+    }
+  ]
+}

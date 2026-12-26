@@ -19,7 +19,7 @@ npx unifi-mcp-worker connect
 
 The command creates a relay in your Cloudflare account. Run the **one Docker command** it prints on a Raspberry Pi, NAS or other always-on device at home. Docker publishes the setup page on port 8443. Use a trusted network and set the page password immediately. Finish setup in your browser, then return to your computer to add the bot. It starts with read access. The relay connects outbound, so you don't need router port forwarding.
 
-**[Connect Your Bot](docs/connect-your-bot.md)** has every step.
+**[Connect Your Bot](docs/connect-your-bot.md)** has every step. The [Home container guide](https://github.com/sirkirby/unifi-mcp/tree/main/apps/home) covers local setup, passkeys and managing connected bots.
 
 <a id="quick-start"></a>
 

@@ -271,3 +271,17 @@ document.querySelectorAll('[data-copy]').forEach(function (button) {
 })();
 
 refreshPackageVersions();
+
+// Keep shared links to a specific install tab or panel usable.
+function revealInstallMethod() {
+  var target = document.getElementById(location.hash.slice(1));
+  if (!target) return;
+  var tab = target.hasAttribute('data-install-tab') ? target :
+    document.getElementById(target.getAttribute('aria-labelledby'));
+  if (tab && tab.hasAttribute('data-install-tab')) {
+    activateTab(tab);
+    document.getElementById('install').scrollIntoView();
+  }
+}
+window.addEventListener('hashchange', revealInstallMethod);
+revealInstallMethod();
