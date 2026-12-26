@@ -1,4 +1,4 @@
-"""Generate the GitHub Pages tool explorer and its static headline counts."""
+"""Generate the static site header, footer, tool explorer and operation counts."""
 
 from __future__ import annotations
 
@@ -74,6 +74,16 @@ def render(index: str, readme: str) -> tuple[str, str, str]:
     return index, readme, json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
 
 
+def render_layout(page: Path, html: str, components: dict[str, str]) -> str:
+    for name, component in components.items():
+        start = f"<!-- BEGIN generated {name} -->"
+        end = f"<!-- END generated {name} -->"
+        if html.count(start) != 1 or html.count(end) != 1 or html.index(start) >= html.index(end):
+            raise ValueError(f"Expected one {name} block in {page}")
+        html = html.partition(start)[0] + start + "\n" + component + end + html.partition(end)[2]
+    return html
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
@@ -82,11 +92,23 @@ def main() -> int:
     catalog = ROOT / "docs/data/tools.json"
     readme = ROOT / "README.md"
     html, markdown, data = render(homepage.read_text(encoding="utf-8"), readme.read_text(encoding="utf-8"))
-    for path, content in ((homepage, html), (catalog, data), (readme, markdown)):
+    templates = ROOT / "scripts/site"
+    stars = json.loads((ROOT / "docs/data/project-stats.json").read_text(encoding="utf-8"))["github"]["stars"]
+    components = {
+        "header": (templates / "header.html").read_text(encoding="utf-8").replace("{{stars}}", f"{stars:,}"),
+        "footer": (templates / "footer.html").read_text(encoding="utf-8"),
+    }
+    outputs = {catalog: data, readme: markdown}
+    for name in ("index.html", "sponsor/index.html", "privacy.html", "404.html"):
+        page = ROOT / "docs" / name
+        source = html if page == homepage else page.read_text(encoding="utf-8")
+        outputs[page] = render_layout(page, source, components)
+
+    for path, content in outputs.items():
         if path.is_file() and path.read_text(encoding="utf-8") == content:
             continue
         if args.check:
-            print(f"{path.name} is out of date. Run make site-catalog.")
+            print(f"{path.relative_to(ROOT)} is out of date. Run make site-catalog.")
             return 1
         path.write_text(content, encoding="utf-8")
     return 0
