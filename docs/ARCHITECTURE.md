@@ -12,12 +12,13 @@ unifi-mcp/
     innerspace/           # UniFi InnerSpace MCP server (console login, layout reads and writes)
     drive/                # UniFi Drive MCP server (NAS login, preview-first writes)
     api/                  # REST + GraphQL API server
+    home/                 # Home container, local control page and outbound relay
     worker/               # Cloudflare Worker gateway + npm CLI
   packages/
     unifi-core/           # Shared UniFi controller connectivity
     unifi-mcp-shared/     # Shared MCP server patterns
     unifi-mcp-relay/      # Cloud relay sidecar
-  docs/                   # Ecosystem-level docs and plans
+  docs/                   # Published site and cross-product guides
   docker/                 # Docker compose for servers and relay
 ```
 
@@ -112,7 +113,7 @@ The UniFi Protect MCP server. 71 tools across 10 tool modules covering cameras (
 
 ### apps/access
 
-The UniFi Access MCP server. 37 tools across 7 categories covering doors, policies, credentials, visitors, events, devices, and system. Uses a **dual-path authentication** model: API key auth on the dedicated Access port (12445) via `py-unifi-access`, and a local proxy session on port 443 for mutations.
+The UniFi Access MCP server. 37 tools across 7 categories covering doors, policies, credentials, visitors, events, devices, and system. A configured Access API key on port 12445 handles door, device and system reads and door lock or unlock operations. These can also use the local proxy session on port 443. Visitor passes and the event websocket need the key. Most other changes need the session.
 
 - `src/unifi_access_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -130,7 +131,7 @@ The UniFi Access MCP server. 37 tools across 7 categories covering doors, polici
 
 ### apps/sitemanager
 
-The UniFi Site Manager MCP server. 9 read-only domain tools over Ubiquiti's cloud Site Manager API: hosts, sites, devices, ISP metrics, and SD-WAN configurations, plus the six shared meta-tools. It has no writes, no policy gates, no events or MCP resources, and no support-bundle tool.
+The UniFi Site Manager MCP server. 9 read-only domain tools over Ubiquiti's cloud Site Manager API: hosts, sites, devices, ISP metrics, and SD-WAN configurations, plus shared meta-tools. It has no writes, no policy gates, no events or MCP resources, and no support-bundle tool.
 
 - `src/unifi_sitemanager_mcp/` -- server code
   - `tools/` -- tool wrappers; the managers live in `unifi_core.sitemanager`
@@ -142,7 +143,7 @@ Unlike the console servers, it has no controller: every request goes to the fixe
 
 ### apps/innerspace
 
-The UniFi InnerSpace MCP server. 24 domain tools over the InnerSpace application on a UniFi OS console, plus the six shared meta-tools. Nine read: its status, the project, floor plans, walls, placed devices, access points, switches, unplaced inventory and a plan's image metadata. Fifteen write, each previewing first and applying on `confirm=true`: walls, wall types, attenuation objects and their types, a plan's title, floor attenuation and scale, the plan order, and the project unit. The writes carry policy gates (`UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>`) and honour `UNIFI_INNERSPACE_READ_ONLY`. It has no events and no support-bundle tool. It registers two MCP resources, one per plan image type: `innerspace://plans/{plan_id}/image` (PNG) and `innerspace://plans/{plan_id}/image.jpg` (JPEG).
+The UniFi InnerSpace MCP server. 24 domain tools over the InnerSpace application on a UniFi OS console, plus shared meta-tools. Nine read: its status, the project, floor plans, walls, placed devices, access points, switches, unplaced inventory and a plan's image metadata. Fifteen write, each previewing first and applying on `confirm=true`: walls, wall types, attenuation objects and their types, a plan's title, floor attenuation and scale, the plan order, and the project unit. The writes carry policy gates (`UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>`) and honour `UNIFI_INNERSPACE_READ_ONLY`. It has no events and no support-bundle tool. It registers two MCP resources, one per plan image type: `innerspace://plans/{plan_id}/image` (PNG) and `innerspace://plans/{plan_id}/image.jpg` (JPEG).
 
 - `src/unifi_innerspace_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -159,7 +160,7 @@ It reads through a console login session (`unifi_core.innerspace.managers.connec
 
 ### apps/drive
 
-The UniFi Drive MCP server. 23 domain tools over the UniFi Drive application on a UniFi NAS (UNAS): eighteen reads (system information, storage pools and RAID groups, per-pool storage usage, disks with SMART counters, shared drives, file services, NFS clients, the system log, SMB advanced settings, rsync settings, network throughput, fan mode, per-disk activity history, snapshot settings, shared drive snapshots, users, user groups) and five preview-first writes (`drive_set_file_service`, `drive_add_nfs_connection`, `drive_update_nfs_connection`, `drive_remove_nfs_connection`, `drive_create_shared_drive`), plus the six shared meta-tools. No tool erases a disk or deletes a pool or shared drive. It has no events and no support-bundle tool.
+The UniFi Drive MCP server. 23 domain tools over the UniFi Drive application on a UniFi NAS (UNAS): eighteen reads (system information, storage pools and RAID groups, per-pool storage usage, disks with SMART counters, shared drives, file services, NFS clients, the system log, SMB advanced settings, rsync settings, network throughput, fan mode, per-disk activity history, snapshot settings, shared drive snapshots, users, user groups) and five preview-first writes (`drive_set_file_service`, `drive_add_nfs_connection`, `drive_update_nfs_connection`, `drive_remove_nfs_connection`, `drive_create_shared_drive`), plus shared meta-tools. No tool erases a disk or deletes a pool or shared drive. It has no events and no support-bundle tool.
 
 - `src/unifi_drive_mcp/` -- server code
   - `main.py` -- entry point, tool registration, transport dispatch
@@ -208,10 +209,10 @@ The Relay does not import or depend on the individual MCP server app packages (`
 
 ### apps/home
 
-One container for people who connect a bot to their home: the Network, Protect, Access, Drive and InnerSpace servers and the Relay from this workspace. It ships as an image only, is never published to PyPI.
+One container for people who connect a bot to their home: the Network, Protect, Access, Drive and InnerSpace servers and the Relay from this workspace. It ships as a Docker image only. The control page manages Home and its bot connections. Optional passkey access forwards the page through the Worker.
 
 - `src/unifi_mcp_home/` -- supervisor code
-  - `settings.py` -- the one file in `/config` that holds everything, replaced in one step; a login may hold connection settings only
+  - `settings.py` -- the Home settings in `/config`, replaced in one step. The page stores sign-in and registered device data separately in `/config/page.json`; a login may hold connection settings only
   - `supervisor.py` -- gives each chosen server an in-memory copy of its checked login, its own random token and its limit, starts it on loopback, then starts the Relay once every server lists its tools; restarts what stops, and everything when a setting changes
   - `linking.py` -- uses a home code and saves everything with it in one step
   - `answers.py`, `api_keys.py`, `apps.py`, `logins.py` -- what the control page works with: the record of what was chosen and the settings made from it, API keys, what each app can do at each level, and stopping before a console locks someone out

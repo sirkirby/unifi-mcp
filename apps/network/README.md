@@ -2,7 +2,7 @@
 # UniFi Network MCP Server
 
 <p align="center">
-  <img src="../../assets/hero-network.svg" alt="UniFi Network MCP Server" width="720">
+  <img src="https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/assets/hero-network.svg" alt="UniFi Network MCP Server" width="720">
 </p>
 
 MCP server exposing 224 UniFi Network Controller tools for AI assistants and
@@ -16,6 +16,8 @@ services, code-execution runtimes, and MCP adapters, should use
 [`unifi-api-server`](https://github.com/sirkirby/unifi-mcp/tree/main/apps/api) for REST and GraphQL reads, actions, and SSE
 events. The calling application must sandbox generated code and enforce its
 resource limits.
+
+[Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) · [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) · [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/permissions.md) · [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/troubleshooting.md)
 
 ## Install
 
@@ -85,7 +87,7 @@ Once connected, just ask your AI agent in natural language:
 
 > "Show me the largest traffic flows from the last hour and summarize who talked to what."
 
-All mutations (firewall rules, device changes, client blocking) use a **preview-then-confirm** flow — you see exactly what will change before anything is applied.
+Preview a change with `confirm=false`, review it, then repeat with `confirm=true` and any returned preview token. For ordinary single-console writes, the server accepts confirmation on the first call by default. To enforce both steps, keep `confirm` mode and set `UNIFI_REQUIRE_PREVIEW_TOKEN=true`. Set approval prompts in the client. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
 
 ### V2 NAT rules
 
@@ -318,7 +320,7 @@ Each device record now includes additional fields alongside the existing MAC, na
 
 - [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) — Full env var reference, YAML config, controller type detection
 - [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/permissions.md) — Permission system, category defaults, how to enable high-risk tools
-- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) — All 224 tools organized by category
+- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) — All 224 tools, including meta-tools, organized by category
 - [Transports](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/transports.md) — stdio, Streamable HTTP, and SSE setup
 - [Troubleshooting and support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/troubleshooting.md) — Reviewed support evidence, connection issues, SSL, missing tools
 

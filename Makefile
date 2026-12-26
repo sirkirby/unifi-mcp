@@ -1,7 +1,7 @@
 .PHONY: help sync build check test lint format format-check format-fix manifest generate site-catalog check-site-catalog api-action-catalog \
        check-api-action-catalog server-manifests skill-references check-skill-references check-generated \
        support-skills check-support-skills pre-commit ci core-test shared-test catalog-test protocol-smoke \
-       protocol-smoke-no-sync docs-test relay-test network-test protect-test access-test sitemanager-test innerspace-test drive-test home-test test-parallel \
+       protocol-smoke-no-sync docs-test check-doc-packages relay-test network-test protect-test access-test sitemanager-test innerspace-test drive-test home-test test-parallel \
        worker-install worker-test worker-typecheck worker-build worker-check docker-relay docker-build \
        docker-up docker-down docker-logs check-plugin-versions check-plugin-tool-refs dogfood
 
@@ -58,6 +58,9 @@ shared-test:
 
 catalog-test:
 	uv run --all-packages pytest tests/ -v
+
+check-doc-packages:
+	uv run python scripts/check_package_descriptions.py
 
 docs-test:
 	uv run python testsupport/run_unittest.py -s tests/docs -p 'test_*.py' -v

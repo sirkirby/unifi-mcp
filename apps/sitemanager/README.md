@@ -2,7 +2,7 @@
 # UniFi Site Manager MCP Server
 
 <p align="center">
-  <img src="../../assets/hero-sitemanager.svg" alt="UniFi Site Manager MCP Server" width="720">
+  <img src="https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/assets/hero-sitemanager.svg" alt="UniFi Site Manager MCP Server" width="720">
 </p>
 
 A read-only [Model Context Protocol](https://modelcontextprotocol.io) server for Ubiquiti's official [Site Manager API](https://developer.ui.com/site-manager-api/). It gives an AI assistant the account-wide view that the Network, Protect and Access servers cannot see from inside one console: every host, site and device on a UI account, WAN performance per site, and SD-WAN configurations.
@@ -18,6 +18,8 @@ The other servers in this project connect directly to a console you name. This o
 - Every request goes to `https://api.ui.com`. The destination is fixed and cannot be changed by configuration.
 - It authenticates with a Site Manager API key, which covers every console the account can see.
 - It is read-only. The Site Manager API has no write operations, and neither does this server.
+
+[Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/configuration.md) · [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/tools.md) · [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/permissions.md) · [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/sitemanager/docs/troubleshooting.md)
 
 ## Install
 

@@ -179,7 +179,7 @@ preview and the confirmed call both refuse, and say why. No variable lifts these
 
 ### Zero config (default)
 
-No configuration needed. All tools work — reads execute immediately, mutations require confirmation (preview-then-confirm). This is the safest default.
+No configuration needed. Reads run immediately. An unconfirmed change returns a preview when policy allows it. This is the safest default.
 
 ### Restrict to firewall and routing changes only
 
@@ -223,10 +223,10 @@ UNIFI_POLICY_NETWORK_DELETE=true
 
 ## Confirmation Flow
 
-When `UNIFI_NETWORK_TOOL_PERMISSION_MODE=confirm` (default), mutating tools follow a two-step pattern:
+When `UNIFI_NETWORK_TOOL_PERMISSION_MODE=confirm` (default), use this two-step pattern to review a change:
 
 1. Call without `confirm` — returns a preview of the change, no mutation occurs
-2. Call with `confirm=true` — executes the mutation
+2. Repeat the call with `confirm=true` and the preview token when required
 
 This applies even when a policy gate permits the action.
 

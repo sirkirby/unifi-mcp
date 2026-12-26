@@ -1,13 +1,21 @@
 # Documentation
 
-Complete documentation for the UniFi MCP ecosystem.
+Choose how you want to work with UniFi.
+
+| Goal | Start here | Next |
+|---|---|---|
+| Automate from your network | [Install a plugin for Claude Code, Codex or OpenClaw](agent-install.md) or [run a local server](../QUICKSTART.md) | [Discover tools without loading the whole catalog](tool-index.md) |
+| Connect a cloud assistant | [Connect your bot](connect-your-bot.md) using Docker and a Cloudflare account | [Manage connections](../apps/home/README.md#your-bots) or [set up remote management](../apps/home/README.md#from-away) |
+| Build an application | [Start the standalone API](../apps/api/README.md#quickstart) | [REST reference](../apps/api/docs/openapi-reference.md) and [GraphQL reference](../apps/api/docs/graphql-reference.md) |
+
+For a first check, ask which devices are offline. Review [permissions](permissions.md) and [what leaves your network](../PRIVACY.md) before allowing changes.
 
 ---
 
 ## 📚 Quick Links
 
 - **[Main README](../README.md)** - Project overview and installation
-- **[Connect Your Bot](connect-your-bot.md)** - Give Grok Bot, Claude, ChatGPT or another always-on bot access to your UniFi home
+- **[Connect Your Bot](connect-your-bot.md)** - Give Grok Bot, Muse, Claude, Claude Duet, ChatGPT or another compatible bot access to your UniFi home
 - **[Quick Start](../QUICKSTART.md)** - Run a server yourself, from any MCP client
 - **[Configuration](configuration.md)** - Settings the servers share: accounts, several controllers, HTTP access and secret redaction
 - **[Agent Install Guide](agent-install.md)** - Plugins and every other client, step by step
@@ -40,9 +48,9 @@ for the protocol path.
 
 Every server supports the same three tool registration modes:
 
-| Mode | Description | Tokens (Network) | Use Case |
+| Mode | Description | Network tokens in the [historical comparison](context-optimization-comparison.md) | Use Case |
 |------|-------------|--------|----------|
-| **lazy** (default) | Meta-tools plus `*_load_tools`; domain tools load on demand | ~2,000 | Production LLMs |
+| **lazy** (default) | Meta-tools and selected direct tools. Use `*_load_tools` to register more | ~2,000 | Production LLMs |
 | **meta_only** | Meta-tools only; run tools through `*_read`, `*_change` and `*_disrupt` | ~1,000 | Maximum control |
 | **eager** | All selected tools registered directly in `tools/list` | ~48,000 | Standard MCP clients and dev consoles |
 
@@ -70,7 +78,7 @@ Keep the controller password and API key out of the MCP client's environment wit
 #### [Context Optimization Comparison](context-optimization-comparison.md)
 Measured `tools/list` sizes for eager, lazy and meta-only modes, and when to use each.
 
-**TLDR:** Lazy mode (the default) lists 9 tools instead of 224 and loads the rest on first use.
+The figures are a historical benchmark. With the default lazy mode an agent can search the index and run an operation through the appropriate meta-tool without registering it directly.
 
 #### [MCP Discovery and Lazy-Loading Meta-Tools](tool-index.md)
 Documentation for standard MCP discovery and the UniFi meta-tool extension path:
@@ -89,7 +97,7 @@ Complete guide to the permission system:
 - Read-only mode
 - Risk classes: tools that erase data, and tools that can cut a device off the network
 
-**TLDR:** Every mutation previews and waits for `confirm=true` by default. Policy gates turn actions off; tools that erase data stay off until their destructive gate is opened.
+In the default mode, an unconfirmed change returns a preview. An agent can confirm some operations directly. Require preview tokens to enforce the preview step and configure approval prompts in your client. Policy gates can block actions entirely.
 
 ---
 
@@ -176,7 +184,9 @@ See [Drive configuration](../apps/drive/docs/configuration.md).
 
 ### Worker and Relay
 
-The cloud relay path has two packages:
+[Home](../apps/home/) runs the five local servers and relay sidecar in one container. Use its control page to choose apps and limit what each bot may do. Only enable access from away if you want to manage Home through your Worker.
+
+To run the relay components separately:
 
 - `apps/worker/`: the TypeScript Cloudflare Worker gateway and published `unifi-mcp-worker` npm CLI
 - `packages/unifi-mcp-relay/`: the Python sidecar that connects local MCP servers to the Worker over WebSocket
@@ -187,7 +197,7 @@ Use `make sync` in a source checkout to install both the Python workspace and wo
 
 ## 📊 Performance & Metrics
 
-The Network server's `tools/list` is about 48k tokens in eager mode (224 tools), about 2k in lazy mode (9 tools) and about 1k in meta-only mode (6 tools). See [Context Optimization Comparison](context-optimization-comparison.md) for how these were measured.
+The [context comparison](context-optimization-comparison.md) records one Network benchmark. Tool counts and token costs vary by release and configuration. Compare [the current Network registration modes](https://unifimcp.com/#discovery) or inspect `tools/list` on your configured server.
 
 ---
 

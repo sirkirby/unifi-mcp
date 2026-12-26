@@ -1,6 +1,6 @@
 # Connect Your Bot
 
-Give Grok Bot, Claude, ChatGPT or another always-on bot a safe way to see your UniFi home. You run one command on your computer and one on a device that stays on at home, and do the rest in your browser. Nothing is opened in your router and there are no files to edit.
+Connect Grok Bot, Muse, Claude, Claude Duet, ChatGPT or another compatible bot to your UniFi home. You run one command on your computer and one on a device that stays on at home, and do the rest in your browser. Nothing is opened in your router and there are no files to edit.
 
 Your bot talks to a small relay in your own Cloudflare account, and your home device calls out to that relay. Bots can only look unless you allow more.
 

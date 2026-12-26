@@ -15,6 +15,8 @@ InnerSpace is a separate application on the console, served under `/proxy/inners
 
 There is no API key setting. A console's local `UNIFI_API_KEY` is never read or sent to InnerSpace, and an InnerSpace controller on the API server needs a username and password too. The account must be able to open the InnerSpace application, for example a Super Admin.
 
+[Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/configuration.md) · [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/tools.md) · [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/permissions.md) · [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/troubleshooting.md)
+
 ## Install
 
 **PyPI and Docker.**

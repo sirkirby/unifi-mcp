@@ -77,6 +77,22 @@ This installs all Python workspace packages in development mode plus the self-co
 | `packages/unifi-mcp-relay/` | Cloud Relay sidecar | Tested via root `make relay-test` |
 | `plugins/` | Claude Code, Codex and OpenClaw plugin bundles | Root `make check-plugin-versions`, `make check-plugin-tool-refs` |
 
+## Website and package documentation
+
+GitHub Pages serves the static files in `docs/`. Preview them from the repository root with
+`python3 -m http.server 8766 --bind 127.0.0.1 --directory docs`. Check the homepage,
+`/sponsor/`, `/privacy.html` and `/404.html` at desktop and phone widths.
+
+Root `make manifest` also runs `make site-catalog`. Commit the resulting
+`docs/data/tools.json`, homepage counts and README table with tool changes.
+These count the operations in each manifest's `module_map`. The explorer lists
+exact counts and the headline rounds down to the nearest ten. Discovery helpers
+are counted separately in the Network example. Plugins follow their pinned releases.
+
+Use absolute GitHub links in Python package READMEs so PyPI can resolve them.
+Run `make docs-test check-site-catalog` to check the guides and generated files,
+and `make check-doc-packages` to verify the descriptions in locally built wheels.
+
 ## Root Makefile
 
 The root Makefile delegates to app/package Makefiles:
@@ -185,7 +201,7 @@ Managers live in `unifi-core`, not in the app. A manager change ships in a
 
 1. Add the manager method in `packages/unifi-core/src/unifi_core/network/managers/<domain>_manager.py`, with tests in `packages/unifi-core/tests/network/`
 2. Add the tool function in `apps/network/src/unifi_network_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/network/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/network/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
    - The lazy-loading tool map is built from the tool modules and the manifest; no manual map update needed
 4. Add tests in `apps/network/tests/`
 5. Commit code + manifest + tests together
@@ -194,7 +210,7 @@ Managers live in `unifi-core`, not in the app. A manager change ships in a
 
 1. Add the manager method in `packages/unifi-core/src/unifi_core/protect/managers/<domain>_manager.py`, with tests in `packages/unifi-core/tests/protect/`
 2. Add the tool function in `apps/protect/src/unifi_protect_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/protect/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/protect/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
    - The manifest auto-discovers tools from `@server.tool()` decorators; no manual map update needed
 4. Add tests in `apps/protect/tests/`
 5. Commit code + manifest + tests together
@@ -203,7 +219,7 @@ Managers live in `unifi-core`, not in the app. A manager change ships in a
 
 1. Add the manager method in `packages/unifi-core/src/unifi_core/access/managers/<domain>_manager.py`, with tests in `packages/unifi-core/tests/access/`
 2. Add the tool function in `apps/access/src/unifi_access_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/access/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/access/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. Add tests in `apps/access/tests/`
 5. Commit code + manifest + tests together
 
@@ -215,7 +231,7 @@ in [AGENTS.md](AGENTS.md) before adding a tool.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/sitemanager/managers/`, with tests in `packages/unifi-core/tests/sitemanager/`
 2. Add the tool function in `apps/sitemanager/src/unifi_sitemanager_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/sitemanager/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/sitemanager/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. Add tests in `apps/sitemanager/tests/`
 5. Commit code + manifest + tests together
 
@@ -228,7 +244,7 @@ not yet listed there needs a live test on the console first: open an issue.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/innerspace/managers/`; a write adds a `preview_*`/`apply_*` pair on the shared write layer (`_writes.py`, `_layout.py`)
 2. Add the tool function in `apps/innerspace/src/unifi_innerspace_mcp/tools/<category>.py` with `auth="local_only"`. A read carries `ToolAnnotations(readOnlyHint=True, ...)` and `permission_action="read"`. A write takes `confirm`, returns `write_preview` without it and `write_result` with it, passes `input_schema=input_schema(...)`, and carries `permission_action` `create`, `update` or `delete`, `readOnlyHint=False` and `destructiveHint=True` for a removal
-3. Run `make manifest` from `apps/innerspace/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/innerspace/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. If the tool should also be served by `unifi-api-server`, add its REST route and GraphQL field in the same pull request and regenerate the action catalog
 5. Add tests in `apps/innerspace/tests/`
 6. Commit code + manifest + tests together
@@ -241,7 +257,7 @@ disk or deletes a pool or shared drive.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/drive/managers/`, with tests in `packages/unifi-core/tests/drive/`
 2. Add the tool function in `apps/drive/src/unifi_drive_mcp/tools/<category>.py`; a write previews with `confirm=false`, reads back after writing, and declares `permission_category` and `permission_action`
-3. Run `make manifest` from `apps/drive/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/drive/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. Add tests in `apps/drive/tests/`
 5. Commit code + manifest + tests together
 

@@ -29,7 +29,7 @@ def network_counts(source: Path, manifest: dict) -> tuple[int, int]:
     return len(helpers.union(direct)), len(domain) + len(helpers) - 1
 
 
-def render(index: str) -> tuple[str, str]:
+def render(index: str, readme: str) -> tuple[str, str, str]:
     catalog = {}
     numbers = {}
     for product in PRODUCTS:
@@ -57,13 +57,21 @@ def render(index: str) -> tuple[str, str]:
         )
         if matches != 1:
             raise ValueError(f"Expected one {product} server row in docs/index.html")
+        readme, matches = re.subn(
+            rf"^(\| \[[^\]]+\]\(apps/{product}/\) \| [^|]+ \| )\d+(?= \|)",
+            rf"\g<1>{len(entries)}",
+            readme,
+            flags=re.MULTILINE,
+        )
+        if matches != 1:
+            raise ValueError(f"Expected one {product} server row in README.md")
     total = sum(map(len, catalog.values()))
     numbers["total"] = f"{total // 10 * 10}+"
     for field, number in numbers.items():
         index, matches = re.subn(rf"( data-{field}>)[0-9+]*<", rf"\g<1>{number}<", index)
         if not matches:
             raise ValueError(f"Missing data-{field} in docs/index.html")
-    return index, json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
+    return index, readme, json.dumps(catalog, ensure_ascii=False, indent=2) + "\n"
 
 
 def main() -> int:
@@ -72,8 +80,9 @@ def main() -> int:
     args = parser.parse_args()
     homepage = ROOT / "docs/index.html"
     catalog = ROOT / "docs/data/tools.json"
-    html, data = render(homepage.read_text(encoding="utf-8"))
-    for path, content in ((homepage, html), (catalog, data)):
+    readme = ROOT / "README.md"
+    html, markdown, data = render(homepage.read_text(encoding="utf-8"), readme.read_text(encoding="utf-8"))
+    for path, content in ((homepage, html), (catalog, data), (readme, markdown)):
         if path.is_file() and path.read_text(encoding="utf-8") == content:
             continue
         if args.check:

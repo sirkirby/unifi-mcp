@@ -2,7 +2,7 @@
 
 One container that runs the UniFi MCP servers you choose and the relay that connects them to your bots. You set it up and manage it in your browser. It calls out to your own Cloudflare relay, and your bots talk to that, so nothing has to be opened in your router.
 
-[Connect Your Bot](../../docs/connect-your-bot.md) walks through the whole setup. On the device that stays on at home, it comes down to one command:
+[Connect Your Bot](../../docs/connect-your-bot.md) walks through the whole setup. Use a trusted network. This command publishes the control page on port 8443. Open it and set the first password right away.
 
 ```bash
 docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mcp:/config ghcr.io/sirkirby/unifi-mcp
@@ -12,7 +12,7 @@ Then open `https://<that device's address>:8443` in your browser, such as `https
 
 ## Set it up
 
-Your browser warns you the first time, because the container signs its own certificate. Go on, and the page takes you through it:
+Home signs its own certificate. Before continuing past the browser warning, compare the certificate fingerprint with the one from `docker exec -it unifi-mcp page` on the device. Then follow the setup page.
 
 1. **A password for the page.** On a new device, whoever opens the page first chooses it, so do this right after you start the container.
 2. **Your console's address and a login.** The page shows which console answered before it asks for a password, and finds the apps it runs. You can add more consoles, such as a separate recorder or NAS. Use a local UniFi account made just for this, and give it the View Only role if your bots will only look.
@@ -74,7 +74,7 @@ After that, open the address shown there, such as `https://unifi-mcp-relay.your-
 - **It gives full access,** including what bots may do and console logins. Whoever controls your Cloudflare account can change the relay and see what you type, so turn on two-step sign-in there.
 - **Lost a device?** Remove it under **Sign-in**. It is signed out right away, and a link it made to add another one stops working.
 - **Do your devices share a password manager,** such as 1Password or iCloud Keychain? Then each of them has the passkeys of all of them. A device that has one already can just sign in, without being added. When you lose one of them, first shut it out of the password manager, or it also gets the new passkeys. Then remove every device that shares it, and add the others again.
-- **You may have to sign in again** when the connection between your home and the relay was interrupted, such as after an update.
+- **Home can keep you signed in through a brief interruption.** If Home loses its connection to the relay for two minutes or more, use your passkey again. Reconnecting does not reset the 30-minute idle limit or the 12-hour session limit.
 - **It turns itself off** when you link this home to another relay, or set a new password with `docker exec -it unifi-mcp page`. Turn it on again and add your devices again.
 - **"Your relay does not know this yet"?** Update the relay with `npx unifi-mcp-worker@latest upgrade`.
 - **Another device took this home's place?** Two devices are using the same relay token, such as a copy of the `/config` volume. If you did not do that, make a new [home code](../worker/README.md#home-codes) and link this home again.
