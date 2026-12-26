@@ -4,7 +4,7 @@ import { env as bindings } from "cloudflare:workers";
 import { afterEach, expect, it } from "vitest";
 import { HOME_PAGE_LIMITS, networkOf } from "../src/home-page";
 import type { Env } from "../src/types";
-import { PER_MINUTE, withinOneMinute } from "./page-limit";
+import { CHECKED_TWICE, PER_MINUTE, withinOneMinute } from "./page-limit";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
@@ -241,11 +241,11 @@ it("counts what one address sends", () => withinOneMinute(async (round) => {
   expect((await ask(location_id, "/way-in", busy)).status).toBe(429);
   expect((await ask(location_id, "/way-in", other)).status).toBe(200);
   expect((await upgrade(token, busy)).status).toBe(101);
-}));
+}), CHECKED_TWICE);
 
 it("counts before it asks a home, so made-up homes cost nothing", () => withinOneMinute(async (round) => {
   const from = { "CF-Connecting-IP": `198.51.100.${round}3` };
   const states: number[] = [];
   for (let n = 0; n <= PER_MINUTE; n += 1) states.push((await ask(crypto.randomUUID(), "/way-in", from)).status);
   expect([states.lastIndexOf(503), states.at(-1)]).toEqual([PER_MINUTE - 1, 429]);
-}));
+}), CHECKED_TWICE);
