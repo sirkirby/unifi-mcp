@@ -155,8 +155,9 @@ async function linkHome(request: Request, env: Env): Promise<Response> {
   const home = tokenHash && await homeOf(env, tokenHash);
   if (!home) return new Response("Unauthorized", { status: 401 });
   if (home.waiting) return new Response("Not confirmed yet", { status: 409 });
+  const by = request.headers.get("X-Link");
   return objectOf(env, home.location_id).fetch(new Request("https://home-page/link", {
-    headers: { Upgrade: "websocket", "X-Home": home.location_id, "X-Token-Hash": tokenHash },
+    headers: { Upgrade: "websocket", "X-Home": home.location_id, "X-Token-Hash": tokenHash, "X-Link-Hash": by ? await hashToken(by) : "" },
   }));
 }
 
@@ -182,17 +183,21 @@ export class HomePage extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/link") {
-      return this.link(request.headers.get("X-Home")!, request.headers.get("X-Token-Hash")!);
+      return this.link(request.headers.get("X-Home")!, request.headers.get("X-Token-Hash")!, request.headers.get("X-Link-Hash")!);
     }
     return this.ask(await request.json<Asked>());
   }
 
-  private link(home: string, tokenHash: string): Response {
+  private link(home: string, tokenHash: string, by: string): Response {
+    // Whether the last one to connect was the same process. If not, someone else with this home's token may have been
+    // handed what lets a person in, and the home ends all of that.
+    const same = by !== "" && this.ctx.storage.kv.get<string>("linked-by") === by;
+    this.ctx.storage.kv.put("linked-by", by);
     for (const old of this.ctx.getWebSockets()) this.drop(old, REPLACED, "replaced by a newer connection");
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ tokenHash } satisfies Link);
-    server.send(JSON.stringify({ type: "home", location_id: home }));
+    server.send(JSON.stringify({ type: "home", location_id: home, same }));
     return new Response(null, { status: 101, webSocket: client });
   }
 

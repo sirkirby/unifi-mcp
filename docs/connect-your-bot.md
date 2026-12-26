@@ -65,6 +65,11 @@ Pick your bot and what it may do:
 2. Name it UniFi and paste this under Connection: `https://<your-relay>/oauth/mcp`
 3. Accept the warning, choose Create as a plugin, then Continue.
 
+**Muse**
+
+1. In Muse, start a new chat and send this: `Use your built-in Custom Connector feature to add a connector called UniFi. Don't write your own client to sign in, and don't use curl or your cloud computer for it. The server is https://<your-relay>/oauth/mcp over remote Streamable HTTP, with OAuth 2.1, PKCE and dynamic client registration. Leave the client ID and secret empty. Send the header User-Agent: Muse-UniFi-Connector/1.0 with every request, because Cloudflare blocks the default Python one. Start the secure sign-in flow so I can approve it in my browser. I enter the pairing code there, so don't ask me for it.`
+2. When Muse offers to connect, choose that.
+
 **Another bot or app**
 
 1. Add a custom or remote MCP server. It must support signing in with OAuth.

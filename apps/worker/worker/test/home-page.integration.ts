@@ -49,7 +49,7 @@ const ask = (home: string, path = "/way-in", { body = "{}", method = "POST", ...
 
 it("serves the page, locked down, whether or not there is such a home", async () => {
   for (const [path, type] of [["/manage/", "text/html"], [`/manage/${nobody}`, "text/html"], ["/manage/page.js", "text/javascript"],
-    ["/manage/page.css", "text/css"], ["/manage/icon.svg", "image/svg+xml"], ["/manage/icon.png", "image/png"]]) {
+    ["/manage/page.css", "text/css"], ["/manage/icon.svg", "image/svg+xml"], ["/manage/icon.png", "image/png"], ["/manage/edition", "text/plain"]]) {
     const answer = await SELF.fetch(origin + path);
     expect([answer.status, answer.headers.get("Content-Type")!.split(";")[0]]).toEqual([200, type]);
     expect(answer.headers.get("Content-Security-Policy")).toContain("default-src 'none'; script-src 'self'");
@@ -162,6 +162,22 @@ it("takes the newest connection of a home, and says so to whoever waits on the o
   await connect(token, () => ({ status: 200, body: { from: "new" } }));
   expect([(await waiting).status, await old.closed]).toEqual([503, 4000]);
   expect(await (await ask(location_id)).json()).toEqual({ from: "new" });
+});
+
+it("tells a home whether anyone else was connected as it since", async () => {
+  const { token } = await newHome();
+  const same = async (headers = {}) => {
+    const ws = (await upgrade(token, headers)).webSocket!;
+    const hello = new Promise<{ same: boolean }>((resolve) => ws.addEventListener("message", (event) => resolve(JSON.parse(event.data as string)), { once: true }));
+    ws.accept();
+    return (await hello).same;
+  };
+  const [mine, other] = [{ "X-Link": "mine" }, { "X-Link": "other" }];
+  expect([await same(mine), await same(mine)]).toEqual([false, true]);
+  await evictDurableObject(env.HOME_PAGE.get(env.HOME_PAGE.idFromName((await connect(token)).home)));
+  // The one just now did not say who it was, as an older home does not.
+  expect([await same(mine), await same(mine)]).toEqual([false, true]);
+  expect([await same(other), await same(mine), await same(), await same(), await same(mine)]).toEqual([false, false, false, false, false]);
 });
 
 it("does not pass on an answer it cannot use", async () => {

@@ -21,6 +21,9 @@ const dialog = document.getElementById("dialog");
 let data = null; // the settings as the home has them
 let edits = {}; // app name -> the level chosen here and not saved yet
 let status = null;
+let edition = ""; // which version of this page the first look found, which is the one that is open
+let editionAsked = 0;
+let renewed = false; // whoever serves this page has another version by now
 let elsewhere = false; // the settings changed while there were edits here
 let timer = 0;
 let turn = 0; // which look at the home is the newest; what an older one brings no longer counts
@@ -108,12 +111,27 @@ const load = async () => {
   if (!data.relay) settingUp = true;
 };
 
+/** Whether this page was updated while it is open here. Not knowing is no reason to say anything. */
+async function lookAtEdition() {
+  if (renewed || Date.now() - editionAsked < 5 * 60 * 1000) return;
+  editionAsked = Date.now();
+  try {
+    const answer = await fetch("edition", { credentials: "omit", redirect: "error" });
+    const now = answer.ok && await answer.text();
+    if (!now) return;
+    edition ||= now;
+    renewed = edition !== now;
+    if (renewed) draw();
+  } catch { /* It asks again later. */ }
+}
+
 /** Look what the home is doing, now and then again after a while. */
 async function follow() {
   clearTimeout(timer);
   if (!sessionStorage.getItem(SESSION)) return;
   const mine = ++turn;
   if (!document.hidden) {
+    lookAtEdition();
     const before = JSON.stringify([status, elsewhere, data]);
     try {
       const now = await call("status_now");
@@ -462,6 +480,8 @@ function draw() {
     else link.removeAttribute("aria-current");
   }
   main.replaceChildren(...[
+    renewed && el("div", { class: "note first", role: "status" }, el("p", {}, "This page has been updated.", unsaved() && " Save your changes first, then reload it."),
+      el("div", { class: "acts gap" }, button("Reload", () => location.reload(), "", { id: "reload" }))),
     elsewhere && el("div", { class: "note first bad", role: "alert" }, el("p", {}, "These settings were changed somewhere else in the meantime."),
       el("div", { class: "acts gap" }, button("Show them, and drop my changes", showThem, "", { id: "show-them" }))),
     status?.detail && kind === "bad" && el("p", { class: "note first bad" }, `${word}: ${status.detail}.`),
@@ -738,7 +758,10 @@ function toCopy(text, what) {
 function showCode(bot, name, { id, address, code }) {
   const WAITING = "Waiting for it to sign in…";
   const now = el("p", { class: "gap", role: "status" }, WAITING);
-  const steps = bot.steps(address).map((step) => (step.includes(address) ? el("li", {}, step.replace(address, "").trim(), toCopy(address, "address")) : el("li", {}, step)));
+  const steps = bot.steps(address).map((step) => {
+    const [what, copied] = [step].flat();
+    return el("li", {}, what, copied && toCopy(copied, copied === address ? "address" : "message"));
+  });
   let over = false;
   ask(`Connect ${name}`, [el("ol", {}, steps, el("li", {}, "Your browser opens your relay's sign-in page. Check that its address starts with ", el("code", {}, new URL(address).origin + "/"), ". Enter this code there, then approve.", toCopy(code, "code"))),
     el("p", { class: "soft small" }, "The code works once, for 10 minutes. Enter it only on that page, never in a chat. Keep this open until the bot has signed in."), now], "Stop", async (form) => {
@@ -971,7 +994,11 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
     saving = false;
     dialog.showModal();
   }
-  (form.querySelector("input[type=radio]:checked") ?? form.querySelector("input") ?? go).focus();
+  dialog.scrollTop = 0;
+  const input = form.querySelector("input[type=radio]:checked") ?? form.querySelector("input");
+  // Where there is only something to read, it starts at the top, however long it is.
+  if (input) input.focus();
+  else go.focus({ preventScroll: true });
 }
 
 dialog.addEventListener("cancel", (event) => {
@@ -1099,6 +1126,7 @@ function start() {
   else knock();
 }
 
+lookAtEdition();
 addEventListener("hashchange", () => {
   if (AWAY && NEW_DEVICE.test(location.hash)) return start();
   draw();

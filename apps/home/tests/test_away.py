@@ -196,7 +196,7 @@ async def test_a_passkey_made_wrong_is_not_added_and_leaves_the_code(relay, fold
     assert len(devices.load(folder).devices) == 1
 
 
-async def test_nothing_that_lets_someone_in_outlives_its_connection(relay, folder):
+async def test_nothing_that_lets_someone_in_is_good_at_another_door(relay, folder):
     """Whoever stood in for this home at the relay for a moment may have been handed all of these."""
     phone, code = Phone(), relay.door.new_code()
     session = (await relay.add(phone))[1]["session"]
@@ -352,7 +352,8 @@ class StandIn:
     """A relay as the Worker is one, for a single home."""
 
     def __init__(self) -> None:
-        self.refuse_with, self.sockets, self.tokens = 0, [], []
+        self.refuse_with, self.sockets, self.tokens, self.links = 0, [], [], []
+        self.knows = True
         self.answers: asyncio.Queue = asyncio.Queue()
 
     async def link(self, request: web.Request) -> web.StreamResponse:
@@ -361,7 +362,9 @@ class StandIn:
             return web.Response(status=self.refuse_with)
         socket = web.WebSocketResponse()
         await socket.prepare(request)
-        await socket.send_json({"type": "home", "location_id": HOME})
+        self.links.append(request.headers.get("X-Link"))
+        same = {"same": self.links[-2:-1] == self.links[-1:]} if self.knows else {}
+        await socket.send_json({"type": "home", "location_id": HOME, **same})
         self.sockets.append(socket)
         async for message in socket:
             await self.answers.put(json.loads(message.data))
@@ -467,14 +470,56 @@ async def test_a_relay_is_let_go_when_nobody_can_tell_whether_it_is_still_wanted
     assert devices.load(folder) is None and len(relay.sockets) == 1
 
 
-async def test_it_comes_back_after_the_connection_was_lost(standing):
-    relay, link, operations, _ = standing
+async def _signed_in(relay, link, operations, url) -> str:
     await operations.call(Session("", 0, 0), "turn_on_away", {})
     await _until(lambda: link.state == "on")
-    first = link.door
-    await relay.sockets[0].close()
-    await _until(lambda: len(relay.sockets) == 2 and link.state == "on")
-    assert link.door is not first
+    return (await _over(link).add(Phone(origin=url)))[1]["session"]
+
+
+async def _lost_and_back(relay, link) -> None:
+    count = len(relay.sockets)
+    await relay.sockets[-1].close()
+    await _until(lambda: link.door is None)
+    await _until(lambda: len(relay.sockets) == count + 1 and link.door is not None)
+
+
+async def test_nobody_is_signed_out_by_a_connection_that_was_gone_for_a_moment(standing):
+    relay, link, operations, url = standing
+    session = await _signed_in(relay, link, operations, url)
+    relay.refuse_with = 500
+    await relay.sockets[-1].close()
+    await _until(lambda: link.state == "offline")
+    relay.refuse_with = 0
+    link.look_again()
+    await _until(lambda: link.state == "on")
+    await _lost_and_back(relay, link)
+    assert (await _over(link).ask("/call/settings", token=session))[0] == 200
+    assert len(relay.links) == 3 and len(set(relay.links)) == 1 and len(relay.links[0]) >= 32
+    assert relay.links[0] not in json.dumps(await operations.call(Session("", 0, 0), "status_now", {}))
+
+
+@pytest.mark.parametrize("why", ["another device in between", "an older relay", "it was replaced"])
+async def test_what_lets_someone_in_ends_when_another_device_may_have_been_this_home(standing, why):
+    """Whoever stood in for this home at the relay for a moment may have been handed all of it."""
+    relay, link, operations, url = standing
+    session = await _signed_in(relay, link, operations, url)
+    nonce, code = await _over(link).nonce(), link.door.new_code()
+    if why == "another device in between":
+        relay.links.append("someone else")
+    elif why == "an older relay":
+        relay.knows = False
+    if why == "it was replaced":
+        await relay.sockets[-1].close(code=4000)
+        await _until(lambda: link.state == "replaced")
+        # Even if the relay were to call it the same.
+        await operations.call(Session("", 0, 0), "turn_on_away", {})
+        await _until(lambda: link.state == "on")
+    else:
+        await _lost_and_back(relay, link)
+    after = _over(link)
+    assert (await after.ask("/call/settings", token=session))[0] == 401
+    assert (await after.sign_in(Phone(origin=url), nonce))[0] == 403
+    assert (await after.ask("/device", {"code": code}))[0] == 403
 
 
 @pytest.mark.parametrize(
@@ -518,6 +563,7 @@ async def test_off_and_on_at_once_is_another_connection(standing, folder):
     link.look_again()
     await _until(lambda: link.door is not None and link.door is not first)
     assert (await _over(link).add(Phone(origin=url)))[0] == 200
+    assert relay.links[0] != relay.links[-1]
 
 
 async def test_an_answer_that_cannot_be_sent_is_an_ordinary_failure(standing, monkeypatch, caplog):

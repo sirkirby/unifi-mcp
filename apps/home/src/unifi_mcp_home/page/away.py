@@ -3,9 +3,10 @@
 This process connects to the relay by itself, apart from the relay client that serves the bots. That one starts again
 after every save, and only once every console answers, so a wrong password saved from a phone would shut its owner out.
 
-Everything that lets someone in lives as long as one connection: the questions a passkey answers, the codes that add a
-device, and the sessions. Whoever has this home's relay token could stand in for it and be handed one of those. They are
-worth nothing once this home is connected again.
+Everything that lets someone in ends when another device may have been connected as this home: the questions a passkey
+answers, the codes that add a device, and the sessions. Whoever has this home's relay token could stand in for it and be
+handed one of those. The relay says at each new connection whether this process also made the one before it. Only if it
+did do they go on, so nobody is signed out because the connection was gone for a moment.
 """
 
 from __future__ import annotations
@@ -77,6 +78,16 @@ class _Wanted:
 
 
 @dataclass(frozen=True)
+class _Kept:
+    """What goes on in the next connection, if nobody else had one in between."""
+
+    wanted: _Wanted
+    # Tells the relay that it is this process again. Only the relay ever gets it.
+    link: str
+    door: FromAway
+
+
+@dataclass(frozen=True)
 class _Code:
     hash: str
     until: float
@@ -84,7 +95,7 @@ class _Code:
 
 
 class FromAway(Asks):
-    """What can be asked over one connection."""
+    """What can be asked through the relay, for as long as nobody else was connected as this home."""
 
     def __init__(
         self,
@@ -227,6 +238,7 @@ class AwayLink:
         self._look = asyncio.Event()
         self._last: tuple[str, str] | None = None
         self._lost: _Wanted | None = None
+        self._kept: _Kept | None = None
         self._answering: set[asyncio.Task] = set()
 
     def look_again(self) -> None:
@@ -247,7 +259,7 @@ class AwayLink:
                 wanted = await asyncio.to_thread(self._wanted)
                 if wanted is None:
                     self._say("off")
-                    tries, self._lost = 0, None
+                    tries, self._lost, self._kept = 0, None, None
                 elif wanted == self._lost:
                     # Connecting again would push the other device out, and it would do the same.
                     tries = 0
@@ -298,6 +310,9 @@ class AwayLink:
     async def _hold(self, wanted: _Wanted, operations: Operations) -> bool:
         """Stay connected for as long as it lasts and is wanted. Whether there was a connection at all."""
         relay = wanted.relay
+        if self._kept and self._kept.wanted != wanted:
+            self._kept = None
+        link = self._kept.link if self._kept else secrets.token_urlsafe(32)
         if self.state in ("off", "on", "replaced"):
             self._say("connecting")
         try:
@@ -307,7 +322,7 @@ class AwayLink:
                 ) as http,
                 http.ws_connect(
                     f"{origin_of(relay)}/manage/link",
-                    headers={"Authorization": f"Bearer {wanted.token}"},
+                    headers={"Authorization": f"Bearer {wanted.token}", "X-Link": link},
                     heartbeat=PING_EVERY,
                     max_msg_size=MOST_READ,
                     timeout=aiohttp.ClientWSTimeout(ws_close=LAST_WORDS),
@@ -319,7 +334,10 @@ class AwayLink:
                     raise BadRequest("The relay did not say which home this is.")
                 await asyncio.to_thread(devices.only_for, self._config_dir, relay, home_id)
                 wanted = replace(wanted, home_id=home_id)
-                self.door = FromAway(self._config_dir, relay, home_id, operations)
+                # An older relay does not say, and then everyone signs in again.
+                if not self._kept or self._kept.wanted != wanted or hello.get("same") is not True:
+                    self._kept = _Kept(wanted, link, FromAway(self._config_dir, relay, home_id, operations))
+                self.door = self._kept.door
                 self._say("on")
                 watching = asyncio.create_task(self._watch(wanted, socket))
                 try:
@@ -328,7 +346,7 @@ class AwayLink:
                     self.door = None
                     watching.cancel()
                 if ended == REPLACED:
-                    self._lost = wanted
+                    self._lost, self._kept = wanted, None
                 self._say(*STATES.get(ended, OFFLINE))
                 return True
         except aiohttp.WSServerHandshakeError as error:
