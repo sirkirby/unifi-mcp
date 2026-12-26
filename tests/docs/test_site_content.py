@@ -962,6 +962,16 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
             with self.subTest(section=section):
                 self.assertEqual(expected_names - set(snapshot[section]["packages"]), awaiting_names)
 
+    def test_header_links_keep_the_same_icons_and_spacing_across_pages(self):
+        home = Path("docs/index.html").read_text(encoding="utf-8")
+        header = home.split("<header>")[1].split("</header>")[0]
+        for label in ("Docs", "Get started"):
+            self.assertRegex(header, rf'>{label}\s*<svg [^>]*aria-hidden="true"')
+        for page in LINKED_HTML_PAGES:
+            with self.subTest(page=page):
+                html = page.read_text(encoding="utf-8")
+                self.assertEqual(html.split("<header>")[1].split("</header>")[0], header)
+
     def test_star_fallbacks_match_the_checked_in_snapshot(self):
         snapshot = json.loads(Path("docs/data/project-stats.json").read_text(encoding="utf-8"))
         expected = f"★ {snapshot['github']['stars']:,}"

@@ -81,6 +81,32 @@ nav,
 header {
   border-bottom: 1px solid var(--line);
 }
+/* Keep the header in the same position while the page fonts load. */
+.nav,
+.nav .brand,
+.nav .btn {
+  font-family: system-ui, sans-serif;
+}
+.nav [data-stars] {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.nav-arrow {
+  flex: none;
+  width: 1.1em;
+  height: 1.1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+nav .nav-arrow {
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: 0.3em;
+  vertical-align: -0.05em;
+}
 .nav {
   gap: 30px;
   min-height: 82px;
@@ -144,8 +170,10 @@ nav {
   color: var(--ink);
   background: transparent;
 }
-.btn:hover {
+.btn:not(.sm):hover {
   transform: translateY(-2px);
+}
+.btn:hover {
   color: var(--on);
   background: var(--ink);
 }

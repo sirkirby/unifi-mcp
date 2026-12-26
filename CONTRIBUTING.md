@@ -83,6 +83,11 @@ GitHub Pages serves the static files in `docs/`. Preview them from the repositor
 `python3 -m http.server 8766 --bind 127.0.0.1 --directory docs`. Check the homepage,
 `/sponsor/`, `/privacy.html` and `/404.html` at desktop and phone widths.
 
+Edit the shared navigation and footer in `scripts/site/header.html` and
+`scripts/site/footer.html`. Run `make site-catalog` and commit the regenerated
+pages. The marked blocks in each HTML file come from these templates. The header
+uses the star count from `docs/data/project-stats.json` as its static fallback.
+
 Root `make manifest` also runs `make site-catalog`. Commit the resulting
 `docs/data/tools.json`, homepage counts and README table with tool changes.
 These count the operations in each manifest's `module_map`. The explorer lists
