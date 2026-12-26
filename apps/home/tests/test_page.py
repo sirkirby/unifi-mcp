@@ -1336,6 +1336,17 @@ async def test_the_page_is_served_locked_down(browser):
     assert not re.search(r"innerHTML|outerHTML|insertAdjacent|document\.write|eval\(|localStorage|\bcookie", script)
 
 
+async def test_an_open_page_can_tell_that_there_is_another_version(browser, monkeypatch):
+    status, now, headers = await browser.ask("/edition.js", method="GET")
+    assert status == 200 and re.fullmatch(r'export const EDITION = "[0-9a-f]{64}";\n', now)
+    assert headers["Cache-Control"] == "no-store" and headers["Content-Type"].startswith("text/javascript")
+    assert now == pageserver.edition()
+    read = pageserver._read
+    for changed, _ in pageserver.FILES.values():
+        monkeypatch.setattr(pageserver, "_read", lambda name, changed=changed: read(name) + b" " * (name == changed))
+        assert pageserver.edition() != now
+
+
 async def test_the_page_has_an_icon_for_a_tab_and_for_a_phone(browser):
     page = (await browser.ask("/", method="GET"))[1]
     icons = dict(re.findall(r'<link rel="([a-z -]*icon)"[^>]*href="([^"]+)"', page))

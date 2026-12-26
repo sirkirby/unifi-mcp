@@ -156,7 +156,7 @@ async function linkHome(request: Request, env: Env): Promise<Response> {
   if (!home) return new Response("Unauthorized", { status: 401 });
   if (home.waiting) return new Response("Not confirmed yet", { status: 409 });
   return objectOf(env, home.location_id).fetch(new Request("https://home-page/link", {
-    headers: { Upgrade: "websocket", "X-Home": home.location_id, "X-Token-Hash": tokenHash },
+    headers: { Upgrade: "websocket", "X-Home": home.location_id, "X-Token-Hash": tokenHash, "X-Last-Turn": request.headers.get("X-Last-Turn") ?? "" },
   }));
 }
 
@@ -182,17 +182,22 @@ export class HomePage extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/link") {
-      return this.link(request.headers.get("X-Home")!, request.headers.get("X-Token-Hash")!);
+      return this.link(request.headers.get("X-Home")!, request.headers.get("X-Token-Hash")!, request.headers.get("X-Last-Turn")!);
     }
     return this.ask(await request.json<Asked>());
   }
 
-  private link(home: string, tokenHash: string): Response {
+  private link(home: string, tokenHash: string, last: string): Response {
+    // Whether nobody was connected since this home was. If someone was, they had its token and may have been handed what
+    // lets a person in, and the home ends all of that. Each connection counts, also one whose greeting never arrives.
+    const same = last !== "" && this.ctx.storage.kv.get<string>("turn") === last;
+    const turn = crypto.randomUUID();
+    this.ctx.storage.kv.put("turn", turn);
     for (const old of this.ctx.getWebSockets()) this.drop(old, REPLACED, "replaced by a newer connection");
     const { 0: client, 1: server } = new WebSocketPair();
     this.ctx.acceptWebSocket(server);
     server.serializeAttachment({ tokenHash } satisfies Link);
-    server.send(JSON.stringify({ type: "home", location_id: home }));
+    server.send(JSON.stringify({ type: "home", location_id: home, turn, same }));
     return new Response(null, { status: 101, webSocket: client });
   }
 

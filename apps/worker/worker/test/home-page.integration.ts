@@ -4,10 +4,10 @@ import { env as bindings } from "cloudflare:workers";
 import { afterEach, expect, it } from "vitest";
 import { HOME_PAGE_LIMITS, networkOf } from "../src/home-page";
 import type { Env } from "../src/types";
+import { PER_MINUTE, withinOneMinute } from "./page-limit";
 
 const env = bindings as unknown as Required<Env>;
 const origin = "https://worker.example";
-const PER_MINUTE = 120;
 const nobody = "00000000-0000-4000-8000-000000000000";
 
 afterEach(reset);
@@ -49,7 +49,7 @@ const ask = (home: string, path = "/way-in", { body = "{}", method = "POST", ...
 
 it("serves the page, locked down, whether or not there is such a home", async () => {
   for (const [path, type] of [["/manage/", "text/html"], [`/manage/${nobody}`, "text/html"], ["/manage/page.js", "text/javascript"],
-    ["/manage/page.css", "text/css"], ["/manage/icon.svg", "image/svg+xml"], ["/manage/icon.png", "image/png"]]) {
+    ["/manage/page.css", "text/css"], ["/manage/icon.svg", "image/svg+xml"], ["/manage/icon.png", "image/png"], ["/manage/edition.js", "text/javascript"]]) {
     const answer = await SELF.fetch(origin + path);
     expect([answer.status, answer.headers.get("Content-Type")!.split(";")[0]]).toEqual([200, type]);
     expect(answer.headers.get("Content-Security-Policy")).toContain("default-src 'none'; script-src 'self'");
@@ -164,6 +164,33 @@ it("takes the newest connection of a home, and says so to whoever waits on the o
   expect(await (await ask(location_id)).json()).toEqual({ from: "new" });
 });
 
+it("tells a home that comes back whether anyone else was connected as it in between", async () => {
+  const { token, location_id } = await newHome();
+  const come = async (last?: string) => {
+    const ws = (await upgrade(token, last === undefined ? {} : { "X-Last-Turn": last })).webSocket!;
+    const hello = new Promise<{ turn: string; same: boolean }>((resolve) => ws.addEventListener("message", (event) => resolve(JSON.parse(event.data as string)), { once: true }));
+    ws.accept();
+    return hello;
+  };
+  const first = await come();
+  expect([first.same, (await come("")).same]).toEqual([false, false]);
+  const mine = await come(first.turn);
+  expect(mine.same).toBe(false);
+  // It is still known after the object rested, or started again.
+  await evictDurableObject(env.HOME_PAGE.get(env.HOME_PAGE.idFromName(location_id)));
+  const again = await come(mine.turn);
+  expect([again.same, new Set([first.turn, mine.turn, again.turn]).size]).toEqual([true, 3]);
+  // Each turn is good once. Someone who comes without one, as an older home does, also ends it.
+  expect((await come(mine.turn)).same).toBe(false);
+  const last = await come();
+  await come();
+  expect((await come(last.turn)).same).toBe(false);
+  // A connection counts, whether or not its greeting ever arrived.
+  const before = await come();
+  await upgrade(token, { "X-Last-Turn": before.turn });
+  expect((await come(before.turn)).same).toBe(false);
+});
+
 it("does not pass on an answer it cannot use", async () => {
   const { token, location_id } = await newHome();
   const answers = [{ status: 200, body: "text" }, { status: 204, body: {} }, { status: 302, body: {} }, { status: "200", body: {} }, {}];
@@ -201,11 +228,11 @@ it("counts all addresses of one IPv6 network as one", () => {
   expect(["2001:db8:1:3::1", "::1", "192.0.2.1", "unknown"].map(networkOf)).toEqual(["2001:db8:1:3", "0:0:0:0", "192.0.2.1", "unknown"]);
 });
 
-it("counts what one address sends", async () => {
+it("counts what one address sends", () => withinOneMinute(async (round) => {
   const { token, location_id } = await newHome();
   await connect(token);
   const states: number[] = [];
-  const [busy, other] = [{ "CF-Connecting-IP": "198.51.100.1" }, { "CF-Connecting-IP": "198.51.100.2" }];
+  const [busy, other] = [{ "CF-Connecting-IP": `198.51.100.${round}1` }, { "CF-Connecting-IP": `198.51.100.${round}2` }];
   for (let n = 0; n <= PER_MINUTE; n += 1) states.push((await ask(location_id, "/way-in", busy)).status);
   expect(states.lastIndexOf(200)).toBe(PER_MINUTE - 1);
   expect(states.at(-1)).toBe(429);
@@ -214,11 +241,11 @@ it("counts what one address sends", async () => {
   expect((await ask(location_id, "/way-in", busy)).status).toBe(429);
   expect((await ask(location_id, "/way-in", other)).status).toBe(200);
   expect((await upgrade(token, busy)).status).toBe(101);
-});
+}));
 
-it("counts before it asks a home, so made-up homes cost nothing", async () => {
-  const from = { "CF-Connecting-IP": "198.51.100.3" };
+it("counts before it asks a home, so made-up homes cost nothing", () => withinOneMinute(async (round) => {
+  const from = { "CF-Connecting-IP": `198.51.100.${round}3` };
   const states: number[] = [];
   for (let n = 0; n <= PER_MINUTE; n += 1) states.push((await ask(crypto.randomUUID(), "/way-in", from)).status);
   expect([states.lastIndexOf(503), states.at(-1)]).toEqual([PER_MINUTE - 1, 429]);
-});
+}));
