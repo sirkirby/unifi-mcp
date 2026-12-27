@@ -3395,6 +3395,19 @@ async def test_reviewed_catalog_mutations_preserve_wrapper_semantics(
             {"search": "guest", "action_filter": "allow", "enabled_only": True, "limit": 1},
         ),
         (
+            "unifi_list_firewall_policies",
+            {"summary": False},
+            "get_firewall_policies",
+            [{"_id": "p1", "name": "Default", "predefined": True}],
+            {"include_predefined": True},
+            "policies",
+            {
+                "total_count": 0,
+                "note": "No user-defined firewall policies. Predefined policies left out: 1. "
+                "Set include_predefined=true to list them.",
+            },
+        ),
+        (
             "unifi_list_networks",
             {"search": "20", "purpose": "guest", "limit": 1, "fields": "_id,name"},
             "get_networks",

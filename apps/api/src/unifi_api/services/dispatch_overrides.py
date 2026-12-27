@@ -1774,6 +1774,7 @@ def _firewall_policies_result(result: Any, args: dict[str, Any], manager: Any) -
         enabled_only=args.get("enabled_only", False),
         limit=args.get("limit", 50),
         summary=summary,
+        include_predefined=args.get("include_predefined", False),
     )
     index_field = "rule_index" if summary else "index"
     return ShapedReadResult(
@@ -2323,7 +2324,11 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
         )
     ),
     "unifi_list_firewall_policies": _spec(
-        _rename_and_drop(drop=frozenset({"search", "action", "enabled_only", "limit", "summary"})),
+        _rename_and_drop(
+            drop=frozenset({"search", "action", "enabled_only", "limit", "summary"}),
+            # The shaped result leaves predefined policies out, so it can say that it did.
+            constants={"include_predefined": True},
+        ),
         "include_predefined",
     ),
     "unifi_list_networks": _spec(_rename_and_drop(drop=frozenset({"fields", "limit", "purpose", "search"}))),
