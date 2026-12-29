@@ -83,7 +83,7 @@ class UniFiSettings:
 # ---------------------------------------------------------------------------
 
 
-def load_config(path_override: str | Path | None = None):
+def load_config(path_override: str | Path | None = None, *, deferred_keys: tuple[str, ...] = ()):
     """Load YAML config with environment variable substitution."""
     from unifi_mcp_shared.bootstrap import load_server_config
 
@@ -92,6 +92,7 @@ def load_config(path_override: str | Path | None = None):
         env_prefix="NETWORK",
         keys=("host", "username", "password", "port", "site", "verify_ssl", "controller_type", "api_key"),
         logger=logger,
+        deferred_keys=deferred_keys,
     )
 
 

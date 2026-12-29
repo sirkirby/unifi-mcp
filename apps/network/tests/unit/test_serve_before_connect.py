@@ -265,3 +265,35 @@ def test_stdio_call_against_a_closed_port_reports_the_controller_unreachable(tmp
     assert "cannot reach the controller" in payload["error"] or "still connecting" in payload["error"]
     assert "MFA" not in payload["error"]
     assert "credentials" not in payload["error"]
+
+
+@pytest.mark.asyncio
+async def test_first_controller_tool_resolves_password_once(tmp_path, serve_clients):
+    """The real SDK can log in with the deferred password and serve concurrent reads."""
+    from unittest.mock import Mock
+
+    controller = FakeController("network")
+    port = closed_port()
+    await controller.start(port, tmp_path)
+    provider = Mock(return_value=FAKE_PASSWORD)
+    cm = ncm.ConnectionManager(
+        host="127.0.0.1",
+        username=FAKE_USERNAME,
+        password="",
+        port=port,
+        password_provider=provider,
+        retry_delay=0,
+    )
+    cm._attempt.wait_seconds = 10
+    serve_clients(cm)
+    provider.assert_not_called()
+    try:
+        results = await asyncio.gather(*(_list_clients(cm) for _ in range(3)))
+        assert len(results) == 3
+        assert all(result["success"] for result in results), results
+        assert (await _list_clients(cm))["success"] is True
+        provider.assert_called_once_with()
+        assert controller.logins == 1
+    finally:
+        await cm.cleanup()
+        await controller.close()

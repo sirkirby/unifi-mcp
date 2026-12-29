@@ -217,3 +217,14 @@ UniFi MCP is an independent open-source project. Sponsorship pays for the AI cos
 ## License
 
 [MIT](LICENSE)
+
+### Interactive Network password providers
+
+Set `UNIFI_DEFER_CONTROLLER_INIT=true` when an interactive password provider
+(such as `UNIFI_NETWORK_PASSWORD_COMMAND` with the 1Password CLI) should only run
+when a Network tool first needs the controller. Starting the server and discovering
+tools do not fetch the controller password in this mode. Real-time events begin
+after the first connection. API keys are still resolved at startup. Failed password
+providers return a connection error and may be retried; successful resolution is
+cached in memory for the lifetime of that connection manager. The default remains
+eager initialization.

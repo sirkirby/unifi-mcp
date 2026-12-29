@@ -3,7 +3,7 @@ import json
 import logging
 import re
 import time as _time
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Dict, Optional
 
 import aiohttp
@@ -723,6 +723,7 @@ class ConnectionManager:
         console_identity: ConsoleIdentity | None = None,
         controller_type: str | None = None,
         console_name: str | None = None,
+        password_provider: Callable[[], str] | None = None,
     ):
         """Initialize the Connection Manager.
 
@@ -733,6 +734,9 @@ class ConnectionManager:
         ``auth_failure_hint`` is fixed text appended to the stored failure when the
         controller rejects the credentials, and to no other failure; it is shown
         to callers verbatim, so it must not carry a secret.
+        ``password_provider`` optionally resolves a password off the event loop on
+        the first connection attempt. Successful resolution is cached for this
+        manager; failures leave the provider available for a later attempt.
         ``console_identity`` is the identity recorded when this console was set
         up. When given, every connection, reconnection and re-login first reads
         the console's identity (no credentials sent) and stops if it differs or
@@ -751,6 +755,7 @@ class ConnectionManager:
         self.host = host
         self.username = username
         self.password = password
+        self._password_provider = password_provider
         self.port = port
         self.site = site
         self.verify_ssl = verify_ssl
@@ -1305,6 +1310,20 @@ class ConnectionManager:
         return False
 
     async def _connect_attempt(self) -> bool:
+        if self._password_provider is not None:
+            try:
+                password = await asyncio.to_thread(self._password_provider)
+            except (Exception, SystemExit):
+                # Providers may include secret material in exceptions. Never log it.
+                self._last_connection_error = "Controller password provider failed; retry the operation."
+                self._last_failed_connect_at = _time.monotonic()
+                logger.warning("Controller password provider failed; retry the operation.")
+                if not self.unifi_auth.has_api_key:
+                    return False
+                # A password-provider failure must not block an independent key route.
+            else:
+                self.password = password
+                self._password_provider = None
         connected = await self._initialize_routes()
         self._last_failed_connect_at = None if connected else _time.monotonic()
         return connected

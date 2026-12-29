@@ -780,6 +780,7 @@ def load_server_config(
     keys: Sequence[str] = ("host", "username", "password", "port", "site", "verify_ssl", "api_key"),
     logger: logging.Logger,
     isolated_keys: Sequence[str] = (),
+    deferred_keys: Sequence[str] = (),
 ):
     """Load YAML config with environment variable substitution.
 
@@ -822,6 +823,8 @@ def load_server_config(
                     (e.g. ``"NETWORK"``, ``"PROTECT"``, ``"ACCESS"``).
         keys: Tuple of config keys to merge from env vars.
         logger: Logger instance for status messages.
+        deferred_keys: Secret keys to leave empty without resolving their providers.
+            The caller must resolve them before authentication.
         isolated_keys: Keys read from the server-specific variable only, never
                        from the shared ``UNIFI_<KEY>``. Use it for a server whose
                        console is not the gateway, so the gateway's host and
@@ -833,6 +836,10 @@ def load_server_config(
         An OmegaConf config object.
     """
     from omegaconf import OmegaConf
+
+    unknown_deferred = set(deferred_keys) - {"password", "api_key"}
+    if unknown_deferred or not set(deferred_keys).issubset(keys):
+        raise ValueError("Only configured password and api_key keys can be deferred")
 
     unknown_isolated = sorted(set(isolated_keys) - set(keys))
     if unknown_isolated:
@@ -878,6 +885,10 @@ def load_server_config(
     cut_notes: list[str] = []
     unifi_env_overrides: dict[str, Any] = {}
     for key in keys:
+        if key in deferred_keys:
+            # Never evaluate YAML interpolations or invoke a provider for these keys.
+            unifi_env_overrides[key] = ""
+            continue
         val = resolve_env(key, env_prefix=env_prefix, logger=logger, shared_fallback=key not in no_fallback)
         if val is None and key in _HOST_BOUND_KEYS and key in no_fallback:
             # A file can interpolate the shared variable itself, so compare values,

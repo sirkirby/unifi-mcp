@@ -27,10 +27,11 @@ from typing import Any
 from mcp.server.transport_security import TransportSecuritySettings
 
 from unifi_core.auth import UniFiAuth
+from unifi_core.config_helpers import parse_config_bool
 from unifi_core.operation_gate import GateKey, GateSettings, OperationGate, gate_registry
 from unifi_core.targeting import ConsoleIdentity, ConsoleRegistry
 from unifi_core.tls import server_ssl_setting, ssl_setting
-from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
+from unifi_mcp_shared.bootstrap import _escape_interpolation, credential_cut_hint, parse_verify_ssl, resolve_env
 from unifi_mcp_shared.console_settings import ConsoleSettings, ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.console_targeting import (
     ConsoleTargetMissing,
@@ -87,10 +88,22 @@ from unifi_network_mcp.tool_index import TOOL_REGISTRY
 # ---------------------------------------------------------------------------
 
 
+def deferred_password_enabled() -> bool:
+    return parse_config_bool(get_config().get("server", {}).get("defer_controller_init", False))
+
+
+def _resolve_password() -> str:
+    # Reuse host-bound precedence and trusted-provider handling; do not read the API key twice.
+    return str(load_config(deferred_keys=("api_key",)).unifi.password)
+
+
 @lru_cache
 def get_config():
     """Load and cache configuration."""
-    return load_config()
+    cfg = load_config(deferred_keys=("password",))
+    if not parse_config_bool(cfg.server.get("defer_controller_init", False)):
+        cfg.unifi.password = _escape_interpolation(str(load_config(deferred_keys=("api_key",)).unifi.password))
+    return cfg
 
 
 @lru_cache
@@ -242,6 +255,7 @@ def get_connection_manager() -> ConnectionManager:
         host=cfg.host,
         username=cfg.username,
         password=cfg.password,
+        password_provider=_resolve_password if deferred_password_enabled() else None,
         port=cfg.port,
         site=cfg.site,
         verify_ssl=verify_ssl,
@@ -344,7 +358,7 @@ def _extra_connection_manager(console: ConsoleSettings) -> ConnectionManager:
         raise SystemExit(2)
     try:
         api_key = console.secret("UNIFI_API_KEY", logger)
-        password = console.secret("UNIFI_PASSWORD", logger) or ""
+        password = "" if deferred_password_enabled() else console.secret("UNIFI_PASSWORD", logger) or ""
     except ConsoleSettingsError as error:
         # Read first: its text names the credential setting at fault, never a value.
         logger.critical("[network] %s", error)
@@ -353,6 +367,9 @@ def _extra_connection_manager(console: ConsoleSettings) -> ConnectionManager:
         host=profile.host,
         username=console.get("UNIFI_USERNAME") or "",
         password=password,
+        password_provider=(lambda: console.secret("UNIFI_PASSWORD", logger) or "")
+        if deferred_password_enabled()
+        else None,
         port=profile.port,
         site=profile.default_site or "default",
         verify_ssl=verify_ssl,
@@ -651,8 +668,8 @@ traffic_route_manager = console_routed_runtime("traffic_route_manager")
 tool_registry = get_tool_registry()
 # Read now, so a bad gate setting refuses startup instead of the first tool call.
 gate_settings = get_gate_settings()
-# Every console's connection is built now, so a console file whose credentials
-# cannot be resolved refuses startup instead of the first call that names it.
+# Build every console now. Deferred passwords are resolved by its first connection
+# attempt; all other settings retain their startup validation.
 for _handle in console_handles():
     for_console(_handle, "connection_manager")
 support_bundle_adapter = get_support_bundle_adapter()
