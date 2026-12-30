@@ -4,6 +4,9 @@ name: "Publish to MCP Registry"
 # from it get the current version. Every server release workflow calls this after
 # PyPI. Run it by hand from main to list a version that is already on PyPI, for
 # example after a registry outage.
+#
+# A manual run can also mark one older version as deprecated. It stays listed, with
+# a message that says why and names the version in the tag as the one to use.
 
 on:
   workflow_call:
@@ -17,6 +20,14 @@ on:
       tag:
         description: Release tag already on PyPI, for example network/v0.64.1
         required: true
+        type: string
+      deprecate:
+        description: Older listed version to mark as deprecated, for example 0.7.8
+        required: false
+        type: string
+      reason:
+        description: Why it is deprecated, one sentence
+        required: false
         type: string
 
 permissions:
@@ -95,3 +106,40 @@ jobs:
             and .server.packages[0].version == $version
             and ._meta["io.modelcontextprotocol.registry/official"].status == "active"
           ' "${RUNNER_TEMP}/entry.json"
+
+      - name: Deprecate an older version
+        if: ${{ inputs.deprecate }}
+        env:
+          APP: ${{ steps.release.outputs.app }}
+          VERSION: ${{ steps.release.outputs.version }}
+          OLD: ${{ inputs.deprecate }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          if [[ ! "${OLD}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || -z "${REASON}" ]]; then
+            echo "::error::Give the older version as x.y.z, and a reason"
+            exit 1
+          fi
+          if [[ "${OLD}" == "${VERSION}" || "$(printf '%s\n' "${OLD}" "${VERSION}" | sort -V | tail -1)" != "${VERSION}" ]]; then
+            echo "::error::${OLD} is not older than ${VERSION}"
+            exit 1
+          fi
+          name="io.github.sirkirby/unifi-${APP}-mcp"
+          message="${REASON} Please upgrade to ${VERSION} or later."
+          read_entry() {
+            curl --fail --silent --show-error --retry 6 --retry-delay 10 --retry-all-errors \
+              --output "${RUNNER_TEMP}/old.json" \
+              "${REGISTRY_URL}/v0/servers/${name/\//%2F}/versions/${OLD}"
+          }
+          is_deprecated() {
+            jq --exit-status --arg message "${message}" '
+              ._meta["io.modelcontextprotocol.registry/official"]
+              | .status == "deprecated" and .statusMessage == $message
+            ' "${RUNNER_TEMP}/old.json"
+          }
+          # The registry refuses an update that changes nothing, so a rerun skips it.
+          read_entry
+          if ! is_deprecated; then
+            "${RUNNER_TEMP}/mcp-publisher" status --status deprecated --message "${message}" "${name}" "${OLD}"
+            read_entry
+            is_deprecated
+          fi

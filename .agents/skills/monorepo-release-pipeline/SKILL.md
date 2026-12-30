@@ -181,6 +181,9 @@ repository's GitHub identity. Prereleases are not listed. To list a version that
 run it from `main`: `gh workflow run publish-mcp-registry.yml -f tag=<app>/v<version>`. The registry
 refuses descriptions over 100 characters, and proves ownership by the `mcp-name` comment in the
 app's README, so keep both when adding a server.
+Older versions stay listed and installable. When one is affected by a security advisory, mark it
+deprecated with a manual run that names the fixed release: add
+`-f deprecate=<old version> -f reason='<one sentence>'` to the command above.
 
 **Rule:** Never expect writeback from a library package tag (core, shared, relay, api). Never accept a missing writeback from an app package tag (network, protect, access, sitemanager, innerspace, drive).
 
