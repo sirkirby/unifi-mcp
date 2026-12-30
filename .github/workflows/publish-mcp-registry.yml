@@ -124,10 +124,22 @@ jobs:
             exit 1
           fi
           name="io.github.sirkirby/unifi-${APP}-mcp"
-          "${RUNNER_TEMP}/mcp-publisher" status --status deprecated \
-            --message "${REASON} Please upgrade to ${VERSION} or later." "${name}" "${OLD}"
-          curl --fail --silent --show-error --retry 6 --retry-delay 10 --retry-all-errors \
-            --output "${RUNNER_TEMP}/old.json" \
-            "${REGISTRY_URL}/v0/servers/${name/\//%2F}/versions/${OLD}"
-          jq --exit-status \
-            '._meta["io.modelcontextprotocol.registry/official"].status == "deprecated"' "${RUNNER_TEMP}/old.json"
+          message="${REASON} Please upgrade to ${VERSION} or later."
+          read_entry() {
+            curl --fail --silent --show-error --retry 6 --retry-delay 10 --retry-all-errors \
+              --output "${RUNNER_TEMP}/old.json" \
+              "${REGISTRY_URL}/v0/servers/${name/\//%2F}/versions/${OLD}"
+          }
+          is_deprecated() {
+            jq --exit-status --arg message "${message}" '
+              ._meta["io.modelcontextprotocol.registry/official"]
+              | .status == "deprecated" and .statusMessage == $message
+            ' "${RUNNER_TEMP}/old.json"
+          }
+          # The registry refuses an update that changes nothing, so a rerun skips it.
+          read_entry
+          if ! is_deprecated; then
+            "${RUNNER_TEMP}/mcp-publisher" status --status deprecated --message "${message}" "${name}" "${OLD}"
+            read_entry
+            is_deprecated
+          fi
