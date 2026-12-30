@@ -200,15 +200,6 @@ class DriveConnectionManager:
         """
         return self._login_block_count > 0
 
-    def support_status(self) -> dict[str, Any]:
-        """Local connection facts with no address or credential in them."""
-        return {
-            "configured": self.configured,
-            "connected": self.is_connected,
-            "tls_verification_enabled": self._ssl is not False,
-            "login_paused_seconds": round(self._login_block_remaining()),
-        }
-
     def _origin(self) -> str:
         if not self.host:
             return "https://unconfigured.invalid"
