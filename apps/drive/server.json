@@ -37,19 +37,16 @@
         {
           "name": "UNIFI_DRIVE_PORT",
           "description": "NAS HTTPS port",
-          "isRequired": false,
           "default": "443"
         },
         {
           "name": "UNIFI_DRIVE_VERIFY_SSL",
           "description": "SSL certificate verification",
-          "isRequired": false,
           "default": "false"
         },
         {
           "name": "UNIFI_DRIVE_SSL_FINGERPRINT",
-          "description": "SHA-256 fingerprint pinning the NAS certificate (overrides UNIFI_DRIVE_VERIFY_SSL)",
-          "isRequired": false
+          "description": "SHA-256 fingerprint pinning the NAS certificate (overrides UNIFI_DRIVE_VERIFY_SSL)"
         }
       ]
     }

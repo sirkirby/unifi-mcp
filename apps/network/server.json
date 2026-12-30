@@ -38,30 +38,25 @@
         {
           "name": "UNIFI_API_KEY",
           "description": "API key (optional, experimental)",
-          "isRequired": false,
           "isSecret": true
         },
         {
           "name": "UNIFI_PORT",
           "description": "Controller HTTPS port",
-          "isRequired": false,
           "default": "443"
         },
         {
           "name": "UNIFI_VERIFY_SSL",
           "description": "SSL certificate verification",
-          "isRequired": false,
           "default": "false"
         },
         {
           "name": "UNIFI_SSL_FINGERPRINT",
-          "description": "SHA-256 fingerprint pinning the controller certificate (overrides UNIFI_VERIFY_SSL)",
-          "isRequired": false
+          "description": "SHA-256 fingerprint pinning the controller certificate (overrides UNIFI_VERIFY_SSL)"
         },
         {
           "name": "UNIFI_SITE",
           "description": "UniFi site name",
-          "isRequired": false,
           "default": "default"
         }
       ]

@@ -57,6 +57,24 @@ def test_the_registry_accepts_the_metadata(app: str) -> None:
     assert f"<!-- mcp-name: {manifest['name']} -->" in (ROOT / "apps" / app / "README.md").read_text()
 
 
+def _values(node: object) -> list[object]:
+    if node and isinstance(node, dict):
+        return [value for child in node.values() for value in _values(child)]
+    if node and isinstance(node, list):
+        return [value for child in node for value in _values(child)]
+    return [node]
+
+
+def test_empty_containers_count_as_values() -> None:
+    assert _values({"a": [{"choices": [], "b": {}}, 1]}) == [[], {}, 1]
+
+
+@pytest.mark.parametrize("app", APPS)
+def test_a_repeated_publish_sends_what_the_registry_stored(app: str) -> None:
+    # The registry leaves out false and empty values, then compares a repeat with what it stored.
+    assert [value for value in _values(_mod.build_server_manifest(app, "1.2.3")) if not value] == []
+
+
 @pytest.mark.parametrize("app", APPS)
 def test_the_committed_manifest_is_the_generated_one(app: str) -> None:
     committed = json.loads((ROOT / "apps" / app / "server.json").read_text())
