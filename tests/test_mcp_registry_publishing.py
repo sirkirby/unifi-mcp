@@ -58,11 +58,15 @@ def test_the_registry_accepts_the_metadata(app: str) -> None:
 
 
 def _values(node: object) -> list[object]:
-    if isinstance(node, dict):
+    if node and isinstance(node, dict):
         return [value for child in node.values() for value in _values(child)]
-    if isinstance(node, list):
+    if node and isinstance(node, list):
         return [value for child in node for value in _values(child)]
     return [node]
+
+
+def test_empty_containers_count_as_values() -> None:
+    assert _values({"a": [{"choices": [], "b": {}}, 1]}) == [[], {}, 1]
 
 
 @pytest.mark.parametrize("app", APPS)
