@@ -171,6 +171,20 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # ----------------------------------------------------------------------- 2c
+  # Not a condition of the GitHub Release: PyPI and GHCR are the release, and a
+  # registry outage must not hold it back. A failure still turns the run red.
+  publish-registry:
+    name: List in the MCP Registry
+    needs: publish-pypi
+    if: ${{ !contains(github.ref_name, '-') }}  # Final versions only
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/publish-mcp-registry.yml
+    with:
+      tag: ${{ github.ref_name }}
+
   # ----------------------------------------------------------------------- 3
   github-release:
     name: Create GitHub Release
