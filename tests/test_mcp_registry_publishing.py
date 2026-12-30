@@ -100,3 +100,65 @@ def test_the_publisher_download_is_checked_before_it_runs() -> None:
     run = _step("Install mcp-publisher")["run"]
 
     assert run.index("sha256sum -c -") < run.index("tar xzf")
+
+
+def _deprecate(tmp_path: Path, old: str, reason: str = "Has a known flaw.") -> tuple[int, str]:
+    """Run the step with stand-ins for the publisher and curl; return the exit code and publisher arguments."""
+    calls = tmp_path / "calls"
+    calls.touch()
+    (tmp_path / "mcp-publisher").write_text(f'#!/bin/bash\nprintf "%s|" "$@" > "{calls}"\n')
+    entry = json.dumps({"_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}}})
+    (tmp_path / "curl").write_text(f"#!/bin/bash\necho '{entry}' > \"$RUNNER_TEMP/old.json\"\n")
+    for name in ("mcp-publisher", "curl"):
+        (tmp_path / name).chmod(0o755)
+    run = subprocess.run(
+        ["bash", "-e", "-c", _step("Deprecate an older version")["run"]],
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}:{os.environ['PATH']}",
+            "RUNNER_TEMP": str(tmp_path),
+            "REGISTRY_URL": "https://registry.invalid",
+            "APP": "network",
+            "VERSION": "0.64.1",
+            "OLD": old,
+            "REASON": reason,
+        },
+        capture_output=True,
+        text=True,
+    )
+    return run.returncode, calls.read_text()
+
+
+def test_a_manual_run_deprecates_one_older_version_and_names_the_upgrade(tmp_path: Path) -> None:
+    code, args = _deprecate(tmp_path, "0.7.8")
+
+    assert code == 0
+    assert args == (
+        "status|--status|deprecated|--message|Has a known flaw. Please upgrade to 0.64.1 or later.|"
+        "io.github.sirkirby/unifi-network-mcp|0.7.8|"
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "reason"),
+    [
+        ("0.64.1", "Why."),
+        ("0.64.10", "Why."),
+        ("1.0.0", "Why."),
+        ("0.7", "Why."),
+        ("--all-versions", "Why."),
+        ("0.7.8", ""),
+    ],
+)
+def test_the_current_version_and_bad_input_are_never_deprecated(old: str, reason: str, tmp_path: Path) -> None:
+    code, args = _deprecate(tmp_path, old, reason)
+
+    assert code != 0
+    assert args == ""
+
+
+def test_a_release_never_deprecates_anything_by_itself() -> None:
+    triggers = _workflow(PUBLISH)[True]
+
+    assert set(triggers["workflow_call"]["inputs"]) == {"tag"}
+    assert _step("Deprecate an older version")["if"] == "${{ inputs.deprecate }}"
