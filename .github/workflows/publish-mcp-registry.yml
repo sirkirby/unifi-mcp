@@ -1,0 +1,97 @@
+name: "Publish to MCP Registry"
+
+# Lists a released server in the official MCP Registry, so clients that install
+# from it get the current version. Every server release workflow calls this after
+# PyPI. Run it by hand from main to list a version that is already on PyPI, for
+# example after a registry outage.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, for example network/v0.64.1
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag already on PyPI, for example network/v0.64.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish server.json
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write  # The registry accepts this repository's GitHub identity; there is no secret.
+    env:
+      REGISTRY_URL: https://registry.modelcontextprotocol.io
+      # Move the version and the checksum together.
+      MCP_PUBLISHER_VERSION: v1.8.59
+      MCP_PUBLISHER_SHA256: e0ba114f5b674f9284de511a88103fbd9a3ec0020c036638ac755adca86e9808
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Read server and version from the tag
+        id: release
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "${TAG}" =~ ^(([a-z]+)/)?v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            # A bare v* tag is a legacy Network release.
+            echo "app=${BASH_REMATCH[2]:-network}" >> "${GITHUB_OUTPUT}"
+            echo "version=${BASH_REMATCH[3]}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::error::Not a final server release tag: ${TAG}"
+            exit 1
+          fi
+
+      # The committed server.json still names the previous release at the tag: the
+      # version sync writes it to main afterwards.
+      - name: Generate server.json for this version
+        env:
+          APP: ${{ steps.release.outputs.app }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: python3 scripts/generate_server_manifest.py --app "${APP}" --version "${VERSION}"
+
+      - name: Install mcp-publisher
+        run: |
+          archive="${RUNNER_TEMP}/mcp-publisher.tar.gz"
+          curl --fail --location --silent --show-error --retry 3 --output "${archive}" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  ${archive}" | sha256sum -c -
+          tar xzf "${archive}" -C "${RUNNER_TEMP}" mcp-publisher
+
+      # The publisher waits up to four minutes for the version to appear on PyPI.
+      # --skip-existing makes a rerun safe when the version is already listed.
+      - name: Publish
+        env:
+          APP: ${{ steps.release.outputs.app }}
+        run: |
+          "${RUNNER_TEMP}/mcp-publisher" login github-oidc
+          "${RUNNER_TEMP}/mcp-publisher" publish --skip-existing "apps/${APP}/server.json"
+
+      - name: Check the public entry
+        env:
+          APP: ${{ steps.release.outputs.app }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          curl --fail --silent --show-error --retry 6 --retry-delay 10 --retry-all-errors \
+            --output "${RUNNER_TEMP}/entry.json" \
+            "${REGISTRY_URL}/v0/servers/io.github.sirkirby%2Funifi-${APP}-mcp/versions/${VERSION}"
+          jq --exit-status --arg version "${VERSION}" '
+            .server.version == $version
+            and .server.packages[0].version == $version
+            and ._meta["io.modelcontextprotocol.registry/official"].status == "active"
+          ' "${RUNNER_TEMP}/entry.json"
