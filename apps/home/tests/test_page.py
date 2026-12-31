@@ -100,6 +100,20 @@ def _someone() -> Session:
     return Session("", 0, 0)
 
 
+def _move_to_vault(folder) -> dict:
+    """The same home with every password and key in a vault. What is saved then."""
+    data = home.read_json(folder / "home.json")
+    for name, options in data["products"].items():
+        for handle, login in (("", options["login"]), *options["consoles"].items()):
+            for key in [key for key in login if key.endswith(("_PASSWORD", "_API_KEY"))]:
+                login[f"{key}_REF"] = f"op://SENTINEL/{name}{handle}/{key}"
+                del login[key]
+    data["vaults"] = {"op": {"token": "ops_SENTINEL"}}
+    home.parse(data)
+    home.write_private(folder / "home.json", data)
+    return data
+
+
 def _products(folder) -> dict:
     return home.read_json(folder / "home.json")["products"]
 
@@ -247,6 +261,65 @@ async def test_a_new_password_keeps_the_keys_and_the_name(folder):
         assert products[name]["login"][f"UNIFI_{name.upper()}_PASSWORD"] == "SENTINEL-new"
     assert products["access"]["login"]["UNIFI_ACCESS_API_KEY"] == "SENTINEL-access-key"
     assert products["access"]["login"]["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == "d" * 64
+
+
+async def test_a_home_with_a_vault_shows_the_same_and_no_address(folder):
+    before = await _operations(folder).call(_someone(), "settings", {})
+    _move_to_vault(folder)
+    shown = await _operations(folder).call(_someone(), "settings", {})
+    assert shown == before and "SENTINEL" not in json.dumps(shown)
+
+
+async def test_changing_something_else_leaves_the_vault_as_it_was(folder):
+    before = _move_to_vault(folder)
+    await _set(folder, "network", "change")
+    after = home.read_json(folder / "home.json")
+    assert after["vaults"] == before["vaults"]
+    assert {name: (app["login"], app["consoles"]) for name, app in after["products"].items()} == {
+        name: (app["login"], app["consoles"]) for name, app in before["products"].items()
+    }
+
+
+async def test_linking_again_keeps_the_vault(folder):
+    before = _move_to_vault(folder)
+    await _operations(folder).call(_someone(), "link_relay", {"base": "first", "code": CODES[1]})
+    after = home.read_json(folder / "home.json")
+    assert after["relay"] != before["relay"]
+    assert (after["vaults"], after["products"]) == (before["vaults"], before["products"])
+
+
+async def test_a_password_that_is_typed_takes_the_place_of_one_in_the_vault(folder):
+    before = _move_to_vault(folder)["products"]
+    done = await _sign_in_again(folder, RECORDER, ["protect", "access"])
+    products = _products(folder)
+    for name in ("protect", "access"):
+        login = products[name]["login"]
+        assert login[f"UNIFI_{name.upper()}_PASSWORD"] == "SENTINEL-new"
+        assert f"UNIFI_{name.upper()}_PASSWORD_REF" not in login
+    key = "UNIFI_ACCESS_API_KEY_REF"
+    assert done["removed"] == [] and products["access"]["login"][key] == before["access"]["login"][key]
+    assert products["network"]["login"] == before["network"]["login"]
+
+
+async def test_the_address_of_a_key_never_follows_a_console_that_is_reached_another_way(folder):
+    _move_to_vault(folder)
+    done = await _sign_in_again(folder, dataclasses.replace(RECORDER, fingerprint="e" * 64), ["protect", "access"])
+    assert done["removed"] == ["The Access API key on recorder"]
+    assert not [key for key in _products(folder)["access"]["login"] if "API" in key]
+
+
+async def test_a_key_in_the_vault_can_be_replaced_and_removed(folder):
+    _move_to_vault(folder)
+    where = {"console": GATEWAY.identity, "app": "network"}
+    given = {"base": "first", **where, "key": "SENTINEL-second", "trust": ""}
+    saved = await _operations(folder).call(_someone(), "save_key", given)
+    login = _products(folder)["network"]["login"]
+    assert login["UNIFI_NETWORK_API_KEY"] == "SENTINEL-second" and "UNIFI_NETWORK_API_KEY_REF" not in login
+
+    _move_to_vault(folder)
+    done = await _operations(folder).call(_someone(), "remove_key", {"base": saved["base"], **where})
+    assert done["removed"] == ["The Network API key on main-house"]
+    assert not [key for key in _products(folder)["network"]["login"] if "API" in key]
 
 
 @pytest.mark.parametrize("change", [{"host": "192.0.2.9"}, {"port": 8443}, {"fingerprint": "e" * 64}])
@@ -549,6 +622,14 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
     if empty:  # Someone who sets up a new device.
         (folder / "home.json").unlink()
     agreed = {("network", "SENTINEL-network-key"): {GATEWAY}, ("access", "SENTINEL-access-key"): {RECORDER}}
+    vaults = None
+    if seed % 3 == 1:  # Someone whose secrets are in a vault.
+        saved = _move_to_vault(folder)
+        vaults = saved["vaults"]
+        agreed = {
+            ("network", saved["products"]["network"]["login"]["UNIFI_NETWORK_API_KEY_REF"]): {GATEWAY},
+            ("access", saved["products"]["access"]["login"]["UNIFI_ACCESS_API_KEY_REF"]): {RECORDER},
+        }
 
     async def look_at(address):
         found = consoles[address]
@@ -642,6 +723,7 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
         assert after.get("relay") == before.get("relay") or name == "link_relay"
         if after != before:
             assert after["id"] == answer["base"] and before["id"] == given[name]["base"]
+            assert after.get("vaults") == vaults
             bases.append(after["id"])
             home.load(folder)
             home.check_products(after["products"])
@@ -651,7 +733,7 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
                     for start, login in [(prefix, options["login"])] + [
                         ("UNIFI_", login) for login in options["consoles"].values()
                     ]:
-                        if key := login.get(f"{start}API_KEY"):
+                        if key := login.get(f"{start}API_KEY") or login.get(f"{start}API_KEY_REF"):
                             where = (login[f"{start}HOST"], login[f"{start}SSL_FINGERPRINT"])
                             assert where in {(c.host, c.fingerprint) for c in agreed[product, key]}, (
                                 "a key is used only where it was tried"
