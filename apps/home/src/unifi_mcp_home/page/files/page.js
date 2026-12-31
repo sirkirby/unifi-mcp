@@ -1159,9 +1159,10 @@ function chooseLogin(found, source) {
 function chooseApps(found, answer, source = null) {
   const row = (app) => {
     const keeps = app.key && !app.loses_key;
-    const key = source && app.adds && el("div", { class: "inner", hidden: !app.use },
+    // Turned off with its app: what is not used is neither asked for nor sent.
+    const key = source && app.adds && el("fieldset", { class: "inner", hidden: !app.use, disabled: !app.use },
       keyFrom(source, app, keeps ? "Keep the one it has" : "None", [`It adds ${app.adds.what}.`, ...app.adds.must_allow].map((text) => el("p", { class: "soft small gap" }, text))));
-    const use = el("input", { type: "checkbox", name: "app", value: app.name, checked: app.use, onchange: () => { if (key) key.hidden = !use.checked; } });
+    const use = el("input", { type: "checkbox", name: "app", value: app.name, checked: app.use, onchange: () => { if (key) key.hidden = key.disabled = !use.checked; } });
     return [el("label", { class: "pick" }, use,
       el("span", {}, app.title, el("span", {}, sentence(app.about)),
         app.new_here && LEVELS[levelOf(app)][1] > 1 && el("span", { class: "warn" }, `You already allow ${LEVELS[levelOf(app)][0]} in ${app.title}, so bots get that here too: ${whatTheyCan(app, levelOf(app))}`),
