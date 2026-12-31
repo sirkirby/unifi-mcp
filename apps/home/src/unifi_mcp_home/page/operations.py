@@ -36,8 +36,8 @@ from unifi_mcp_home.answers import (
     take_out,
     write,
 )
-from unifi_mcp_home.console import Console, ConsoleProblem, PortNotTrusted
-from unifi_mcp_home.logins import WAIT, Logins
+from unifi_mcp_home.console import Console, ConsoleProblem, PortNotTrusted, SignInPaused, SignInRefused
+from unifi_mcp_home.logins import Logins
 from unifi_mcp_home.page import devices
 from unifi_mcp_home.page.sessions import Session
 from unifi_mcp_home.relay_link import LinkProblem
@@ -241,8 +241,8 @@ class Operations:
         """Who answers at an address, for the person to confirm before any password is typed."""
         answers = await self._answers(base)
         console = await self.look_at(address)
-        if self._logins.paused(console):
-            raise Problem(WAIT)
+        if why := self._logins.paused(console):
+            raise Problem(why)
         session.draft = _Draft(secrets.token_hex(8), console)
         before = place_on(answers, console)
         return {
@@ -274,7 +274,11 @@ class Operations:
             raise Problem("Both the username and the password's address are needed.")
         password, vaults = await self._from_vault(base, address.strip(), token.strip(), "password")
         login = _Draft(found.id, found.console, username, password.value, password.address, vaults)
-        return await self._signed_in(session, base, login)
+        try:
+            return await self._signed_in(session, base, login)
+        except (SignInRefused, SignInPaused) as problem:
+            # Else a person looks for the mistake in the vault, or in the token.
+            raise Problem(f"The password was read from your vault. {problem}") from None
 
     async def _signed_in(self, session: Session, base: str, found: _Draft) -> dict:
         answers = await self._answers(base)

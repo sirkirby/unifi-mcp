@@ -166,14 +166,16 @@ def certificates(tmp_path_factory):
     return made
 
 
-def _console_app(logins: list, login_status: int = 200, macs: list | None = None) -> web.Application:
+def _console_app(
+    logins: list, login_status: int = 200, macs: list | None = None, login_answer: object = None
+) -> web.Application:
     async def system(_):
         mac = macs.pop(0) if macs else "020000000001"
         return web.json_response({"mac": mac, "name": "My\x1b[31m House", "hardware": {"shortname": "UDMPROSE"}})
 
     async def login(request):
         logins.append(await request.json())
-        return web.json_response({}, status=login_status, headers={"X-CSRF-Token": "c"})
+        return web.json_response(login_answer, status=login_status, headers={"X-CSRF-Token": "c"})
 
     async def apps(_):
         ready = {"isInstalled": True, "isConfigured": True}
@@ -447,6 +449,26 @@ async def test_a_refused_login_says_why(certificates, status, kind, words):
         assert "SENTINEL" not in str(problem.value)
     finally:
         await server.close()
+
+
+@pytest.mark.parametrize(
+    ("answer", "logged"),
+    [
+        ({"code": "AUTHENTICATION_FAILED", "message": "SENTINEL"}, "with 403 (AUTHENTICATION_FAILED)"),
+        ({"code": "SENTINEL-1 \n"}, "with 403 (no reason)"),
+        ({"code": ["x"]}, "with 403 (no reason)"),
+        ("text", "with 403 (no reason)"),
+    ],
+)
+async def test_a_refused_login_leaves_the_consoles_reason_in_the_log(certificates, caplog, answer, logged):
+    server = TestServer(_console_app([], 403, login_answer=answer), scheme="https")
+    await server.start_server(ssl=certificates[0])
+    try:
+        with pytest.raises(SignInRefused):
+            await console.sign_in(await console.look_at(f"127.0.0.1:{server.port}"), "bot", "SENTINEL")
+    finally:
+        await server.close()
+    assert logged in caplog.text and "SENTINEL" not in caplog.text
 
 
 async def test_something_else_at_the_address_is_not_a_console(certificates):

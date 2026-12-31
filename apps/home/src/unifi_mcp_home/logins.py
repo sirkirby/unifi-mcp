@@ -6,6 +6,7 @@ import asyncio
 import errno
 import fcntl
 import json
+import math
 import os
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -21,7 +22,6 @@ TRIES = 3
 PAUSE = 15 * 60
 # Longer than a sign-in takes, also at a console that does not answer.
 LONGEST_LINE = 60
-WAIT = "To keep the console from locking you out, check the login in UniFi and wait 15 minutes before the next try."
 
 
 @dataclass
@@ -38,8 +38,17 @@ class Logins:
     config_dir: Path
     now: Callable[[], float] = time.time
 
-    def paused(self, console: Console) -> bool:
-        return self._counted().get(console.identity, (0, 0))[0] >= TRIES
+    def paused(self, console: Console) -> str:
+        """Why nobody can sign in to *console* now and until when, or an empty string."""
+        count, since = self._counted().get(console.identity, (0, 0.0))
+        if count < TRIES:
+            return ""
+        minutes = max(1, math.ceil((since + PAUSE - self.now()) / 60))
+        return (
+            "The last sign-ins to this console did not work, so none is sent to it for now. "
+            "More could lock the account. "
+            f"Check the username and password in UniFi, and try again in {minutes} minute{'s' * (minutes > 1)}."
+        )
 
     def _counted(self) -> dict[str, tuple[int, float]]:
         """The refusals that still count."""
@@ -78,10 +87,10 @@ class Logins:
     async def __call__(self, console: Console, username: str, password: str) -> list[str]:
         """The applications on *console*, or SignInPaused once another password would only make it worse."""
         async with self._alone() as file:
+            if why := self.paused(console):
+                raise SignInPaused(why)
             before = self._counted()
             count = before.get(console.identity, (0, 0))[0]
-            if count >= TRIES:
-                raise SignInPaused(WAIT)
             try:
                 self._save(file, {**before, console.identity: (count + 1, self.now())})
             except OSError as error:
@@ -93,7 +102,7 @@ class Logins:
                 raise
             except SignInRefused as problem:
                 if count + 1 >= TRIES:
-                    raise SignInPaused(f"{problem} That was the third time. {WAIT}") from None
+                    raise SignInPaused(f"{problem} {self.paused(console)}") from None
                 raise
             except ConsoleProblem:
                 self._correct(file, before)
