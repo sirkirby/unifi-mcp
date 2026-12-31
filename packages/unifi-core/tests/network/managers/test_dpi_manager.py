@@ -33,6 +33,87 @@ def manager(connection, auth):
 
 
 @pytest.mark.asyncio
+async def test_application_search_pages_the_complete_catalog(manager):
+    """A search result after the first 200 entries is found within the API page cap."""
+    applications = [{"id": app_id, "name": f"Application {app_id}"} for app_id in range(201)]
+
+    async def fake_request(path, params=None):
+        assert path == "/v1/dpi/applications"
+        offset = int(params["offset"])
+        return {
+            "data": applications[offset : offset + 200],
+            "totalCount": len(applications),
+            "offset": offset,
+        }
+
+    with patch.object(manager, "_request_integration_api", side_effect=fake_request) as mock_api:
+        result = await manager.get_dpi_applications(search="application 200")
+
+    assert result == {
+        "data": [{"id": 200, "name": "Application 200"}],
+        "totalCount": 1,
+        "offset": 0,
+        "limit": 1,
+        "filtered_from": 201,
+    }
+    assert [call.args[1] for call in mock_api.await_args_list] == [
+        {"limit": "200", "offset": "0"},
+        {"limit": "200", "offset": "200"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_large_application_page_is_built_from_valid_api_pages(manager):
+    """The tool's documented 2500-entry maximum never becomes one API request."""
+    applications = [{"id": app_id, "name": f"Application {app_id}"} for app_id in range(201)]
+
+    async def fake_request(path, params=None):
+        assert path == "/v1/dpi/applications"
+        offset = int(params["offset"])
+        return {
+            "data": applications[offset : offset + 200],
+            "totalCount": len(applications),
+            "offset": offset,
+        }
+
+    with patch.object(manager, "_request_integration_api", side_effect=fake_request) as mock_api:
+        result = await manager.get_dpi_applications(limit=201, offset=0)
+
+    assert len(result["data"]) == 201
+    assert result["totalCount"] == 201
+    assert result["limit"] == 201
+    assert [call.args[1] for call in mock_api.await_args_list] == [
+        {"limit": "200", "offset": "0"},
+        {"limit": "200", "offset": "200"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_large_application_page_with_a_negative_offset_is_left_to_the_controller(manager):
+    """A negative offset must not slice the end of the catalogue."""
+    refusal = UniFiOperationError("DPI catalog request failed (HTTP 400).")
+
+    with patch.object(manager, "_request_integration_api", side_effect=refusal) as mock_api:
+        with pytest.raises(UniFiOperationError):
+            await manager.get_dpi_applications(limit=250, offset=-1)
+
+    mock_api.assert_awaited_once_with("/v1/dpi/applications", {"limit": "250", "offset": "-1"})
+
+
+@pytest.mark.asyncio
+async def test_small_application_page_request_keeps_the_requested_page(manager, connection):
+    """A page inside the API cap keeps the existing request and cache contract."""
+    page = {"data": [{"id": 42, "name": "Application 42"}], "totalCount": 100, "offset": 40}
+
+    with patch.object(manager, "_request_integration_api", new=AsyncMock(return_value=page)) as mock_api:
+        result = await manager.get_dpi_applications(limit=20, offset=40)
+
+    assert result is page
+    mock_api.assert_awaited_once_with("/v1/dpi/applications", {"limit": "20", "offset": "40"})
+    connection._update_cache.assert_called_once_with("dpi_apps_20_40_default", page)
+
+
+@pytest.mark.asyncio
 async def test_full_catalog_uses_supported_page_size_and_actual_offsets(manager, connection):
     applications = [{"id": app_id, "name": f"Application {app_id}"} for app_id in range(201)]
 

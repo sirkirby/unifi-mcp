@@ -168,38 +168,38 @@ class DpiManager:
         Returns:
             Dict with 'data', 'totalCount', 'offset', 'limit' keys.
         """
-        # When searching, fetch all apps so client-side filter works correctly.
-        # Otherwise use the requested limit/offset for pagination.
-        if search:
-            fetch_limit = 2500
-            fetch_offset = 0
-        else:
-            fetch_limit = limit
-            fetch_offset = offset
-
-        cache_key = f"{CACHE_PREFIX_DPI_APPS}_{fetch_limit}_{fetch_offset}_{self._connection.site}"
+        cache_key = f"{CACHE_PREFIX_DPI_APPS}_{limit}_{offset}_{self._connection.site}"
         if not search:
             cached_data = self._connection.get_cached(cache_key)
             if cached_data is not None:
                 return cached_data
 
-        params = {"limit": str(fetch_limit), "offset": str(fetch_offset)}
-        result = await self._request_integration_api("/v1/dpi/applications", params)
-
-        # Client-side search filtering (API doesn't support text search)
-        if search and result.get("data"):
-            search_lower = search.lower()
-            filtered = [a for a in result["data"] if search_lower in a.get("name", "").lower()]
+        # The Integration API allows at most 200 entries per request, so a search
+        # and a larger page are built from the complete catalogue.
+        if search or (limit > _DPI_CATALOG_PAGE_SIZE and offset >= 0):
+            applications = await self._get_all_integration_pages("/v1/dpi/applications", "application")
+            if search:
+                search_lower = search.lower()
+                filtered = [a for a in applications if search_lower in a.get("name", "").lower()]
+                return {
+                    "data": filtered,
+                    "totalCount": len(filtered),
+                    "offset": 0,
+                    "limit": len(filtered),
+                    "filtered_from": len(applications),
+                }
             result = {
-                "data": filtered,
-                "totalCount": len(filtered),
-                "offset": 0,
-                "limit": len(filtered),
-                "filtered_from": result.get("totalCount", 0),
+                "data": applications[offset : offset + limit],
+                "totalCount": len(applications),
+                "offset": offset,
+                "limit": limit,
             }
-        elif not search:
             self._connection._update_cache(cache_key, result)
+            return result
 
+        params = {"limit": str(limit), "offset": str(offset)}
+        result = await self._request_integration_api("/v1/dpi/applications", params)
+        self._connection._update_cache(cache_key, result)
         return result
 
     async def _get_all_integration_pages(self, path: str, resource: str) -> list[dict[str, Any]]:
