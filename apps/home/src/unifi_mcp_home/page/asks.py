@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from unifi_mcp_home.page import access
 from unifi_mcp_home.page.door import Door, Refused, Wait
-from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
+from unifi_mcp_home.page.operations import BadRequest, Later, Operations, Outdated, Problem
 from unifi_mcp_home.page.sessions import NotSignedIn, Sessions
 
 logger = logging.getLogger("unifi-mcp-home")
@@ -102,6 +102,8 @@ class Asks:
             return problem(400, "bad_request", str(error))
         except Outdated as error:
             return problem(409, "outdated", str(error))
+        except Later as error:
+            return problem(422, "later", str(error), seconds=error.seconds)
         except Problem as error:
             return problem(422, "problem", str(error))
         except access.home.SettingsError as error:

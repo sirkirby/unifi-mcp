@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import aiohttp
+from unifi_core import sign_ins
 from unifi_core.targeting.identity import (
     ConsoleIdentityUnavailable,
     ConsoleIdentityUnreachable,
@@ -49,6 +50,17 @@ class SignInRefused(ConsoleProblem):
 
 class SignInPaused(ConsoleProblem):
     """The console is refusing every sign-in for now, so asking for another password would only make it worse."""
+
+
+class ConsoleFull(ConsoleProblem):
+    """The console takes no more sign-ins for now, which says nothing about this login. *seconds* is how long."""
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(
+            f"UniFi takes only {sign_ins.PER_MINUTE} sign-ins a minute, and this console just had that many. "
+            f"That is not about your login. Try again in {seconds} seconds."
+        )
+        self.seconds = seconds
 
 
 class KeyRefused(ConsoleProblem):
@@ -209,7 +221,7 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
             if status == 499:
                 raise SignInRefused("That account asks for a second step at sign-in, which this container cannot do.")
             if status == 429:
-                raise SignInPaused("The console is refusing sign-ins for now. Wait 15 minutes before the next try.")
+                raise ConsoleFull(round(sign_ins.WINDOW_SECONDS))
             if status in (400, 401, 403):
                 raise SignInRefused("The console did not accept that username and password.")
             if status != 200:

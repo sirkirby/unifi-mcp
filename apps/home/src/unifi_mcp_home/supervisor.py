@@ -11,17 +11,19 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from unifi_core import sign_ins
 from unifi_core.vault import Vault, VaultError, VaultUnavailableError, read_secrets
 from unifi_mcp_relay.discovery import McpHttpClient
 from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
 
+from unifi_mcp_home import login_state
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.page import access
-from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSettings, SettingsError
+from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSettings, RelaySettings, SettingsError
 
 logger = logging.getLogger("unifi-mcp-home")
 
@@ -72,7 +74,7 @@ def read_status(path: Path | None = None) -> dict | None:
     return status if time.time() - status["updated"] < STALE_AFTER else None
 
 
-def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[str, str]:
+def server_environment(item: ProductSettings, token: str, folder: Path, record: Path) -> dict[str, str]:
     """A server sees its own login and token: never another product's, and never the relay's."""
     limit = home.LEVELS[item.limit]
     read_only = "true" if limit == "read" else "false"
@@ -93,6 +95,9 @@ def server_environment(item: ProductSettings, token: str, folder: Path) -> dict[
         "UNIFI_MCP_STDIO_ENABLED": "false",
         "UNIFI_MCP_HOST": "127.0.0.1",
         "UNIFI_MCP_PORT": str(item.product.port),
+        # A console takes few sign-ins a minute, so all servers count them together.
+        sign_ins.RECORD_VARIABLE: str(record),
+        sign_ins.NAME_VARIABLE: item.product.name,
     }
 
 
@@ -153,6 +158,19 @@ class Child:
             await process.wait()
 
 
+@dataclass
+class Served:
+    """A product's server that runs, and the settings it was started with, before and after the vault was read."""
+
+    item: ProductSettings
+    unlocked: ProductSettings = field(repr=False)
+    # Made anew at each start, and known only to the server and the relay.
+    token: str = field(repr=False)
+    folder: Path
+    child: Child
+    task: asyncio.Task
+
+
 async def offers_tools(product: Product, token: str) -> bool:
     """True once the server takes its token and lists its lookup tool.
 
@@ -200,11 +218,21 @@ class Supervisor:
         # The secrets of the last read that worked, for when a vault is out of reach at the next start.
         self._secrets: dict[str, str] = {}
         self._page_port = page_port
+        # What runs now. A save restarts only the servers it changed: each start signs in to its consoles again.
+        self._servers: dict[str, Served] = {}
+        self._relay: tuple[Child, asyncio.Task] | None = None
+        self._linked: RelaySettings | None = None
         # What the control page says about itself, for the status.
         self._page: Callable[[], dict | None] = lambda: None
 
-    def _say(self, state: str, detail: str = "", children: list[Child] = (), saved: HomeSettings | None = None) -> None:
-        """Publish the state for ``status`` and the health check, and log it when it changes."""
+    def _say(self, state: str, detail: str = "", relay: Child | None = None, saved: HomeSettings | None = None) -> None:
+        """Publish the state for ``status`` and the health check, and log it when it changes.
+
+        With every server there is, also those that go on while something else is wrong.
+        """
+        children = [one.child for one in self._servers.values()]
+        if relay := relay or (self._relay and self._relay[0]):
+            children.append(relay)
         status = {
             "state": state,
             "detail": detail,
@@ -216,6 +244,7 @@ class Supervisor:
             if saved
             else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
+            "logins": login_state.to_tell(one.item for one in self._servers.values()),
             "page": self._page(),
             # Which save this is about, so the page does not mistake an earlier one for its own.
             "settings": saved.id if saved else None,
@@ -241,6 +270,7 @@ class Supervisor:
         """Wait for settings, run what they say, and start over when it changes."""
         shutil.rmtree(self._run_dir, ignore_errors=True)
         self._run_dir.mkdir(mode=0o700, parents=True)
+        login_state.share_turns(self._config_dir)
         # The page goes on while the servers start again, so the person who saved stays signed in.
         # A group waits for both to clean up when it is stopped; gather would leave with the first.
         async with asyncio.TaskGroup() as group:
@@ -291,19 +321,28 @@ class Supervisor:
         await child.stop()
 
     async def _run_servers(self) -> None:
+        try:
+            await self._follow_settings()
+        finally:
+            await self._stop_servers()
+
+    async def _follow_settings(self) -> None:
         while True:
             seen = home.fingerprint(self._config_dir)
             try:
                 saved = home.load(self._config_dir)
             except NotSetUp:
+                await self._stop_servers()
                 self._say("waiting", f"open {access.ANYWHERE} in a browser to set it up")
                 await asyncio.sleep(self._poll)
                 continue
             except SettingsError as error:
+                await self._stop_servers()
                 self._say("error", str(error))
                 await asyncio.sleep(self._poll)
                 continue
             if saved.relay is None:
+                await self._stop_servers()
                 self._say("waiting", f"open {access.ANYWHERE} in a browser and link your relay", saved=saved)
                 await asyncio.sleep(self._poll)
                 continue
@@ -369,74 +408,108 @@ class Supervisor:
             await asyncio.sleep(self._poll)
         return False
 
+    async def _stop_servers(self, but: Collection[str] = ()) -> None:
+        """Stop every server except those, and the relay with any of them: it offers only what answers."""
+        going = [name for name in self._servers if name not in but]
+        if going or not but:
+            await self._stop_relay()
+        stopped = [self._servers.pop(name) for name in going]
+        await asyncio.gather(*(self._end(one.child, one.task) for one in stopped))
+        for one in stopped:
+            shutil.rmtree(one.folder, ignore_errors=True)
+
+    async def _stop_relay(self) -> None:
+        relay, self._relay = self._relay, None
+        if relay is not None:
+            await self._end(*relay)
+
+    def _start_server(self, item: ProductSettings, unlocked: ProductSettings) -> None:
+        name = item.product.name
+        folder = Path(tempfile.mkdtemp(dir=self._run_dir))
+        try:
+            unlocked.write_to(folder / name)
+        except SettingsError:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        sign_ins.forget_logins(name)
+        record = self._config_dir / login_state.RECORD
+        token = secrets.token_urlsafe(32)
+        environment = server_environment(item, token, folder / name, record)
+        child = Child(name, self._command(item.product.module), environment)
+        self._servers[name] = Served(item, unlocked, token, folder, child, asyncio.create_task(child.keep_running()))
+
     async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
+        # Before the vault is read, which can take long: what a server may no longer do ends now, and so does a relay
+        # this home is no longer linked to.
+        items = {item.product.name: item for item in saved.products}
+        if self._linked != saved.relay:
+            await self._stop_relay()
+        self._linked = saved.relay
+        await self._stop_servers(
+            but=[
+                name
+                for name, one in self._servers.items()
+                # One whose login did not work is started again: what was wrong may be put right in UniFi.
+                if one.item == items.get(name) and not login_state.went_wrong(one.item)
+            ]
+        )
         unlocked = await self._unlock(saved, seen)
         if unlocked is None:
             return
         secrets_read, from_before = unlocked
-        private = Path(tempfile.mkdtemp(dir=self._run_dir))
+        wanted = {name: item.with_secrets(secrets_read) for name, item in items.items()}
+        await self._stop_servers(but=[name for name, one in self._servers.items() if one.unlocked == wanted[name]])
         try:
-            for item in saved.products:
-                item.with_secrets(secrets_read).write_to(private / item.product.name)
+            for name, item in items.items():
+                if name not in self._servers:
+                    self._start_server(item, wanted[name])
         except SettingsError as error:
-            shutil.rmtree(private, ignore_errors=True)
+            await self._stop_servers()
             # As long as for a vault: a secret no server can take is tried again only by reading it again.
             await self._changes_within(VAULT_REFUSED_PAUSE, saved, seen, str(error))
             return
-        self._say("starting", "starting your servers", saved=saved)
-        tokens = {item.product.name: secrets.token_urlsafe(32) for item in saved.products}
-        children = [
-            Child(
-                item.product.name,
-                self._command(item.product.module),
-                server_environment(item, tokens[item.product.name], private / item.product.name),
-            )
-            for item in saved.products
-        ]
-        relay = Child(
-            "relay",
-            self._command("unifi_mcp_relay"),
-            relay_environment(saved, tokens, self._relay_file),
-            state="waiting",
-        )
-        self._relay_file.unlink(missing_ok=True)
-        tasks = [asyncio.create_task(child.keep_running()) for child in children]
+        tokens = {name: self._servers[name].token for name in items}
+        environment = relay_environment(saved, tokens, self._relay_file)
+        if self._relay and self._relay[0].environment != environment:
+            await self._stop_relay()
+        if self._relay:
+            relay = self._relay[0]
+        else:
+            self._say("starting", "starting your servers", saved=saved)
+            relay = Child("relay", self._command("unifi_mcp_relay"), environment, state="waiting")
+            self._relay_file.unlink(missing_ok=True)
+        children = {name: self._servers[name].child for name in items}
         catching_up = asyncio.create_task(self._catch_up(saved.references)) if from_before else None
-        if catching_up:
-            tasks.append(catching_up)
-        everyone = [*children, relay]
         up: dict[str, int] = {}
         try:
             while home.fingerprint(self._config_dir) == seen:
-                for item, child in zip(saved.products, children, strict=True):
+                for name, child in children.items():
                     # Asked again after every restart; a process that stops is not up.
                     pid = child.process.pid if child.process else None
-                    if pid != up.get(item.product.name) or pid is None:
-                        up.pop(item.product.name, None)
-                        if pid is not None and await self._ready(item.product, tokens[item.product.name]):
-                            up[item.product.name] = pid
-                waiting = [item.product.name for item in saved.products if item.product.name not in up]
-                if not waiting and relay.state == "waiting":
+                    if pid != up.get(name) or pid is None:
+                        up.pop(name, None)
+                        if pid is not None and await self._ready(items[name].product, tokens[name]):
+                            up[name] = pid
+                waiting = [name for name in items if name not in up]
+                if not waiting and self._relay is None:
                     # The relay offers a home only once every chosen server answers.
                     relay.state = "starting"
-                    tasks.append(asyncio.create_task(relay.keep_running()))
+                    self._relay = relay, asyncio.create_task(relay.keep_running())
                 state, detail = "starting", f"waiting for {', '.join(waiting)}"
                 if not waiting:
                     state = self._connection(relay)
                     detail = CONNECTION[state]
                 if catching_up and catching_up.done():
                     if catching_up.result():
-                        logger.info("The vault has other logins now; starting again")
+                        logger.info("The vault has other logins now; starting again what uses them")
                         return
                     catching_up = None
                 if catching_up:
                     detail += "; the vault cannot be read, so with the logins from before"
-                self._say(state, detail, everyone, saved)
+                self._say(state, detail, relay, saved)
                 await asyncio.sleep(self._poll)
-            logger.info("Settings changed; starting again")
+            logger.info("Settings changed")
         finally:
-            for task in tasks:
-                task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
-            await asyncio.gather(*(child.stop() for child in everyone))
-            shutil.rmtree(private, ignore_errors=True)
+            if catching_up:
+                catching_up.cancel()
+                await asyncio.gather(catching_up, return_exceptions=True)

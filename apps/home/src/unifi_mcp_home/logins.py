@@ -14,8 +14,10 @@ from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
+from unifi_core import sign_ins
+
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
+from unifi_mcp_home.console import Console, ConsoleFull, ConsoleProblem, SignInPaused, SignInRefused
 
 LOGINS_FILE = "logins.json"
 TRIES = 3
@@ -96,10 +98,17 @@ class Logins:
             except OSError as error:
                 raise _uncounted(error) from None
             try:
-                applications = await self.sign_in(console, username, password)
-            except SignInPaused:
-                self._correct(file, {**before, console.identity: (TRIES, self.now())})
-                raise
+                # A person may use the turn that the servers leave free.
+                applications = await sign_ins.sign_in(
+                    console.host,
+                    console.port,
+                    lambda: self.sign_in(console, username, password),
+                    is_limit=lambda error: isinstance(error, ConsoleFull),
+                    keep_free=0,
+                )
+            except sign_ins.SignInLimitReached as limit:
+                self._correct(file, before)
+                raise ConsoleFull(limit.seconds) from None
             except SignInRefused as problem:
                 if count + 1 >= TRIES:
                     raise SignInPaused(f"{problem} {self.paused(console)}") from None

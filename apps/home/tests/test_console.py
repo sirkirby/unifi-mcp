@@ -16,7 +16,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 from unifi_mcp_home import answers, console, relay_link
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
+from unifi_mcp_home.console import ConsoleFull, ConsoleProblem, KeyRefused, PortNotTrusted, SignInRefused
 from unifi_mcp_home.page import access
 from unifi_mcp_home.relay_link import LinkProblem
 
@@ -433,7 +433,7 @@ async def test_a_key_is_only_sent_to_the_console_that_was_confirmed(key_servers,
 
 REFUSED = [
     (403, SignInRefused, "did not accept"),
-    (429, SignInPaused, "15 minutes"),
+    (429, ConsoleFull, "not about your login"),
     (499, SignInRefused, "second step"),
 ]
 
