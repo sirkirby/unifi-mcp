@@ -48,7 +48,7 @@ def takes_key(app: App, place: Place) -> bool:
     """Whether a key can be added here. A login of only a key, or one that does not say which console it is for,
     was not made by this container: it is left as it is."""
     console = place.console
-    password = place.login.get("PASSWORD") or place.login.get("PASSWORD_REF")
+    password = place.login.get("PASSWORD") or place.password_in_vault
     return bool(app.name in KEYS and console and console.runs_unifi_os and password)
 
 

@@ -36,6 +36,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 
 from unifi_core.targeting import is_console_handle
 from unifi_core.tls import parse_fingerprint
@@ -293,7 +294,9 @@ def relay_from(given: object) -> RelaySettings:
     return RelaySettings(given["url"], given["location_name"], given["token"])
 
 
-def _vaults(given: object) -> dict[str, str]:
+def vault_tokens(data: dict) -> dict[str, str]:
+    """What signs in to each vault, by the scheme of its addresses."""
+    given = data.get("vaults", {})
     if not isinstance(given, dict) or not all(
         scheme in VAULTS and isinstance(vault, dict) and isinstance(vault.get("token"), str) and vault["token"]
         for scheme, vault in given.items()
@@ -312,7 +315,7 @@ def parse(data: dict) -> HomeSettings:
         both = {item.product.name for item in off} & {item.product.name for item in products}
         if both:
             raise SettingsError(f"{HOME_FILE} has {' and '.join(sorted(both))} both on and off")
-    vaults = _vaults(data.get("vaults", {}))
+    vaults = vault_tokens(data)
     for item in (*products, *off):
         for reference, which in item.references.items():
             if scheme_of(reference) not in vaults:
@@ -351,17 +354,27 @@ def parse_products(given: object) -> tuple[ProductSettings, ...]:
     return tuple(products)
 
 
-def check_products(given: object) -> None:
-    """Refuse whatever a server would not take, before anything is done that cannot be undone."""
+def check_products(given: object, secrets: Mapping[str, str] = MappingProxyType({})) -> None:
+    """Refuse whatever a server would not take, before anything is done that cannot be undone.
+
+    *secrets* is what was just read from a vault. For any other address, any password will do to check the rest.
+    """
     # Logins only touch the disk where the container keeps them anyway.
     with tempfile.TemporaryDirectory(dir=MEMORY if MEMORY.is_dir() else None) as folder:
         for item in parse_products(given):
-            # What is in a vault is read by whoever starts the servers; any password will do to check the rest.
-            item.with_secrets(dict.fromkeys(item.references, "x")).write_to(Path(folder) / item.product.name)
+            filled = {**dict.fromkeys(item.references, "x"), **secrets}
+            item.with_secrets(filled).write_to(Path(folder) / item.product.name)
 
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
     return parse(read_json(config_dir / HOME_FILE))
+
+
+def used_vaults(data: dict) -> dict:
+    """What signs in to the vaults that some login still uses. Any other sign-in is not worth keeping."""
+    logins = (*parse_products(data["products"]), *(parse_products(data["off"]) if data.get("off") else ()))
+    used = {scheme_of(reference) for item in logins for reference in item.references}
+    return {scheme: vault for scheme, vault in data.get("vaults", {}).items() if scheme in used}
 
 
 def usable(config_dir: Path = CONFIG_DIR) -> dict:

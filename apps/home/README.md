@@ -46,6 +46,22 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 - **The page says the saved settings can't be used?** Its message says what is wrong. If trying again doesn't help, start again with nothing, with the same commands.
 - **Turning an app off** keeps its login and key, so you can turn it on again. Removing a console deletes them.
 
+### Passwords in 1Password
+
+Your home can read console passwords and API keys from 1Password, so they are not saved on the home device. It uses a [service account](https://www.1password.dev/service-accounts/get-started), which works without anyone there to approve it. In a 1Password team or business, an owner or administrator may have to allow you to make one.
+
+1. In 1Password, make a vault just for this home, and put the console's login in it. Your Personal, Private, Employee and default Shared vaults can't be used for this.
+2. On 1password.com, open **Developer** > **Directory** > **Other** > **Create a Service Account**. Give it only that vault, and only permission to read. You can't change that later. Save the token in 1Password.
+3. On the page, add your console or choose **Sign in again**, then **Read it from 1Password**. Enter the password's address, and the token the first time.
+
+An address names the vault, the item and the field, such as `op://UniFi/Console/password`. If a name has anything but letters, digits, spaces and `-` `_` `.` in it, use its ID instead.
+
+- **Nothing is saved until it worked.** The page reads the password and signs in to the console with it first.
+- **Changed a password or key in 1Password?** Choose **Read again** under **Consoles**. Your home reads them only when its servers start.
+- **New token?** In 1Password, choose **Rotate Token** for the service account and let the old one work for another hour. Then choose **Replace** on the page. You can also give the token an end date, but your home stops reading at that date unless you replace it first.
+- **1Password can't be reached?** Servers that run go on. After a restart of the container they wait, and start by themselves once it answers.
+- **Stopping with it.** Sign in again and type the password, and replace or remove the API keys that are there. Once nothing uses 1Password, your home deletes the token.
+
 ### Your bots
 
 **Connections** lists the bots and access keys that reach this home through your relay. There you can:
@@ -96,11 +112,14 @@ docker run -d --name unifi-mcp --restart unless-stopped -p 8443:8443 -v unifi-mc
 
 Your settings are in the `unifi-mcp` volume, so they stay, and your bots stay connected. Run `docker exec unifi-mcp status` to check that everything came back.
 
+**Going back to an older version?** One from before 1Password support can't use a login that is there. Type the passwords on the page first, and replace or remove the keys, then go back.
+
 **Set up before 0.5.0?** The command has a new part, `-p 8443:8443`, which opens the page. Your home holds logins already, so choose the page's password with `docker exec -it unifi-mcp page`. If you used the page in 0.4.0, its password still works.
 
 ## What to know about security
 
 - The `/config` volume holds your console's password, any API keys and this home's relay token, readable only by the container's user. Backups of that volume hold them too, so treat one as a key to your home. If you lose one, change the console login, the API keys and the page's password, and link the home again with a new home code. Then look under **Connections**: whoever has the relay token can connect a bot of their own to this home, and it stays until you disconnect it.
+- With 1Password, the volume holds the service account's token in place of the passwords and keys. Whoever has the token can read that vault from anywhere until you revoke it, so give it nothing else to read. If you lose a backup, choose **Revoke Token** in 1Password, and change what was in the vault too.
 - The container talks only to the console you confirmed, with the certificate it showed then. If you replace the console or its certificate, sign in to it again on the page.
 - An API key is not limited by a View Only login. What limits your bots is what you allow on the page.
 - Access takes its keys on a port of its own, with another certificate. The page shows it to you and sends the key only if you agree, then keeps to that certificate.
