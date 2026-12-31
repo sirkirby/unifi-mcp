@@ -6,7 +6,7 @@ import sys
 
 import pytest
 from unifi_core import sign_ins
-from unifi_core.exceptions import UniFiRateLimitError
+from unifi_core.exceptions import UniFiAuthError, UniFiRateLimitError
 from unifi_core.sign_ins import SignInLimitReached, SignIns
 
 HOST, PORT = "console.test", 443
@@ -172,6 +172,37 @@ async def test_a_record_that_forgets_cannot_make_a_full_console_be_asked_in_a_lo
     with pytest.raises(SignInLimitReached):
         await sign_ins.when_free(HOST, PORT, attempt, patience=130)
     assert len(asked) <= 3
+
+
+async def test_a_named_server_notes_how_its_login_went(shared, slept, monkeypatch):
+    async def login(error=None):
+        if error:
+            raise error
+
+    async def send(error=None):
+        await sign_ins.sign_in(HOST, PORT, lambda: login(error), is_limit=lambda e: isinstance(e, UniFiRateLimitError))
+
+    await send()
+    assert sign_ins.last_login("network", HOST, PORT) is None, "a server nobody named notes nothing"
+    monkeypatch.setenv(sign_ins.NAME_VARIABLE, "network")
+    await send()
+    assert sign_ins.last_login("network", HOST, PORT) == sign_ins.WORKED
+    for error, went in ((UniFiAuthError("no"), sign_ins.REFUSED), (OSError("gone"), sign_ins.FAILED)):
+        with pytest.raises(type(error)):
+            await send(error)
+        assert sign_ins.last_login("network", HOST, PORT) == went
+    with pytest.raises(SignInLimitReached):
+        await sign_ins.when_free(HOST, PORT, lambda: send(UniFiRateLimitError("429")), patience=0)
+    assert sign_ins.last_login("network", HOST, PORT) == sign_ins.WAITING
+    assert sign_ins.last_login("protect", HOST, PORT) is None
+    sign_ins.forget_logins("network")
+    assert sign_ins.last_login("network", HOST, PORT) is None
+
+
+async def test_the_record_can_be_named(tmp_path, monkeypatch):
+    monkeypatch.setenv(sign_ins.RECORD_VARIABLE, str(tmp_path / "named.db"))
+    sign_ins.share_turns()
+    assert (tmp_path / "named.db").exists()
 
 
 async def test_stopping_ends_a_wait(shared):

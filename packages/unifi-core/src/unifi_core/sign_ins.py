@@ -21,7 +21,13 @@ So every sign-in takes a turn here first, and waits while there is none:
   however long the attempt itself may take, and tries again when the console
   turned out to be full.
 
-The record holds a hash of each console's address and the times, nothing else.
+Whoever runs several servers can name the record (``UNIFI_SIGN_INS_FILE``) and
+each server (``UNIFI_SIGN_INS_NAME``). A named server also notes how its last
+login went, for :func:`last_login`, so a person can be told about one that
+waits or was refused.
+
+The record holds a hash of each console's address, the times, those names and
+one word for how a login went, nothing else.
 """
 
 from __future__ import annotations
@@ -30,6 +36,7 @@ import asyncio
 import hashlib
 import logging
 import math
+import os
 import random
 import sqlite3
 import time
@@ -39,6 +46,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from unifi_core.exceptions import UniFiRateLimitError
+from unifi_core.support_bundle import ErrorCategory, classify_error
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +64,10 @@ WHILE_CONNECTING = 130.0
 DURING_A_CALL = 15.0
 
 DEFAULT_RECORD = Path("~/.config/unifi-mcp/sign-ins.db")
+RECORD_VARIABLE, NAME_VARIABLE = "UNIFI_SIGN_INS_FILE", "UNIFI_SIGN_INS_NAME"
+
+# How a login went.
+WORKED, WAITING, REFUSED, FAILED = "worked", "waiting", "refused", "failed"
 
 
 class SignInLimitReached(UniFiRateLimitError):
@@ -85,6 +97,10 @@ class SignIns:
             # Its own transactions, because each look and the change after it must be one step.
             db = sqlite3.connect(path or ":memory:", timeout=2, isolation_level=None, check_same_thread=False)
             db.execute("CREATE TABLE IF NOT EXISTS sign_ins (console TEXT NOT NULL, at REAL NOT NULL)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS logins"
+                " (name TEXT NOT NULL, console TEXT NOT NULL, went TEXT NOT NULL, PRIMARY KEY (name, console))"
+            )
             return db
         except (OSError, sqlite3.Error) as error:
             logger.debug("Sign-ins are counted in this process only: %s", type(error).__name__)
@@ -115,6 +131,19 @@ class SignIns:
 
         self._change(fill, None)
 
+    def note(self, name: str, console: str, went: str) -> None:
+        self._change(
+            lambda db: db.execute("INSERT OR REPLACE INTO logins VALUES (?, ?, ?)", (name, console, went)), None
+        )
+
+    def noted(self, name: str, console: str) -> str | None:
+        look = "SELECT went FROM logins WHERE name = ? AND console = ?"
+        found = self._change(lambda db: db.execute(look, (name, console)).fetchone(), None)
+        return found[0] if found else None
+
+    def forget(self, name: str) -> None:
+        self._change(lambda db: db.execute("DELETE FROM logins WHERE name = ?", (name,)), None)
+
     def _change(self, change: Callable[[sqlite3.Connection], T], otherwise: T) -> T:
         try:
             self._db.execute("BEGIN IMMEDIATE")
@@ -143,7 +172,7 @@ def share_turns(path: Path | None = None) -> None:
     """Count this process's sign-ins together with those of every other process of this user."""
     global _sign_ins
     try:
-        record = (path or DEFAULT_RECORD).expanduser()
+        record = (path or Path(os.environ.get(RECORD_VARIABLE) or DEFAULT_RECORD)).expanduser()
     except RuntimeError:  # no home folder
         return
     previous, _sign_ins = _sign_ins, SignIns(record)
@@ -157,6 +186,21 @@ def _named(host: str, port: int) -> str:
 def seconds_until_free(host: str, port: int, *, keep_free: int = KEPT_FREE) -> float:
     """How long until the console takes a sign-in; ``0.0`` when it does now. Uses no turn."""
     return _sign_ins.wait(_named(host, port), take=False, keep_free=keep_free)
+
+
+def _note(console: str, went: str) -> None:
+    if name := os.environ.get(NAME_VARIABLE):
+        _sign_ins.note(name, console, went)
+
+
+def last_login(name: str, host: str, port: int) -> str | None:
+    """How the last login of the server called *name* to the console went, or ``None`` before its first."""
+    return _sign_ins.noted(name, _named(host, port))
+
+
+def forget_logins(name: str) -> None:
+    """Forget how the logins of the server called *name* went, because it starts anew."""
+    _sign_ins.forget(name)
 
 
 def limit_text(host: str, port: int) -> str | None:
@@ -176,13 +220,20 @@ async def sign_in(
     """Send one login, in turn. *is_limit* tells the console's "too many" from every other failure."""
     console = _named(host, port)
     if seconds := _sign_ins.wait(console, take=True, keep_free=keep_free):
+        _note(console, WAITING)
         raise SignInLimitReached(seconds)
     try:
-        return await login()
+        result = await login()
     except Exception as error:
         if not is_limit(error):
+            refused = classify_error(error)[0] in (ErrorCategory.AUTHENTICATION, ErrorCategory.PERMISSION)
+            _note(console, REFUSED if refused else FAILED)
             raise
         _sign_ins.full(console)
+        _note(console, WAITING)
+    else:
+        _note(console, WORKED)
+        return result
     raise SignInLimitReached(WINDOW_SECONDS)
 
 
@@ -207,6 +258,8 @@ async def when_free(
             except SignInLimitReached as limit:
                 # Somebody else was first, or the console is full after all.
                 seconds = limit.seconds
+        else:
+            _note(_named(host, port), WAITING)
         if time.monotonic() + seconds > until:
             raise SignInLimitReached(seconds)
         logger.info("The console takes no more sign-ins right now; signing in again in %.0f seconds.", seconds)
