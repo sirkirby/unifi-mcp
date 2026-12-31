@@ -97,7 +97,7 @@ _CONNECTION = re.compile(
 )
 
 # The secrets that can be in a vault, and what a person calls them.
-SECRETS = {"PASSWORD": "password", "API_KEY": "API key"}
+VAULT_KINDS = {"PASSWORD": "password", "API_KEY": "API key"}
 REF = "_REF"
 
 
@@ -151,8 +151,8 @@ class ProductSettings:
         found = {}
         for handle, login in (("", self.login), *self.consoles.items()):
             for key, value in login.items():
-                if secret := _secret_at(key, self.product):
-                    found.setdefault(value, f"the {self.product.name} {secret}{f' of {handle}' if handle else ''}")
+                if kind := _kind_at(key, self.product):
+                    found.setdefault(value, f"the {self.product.name} {kind}{f' of {handle}' if handle else ''}")
         return found
 
     def with_secrets(self, secrets: Mapping[str, str]) -> ProductSettings:
@@ -160,11 +160,9 @@ class ProductSettings:
 
         def filled(login: dict[str, str]) -> dict[str, str]:
             return {
-                **{key: value for key, value in login.items() if not _secret_at(key, self.product)},
+                **{key: value for key, value in login.items() if not _kind_at(key, self.product)},
                 **{
-                    key.removesuffix(REF): secrets[value]
-                    for key, value in login.items()
-                    if _secret_at(key, self.product)
+                    key.removesuffix(REF): secrets[value] for key, value in login.items() if _kind_at(key, self.product)
                 },
             }
 
@@ -250,10 +248,10 @@ def short_name(key: str, product: Product) -> str:
     return key.removeprefix(product.prefix) if key.startswith(product.prefix) else key.removeprefix("UNIFI_")
 
 
-def _secret_at(key: str, product: Product) -> str | None:
+def _kind_at(key: str, product: Product) -> str | None:
     """What a person calls the secret whose address *key* holds, or None when it holds no address."""
     name = short_name(key, product)
-    return SECRETS.get(name.removesuffix(REF)) if name.endswith(REF) else None
+    return VAULT_KINDS.get(name.removesuffix(REF)) if name.endswith(REF) else None
 
 
 def _short_names(login: dict[str, str], product: Product) -> dict[str, str]:
@@ -275,11 +273,11 @@ def _login(given: object, product: Product, where: str) -> dict[str, str]:
             parse_fingerprint(names.get(pin))
         except ValueError:
             raise SettingsError(f"{where} has a certificate fingerprint its server cannot use") from None
-    for name, secret in SECRETS.items():
+    for name, kind in VAULT_KINDS.items():
         if names.get(name) and names.get(name + REF):
-            raise SettingsError(f"{where} has its {secret} twice, typed and as an address")
+            raise SettingsError(f"{where} has its {kind} twice, typed and as an address")
         if names.get(name + REF) and not scheme_of(names[name + REF]):
-            raise SettingsError(f"{where} has an address for its {secret} that is not one")
+            raise SettingsError(f"{where} has an address for its {kind} that is not one")
         names[name] = names.get(name) or names.get(name + REF, "")
     needed = ["HOST"] if product.key_alone and names.get("API_KEY") else ["HOST", "USERNAME", "PASSWORD"]
     if missing := [name.lower() for name in needed if not names.get(name)]:
@@ -316,9 +314,9 @@ def parse(data: dict) -> HomeSettings:
             raise SettingsError(f"{HOME_FILE} has {' and '.join(sorted(both))} both on and off")
     vaults = _vaults(data.get("vaults", {}))
     for item in (*products, *off):
-        for reference, secret in item.references.items():
+        for reference, which in item.references.items():
             if scheme_of(reference) not in vaults:
-                raise SettingsError(f"{secret} is in a vault this home is not signed in to")
+                raise SettingsError(f"{which} is in a vault this home is not signed in to")
     relay = relay_from(data["relay"]) if data.get("relay") is not None else None
     return HomeSettings(data["id"], relay, products, vaults)
 

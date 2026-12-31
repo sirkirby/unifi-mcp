@@ -333,8 +333,8 @@ class Supervisor:
                 if later and wanted.keys() <= self._secrets.keys():
                     logger.warning("The vault cannot be read (%s); using the logins from before", error)
                     return self._secrets
-                secret = wanted.get(error.reference)
-                problem = f"{secret}: {error}" if secret else str(error)
+                which = wanted.get(error.reference)
+                problem = f"{which}: {error}" if which else str(error)
             if await self._changes_within(pause if later else VAULT_REFUSED_PAUSE, saved, seen, problem):
                 return None
             pause = min(pause * 2, VAULT_LONGEST_PAUSE)
