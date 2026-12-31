@@ -33,12 +33,12 @@ import stat
 import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 
-from unifi_core.targeting import is_console_handle
+from unifi_core.targeting import is_console_handle, normalize_console_host
 from unifi_core.tls import parse_fingerprint
 from unifi_core.vault import Vault, scheme_of
 from unifi_core.vault.onepassword import OnePasswordVault
@@ -148,7 +148,11 @@ class ProductSettings:
 
     @property
     def reached(self) -> list[tuple[str, str, int, bool]]:
-        """Each console it logs in to: its name, host and port, and whether an API key works beside the login."""
+        """Each console it logs in to: its name, host and port, and whether an API key works beside the login.
+
+        The host is spelled as the server spells it, which finds its sign-ins by it: as given for the first console,
+        in one canonical form for the others.
+        """
         found = []
         for handle, login in (("", self.login), *self.consoles.items()):
             short = _short_names(login, self.product)
@@ -156,7 +160,10 @@ class ProductSettings:
                 port = short.get("PORT") or "443"
                 name = handle or short.get("CONSOLE_NAME", "")
                 key = bool(short.get("API_KEY") or short.get("API_KEY" + REF)) and self.product.key_alone
-                found.append((name, short.get("HOST", ""), int(port) if port.isdecimal() else 443, key))
+                host = short.get("HOST", "")
+                with suppress(ValueError):
+                    host = normalize_console_host(host) if handle else host
+                found.append((name, host, int(port) if port.isdecimal() else 443, key))
         return found
 
     @property

@@ -650,7 +650,7 @@ async def test_a_relay_this_home_left_is_cut_off_before_the_vault_is_read(vault,
         assert not _alive(old) and len(running.environments("relay")) == 1
 
 
-async def test_what_a_server_may_no_longer_do_ends_before_a_slow_vault_is_read(vault, config, tmp_path):
+async def test_what_a_server_may_no_longer_do_ends_before_a_slow_vault_is_read(vault, config, tmp_path, monkeypatch):
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "connected")
         (network,), (protect,) = running.environments("network"), running.environments("protect")
@@ -660,11 +660,25 @@ async def test_what_a_server_may_no_longer_do_ends_before_a_slow_vault_is_read(v
         config.save()
         await running.until(lambda: running.status()["state"] == "error")
         assert not _alive(protect) and _alive(network)
+        # The one that goes on is still shown, with what is wrong with its login.
+        monkeypatch.setenv(sign_ins.NAME_VARIABLE, "network")
+        sign_ins._note(sign_ins._named("192.0.2.1", 443), sign_ins.REFUSED)
+        await running.until(lambda: running.status()["logins"])
+        assert running.status()["state"] == "error" and running.status()["processes"].keys() == {"network"}
+        sign_ins._note(sign_ins._named("192.0.2.1", 443), sign_ins.WORKED)
+        monkeypatch.delenv(sign_ins.NAME_VARIABLE)
         vault.fails = []
         config.data["id"] = "third"
         config.save()
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.environments("network").keys() == {network}
+
+
+def test_another_console_is_found_as_the_server_spells_it(tmp_path):
+    values = {**login("network"), **NAMED}
+    others = {"cabin": {**CABIN, "UNIFI_HOST": "[2001:0db8::1]"}, "shed": {**CABIN, "UNIFI_HOST": "Shed.Example."}}
+    item = home.ProductSettings(home.PRODUCTS["network"], "look", False, values, others)
+    assert [host for _, host, _, _ in item.reached] == ["192.0.2.1", "2001:db8::1", "shed.example"]
 
 
 async def test_the_status_tells_which_login_waits_or_was_refused(config, tmp_path, monkeypatch):

@@ -631,6 +631,23 @@ async def test_reading_the_vault_again_tries_everything_and_makes_the_servers_st
         assert home.load(folder).id == after["base"], "the servers go on with what they have"
 
 
+async def test_reading_the_vault_again_waits_for_a_full_console(folder, opened):
+    full = []
+
+    async def sign_in(console, *_):
+        if full:
+            raise ConsoleFull(40)
+        return RUNS[console.identity]
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    full.append(True)
+    for name, more in (("read_vault_again", {}), ("replace_vault_token", {"vault": "op", "token": "ops_SENTINEL"})):
+        with pytest.raises(Later, match="recorder: .*not about your login") as later:
+            await work.call(someone, name, {"base": base, **more})
+        assert later.value.seconds > 30
+
+
 async def test_giving_the_same_address_again_uses_what_is_there_now(folder, opened):
     """The settings stay the same, but the servers have to start again to get it."""
     work, someone = _operations(folder), _someone()

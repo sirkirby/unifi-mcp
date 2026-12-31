@@ -225,8 +225,14 @@ class Supervisor:
         # What the control page says about itself, for the status.
         self._page: Callable[[], dict | None] = lambda: None
 
-    def _say(self, state: str, detail: str = "", children: list[Child] = (), saved: HomeSettings | None = None) -> None:
-        """Publish the state for ``status`` and the health check, and log it when it changes."""
+    def _say(self, state: str, detail: str = "", relay: Child | None = None, saved: HomeSettings | None = None) -> None:
+        """Publish the state for ``status`` and the health check, and log it when it changes.
+
+        With every server there is, also those that go on while something else is wrong.
+        """
+        children = [one.child for one in self._servers.values()]
+        if relay := relay or (self._relay and self._relay[0]):
+            children.append(relay)
         status = {
             "state": state,
             "detail": detail,
@@ -238,7 +244,7 @@ class Supervisor:
             if saved
             else {},
             "processes": {child.name: {"state": child.state, "restarts": child.restarts} for child in children},
-            "logins": login_state.to_tell(saved.products) if saved and children else [],
+            "logins": login_state.to_tell(one.item for one in self._servers.values()),
             "page": self._page(),
             # Which save this is about, so the page does not mistake an earlier one for its own.
             "settings": saved.id if saved else None,
@@ -500,7 +506,7 @@ class Supervisor:
                     catching_up = None
                 if catching_up:
                     detail += "; the vault cannot be read, so with the logins from before"
-                self._say(state, detail, [*children.values(), relay], saved)
+                self._say(state, detail, relay, saved)
                 await asyncio.sleep(self._poll)
             logger.info("Settings changed")
         finally:

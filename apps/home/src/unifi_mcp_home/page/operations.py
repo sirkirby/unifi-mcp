@@ -569,6 +569,8 @@ class Operations:
                     f"{plain(place.handle) or 'Your console'} shows another certificate for {app.title} keys now. "
                     "Replace that key first."
                 ) from None
+            except ConsoleFull as problem:
+                raise Later(f"{plain(place.handle) or 'Your console'}: {problem}", problem.seconds) from None
             except ConsoleProblem as problem:
                 raise Problem(f"{plain(place.handle) or 'Your console'}: {problem}") from None
         return secrets
