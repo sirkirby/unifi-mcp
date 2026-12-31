@@ -10,6 +10,7 @@ not find it there. :attr:`VaultError.reference` lets the caller name the setting
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from unifi_core.exceptions import UniFiError
@@ -31,13 +32,22 @@ class VaultUnavailableError(VaultError):
     """The vault gave no answer this time. A later try may work; wait longer after each one."""
 
 
+@dataclass(frozen=True)
+class Secret:
+    """What a vault holds at an address."""
+
+    value: str = field(repr=False)
+    address: str = field(repr=False)
+    """Where it stays when things in the vault are renamed, so the address to save. As it was given if there is none."""
+
+
 class Vault(Protocol):
     """One vault, signed in one way."""
 
     scheme: str
     """What its addresses start with, without ``://``."""
 
-    async def read(self, references: list[str]) -> dict[str, str]:
+    async def read(self, references: list[str]) -> dict[str, Secret]:
         """The secret behind each address, all of them or a :class:`VaultError`.
 
         Vaults count and limit requests, so all addresses come in one call.
@@ -51,7 +61,7 @@ def scheme_of(reference: str) -> str:
     return scheme if found and rest else ""
 
 
-async def read_secrets(references: Iterable[str], vaults: Iterable[Vault]) -> dict[str, str]:
+async def read_secrets(references: Iterable[str], vaults: Iterable[Vault]) -> dict[str, Secret]:
     """The secret behind each address, with one read per vault however many addresses it holds."""
     by_scheme = {vault.scheme: vault for vault in vaults}
     wanted: dict[str, list[str]] = {}
@@ -64,7 +74,7 @@ async def read_secrets(references: Iterable[str], vaults: Iterable[Vault]) -> di
             )
         wanted.setdefault(scheme, []).append(reference)
 
-    secrets: dict[str, str] = {}
+    secrets: dict[str, Secret] = {}
     for scheme, addresses in wanted.items():
         found = await by_scheme[scheme].read(list(addresses))
         for reference in addresses:
@@ -72,17 +82,17 @@ async def read_secrets(references: Iterable[str], vaults: Iterable[Vault]) -> di
     return secrets
 
 
-def _one_line(secret: str | None, reference: str) -> str:
-    """*secret* without its trailing newline.
+def _one_line(found: Secret | None, reference: str) -> Secret:
+    """*found* without its trailing newline.
 
     A second line is not part of a password, and an empty one is not a password: accepted here, either would come back
     later as a login the console refuses, which can lock the account.
     """
-    if secret is None:
+    if found is None:
         raise VaultUnavailableError("The vault left this secret out of its answer.", reference=reference)
-    secret = secret.rstrip("\r\n")
-    if not secret:
+    value = found.value.rstrip("\r\n")
+    if not value:
         raise VaultRefusedError("The vault holds an empty value at this address.", reference=reference)
-    if "\n" in secret or "\r" in secret:
+    if "\n" in value or "\r" in value:
         raise VaultRefusedError("The vault holds more than one line at this address.", reference=reference)
-    return secret
+    return replace(found, value=value)

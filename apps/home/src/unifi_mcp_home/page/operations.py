@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import segno
-from unifi_core.vault import Vault, VaultError, read_secrets, scheme_of
+from unifi_core.vault import Secret, Vault, VaultError, read_secrets, scheme_of
 
 from unifi_mcp_home import api_keys, connections, linking, relay_link
 from unifi_mcp_home import apps as about
@@ -272,7 +272,7 @@ class Operations:
         if not username.strip() or not address.strip():
             raise Problem("Both the username and the password's address are needed.")
         password, vaults = await self._from_vault(base, address.strip(), token.strip())
-        login = _Draft(found.id, found.console, username, password, address.strip(), vaults)
+        login = _Draft(found.id, found.console, username, password.value, password.address, vaults)
         return await self._signed_in(session, base, login)
 
     async def _signed_in(self, session: Session, base: str, found: _Draft) -> dict:
@@ -348,7 +348,7 @@ class Operations:
         if not address.strip():
             raise Problem("The key's address is needed.")
         key, vaults = await self._from_vault(base, address.strip(), token.strip())
-        return await self._save_key(base, console, app, key, trust, address.strip(), vaults)
+        return await self._save_key(base, console, app, key.value, trust, key.address, vaults)
 
     async def _save_key(
         self,
@@ -400,7 +400,7 @@ class Operations:
         """Use what is in the vault now, once it was tried. For a password or key that was changed there."""
         data = await self._current(base)
         secrets = await self._try_what_is_in(data, home.vault_tokens(data))
-        return await self._save(base, secrets=secrets)
+        return await self._save_read(base, secrets)
 
     @_operation(base=str, vault=str, token=str)
     async def replace_vault_token(self, _session: Session, base: str, vault: str, token: str) -> dict:
@@ -411,9 +411,9 @@ class Operations:
         if not token:
             raise Problem("Paste the new token.")
         secrets = await self._try_what_is_in(data, {**home.vault_tokens(data), vault: token})
-        return await self._save(base, vaults={vault: token}, secrets=secrets)
+        return await self._save_read(base, secrets, {vault: token})
 
-    async def _from_vault(self, base: str, address: str, token: str) -> tuple[str, dict[str, str]]:
+    async def _from_vault(self, base: str, address: str, token: str) -> tuple[Secret, dict[str, str]]:
         """What is at an address, and what has to be saved to read it again."""
         scheme, known = scheme_of(address), home.vault_tokens(await self._current(base))
         if scheme not in home.VAULTS:
@@ -424,15 +424,17 @@ class Operations:
         if not token and scheme not in known:
             raise Problem("The service account's token is needed too.")
         new = {scheme: token} if token else {}
-        return _usable_secret((await self._read_vaults([address], {**known, **new}))[address]), new
+        secret = (await self._read_vaults([address], {**known, **new}))[address]
+        _usable_secret(secret.value)
+        return secret, new
 
-    async def _read_vaults(self, addresses: Iterable[str], tokens: dict[str, str]) -> dict[str, str]:
+    async def _read_vaults(self, addresses: Iterable[str], tokens: dict[str, str]) -> dict[str, Secret]:
         for signed_in in tokens.items():
             if signed_in not in self._vaults:
                 self._vaults[signed_in] = home.VAULTS[signed_in[0]](signed_in[1])
         return await read_secrets(addresses, [self._vaults[signed_in] for signed_in in tokens.items()])
 
-    async def _try_what_is_in(self, data: dict, tokens: dict[str, str]) -> dict[str, str]:
+    async def _try_what_is_in(self, data: dict, tokens: dict[str, str]) -> dict[str, Secret]:
         """Read every secret that is in a vault, and try each login and key once where it is used."""
         places = [(app, place) for app in read(data).values() for place in app.places]
         named = {}
@@ -451,7 +453,7 @@ class Operations:
             raise Problem(f"{which}: {error}" if which else str(error)) from None
         # Also those of an app that is turned off, which is tried nowhere: it can be turned on again.
         for address, secret in secrets.items():
-            _usable_secret(secret, named[address])
+            _usable_secret(secret.value, named[address])
         tried = set()
         for app, place in places:
             if place.console is None or app.off:
@@ -460,10 +462,10 @@ class Operations:
             try:
                 if address and (login := (place.console_id, username, address)) not in tried:
                     tried.add(login)
-                    await self._logins(place.console, username, secrets[address])
+                    await self._logins(place.console, username, secrets[address].value)
                 if place.key_in_vault:
                     trusted = place.key_certificate or place.console.fingerprint
-                    await self.check_key(place.console, app.name, secrets[place.key], trusted)
+                    await self.check_key(place.console, app.name, secrets[place.key].value, trusted)
             except PortNotTrusted:
                 raise Problem(
                     f"{plain(place.handle) or 'Your console'} shows another certificate for {app.title} keys now. "
@@ -472,6 +474,20 @@ class Operations:
             except ConsoleProblem as problem:
                 raise Problem(f"{plain(place.handle) or 'Your console'}: {problem}") from None
         return secrets
+
+    async def _save_read(self, base: str, secrets: dict[str, Secret], vaults: dict[str, str] | None = None) -> dict:
+        """Save what was just read, each at the address that stays when something in the vault is renamed."""
+
+        def change(answers: Answers) -> None:
+            for place in (place for app in answers.values() for place in app.places):
+                if place.password_in_vault:
+                    place.login["PASSWORD_REF"] = secrets[place.password_in_vault].address
+                if place.key_in_vault:
+                    place.key = secrets[place.key].address
+
+        return await self._save(
+            base, change, vaults=vaults, secrets={one.address: one.value for one in secrets.values()}
+        )
 
     # -- the relay ------------------------------------------------------------
 
@@ -696,10 +712,9 @@ class Operations:
         }
 
 
-def _usable_secret(text: str, which: str = "What is at that address") -> str:
+def _usable_secret(text: str, which: str = "What is at that address") -> None:
     if len(text) > LONGEST_TEXT or not text.isprintable():
         raise Problem(f"{which} is too long, or has a character this container cannot use.")
-    return text
 
 
 def _bot_name(name: str) -> str:

@@ -2,7 +2,7 @@
 
 import pytest
 from unifi_core.exceptions import UniFiError
-from unifi_core.vault import VaultError, VaultRefusedError, VaultUnavailableError, read_secrets, scheme_of
+from unifi_core.vault import Secret, VaultError, VaultRefusedError, VaultUnavailableError, read_secrets, scheme_of
 
 
 class FakeVault:
@@ -13,7 +13,15 @@ class FakeVault:
 
     async def read(self, references):
         self.reads.append(references)
-        return {reference: self.secrets[reference] for reference in references if reference in self.secrets}
+        return {
+            reference: Secret(self.secrets[reference], f"{reference}#id")
+            for reference in references
+            if reference in self.secrets
+        }
+
+
+async def values(references, vaults):
+    return {reference: secret.value for reference, secret in (await read_secrets(references, vaults)).items()}
 
 
 async def test_each_vault_is_read_once_for_all_its_addresses():
@@ -21,7 +29,7 @@ async def test_each_vault_is_read_once_for_all_its_addresses():
     two = FakeVault("two", {"two://c": "third"})
     idle = FakeVault("idle", {})
 
-    secrets = await read_secrets(["one://a", "two://c", "one://b", "one://a"], [one, two, idle])
+    secrets = await values(["one://a", "two://c", "one://b", "one://a"], [one, two, idle])
 
     assert secrets == {"one://a": "first", "one://b": "second", "two://c": "third"}
     assert one.reads == [["one://a", "one://b"]]
@@ -55,11 +63,17 @@ async def test_without_a_vault_the_message_says_so():
 
 @pytest.mark.parametrize("stored", ["secret\n", "secret\r\n", "secret"])
 async def test_a_trailing_newline_is_not_part_of_the_secret(stored):
-    assert await read_secrets(["one://a"], [FakeVault("one", {"one://a": stored})]) == {"one://a": "secret"}
+    assert await values(["one://a"], [FakeVault("one", {"one://a": stored})]) == {"one://a": "secret"}
+
+
+async def test_the_lasting_address_comes_along_and_neither_shows_in_a_log():
+    secret = (await read_secrets(["one://a"], [FakeVault("one", {"one://a": "SENTINEL\n"})]))["one://a"]
+    assert secret == Secret("SENTINEL", "one://a#id")
+    assert "SENTINEL" not in repr(secret) and "one://" not in repr(secret)
 
 
 async def test_spaces_are_part_of_the_secret():
-    assert await read_secrets(["one://a"], [FakeVault("one", {"one://a": " se cret "})]) == {"one://a": " se cret "}
+    assert await values(["one://a"], [FakeVault("one", {"one://a": " se cret "})]) == {"one://a": " se cret "}
 
 
 @pytest.mark.parametrize(

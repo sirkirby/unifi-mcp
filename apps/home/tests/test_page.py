@@ -20,7 +20,7 @@ import pytest
 from aiohttp.test_utils import TestServer
 from test_supervisor import Config, Running, _free_port
 from unifi_core.policy_gate import PolicyGateChecker
-from unifi_core.vault import VaultRefusedError
+from unifi_core.vault import Secret, VaultRefusedError
 from unifi_mcp_home import answers, connections, linking, logins
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
@@ -344,6 +344,8 @@ class Opened:
     def __init__(self) -> None:
         self.holds = {"op://SENTINEL/console/password": "SENTINEL-kept", "op://SENTINEL/console/key": "SENTINEL-key"}
         self.tokens, self.made, self.reads, self.fails = {"ops_SENTINEL"}, [], 0, None
+        # The address by ID of what has a name too.
+        self.ids: dict[str, str] = {}
 
     def __call__(self, token):
         self.made.append(token)
@@ -354,10 +356,13 @@ class Opened:
                 raise self.fails
             if token not in self.tokens:
                 raise VaultRefusedError("The token is not accepted.")
+            found = {}
             for reference in references:
-                if reference not in self.holds:
+                address = self.ids.get(reference, reference)
+                if address not in self.holds:
                     raise VaultRefusedError("There is no such item.", reference=reference)
-            return {reference: self.holds[reference] for reference in references}
+                found[reference] = Secret(self.holds[address], address)
+            return found
 
         return types.SimpleNamespace(scheme="op", read=read)
 
@@ -518,6 +523,29 @@ async def test_giving_the_same_address_again_uses_what_is_there_now(folder, open
     opened.holds[KEY_AT] = "SENTINEL-other"
     second = (await work.call(someone, "save_key_from_vault", {"base": first, **given}))["base"]
     assert len({base, again, first, second}) == 4 and home.load(folder).id == second
+
+
+async def test_a_new_name_in_the_vault_breaks_nothing(folder, opened):
+    """What is saved is the address by ID, also for what was saved by name before."""
+    opened.ids = {PASSWORD_AT: "op://v1/i1/password", KEY_AT: "op://v1/i1/key"}
+    opened.holds = {"op://v1/i1/password": "SENTINEL-kept", "op://v1/i1/key": "SENTINEL-key"}
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    given = {"base": base, "console": RECORDER.identity, "app": "access", "address": KEY_AT, "token": "", "trust": ""}
+    base = (await work.call(someone, "save_key_from_vault", given))["base"]
+    by_id = (folder / "home.json").read_text()
+    assert "op://v1/i1/password" in by_id and "op://v1/i1/key" in by_id and "op://SENTINEL" not in by_id
+
+    by_name = by_id.replace("op://v1/i1/", "op://SENTINEL/console/")
+    for name, more in (("read_vault_again", {}), ("replace_vault_token", {"vault": "op", "token": "ops_SENTINEL"})):
+        (folder / "home.json").write_text(by_name)
+        base = (await work.call(someone, name, {"base": base, **more}))["base"]
+        assert home.read_json(folder / "home.json") == {**json.loads(by_id), "id": base}
+        base = json.loads(by_id)["id"]
+
+    opened.ids = {}  # The names are gone.
+    (folder / "home.json").write_text(by_id)
+    await work.call(someone, "read_vault_again", {"base": base})
 
 
 async def test_what_an_app_that_is_turned_off_has_in_a_vault_is_checked_too(folder, opened):
@@ -867,7 +895,7 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
     async def read_vault(references):
         if chance.random() < 0.2:
             raise VaultRefusedError("There is no such item.", reference=references[0])
-        return {reference: reference for reference in references}
+        return {reference: Secret(reference, reference) for reference in references}
 
     monkeypatch.setattr(home, "VAULTS", {"op": lambda _token: types.SimpleNamespace(scheme="op", read=read_vault)})
     if seed % 3 == 1:  # Someone whose secrets are in a vault.
