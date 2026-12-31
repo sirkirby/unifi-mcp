@@ -8,6 +8,7 @@ import pytest
 from unifi_core import sign_ins
 from unifi_core.exceptions import UniFiAuthError, UniFiRateLimitError
 from unifi_core.sign_ins import SignInLimitReached, SignIns
+from unifi_core.tls import CertificateVerificationError
 
 HOST, PORT = "console.test", 443
 
@@ -153,6 +154,29 @@ async def test_a_refused_login_is_passed_on_as_it_is(shared):
         await sign_ins.sign_in(HOST, PORT, login, is_limit=lambda _: False)
     assert raised.value is refused
     assert sign_ins.seconds_until_free(HOST, PORT) == 0
+
+
+@pytest.mark.parametrize(
+    ("failure", "used"),
+    [
+        (ConnectionRefusedError(), 0),
+        (CertificateVerificationError("not the console it was"), 0),
+        (ConnectionResetError(), 1),
+        (TimeoutError(), 1),
+    ],
+)
+async def test_only_a_login_that_reached_the_console_uses_a_turn(shared, failure, used):
+    async def login():
+        try:
+            raise failure
+        except Exception as error:
+            raise RuntimeError("could not sign in") from error
+
+    for _ in range(3):
+        with pytest.raises(RuntimeError):
+            await sign_ins.sign_in(HOST, PORT, login, is_limit=lambda _: False)
+    ((count,),) = shared._db.execute("SELECT count(*) FROM sign_ins")
+    assert count == 3 * used
 
 
 async def test_a_record_that_forgets_cannot_make_a_full_console_be_asked_in_a_loop(monkeypatch, slept):

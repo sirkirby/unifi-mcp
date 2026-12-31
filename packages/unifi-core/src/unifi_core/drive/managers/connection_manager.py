@@ -451,6 +451,7 @@ class DriveConnectionManager:
         headers = {"Accept": "application/json"}
         if csrf and self._csrf_token:
             headers["X-CSRF-Token"] = self._csrf_token
+        never_arrived = False
         try:
             async with self._get_session().request(
                 method, url, headers=headers, json=json_body, allow_redirects=False
@@ -463,15 +464,19 @@ class DriveConnectionManager:
         except CertificateVerificationError:
             # Fixed remediation text, built by the session middleware.
             raise
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as exc:
             failure = "timed out"
+            never_arrived = sign_ins.never_arrived(exc)
         except (aiohttp.ClientError, OSError) as exc:
+            never_arrived = sign_ins.never_arrived(exc)
             # Class and transport reason only: the exception text names the console's address.
             failure = f"failed ({failure_label(exc)})"
         logger.warning("[drive-cm] %s %s %s", method, path, failure)
-        raise UniFiConnectionError(
+        error = UniFiConnectionError(
             f"UniFi Drive request {method} {path} {failure}. Check that the configured host is reachable."
-        ) from None
+        )
+        error.never_arrived = never_arrived
+        raise error from None
 
     def _upstream_message(self, payload: Any) -> str | None:
         """Drive's own error text (``err.msg``), host-stripped and length-capped."""
