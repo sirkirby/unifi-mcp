@@ -196,5 +196,16 @@ async def test_without_the_extra_the_message_says_what_to_install(monkeypatch):
         await OnePasswordVault(TOKEN).read([USER])
 
 
+@pytest.mark.parametrize("error", [ImportError("SENTINEL"), OSError("SENTINEL")])
+async def test_where_the_native_library_does_not_load_a_retry_is_not_suggested(monkeypatch, error):
+    def load():
+        raise error
+
+    monkeypatch.setattr(onepassword.client, "UniffiCore", load)
+    with pytest.raises(VaultRefusedError, match="does not run on this system") as refused:
+        await OnePasswordVault(TOKEN).read([USER])
+    assert "SENTINEL" not in str(refused.value)
+
+
 def test_the_token_does_not_show():
     assert "SENTINEL" not in repr(OnePasswordVault(TOKEN))

@@ -20,6 +20,8 @@ TOKEN_PREFIX = "ops_"
 # From the SDK before it connects, and after 1Password turned the sign-in down.
 _TOKEN_REFUSED = ("invalid service account token", "you are not authenticated")
 
+_CANNOT_RUN = "1Password support is not installed, or does not run on this system. Install unifi-core[onepassword]."
+
 _NOT_FOUND = {
     "parsing": "This is not a complete 1Password address. It looks like op://vault/item/field.",
     "vaultNotFound": "1Password found no such vault. Check the name, and that the service account may read that vault.",
@@ -84,15 +86,16 @@ def _load_sdk() -> type[Client]:
     try:
         from onepassword.client import Client
     except (ImportError, OSError):
-        raise VaultRefusedError(
-            "1Password support is not installed, or does not run on this system. Install unifi-core[onepassword]."
-        ) from None
+        raise VaultRefusedError(_CANNOT_RUN) from None
     return Client
 
 
 def _explained(error: Exception) -> VaultError:
     from onepassword.errors import RateLimitExceededException
 
+    if isinstance(error, (ImportError, OSError)):
+        # The native library loads at sign-in, not with the import: an unknown processor, or Linux without glibc.
+        return VaultRefusedError(_CANNOT_RUN)
     if isinstance(error, RateLimitExceededException):
         return VaultUnavailableError("The 1Password request limit is reached. It is counted by the hour and the day.")
     # Everything else is a bare Exception. Only its words tell a token that is refused from a network that is down.
