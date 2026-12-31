@@ -28,10 +28,6 @@ class VaultRefusedError(VaultError):
     """The address or the sign-in is wrong. Trying again does not help until someone changes it."""
 
 
-class VaultFieldNotFoundError(VaultRefusedError):
-    """The item is there, but has no such field."""
-
-
 class VaultUnavailableError(VaultError):
     """The vault gave no answer this time. A later try may work; wait longer after each one."""
 
@@ -45,6 +41,28 @@ class Secret:
     """Where it stays when things in the vault are renamed, so the address to save. As it was given if there is none."""
 
 
+@dataclass(frozen=True)
+class Item:
+    """One entry in a vault, for a person to choose from. Holds no secret."""
+
+    id: str
+    name: str
+    vault: str
+    is_login: bool
+    """Whether it is the kind of entry people keep a username and password in."""
+
+
+@dataclass(frozen=True)
+class ItemField:
+    """Something an entry holds, and the address it is read at later."""
+
+    name: str
+    address: str = field(repr=False)
+    value: str = field(repr=False)
+    kind: str
+    """``username``, ``password``, ``secret`` for anything else that is hidden, or ``text``."""
+
+
 class Vault(Protocol):
     """One vault, signed in one way."""
 
@@ -56,6 +74,14 @@ class Vault(Protocol):
 
         Vaults count and limit requests, so all addresses come in one call.
         """
+        ...
+
+    async def items(self) -> list[Item]:
+        """Every entry this sign-in may read, so that a person can choose one and never needs an address."""
+        ...
+
+    async def fields(self, item_id: str) -> list[ItemField]:
+        """What the entry with that :attr:`Item.id` holds. Empty fields are left out."""
         ...
 
 
