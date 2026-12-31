@@ -6,11 +6,11 @@ A suite's conftest loads it before anything imports the code under test::
     import unifi_test_guard
 
     unifi_test_guard.protect_test_session()
-    from unifi_test_guard import fail_on_outbound_network_access, pytest_configure  # noqa: F401
+    from unifi_test_guard import fail_on_outbound_network_access, own_sign_ins, pytest_configure  # noqa: F401
 
     stub_automatic_controller_connects = unifi_test_guard.connect_stub("<app>.runtime")
 
-Three layers keep tests away from real controllers:
+Four layers keep tests away from real controllers:
 
 * ``protect_test_session`` deletes ``UNIFI_*`` variables inherited from the
   developer's shell, so runtime singletons built from the environment never
@@ -18,6 +18,8 @@ Three layers keep tests away from real controllers:
   non-loopback address and every lookup of a non-local name.
 * ``fail_on_outbound_network_access`` fails a test that attempted such access,
   at teardown, even when the code under test swallowed the refusal.
+* ``own_sign_ins`` gives each test its own record of sign-ins, away from the
+  developer's, so a console one test found full keeps no other test waiting.
 * ``connect_stub(...)`` builds an autouse fixture that replaces the
   self-initiated login and reconnect paths of a suite's environment-built
   runtime connection manager, and the on-demand reconnects of Access, Protect and InnerSpace,
@@ -145,6 +147,14 @@ def fail_on_outbound_network_access():
     attempted = _blocked[start:]
     if attempted:
         pytest.fail(f"test attempted outbound network access: {attempted}; use loopback stubs or mocks")
+
+
+@pytest.fixture(autouse=True)
+def own_sign_ins(monkeypatch, tmp_path_factory):
+    from unifi_core import sign_ins
+
+    monkeypatch.setattr(sign_ins, "_sign_ins", sign_ins.SignIns())
+    monkeypatch.setattr(sign_ins, "DEFAULT_RECORD", tmp_path_factory.getbasetemp() / "sign-ins.db")
 
 
 async def _not_connected(*args, **kwargs) -> bool:

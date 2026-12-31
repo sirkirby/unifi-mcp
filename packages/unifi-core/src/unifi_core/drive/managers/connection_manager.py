@@ -11,7 +11,8 @@ Rules the rest of the package relies on:
 * An expired session (HTTP 401) is logged in again once and the request is
   sent once more. A rejected login pauses further logins on an escalating
   cool-down, so repeated tool calls cannot lock the account out;
-  ``reconnect_blocked`` stays set until a login succeeds.
+  ``reconnect_blocked`` stays set until a login succeeds. A console that takes
+  no more logins for now is not a rejection: see :mod:`unifi_core.sign_ins`.
 * Redirects are not followed and proxy settings from the environment are
   ignored.
 * Error text never contains the console's address, the credentials or a
@@ -42,6 +43,7 @@ from typing import Any
 import aiohttp
 from yarl import URL
 
+from unifi_core import sign_ins
 from unifi_core.exceptions import (
     UniFiAuthError,
     UniFiConnectionError,
@@ -319,6 +321,15 @@ class DriveConnectionManager:
                 f"{self._last_error or 'UniFi Drive rejected the configured credentials.'} "
                 f"Login attempts are paused for {remaining:.0f}s."
             )
+        try:
+            await sign_ins.when_free(self.host, self.port, self._confirmed_login, patience=sign_ins.DURING_A_CALL)
+        except sign_ins.SignInLimitReached as limit:
+            self._logged_in = False
+            self._last_error = str(limit)
+            raise
+
+    async def _confirmed_login(self) -> None:
+        """Confirm the console, then send it the login."""
         unconfirmed = await confirm_console_identity(
             self.host,
             self.port,
@@ -333,6 +344,11 @@ class DriveConnectionManager:
             self._logged_in = False
             self._last_error = unconfirmed
             raise UniFiConnectionError(unconfirmed)
+        await sign_ins.sign_in(
+            self.host, self.port, self._send_login, is_limit=lambda error: isinstance(error, UniFiRateLimitError)
+        )
+
+    async def _send_login(self) -> None:
         body = {"username": self.username, "password": self.password, "rememberMe": False}
         try:
             status, headers, _ = await self._send("POST", _LOGIN_PATH, self._url(_LOGIN_PATH), body, csrf=False)
@@ -356,9 +372,7 @@ class DriveConnectionManager:
             self._block_logins()
             raise UniFiAuthError(self._last_error)
         if status == 429:
-            self._last_error = "UniFi Drive is rate-limiting logins (HTTP 429)."
-            self._block_logins()
-            raise UniFiRateLimitError(self._last_error)
+            raise UniFiRateLimitError("UniFi Drive is rate-limiting logins (HTTP 429).")
         self._last_error = f"UniFi Drive login failed (HTTP {status}). Check that the host is a UniFi OS console."
         raise UniFiConnectionError(self._last_error)
 

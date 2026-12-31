@@ -250,7 +250,7 @@ async def test_the_cool_down_is_capped(make_manager, clock):
     ("error", "terminal"),
     [
         (NotAuthorized("Request failed: /api/auth/login - Status: 403 - Reason: Forbidden"), True),
-        (NvrError("Request failed: /api/auth/login - Status: 429 - Reason: Too Many Requests"), True),
+        (NvrError("Request failed: /api/auth/login - Status: 429 - Reason: Too Many Requests"), False),
         (NvrError("Request failed: /api/bootstrap - Status: 4290 - Reason: odd"), False),
         (NvrError("Request failed: /api/bootstrap - Status: 502 - Reason: Bad Gateway"), False),
         (ConnectionRefusedError("refused"), False),

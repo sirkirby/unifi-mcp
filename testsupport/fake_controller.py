@@ -113,7 +113,9 @@ def tls_context(directory: Path) -> ssl.SSLContext:
 class FakeController:
     """An aiohttp app that answers one product's login and empty inventory reads.
 
-    ``login_status`` other than 200 rejects every login. Clear ``release`` to
+    ``login_status`` other than 200 rejects every login. With ``logins_a_window``
+    the console answers further logins with 429 for ``window`` seconds, as UniFi OS
+    does after five in a minute; refused ones do not count. Clear ``release`` to
     hold logins open until it is set; ``login_started`` is set when one arrives.
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
     that read returns instead of none.
@@ -126,6 +128,10 @@ class FakeController:
 
         self.product = product
         self.login_status = login_status
+        self.logins_a_window: int | None = None
+        self.window = 60.0
+        self.taken: list[float] = []
+        self.refused_as_full = 0
         self.network_rows = network_rows or {}
         self.login_started = asyncio.Event()
         self.release = asyncio.Event()
@@ -162,6 +168,12 @@ class FakeController:
         if path in ("/api/auth/login", "/api/login"):
             self.login_started.set()
             await self.release.wait()
+            now = time.monotonic()
+            self.taken = [at for at in self.taken if now - at < self.window]
+            if self.logins_a_window is not None and len(self.taken) >= self.logins_a_window:
+                self.refused_as_full += 1
+                return web.json_response({"code": "AUTHENTICATION_FAILED_LIMIT_REACHED"}, status=429)
+            self.taken.append(now)
             if self.login_status != 200:
                 return web.json_response({"meta": {"rc": "error", "msg": "api.err.Invalid"}}, status=self.login_status)
             response = web.json_response({"unique_id": "fake-user-id", "meta": {"rc": "ok"}, "data": []})

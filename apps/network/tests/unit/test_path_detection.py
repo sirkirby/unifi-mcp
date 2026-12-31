@@ -22,6 +22,7 @@ from aiounifi.errors import (
 from aiounifi.models.api import ApiRequest
 from yarl import URL
 
+from unifi_core import sign_ins
 from unifi_core.network.managers.connection_manager import (
     ConnectionManager,
     detect_unifi_os_proactively,
@@ -355,10 +356,52 @@ class TestPathDetection:
         [
             AuthenticationRateLimitError("429: You've reached the login attempt limit"),
             ResponseError("Call https://controller/api/auth/login received 429: rate limited"),
-            Unauthorized("api.err.Invalid"),
         ],
     )
-    async def test_terminal_auth_failure_blocks_automatic_reconnects(self, error):
+    async def test_a_console_that_takes_no_more_logins_is_asked_again_when_it_does(self, error, monkeypatch):
+        monkeypatch.setattr(sign_ins, "WINDOW_SECONDS", 0.2)
+        manager = ConnectionManager("192.0.2.1", "admin", "secret", max_retries=1)
+        controller = MagicMock()
+        controller.connectivity = MagicMock()
+        controller.connectivity.is_unifi_os = False
+        controller.login = AsyncMock(side_effect=[error, None])
+
+        with patch("unifi_core.network.managers.connection_manager.Controller", return_value=controller):
+            with patch("unifi_core.network.controller_type.resolve_controller_type", return_value="direct"):
+                with patch(
+                    "unifi_core.network.managers.connection_manager.detect_unifi_os_pre_login", return_value=False
+                ):
+                    assert await manager.initialize() is True
+
+        assert controller.login.await_count == 2
+        assert manager.reconnect_blocked is False
+        assert manager.last_connection_error is None
+        await manager.cleanup()
+
+    @pytest.mark.asyncio
+    async def test_a_console_that_stays_full_is_reported_and_not_as_a_refused_login(self, monkeypatch):
+        monkeypatch.setattr(sign_ins, "WHILE_CONNECTING", 0.0)
+        error = AuthenticationRateLimitError("429: You've reached the login attempt limit")
+        manager = ConnectionManager("192.0.2.1", "admin", "secret", max_retries=3)
+        controller = MagicMock()
+        controller.connectivity = MagicMock()
+        controller.connectivity.is_unifi_os = False
+        controller.login = AsyncMock(side_effect=error)
+
+        with patch("unifi_core.network.managers.connection_manager.Controller", return_value=controller):
+            with patch("unifi_core.network.controller_type.resolve_controller_type", return_value="direct"):
+                assert await manager.initialize() is False
+                assert await manager.initialize() is False
+
+        controller.login.assert_awaited_once()
+        assert "takes only 5 sign-ins a minute" in manager.last_connection_error
+        assert str(error) not in manager.last_connection_error
+        assert manager.reconnect_blocked is False
+        await manager.cleanup()
+
+    @pytest.mark.asyncio
+    async def test_terminal_auth_failure_blocks_automatic_reconnects(self):
+        error = Unauthorized("api.err.Invalid")
         manager = ConnectionManager("192.0.2.1", "admin", "secret", max_retries=3)
         manager._cache["networks_default"] = [{"_id": "stale"}]
         controller = MagicMock()
@@ -409,8 +452,7 @@ class TestPathDetection:
         controller = MagicMock()
         controller.connectivity = MagicMock()
         controller.connectivity.is_unifi_os = False
-        rate_limited = AuthenticationRateLimitError("429: login attempt limit")
-        controller.login = AsyncMock(side_effect=[rate_limited, None])
+        controller.login = AsyncMock(side_effect=[Unauthorized("api.err.Invalid"), None])
 
         with patch("unifi_core.network.managers.connection_manager.Controller", return_value=controller):
             with patch("unifi_core.network.controller_type.resolve_controller_type", return_value="direct"):
@@ -436,13 +478,13 @@ class TestPathDetection:
     @pytest.mark.asyncio
     async def test_auth_circuit_relatch_escalates_cooldown(self):
         manager = ConnectionManager("192.0.2.1", "admin", "secret", max_retries=1)
-        first = manager._block_automatic_reconnect(AuthenticationRateLimitError("429"))
+        first = manager._block_automatic_reconnect(Unauthorized("api.err.Invalid"))
         first_deadline = manager._reconnect_block_until
         manager._reconnect_block_until = 0.0
-        second = manager._block_automatic_reconnect(AuthenticationRateLimitError("429"))
+        second = manager._block_automatic_reconnect(Unauthorized("api.err.Invalid"))
 
         assert first == second
-        assert "AuthenticationRateLimitError" in first
+        assert "Unauthorized" in first
         assert manager._reconnect_block_count == 2
         # The second cool-down is double the first (base*2), measured from now.
         assert manager._reconnect_block_until > first_deadline
