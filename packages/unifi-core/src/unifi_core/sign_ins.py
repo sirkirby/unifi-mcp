@@ -46,6 +46,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import TypeVar
 
+import aiohttp
+
 from unifi_core.exceptions import UniFiRateLimitError
 from unifi_core.support_bundle import ErrorCategory, classify_error
 
@@ -125,6 +127,12 @@ class SignIns:
             return 0.0
 
         return self._change(look, 0.0)
+
+    def give_back(self, console: str) -> None:
+        """The last turn was not used after all."""
+        last = "DELETE FROM sign_ins WHERE rowid = (SELECT max(rowid) FROM sign_ins WHERE console = ?)"
+        if self._counts:
+            self._change(lambda db: db.execute(last, (console,)), None)
 
     def full(self, console: str) -> None:
         """The console said so itself: somebody else used the turns, so none is left for a whole window."""
@@ -212,6 +220,18 @@ def limit_text(host: str, port: int) -> str | None:
     return str(SignInLimitReached(seconds)) if seconds else None
 
 
+def never_arrived(error: BaseException | None) -> bool:
+    """Whether there was no connection to send the login over, also when a library raised its own error for that."""
+    no_connection = (aiohttp.ClientConnectorError, aiohttp.ConnectionTimeoutError, ConnectionRefusedError)
+    seen: set[int] = set()
+    while error is not None and id(error) not in seen:
+        if isinstance(error, no_connection) or getattr(error, "never_arrived", False):
+            return True
+        seen.add(id(error))
+        error = error.__cause__ or error.__context__
+    return False
+
+
 async def sign_in(
     host: str,
     port: int,
@@ -228,6 +248,9 @@ async def sign_in(
     try:
         result = await login()
     except Exception as error:
+        if never_arrived(error):
+            # Otherwise a console that is switched off would soon be called full.
+            _sign_ins.give_back(console)
         if not is_limit(error):
             refused = classify_error(error)[0] in (ErrorCategory.AUTHENTICATION, ErrorCategory.PERMISSION)
             _note(console, REFUSED if refused else FAILED)

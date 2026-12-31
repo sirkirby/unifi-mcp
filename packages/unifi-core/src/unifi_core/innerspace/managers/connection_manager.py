@@ -797,9 +797,11 @@ class InnerSpaceConnectionManager:
         except TimeoutError as exc:
             cause = type(exc).__name__
             failure = UniFiConnectionError(f"{operation}: the UniFi OS console did not answer in time")
+            failure.never_arrived = sign_ins.never_arrived(exc)
         except aiohttp.ClientError as exc:
             cause = failure_label(exc)
             failure = UniFiConnectionError(f"{operation}: the request to the UniFi OS console failed ({cause})")
+            failure.never_arrived = sign_ins.never_arrived(exc)
         if failure is not None:
             logger.warning("[innerspace-cm] %s: %s %s failed (%s)", operation, method, _log_route(path), cause)
             raise failure

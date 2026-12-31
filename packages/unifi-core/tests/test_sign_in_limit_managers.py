@@ -17,6 +17,7 @@ from unifi_core.access.managers.connection_manager import AccessConnectionManage
 from unifi_core.auth import UniFiAuth
 from unifi_core.drive.managers.connection_manager import DriveConnectionManager
 from unifi_core.exceptions import UniFiConnectionError, UniFiRateLimitError
+from unifi_core.innerspace.managers.connection_manager import InnerSpaceConnectionManager
 from unifi_core.network.managers import connection_manager as network_module
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.protect.errors import safe_protect_error
@@ -315,4 +316,34 @@ async def test_access_session_that_expires_on_a_full_console_is_logged_in_again(
             await manager.proxy_request("GET", "door_groups")
     finally:
         manager._api_client = None
+        await manager.close()
+
+
+@pytest.mark.parametrize("product", ["network", "protect", "access", "drive", "innerspace"])
+async def test_a_console_that_is_switched_off_is_never_called_full(tmp_path, monkeypatch, product):
+    monkeypatch.setattr(sign_ins, "WINDOW_SECONDS", 60)
+    sign_ins.share_turns(tmp_path / "sign-ins.db")
+    login = ("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD)
+    port = closed_port()
+    manager = {
+        "network": lambda: ConnectionManager(*login, port=port, retry_delay=0),
+        "protect": lambda: ProtectConnectionManager(*login, port=port),
+        "access": lambda: AccessConnectionManager(*login, port=port),
+        "drive": lambda: DriveConnectionManager(*login, port=port),
+        "innerspace": lambda: InnerSpaceConnectionManager(*login, port=port),
+    }[product]()
+    # Not the pauses between its tries.
+    pause = asyncio.sleep
+    monkeypatch.setattr(asyncio, "sleep", lambda _seconds: pause(0))
+    connect = manager.initialize if product != "drive" else lambda: manager.get("/proxy/drive/api/v1/any")
+    try:
+        for _ in range(3):
+            try:
+                assert not await connect()
+            except UniFiConnectionError as error:
+                assert LIMIT not in str(error)
+        assert LIMIT not in str(getattr(manager, "last_connection_error", None))
+        assert sign_ins.seconds_until_free("127.0.0.1", port) == 0
+        assert not sign_ins._sign_ins._db.execute("SELECT * FROM sign_ins").fetchall()
+    finally:
         await manager.close()

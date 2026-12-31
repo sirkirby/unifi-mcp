@@ -162,6 +162,8 @@ class CertificateVerificationError(UniFiConnectionError):
     nor an exception a caller is handling renders with it.
     """
 
+    never_arrived = True
+
 
 def is_certificate_error(error: BaseException) -> bool:
     """Whether ``error``, or anything it was raised from, is a failed certificate check.
