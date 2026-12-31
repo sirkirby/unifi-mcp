@@ -17,6 +17,7 @@ from unifi_api.services.managers import (
     UnknownProduct,
     _build_network_managers,
 )
+from unifi_core import sign_ins
 
 
 class _FakeCM:
@@ -889,3 +890,20 @@ async def test_probe_heal_keeps_a_healthy_sibling_stream_delivering(tmp_path: Pa
     assert sub.queue.get_nowait() == {"id": "after"}
 
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_request_does_not_wait_the_whole_minute_for_a_full_console():
+    """The console is free again after about a minute, which is longer than a request may hang."""
+
+    async def full():
+        raise sign_ins.SignInLimitReached(40)
+
+    class FullConsole(_FakeCM):
+        async def initialize(self) -> bool:
+            return await sign_ins.when_free("192.0.2.1", 443, full, patience=sign_ins.WHILE_CONNECTING)
+
+    connection = FullConsole()
+    with pytest.raises(sign_ins.SignInLimitReached, match="sign-ins a minute"):
+        await asyncio.wait_for(ManagerFactory._require_initialized(connection, "network"), 5)
+    assert connection.close_calls == 1
