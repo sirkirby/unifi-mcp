@@ -937,7 +937,7 @@ function review() {
   });
   // Exactly what the lines above say, whatever happens to the page behind them.
   const apps = Object.fromEntries(Object.entries(edits).map(([name, level]) => [name, { limit: level === "doors" ? "disrupt" : level, doors: level === "doors" }]));
-  ask(lines.length === 1 ? "Save this change?" : "Save these changes?", [el("ul", {}, lines), data.relay && el("p", { class: "soft" }, "Your bots lose their connection for a moment while the servers start again.")], "Save", async (_form, base) => {
+  ask(lines.length === 1 ? "Save this change?" : "Save these changes?", [el("ul", {}, lines), data.relay && el("p", { class: "soft" }, "Your bots lose their connection for a moment while this takes effect.")], "Save", async (_form, base) => {
     const answer = await call("set_limits", { base, apps });
     return () => {
       for (const app of data.apps) if (app.name in apps) Object.assign(app, apps[app.name]);
@@ -1251,7 +1251,7 @@ function readVaultAgain() {
   const { name } = VAULTS.op;
   ask(`Read ${name} again?`, [
     el("p", {}, `Do this after you change a password or key in ${name}. Each one is tried first. If one does not work, nothing changes and your servers go on with what they have.`),
-    el("p", { class: "soft" }, "Your servers start again, which can take a minute."),
+    el("p", { class: "soft" }, "Only the servers it changes something for start again."),
   ], "Read again", async (_form, base) => {
     const answer = await call("read_vault_again", { base });
     return () => saved(answer);

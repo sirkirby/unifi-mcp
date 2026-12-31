@@ -44,6 +44,8 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 - **Lost the password, or locked out?** Run `docker exec -it unifi-mcp page`. It can give you a one-time code or set a new password.
 - <a id="someone-else-chose-the-password"></a>**Someone else chose the password?** If the page asks you to sign in and you never chose a password, somebody else opened it first, and may have linked it to a relay of their own. Do not just reset the password. Start again with nothing: `docker rm -f unifi-mcp`, then `docker volume rm unifi-mcp`, then the install command.
 - **The page says the saved settings can't be used?** Its message says what is wrong. If trying again doesn't help, start again with nothing, with the same commands.
+- **A console takes no more sign-ins?** UniFi allows only five a minute, correct ones too. Your servers count theirs together and leave one for you. When a console is full, the page and `status` say which server waits and for how long, and it logs in by itself. If you are signing in on the page, keep it open and your login is sent again.
+- **Saving a change** starts only the servers it is about again.
 - **Turning an app off** keeps its login and key, so you can turn it on again. Removing a console deletes them.
 
 ### Passwords in 1Password
@@ -59,7 +61,7 @@ You can rename the vault, its items and their fields later. If you move an item 
 
 - **What the page shows.** Whoever is signed in to the page sees the names of the items in that vault and of their fields, but never what is in them.
 - **Nothing is saved until it worked.** The page reads the password and signs in to the console with it first.
-- **Changed a password or key in 1Password?** Choose **Read again** under **Consoles**. For another username, sign in again. Your home reads them only when its servers start.
+- **Changed a password or key in 1Password?** Choose **Read again** under **Consoles**. For another username, sign in again. Your home reads them when its servers start and when you save something on the page.
 - **New token?** In 1Password, choose **Rotate Token** for the service account and let the old one work for another hour. Then choose **Replace** on the page. You can also give the token an end date, but your home stops reading at that date unless you replace it first.
 - **1Password can't be reached?** Servers that run go on. After a restart of the container they wait, and start by themselves once it answers.
 - **Stopping with it.** Sign in again and type the password, and replace or remove the API keys that are there. Once nothing uses 1Password, your home deletes the token.
