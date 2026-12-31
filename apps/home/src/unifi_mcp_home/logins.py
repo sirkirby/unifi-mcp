@@ -48,7 +48,8 @@ class Logins:
             return ""
         minutes = max(1, math.ceil((since + PAUSE - self.now()) / 60))
         return (
-            "The last sign-ins to this console did not work, so none is sent to it for now. More could lock the account. "
+            "The last sign-ins to this console did not work, so none is sent to it for now. "
+            "More could lock the account. "
             f"Check the username and password in UniFi, and try again in {minutes} minute{'s' * (minutes > 1)}."
         )
 
