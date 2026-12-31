@@ -35,6 +35,7 @@ from unifi_core.network.models.networks import validate_update as validate_netwo
 from unifi_core.network.models.vpn import is_vpn_network
 from unifi_core.network.models.wlans import validate_create as validate_wlan_create
 from unifi_core.network.models.wlans import validate_update as validate_wlan_update
+from unifi_core.network.models.wlans import wpa_mode_warning
 from unifi_core.network.read_views import shape_network_details, shape_network_list, shape_wlan_list
 from unifi_core.redaction import redact_sensitive_fields
 from unifi_core.write_verification import format_tool_payload
@@ -917,7 +918,7 @@ async def get_wlan_details(
     "Basic: name (str), security ('open'/'wpapsk'/'wpa2-psk'), x_passphrase (str), "
     "enabled (bool), hide_ssid (bool), guest_policy (controller-dependent bool; may be reported as dropped), "
     "usergroup_id (str), networkconf_id (str). "
-    "Security: wpa3_support (bool), wpa3_transition (bool), pmf_mode ('disabled'/'optional'/'required'), "
+    "Security: wpa_mode (str, e.g. 'wpa2'), wpa3_support (bool), wpa3_transition (bool), pmf_mode ('disabled'/'optional'/'required'), "
     "fast_roaming_enabled (bool), group_rekey (int seconds, 0=disabled). "
     "Roaming: rrm_enabled (bool, 802.11k neighbour reports), "
     "roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), "
@@ -1111,13 +1112,15 @@ async def create_wlan(
     except ValueError as e:
         return {"success": False, "error": str(e)}
 
+    warning = wpa_mode_warning(wlan_data)
     if not confirm:
         return redact_sensitive_fields(
             create_preview(
                 resource_type="wlan",
                 resource_data=validated_data,
                 resource_name=validated_data.get("name"),
-                warnings=["Creating a WLAN may temporarily affect wireless connectivity"],
+                warnings=["Creating a WLAN may temporarily affect wireless connectivity"]
+                + ([warning] if warning else []),
             ),
             redact_sensitive=redact_sensitive,
         )
@@ -1130,6 +1133,13 @@ async def create_wlan(
             site=network_manager._connection.site,
             success_message=f"WLAN '{validated_data['name']}' created successfully.",
         )
+        if warning:
+            # Append, never assign: format_tool_payload passes through any
+            # warnings carried in the write result's metadata.
+            existing_warnings = payload.get("warnings") or []
+            if not isinstance(existing_warnings, list):
+                existing_warnings = [existing_warnings]
+            payload["warnings"] = [*existing_warnings, warning]
         if write_result.success:
             logger.info("Successfully created WLAN '%s' with ID %s", validated_data["name"], payload.get("wlan_id"))
         else:

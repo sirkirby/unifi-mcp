@@ -152,6 +152,10 @@ class Wlan(CoreModel):
         default=None,
         description="Protected Management Frames mode: disabled, optional, required",
     )
+    wpa_mode: Optional[str] = Field(
+        default=None,
+        description="WPA mode: wpa2, wpa3, wpa2/wpa3 (controller field: wpa_mode)",
+    )
     wpa3_support: Optional[bool] = Field(
         default=None,
         description="Enable WPA3 support",
@@ -336,6 +340,7 @@ def from_controller(raw: Any) -> Wlan:
         roaming_assistant_6e_enabled=_get(raw, "roaming_assistant_6e_enabled"),
         roaming_assistant_6e_rssi=_get(raw, "roaming_assistant_6e_rssi"),
         pmf_mode=_get(raw, "pmf_mode"),
+        wpa_mode=_get(raw, "wpa_mode"),
         wpa3_support=_get(raw, "wpa3_support"),
         wpa3_transition=_get(raw, "wpa3_transition"),
         mac_filter_enabled=_get(raw, "mac_filter_enabled"),
@@ -467,6 +472,29 @@ def _validate_payload(fields: Dict[str, Any], *, operation: str) -> tuple[Wlan, 
     return model, set(normalized)
 
 
+WPA_MODE_NOT_SET_WARNING = (
+    "wpa_mode was not set: wpa3_support/wpa3_transition were passed without wpa_mode, "
+    "so no wpa2 default was applied. Pass wpa_mode explicitly to choose the WPA version."
+)
+
+
+def wpa_mode_warning(fields: Dict[str, Any]) -> Optional[str]:
+    """Warning when a wpapsk create enables WPA3 flags but no wpa_mode (#1439).
+
+    The wpa2 default is skipped in that case because it could contradict the
+    caller's WPA3 fields, so the caller is told wpa_mode was left unset.
+    Explicitly disabling a flag (``False``) does not contradict wpa2, so the
+    default still applies and no warning is returned.
+    """
+    if (
+        fields.get("security") == "wpapsk"
+        and not fields.get("wpa_mode")
+        and (fields.get("wpa3_support") is True or fields.get("wpa3_transition") is True)
+    ):
+        return WPA_MODE_NOT_SET_WARNING
+    return None
+
+
 def validate_create(fields: Dict[str, Any]) -> Dict[str, Any]:
     """Validate a public WLAN create dictionary and return controller fields."""
     model, _ = _validate_payload(fields, operation="create")
@@ -477,6 +505,12 @@ def validate_create(fields: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("'x_passphrase' is required when security is not 'open'")
     payload = to_controller_create(model)
     payload.setdefault("enabled", True)
+    # A wpapsk WLAN stored without wpa_mode opens in the UI as WPA2/WPA3
+    # with PMF disabled and cannot be saved (#1439); default to wpa2 unless
+    # the caller passed WPA3 flags, which a wpa2 default could contradict
+    # (wpa_mode_warning tells the caller it was left unset then).
+    if model.security == "wpapsk" and not model.wpa_mode and wpa_mode_warning(fields) is None:
+        payload["wpa_mode"] = "wpa2"
     return payload
 
 
