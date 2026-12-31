@@ -21,6 +21,7 @@ from uiprotect import ProtectApiClient
 from uiprotect.data import WSSubscriptionMessage
 from uiprotect.exceptions import NotAuthorized, NvrError
 
+from unifi_core import sign_ins
 from unifi_core.auth import AuthenticationStatus, AuthMethod, api_key_variables
 from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.connection_failure import ControllerAuthFailed, ControllerConnectionFailed, connection_failure
@@ -32,6 +33,7 @@ from unifi_core.request_paths import check_sdk_request_path
 from unifi_core.retry import RetryPolicy, retry_with_backoff
 from unifi_core.support_bundle import (
     ConnectivityProbe,
+    ErrorCategory,
     SafeConnectionAttempt,
     connection_attempt_failed,
     connection_attempt_started,
@@ -78,7 +80,7 @@ RECONNECT_ATTEMPT_TIMEOUT_SECONDS = 30.0
 # after such an answer; the caller decides whether to try again.
 SDK_MAX_RETRIES = 0
 
-# Auth-circuit cool-down, as in Network: a rejected or rate-limited login
+# Auth-circuit cool-down, as in Network: a rejected login or a rate limit
 # blocks automatic reconnects for the base interval, doubling per consecutive
 # failure up to the cap, so repeated calls cannot lock the account out. The
 # circuit half-opens on the timer instead of requiring a process restart.
@@ -183,9 +185,14 @@ def _drop_malformed_anonymous_device_ids(client: ProtectApiClient) -> None:
 
 
 def _is_terminal_auth_error(error: BaseException) -> bool:
-    """A login the controller rejected or rate-limited; retrying it risks a lockout."""
-    if isinstance(error, NotAuthorized):
-        return True
+    """A login the controller rejected, or an answer that it gets too many requests; another login helps neither.
+
+    A console that takes no more logins raises :class:`~unifi_core.sign_ins.SignInLimitReached` instead.
+    """
+    return isinstance(error, NotAuthorized) or _is_rate_limited(error)
+
+
+def _is_rate_limited(error: BaseException) -> bool:
     return isinstance(error, NvrError) and _RATE_LIMITED_STATUS_RE.search(str(error)) is not None
 
 
@@ -281,6 +288,8 @@ class ProtectConnectionManager:
         self._last_connect_attempt_at: float | None = None
         self._last_failure_class: str | None = None
         self._last_failure_was_certificate = False
+        # Why the last attempt could not log in, when the console took no more logins (fixed text).
+        self._sign_in_limit: str | None = None
         # Why the console's identity could not be confirmed (fixed text), until a login is confirmed.
         self._identity_failure: str | None = None
         self._reconnect_block_class: str | None = None
@@ -338,14 +347,10 @@ class ProtectConnectionManager:
                 if attempts == 1
                 else {}
             )
-            if not await self._confirm_console_identity(**schedule):
-                refused = True
-                return
             try:
-                async with asyncio.timeout(self._reconnect_attempt_timeout):
-                    await self._connect_once()
+                refused = not await self._connect_in_turn(**schedule)
             except Exception as exc:
-                if _is_terminal_auth_error(exc):
+                if _is_terminal_auth_error(exc) or isinstance(exc, sign_ins.SignInLimitReached):
                     # Returning ends the back-off: retrying a rejected login
                     # only brings a controller lockout closer.
                     rejected.append(exc)
@@ -411,11 +416,9 @@ class ProtectConnectionManager:
             if not self._credentials_configured():
                 self._fail_without_credentials()
                 return False
-            if not await self._confirm_console_identity():
-                return False
             try:
-                async with asyncio.timeout(self._reconnect_attempt_timeout):
-                    await self._connect_once()
+                if not await self._connect_in_turn():
+                    return False
             except Exception as exc:
                 self._connection_failed(exc)
                 if not _is_terminal_auth_error(exc):
@@ -481,6 +484,20 @@ class ProtectConnectionManager:
             ),
         }
 
+    async def _connect_in_turn(self, **identity_schedule: Any) -> bool:
+        """Connect once the console takes a login. ``False`` when the console could not be confirmed."""
+
+        async def confirmed_connect() -> bool:
+            if not await self._confirm_console_identity(**identity_schedule):
+                return False
+            async with asyncio.timeout(self._reconnect_attempt_timeout):
+                await self._connect_once()
+            return True
+
+        if not (self.username and self.password):
+            return await confirmed_connect()
+        return await sign_ins.when_free(self.host, self.port, confirmed_connect, patience=sign_ins.WHILE_CONNECTING)
+
     async def _connect_once(self) -> None:
         tls_options = self._client_tls_options()
         try:
@@ -507,7 +524,7 @@ class ProtectConnectionManager:
         # address out of it and keep the path, the status and the class.
         strip_origins_from_methods(client, _SDK_REQUEST_METHODS, (self.host,), on_error=_hint_forbidden)
         _drop_malformed_anonymous_device_ids(client)
-        self._confirm_before_sdk_login(client)
+        self._sign_in_in_turn(client)
         # update() authenticates + fetches the full bootstrap (NVR, cameras, etc.)
         try:
             await client.update()
@@ -562,8 +579,8 @@ class ProtectConnectionManager:
         self._last_connect_attempt_at = self._clock()
         return False
 
-    def _confirm_before_sdk_login(self, client: ProtectApiClient) -> None:
-        """Make every login the SDK starts on a live connection confirm the console first.
+    def _sign_in_in_turn(self, client: ProtectApiClient) -> None:
+        """Make every login the SDK sends take a turn, and confirm the console first on a live connection.
 
         uiprotect logs in again on its own (an expired session, a refused
         request, the websocket), always through ``authenticate``. A connection's
@@ -572,19 +589,36 @@ class ProtectConnectionManager:
         confirmed gets no credentials: the login raises with the fixed text,
         and the next one asks again.
         """
-        if self.console_identity is None:
-            return
         login = client.authenticate
+        # The SDK merges logins that overlap, but not those that wait for a turn, and each would use one.
+        one_at_a_time, done = asyncio.Lock(), 0
+
+        async def login_in_turn() -> None:
+            await sign_ins.sign_in(self.host, self.port, login, is_limit=_is_rate_limited)
 
         async def confirmed_login() -> None:
-            if self._client is client:
-                failure = await self._check_console_identity()
-                self._identity_failure = failure
-                if failure is not None:
-                    raise UniFiConnectionError(f"UniFi Protect did not log in again: {failure}")
-            await login()
+            if self._client is not client:
+                raise UniFiConnectionError("UniFi Protect did not log in again: the connection was closed.")
+            failure = await self._check_console_identity()
+            self._identity_failure = failure
+            if failure is not None:
+                raise UniFiConnectionError(f"UniFi Protect did not log in again: {failure}")
+            await login_in_turn()
 
-        client.authenticate = confirmed_login
+        async def authenticate() -> None:
+            nonlocal done
+            before = done
+            async with one_at_a_time:
+                if done != before:
+                    return
+                if self._client is client:
+                    await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
+                else:
+                    # The attempt that makes this connection waits for a turn before its own time starts.
+                    await login_in_turn()
+                done += 1
+
+        client.authenticate = authenticate
 
     async def _connection_succeeded(self) -> None:
         self._initialized = True
@@ -604,6 +638,7 @@ class ProtectConnectionManager:
     def _connection_failed(self, error: BaseException) -> None:
         self._initialized = False
         self._identity_failure = None
+        self._sign_in_limit = str(error) if isinstance(error, sign_ins.SignInLimitReached) else None
         self._last_failure_class = type(error).__name__
         self._last_failure_was_certificate = is_certificate_error(error)
         # The exception can quote NVR responses: keep its category and status only.
@@ -612,7 +647,10 @@ class ProtectConnectionManager:
         self._initialization_failure = connection_failure(
             "Connecting to UniFi Protect failed.", cause, status=nvr_status(error)
         )
-        self._support_attempt = connection_attempt_failed(self._initialization_failure)
+        self._support_attempt = connection_attempt_failed(
+            self._initialization_failure,
+            **({"category": ErrorCategory.RATE_LIMITED, "http_status": 429} if self._sign_in_limit else {}),
+        )
         if is_certificate_error(error):
             logger.warning("%s", certificate_error_hint(env_prefix=self.tls_env_prefix))
         self._last_connect_attempt_at = self._clock()
@@ -668,6 +706,8 @@ class ProtectConnectionManager:
         if self._closed:
             return "UniFi Protect connection is not initialized: the connection was closed."
         if self._attempt.in_progress:
+            if limit := sign_ins.limit_text(self.host, self.port):
+                return f"UniFi Protect connection is not ready: {limit} This server then logs in by itself; try again."
             return (
                 "UniFi Protect connection is not ready: still connecting to the controller, "
                 "which has not answered yet. Check that the controller is reachable from this machine; "
@@ -699,6 +739,8 @@ class ProtectConnectionManager:
                 f"({self._reconnect_block_class}). Automatic reconnect is paused for about {remaining:.0f} seconds; "
                 "check the Protect username and password, or wait for a login lockout to clear."
             )
+        if self._sign_in_limit is not None:
+            return f"UniFi Protect connection is not initialized: {self._sign_in_limit}"
         if self._last_failure_was_certificate:
             return (
                 "UniFi Protect connection is not initialized: the last connection attempt failed "

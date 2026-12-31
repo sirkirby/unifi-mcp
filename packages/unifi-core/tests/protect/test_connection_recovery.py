@@ -132,6 +132,9 @@ async def test_sdk_wrapped_timeout_keeps_timeout_classification(monkeypatch):
         def __init__(self, **kwargs):
             pass
 
+        async def authenticate(self):
+            raise AssertionError("no login expected")
+
         async def update(self):
             raise NvrError(PRIVATE) from TimeoutError(PRIVATE)
 
@@ -162,6 +165,9 @@ async def test_concurrent_acquisition_owns_one_client_and_one_refresh_task(monke
         def __init__(self, **kwargs):
             self.closed = False
             clients.append(self)
+
+        async def authenticate(self):
+            raise AssertionError("no login expected")
 
         async def update(self):
             entered.set()

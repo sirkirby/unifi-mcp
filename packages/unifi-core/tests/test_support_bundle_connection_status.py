@@ -77,6 +77,9 @@ async def test_protect_initialize_captures_failure_category_at_failure_time(monk
         async def request(self, method: str, url: str, **kwargs: object) -> None:
             raise AssertionError("no request expected")
 
+        async def authenticate(self) -> None:
+            raise AssertionError("no login expected")
+
         async def update(self) -> None:
             raise PermissionFailure("private host and credential text")
 
