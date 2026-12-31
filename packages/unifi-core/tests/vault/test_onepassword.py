@@ -7,8 +7,15 @@ import sys
 import onepassword.client
 import pytest
 from onepassword.errors import raise_typed_exception
-from unifi_core.vault import Secret, VaultError, VaultRefusedError, VaultUnavailableError, read_secrets
-from unifi_core.vault.onepassword import OnePasswordVault
+from unifi_core.vault import (
+    Secret,
+    VaultError,
+    VaultFieldNotFoundError,
+    VaultRefusedError,
+    VaultUnavailableError,
+    read_secrets,
+)
+from unifi_core.vault.onepassword import OnePasswordVault, item_in_link
 
 TOKEN = "ops_SENTINEL-token"
 USER, PASSWORD = "op://home/console/username", "op://home/console/password"
@@ -142,9 +149,34 @@ async def test_a_wrong_address_says_what_is_wrong_and_keeps_the_sign_in(native, 
 
     assert words in str(refused.value)
     assert refused.value.reference == PASSWORD
+    assert isinstance(refused.value, VaultFieldNotFoundError) == (kind == "fieldNotFound")
     assert "SENTINEL" not in str(refused.value)
     assert values(await vault.read([USER])) == {USER: "admin"}
     assert len(native.sign_ins) == 1
+
+
+VAULT_ID, ITEM_ID = "v" * 26, "i" * 26
+
+
+@pytest.mark.parametrize(
+    ("link", "found"),
+    [
+        (f"https://start.1password.com/open/i?a=ACCOUNT&v={VAULT_ID}&i={ITEM_ID}&h=my.1password.com", True),
+        (f"https://team.1password.eu/open/i?i={ITEM_ID}&v={VAULT_ID}", True),
+        (f"onepassword://view-item/i?a=ACCOUNT&v={VAULT_ID}&i={ITEM_ID}", True),
+        (f"https://1password.example/open/i?v={VAULT_ID}&i={ITEM_ID}", False),
+        (f"https://start.1password.com.example/open/i?v={VAULT_ID}&i={ITEM_ID}", False),
+        (f"http://start.1password.com/open/i?v={VAULT_ID}&i={ITEM_ID}", False),
+        (f"https://start.1password.com/open/i?v={VAULT_ID}", False),
+        (f"https://start.1password.com/open/i?v={VAULT_ID}&i=../{ITEM_ID}", False),
+        ("https://share.1password.com/s#SENTINEL", False),
+        ("https://[SENTINEL", False),
+        (PASSWORD, False),
+        ("", False),
+    ],
+)
+def test_a_private_link_says_where_its_item_is(link, found):
+    assert item_in_link(link) == (f"op://{VAULT_ID}/{ITEM_ID}" if found else "")
 
 
 @pytest.mark.parametrize("token", ["", "SENTINEL", "Bearer ops_SENTINEL"])

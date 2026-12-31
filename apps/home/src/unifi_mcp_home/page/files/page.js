@@ -1034,8 +1034,8 @@ function whereKept(what, typed, before = "") {
   const { name, looks, make } = VAULTS.op;
   const here = el("div", {}, typed);
   const there = el("div", {},
-    field(`The ${what}'s address in ${name}`, { name: "address", placeholder: looks }),
-    el("p", { class: "soft small gap" }, "The names of the vault, the item and the field, with a slash between them."),
+    field(`The ${what}'s link or address in ${name}`, { name: "address", placeholder: looks }),
+    el("p", { class: "soft small gap" }, `Open the item in ${name}, choose Copy Private Link from its menu, and paste it here. ${what === "key" ? "For a key in a login or a field you added, use" : "Or use"} the names of the vault, the item and the field, as shown above.`),
     !data.vaults.op && [secret("Service account token", { name: "token" }), el("p", { class: "soft small gap" }, make)]);
   const choose = (vault) => {
     for (const [part, on] of [[here, !vault], [there, vault]]) {
