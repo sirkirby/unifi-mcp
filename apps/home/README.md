@@ -50,16 +50,16 @@ This is the most any bot can do here, whatever your relay allows it. A bot also 
 
 Your home can read console passwords and API keys from 1Password, so they are not saved on the home device. It uses a [service account](https://www.1password.dev/service-accounts/get-started), which works without anyone there to approve it. In a 1Password team or business, an owner or administrator may have to allow you to make one.
 
-1. In 1Password, make a vault just for this home, and put the console's login in it. Your Personal, Private, Employee and default Shared vaults can't be used for this.
+1. In 1Password, make a vault just for this home, and put the console's login in it, with its username and password. Add your API keys too if you have any, as extra fields in that login or as items of their own. Name everything as you like. Your Personal, Private, Employee and default Shared vaults can't be used for this.
 2. On 1password.com, open **Developer** > **Directory** > **Other** > **Create a Service Account**. Give it only that vault, and only permission to read. You can't change that later. Save the token in 1Password.
-3. On the page, add your console or choose **Sign in again**, then **Read it from 1Password**. Paste the item's private link, and the token the first time.
+3. On the page, add your console or choose **Sign in again**, then **Choose it from 1Password**. Paste the token the first time.
+4. Choose the item with the console's login from the list. For each app that can use an API key, choose the item and field that hold it.
 
-To get the link, open the item in 1Password and choose **Copy Private Link** from its menu. The link only says where the item is; the token is what lets your home read it. From a link, your home takes the field `password`, or `credential` for an API key.
+You can rename the vault, its items and their fields later. If you move an item to another vault, choose it again.
 
-For any other field, give an address instead. It names the vault, the item and the field, such as `op://UniFi/Console/network-api-key`. If a name has anything but letters, digits, spaces and `-` `_` `.` in it, use its ID instead. Your home looks up the IDs of the vault and the item and saves those, so you can rename both later. Renaming the field, or moving the item to another vault, needs the new address: sign in again, or replace the key.
-
+- **What the page shows.** Whoever is signed in to the page sees the names of the items in that vault and of their fields, but never what is in them.
 - **Nothing is saved until it worked.** The page reads the password and signs in to the console with it first.
-- **Changed a password or key in 1Password?** Choose **Read again** under **Consoles**. Your home reads them only when its servers start.
+- **Changed a password or key in 1Password?** Choose **Read again** under **Consoles**. For another username, sign in again. Your home reads them only when its servers start.
 - **New token?** In 1Password, choose **Rotate Token** for the service account and let the old one work for another hour. Then choose **Replace** on the page. You can also give the token an end date, but your home stops reading at that date unless you replace it first.
 - **1Password can't be reached?** Servers that run go on. After a restart of the container they wait, and start by themselves once it answers.
 - **Stopping with it.** Sign in again and type the password, and replace or remove the API keys that are there. Once nothing uses 1Password, your home deletes the token.

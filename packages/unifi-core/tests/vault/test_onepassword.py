@@ -3,19 +3,20 @@
 import asyncio
 import json
 import sys
+import types
 
 import onepassword.client
 import pytest
 from onepassword.errors import raise_typed_exception
 from unifi_core.vault import (
+    Item,
     Secret,
     VaultError,
-    VaultFieldNotFoundError,
     VaultRefusedError,
     VaultUnavailableError,
     read_secrets,
 )
-from unifi_core.vault.onepassword import OnePasswordVault, item_in_link
+from unifi_core.vault.onepassword import OnePasswordVault
 
 TOKEN = "ops_SENTINEL-token"
 USER, PASSWORD = "op://home/console/username", "op://home/console/password"
@@ -49,11 +50,13 @@ class NativeLibrary:
 
     async def invoke(self, config):
         call = config["invocation"]["parameters"]
-        assert call["name"] == "SecretsResolveAll"
-        self.reads.append(call["parameters"]["secret_references"])
+        if call["name"] == "SecretsResolveAll":
+            self.reads.append(call["parameters"]["secret_references"])
         await asyncio.sleep(self.delay)
         if self.read_fails:
             raise_typed_exception(NativeError(self.read_fails))
+        if call["name"] != "SecretsResolveAll":
+            return json.dumps(self.answers[call["name"]])
         return json.dumps({"individualResponses": {ref: self.answers[ref] for ref in self.reads[-1]}})
 
     def release_client(self, client_id):
@@ -149,34 +152,80 @@ async def test_a_wrong_address_says_what_is_wrong_and_keeps_the_sign_in(native, 
 
     assert words in str(refused.value)
     assert refused.value.reference == PASSWORD
-    assert isinstance(refused.value, VaultFieldNotFoundError) == (kind == "fieldNotFound")
     assert "SENTINEL" not in str(refused.value)
     assert values(await vault.read([USER])) == {USER: "admin"}
     assert len(native.sign_ins) == 1
 
 
 VAULT_ID, ITEM_ID = "v" * 26, "i" * 26
+ITEM = f"op://{VAULT_ID}/{ITEM_ID}"
+DAY = "2026-01-01T00:00:00Z"
 
 
-@pytest.mark.parametrize(
-    ("link", "found"),
-    [
-        (f"https://start.1password.com/open/i?a=ACCOUNT&v={VAULT_ID}&i={ITEM_ID}&h=my.1password.com", True),
-        (f"https://team.1password.eu/open/i?i={ITEM_ID}&v={VAULT_ID}", True),
-        (f"onepassword://view-item/i?a=ACCOUNT&v={VAULT_ID}&i={ITEM_ID}", True),
-        (f"https://1password.example/open/i?v={VAULT_ID}&i={ITEM_ID}", False),
-        (f"https://start.1password.com.example/open/i?v={VAULT_ID}&i={ITEM_ID}", False),
-        (f"http://start.1password.com/open/i?v={VAULT_ID}&i={ITEM_ID}", False),
-        (f"https://start.1password.com/open/i?v={VAULT_ID}", False),
-        (f"https://start.1password.com/open/i?v={VAULT_ID}&i=../{ITEM_ID}", False),
-        ("https://share.1password.com/s#SENTINEL", False),
-        ("https://[SENTINEL", False),
-        (PASSWORD, False),
-        ("", False),
-    ],
-)
-def test_a_private_link_says_where_its_item_is(link, found):
-    assert item_in_link(link) == (f"op://{VAULT_ID}/{ITEM_ID}" if found else "")
+def item(title, category="Login", state="active", item_id=ITEM_ID):
+    kept = {"id": item_id, "title": title, "category": category, "vaultId": VAULT_ID, "state": state}
+    return {**kept, "websites": [], "tags": [], "createdAt": DAY, "updatedAt": DAY}
+
+
+def field(field_id, title, kind, value="SENTINEL", section=None):
+    return {"id": field_id, "title": title, "fieldType": kind, "value": value, "sectionId": section}
+
+
+async def test_everything_the_token_may_read_can_be_listed(native, monkeypatch):
+    import onepassword.vaults
+
+    # What the SDK makes of a vault is its own matter: only the ID and title count here.
+    async def vaults(_self):
+        return [types.SimpleNamespace(id=VAULT_ID, title="Consoles")]
+
+    monkeypatch.setattr(onepassword.vaults.Vaults, "list", vaults)
+    native.answers["ItemsList"] = [
+        item("Gateway"),
+        item("Key", "ApiCredentials", item_id="k" * 26),
+        item("Old", state="archived", item_id="o" * 26),
+    ]
+    assert await OnePasswordVault(TOKEN).items() == [
+        Item(ITEM, "Gateway", "Consoles", True),
+        Item(f"op://{VAULT_ID}/{'k' * 26}", "Key", "Consoles", False),
+    ]
+
+
+async def test_an_items_fields_come_with_addresses_that_stay(native):
+    native.answers["ItemsGet"] = {
+        **{"id": ITEM_ID, "title": "Gateway", "category": "Login", "vaultId": VAULT_ID, "sections": [], "notes": ""},
+        **{"tags": [], "websites": [], "version": 1, "files": [], "createdAt": DAY, "updatedAt": DAY},
+        "fields": [
+            field("username", "Benutzername", "Text", "bot"),
+            field("password", "Passwort", "Concealed"),
+            field("abc123", "What I use in Protect", "Concealed", section="add more"),
+            field("def456", "Not hidden", "Text"),
+            field("ghi789", "Empty", "Concealed", ""),
+            field("TOTP_1", "one-time password", "Totp"),
+            field("a/b", "Cannot stand in an address", "Concealed"),
+        ],
+    }
+    found = await OnePasswordVault(TOKEN).fields(ITEM)
+    assert [(one.kind, one.address.removeprefix(ITEM)) for one in found] == [
+        ("username", "/username"),
+        ("password", "/password"),
+        ("secret", "/add more/abc123"),
+        ("text", "/def456"),
+    ]
+    assert found[0].value == "bot" and "SENTINEL" not in repr(found) and ITEM not in repr(found)
+
+
+@pytest.mark.parametrize("other", ["", "SENTINEL", f"{ITEM}/password", f"op://{VAULT_ID}/../{ITEM_ID}"])
+async def test_what_is_not_an_item_is_never_asked_for(native, other):
+    with pytest.raises(VaultRefusedError, match="not an item"):
+        await OnePasswordVault(TOKEN).fields(other)
+    assert not native.sign_ins
+
+
+async def test_a_list_that_fails_is_explained_like_a_read(native):
+    native.read_fails = "authentication error: you are not authenticated SENTINEL"
+    with pytest.raises(VaultRefusedError, match="revoked or expired") as refused:
+        await OnePasswordVault(TOKEN).items()
+    assert "SENTINEL" not in str(refused.value)
 
 
 @pytest.mark.parametrize("token", ["", "SENTINEL", "Bearer ops_SENTINEL"])

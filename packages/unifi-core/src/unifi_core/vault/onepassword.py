@@ -8,20 +8,32 @@ from __future__ import annotations
 
 import asyncio
 import re
-from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlsplit
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, TypeVar
 
-from unifi_core.vault import Secret, VaultError, VaultFieldNotFoundError, VaultRefusedError, VaultUnavailableError
+from unifi_core.vault import (
+    Item,
+    ItemField,
+    Secret,
+    VaultError,
+    VaultRefusedError,
+    VaultUnavailableError,
+)
 
 if TYPE_CHECKING:
     from onepassword.client import Client
+    from onepassword.types import ItemField as FoundField
     from onepassword.types import ResolvedReference
+
+Answer = TypeVar("Answer")
 
 READ_SECONDS = 20.0
 TOKEN_PREFIX = "ops_"
 
 _ID = re.compile(r"[a-z0-9]{26}")
-_HOST = re.compile(r"[a-z0-9-]+\.1password\.(?:com|ca|eu)")
+_ITEM = re.compile(rf"op://({_ID.pattern})/({_ID.pattern})")
+# What can stand in an address as it is.
+_PLAIN = re.compile(r"[A-Za-z0-9 ._-]+")
 
 # From the SDK before it connects, and after 1Password turned the sign-in down.
 _TOKEN_REFUSED = ("invalid service account token", "you are not authenticated")
@@ -52,12 +64,12 @@ class OnePasswordVault:
         self._client: Client | None = None
         self._signing_in = asyncio.Lock()
 
-    async def read(self, references: list[str]) -> dict[str, Secret]:
+    async def _ask(self, question: Callable[[Client], Awaitable[Answer]]) -> Answer:
         if not self._token.startswith(TOKEN_PREFIX):
             raise VaultRefusedError(f"This is not a 1Password service account token. One starts with {TOKEN_PREFIX}.")
         try:
             async with asyncio.timeout(self._read_seconds):
-                answer = await (await self._signed_in()).secrets.resolve_all(references)
+                return await question(await self._signed_in())
         except VaultError:
             raise
         except TimeoutError:
@@ -68,16 +80,40 @@ class OnePasswordVault:
                 self._client = None
             raise problem from None
 
+    async def read(self, references: list[str]) -> dict[str, Secret]:
+        answer = await self._ask(lambda client: client.secrets.resolve_all(references))
         secrets = {}
         for reference in references:
             one = answer.individual_responses.get(reference)
             if one is not None and one.error is not None:
                 kind = str(getattr(one.error.type, "value", one.error.type))
-                refused = VaultFieldNotFoundError if kind == "fieldNotFound" else VaultRefusedError
-                raise refused(_NOT_FOUND.get(kind, "1Password could not read this address."), reference=reference)
+                text = _NOT_FOUND.get(kind, "1Password could not read this address.")
+                raise VaultRefusedError(text, reference=reference)
             if one is not None and one.content is not None:
                 secrets[reference] = Secret(one.content.secret, _lasting(reference, one.content))
         return secrets
+
+    async def items(self) -> list[Item]:
+        async def look(client: Client) -> list[Item]:
+            return [
+                Item(f"op://{vault.id}/{item.id}", item.title, vault.title, item.category.value == "Login")
+                for vault in await client.vaults.list()
+                for item in await client.items.list(vault.id)
+                if item.state.value == "active"
+            ]
+
+        return await self._ask(look)
+
+    async def fields(self, item_id: str) -> list[ItemField]:
+        ids = _ITEM.fullmatch(item_id)
+        if ids is None:
+            raise VaultRefusedError("This is not an item in 1Password.", reference=item_id)
+        found = await self._ask(lambda client: client.items.get(*ids.groups()))
+        return [
+            ItemField(one.title, address, one.value, kind)
+            for one in found.fields
+            if one.value and (kind := _kind(one)) and (address := _address(item_id, one))
+        ]
 
     async def _signed_in(self) -> Client:
         # One client until 1Password ends its sign-in, also through failed reads: the SDK frees a client only when
@@ -91,19 +127,19 @@ class OnePasswordVault:
             return self._client
 
 
-def item_in_link(link: str) -> str:
-    """The address of the item a private link opens, without a field, or an empty string for anything else.
+def _kind(found: FoundField) -> str:
+    # 1Password gives the two fields of a login these IDs. In other items a person may have named them so.
+    for name in ("username", "password"):
+        if found.section_id is None and found.id == name or found.title.strip().lower() == name:
+            return name
+    # Nothing else can be a login or a key, such as a one-time code or a date.
+    return {"Concealed": "secret", "Text": "text"}.get(found.field_type.value, "")
 
-    1Password's apps copy such a link for any item. It names the account, the vault and the item, by ID.
-    """
-    try:
-        parts = urlsplit(link)
-        host, named = parts.hostname or "", parse_qs(parts.query)
-    except ValueError:
-        return ""
-    ours = parts.scheme == "onepassword" or (parts.scheme == "https" and _HOST.fullmatch(host))
-    ids = [named.get(name, [""])[0] for name in ("v", "i")]
-    return f"op://{ids[0]}/{ids[1]}" if ours and all(_ID.fullmatch(one) for one in ids) else ""
+
+def _address(item_id: str, found: FoundField) -> str:
+    """Where the field is, by ID, or an empty string if its ID cannot stand in an address."""
+    parts = [part for part in (found.section_id, found.id) if part]
+    return "/".join([item_id, *parts]) if all(_PLAIN.fullmatch(part) for part in parts) else ""
 
 
 def _lasting(reference: str, found: ResolvedReference) -> str:

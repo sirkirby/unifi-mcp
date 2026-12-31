@@ -16,10 +16,10 @@ const STATES = {
   offline: ["Relay not reached", "bad"], refused: ["Relay refuses this home", "bad"], error: ["Not working", "bad"], stopped: ["Stopped", "bad"],
 };
 
-// The vaults a home can read, by how their addresses start.
+// The vaults a home can read, by the name it has for each.
 const VAULTS = {
   op: {
-    name: "1Password", looks: "op://vault/item/field",
+    name: "1Password",
     make: "On 1password.com, open Developer > Directory > Other > Create a Service Account. Make it just for this home, and let it only read one vault that holds nothing else. Keep a copy of the token in 1Password.",
     rotate: "In 1Password, open Developer > Service accounts, choose the account and then Rotate Token. Let the old token work for another hour, so your home is never without one.",
   },
@@ -800,7 +800,7 @@ async function connected(name) {
 
 function drawConsoles() {
   return [
-    el("div", { class: "top" }, el("div", {}, heading("Consoles and keys"), el("p", {}, data.vaults?.op ? `Passwords and keys are saved on your home device or stay in ${VAULTS.op.name}. They can be replaced here, but never shown.` : "Passwords and keys are saved on your home device. They can be replaced here, but never shown.")), button("Add a console", () => askForConsole(), "main", { id: "add-console" })),
+    el("div", { class: "top" }, el("div", {}, heading("Consoles and keys"), el("p", {}, data.choose_from?.op ? `Passwords and keys are saved on your home device or stay in ${VAULTS.op.name}. They can be replaced here, but never shown.` : "Passwords and keys are saved on your home device. They can be replaced here, but never shown.")), button("Add a console", () => askForConsole(), "main", { id: "add-console" })),
     ...data.consoles.map((console) => el("section", { class: "box" },
       el("div", { class: "head" }, el("div", {}, el("h2", {}, console.name), el("p", { class: "soft" }, `${console.address}, for ${list(console.apps.map((app) => app.title))}`)),
         data.consoles.length > 1 && button("Remove", () => removeConsole(console), "risk", { id: `remove-${console.id}`, "aria-label": `Remove ${console.name}` })),
@@ -809,7 +809,7 @@ function drawConsoles() {
         console.apps.filter((app) => app.key).map((app) => el("div", {}, el("span", {}, `${app.title} API key`),
           el("span", { class: "soft" }, app.key.vault ? `In ${inVault(app.key.vault)}` : app.key.saved ? "Saved" : `None. It adds ${app.key.adds}.`),
           el("div", { class: "acts" }, keyButton(console, app, app.key.saved ? "Replace" : "Add", askForKey), app.key.saved && keyButton(console, app, "Remove", removeKey, "risk"))))))),
-    data.vaults?.op && el("section", { class: "box" }, el("h2", {}, VAULTS.op.name),
+    data.choose_from?.op && el("section", { class: "box" }, el("h2", {}, VAULTS.op.name),
       el("div", { class: "rows" },
         el("div", {}, el("span", {}, "Passwords and keys"), el("span", { class: "soft" }, "Read when your servers start"), button("Read again", readVaultAgain, "", { id: "vault-again", "aria-label": `Read ${VAULTS.op.name} again` })),
         el("div", {}, el("span", {}, "Service account token"), el("span", { class: "soft" }, "Saved on your home device, and deleted once nothing here uses it"), button("Replace", replaceToken, "", { id: "vault-token", "aria-label": `Replace the ${VAULTS.op.name} token` })))),
@@ -963,9 +963,9 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
       event.preventDefault();
       if (go.disabled) return;
       go.disabled = true;
-      cancel.disabled = saving = saves;
+      cancel.disabled = saving = typeof saves === "function" ? saves(form) : saves;
       wrong.textContent = "";
-      go.textContent = saves && !stops ? "Saving…" : "One moment…";
+      go.textContent = saving && !stops ? "Saving…" : "One moment…";
       let next = null;
       try {
         next = await act(form, base);
@@ -989,7 +989,7 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
     dialog.showModal();
   }
   dialog.scrollTop = 0;
-  const first = form.querySelector("input");
+  const first = form.querySelector("input, select");
   const input = first?.type === "radio" ? form.querySelector("input[type=radio]:checked") ?? first : first;
   // Where there is only something to read, it starts at the top, however long it is.
   if (input) input.focus();
@@ -1025,38 +1025,93 @@ const secret = (label, props) => field(label, { type: "password", autocomplete: 
 const inVault = (scheme) => VAULTS[scheme]?.name ?? "a vault";
 
 /**
- * Where a password or key is kept: typed in here, or in a vault, which then gets its address and once a token.
- * What is not chosen is turned off, so the form neither asks for it nor sends it. A home from before it could read
- * a vault says nothing of one, and gets only the typed kind.
+ * How a login or key is given: typed in here, or chosen from what is in a vault, which once needs a token.
+ * What is not chosen is turned off, so the form neither asks for it nor sends it. A home that cannot show what is
+ * in a vault says nothing of one, and gets only the typed kind.
  */
-function whereKept(what, typed, before = "") {
-  if (data.vaults?.op === undefined) return typed;
-  const { name, looks, make } = VAULTS.op;
+function whereFrom(what, typed, before = "") {
+  if (data.choose_from?.op === undefined) return typed;
+  const { name, make } = VAULTS.op;
   const here = el("div", {}, typed);
-  const there = el("div", {},
-    field(`The ${what}'s link or address in ${name}`, { name: "address", placeholder: looks }),
-    el("p", { class: "soft small gap" }, `Open the item in ${name}, choose Copy Private Link from its menu, and paste it here. ${what === "key" ? "For a key in a login or in a field you added, give its address instead" : "Or give its address"}, such as ${looks}.`),
-    !data.vaults.op && [secret("Service account token", { name: "token" }), el("p", { class: "soft small gap" }, make)]);
+  const there = el("div", {}, data.choose_from.op ? el("p", { class: "soft small gap" }, "You choose the item next.")
+    : [secret("Service account token", { name: "token" }), el("p", { class: "soft small gap" }, make)]);
   const choose = (vault) => {
     for (const [part, on] of [[here, !vault], [there, vault]]) {
       part.hidden = !on;
       for (const input of part.querySelectorAll("input")) input.disabled = !on;
     }
   };
-  const start = Boolean(before || data.vaults.op);
+  const start = Boolean(before || data.choose_from.op);
   choose(start);
   const pick = (value, title, about) => el("label", { class: "pick" },
-    el("input", { type: "radio", name: "kept", value, checked: (value === "op") === start, onchange: () => choose(value === "op") }), el("span", {}, title, el("span", {}, about)));
+    el("input", { type: "radio", name: "from", value, checked: (value === "op") === start, onchange: () => choose(value === "op") }), el("span", {}, title, el("span", {}, about)));
   return [
-    el("div", { class: "gap", role: "radiogroup", "aria-label": `Where the ${what} is kept` },
+    el("div", { class: "gap", role: "radiogroup", "aria-label": `Where the ${what} comes from` },
       pick("here", `Type the ${what} here`, "It is saved on your home device."),
-      pick("op", `Read it from ${name}`, "It stays there. Your home reads it whenever its servers start.")),
+      pick("op", `Choose it from ${name}`, `The ${what === "key" ? "key" : "password"} stays there. Your home reads it whenever its servers start.`)),
     here, there,
   ];
 }
 
-/** The address and token the person gave there, or nothing when they typed the secret itself. */
-const keptIn = (form) => (form.elements.kept?.value === "op" ? { address: form.elements.address.value, token: form.elements.token?.value ?? "" } : null);
+/** The vault the person chose there and what is in it, or nothing when they typed it themselves. */
+async function lookInVault(form, base) {
+  if (form.elements.from?.value !== "op") return null;
+  const vault = { vault: "op", token: form.elements.token?.value ?? "" };
+  return { vault, items: (await call("vault_items", { base, ...vault })).items, fields: {} };
+}
+
+const choice = (label, props, ...options) => el("label", { class: "field" }, label, el("select", props, options));
+const option = (value, title, selected = false) => el("option", { value, selected }, title);
+const group = (label, items, start = "") => items.length > 0 && el("optgroup", { label }, items.map((item) => option(item.id, item.name, item.id === start)));
+
+/** The one login that is named after the console, or the only one there is. */
+function likelyLogin(items, names) {
+  const bare = (text) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const logins = items.filter((item) => item.login);
+  const named = logins.filter((item) => names.some((name) => name && bare(name).length > 2 && bare(item.name).includes(bare(name))));
+  return (named.length === 1 ? named : logins.length === 1 ? logins : [])[0]?.id ?? "";
+}
+
+/**
+ * Where an app's API key is: an item, and which of its fields. Nothing has to have a certain name; one that names
+ * the app is only chosen beforehand. `none` is what it means to choose no item, where that is possible.
+ */
+function keyFrom({ vault, items, fields, login }, app, none = "", more = []) {
+  const said = el("p", { class: "soft small gap", role: "status" });
+  const which = el("select", { name: `field-${app.name}`, required: true });
+  const [whichField, about] = [el("label", { class: "field" }, "Field with the key", which), el("div", {}, more)];
+  const start = fields[login]?.some((field) => field.for === app.name) ? login : "";
+  const item = el("select", { name: `item-${app.name}`, required: !none, onchange: () => look() }, option("", none || "Choose…"),
+    group("The item with the login", items.filter(({ id }) => id === login), start), group(login ? "Other items" : `In ${VAULTS[vault.vault].name}`, items.filter(({ id }) => id !== login)));
+  const look = async () => {
+    const id = item.value;
+    which.disabled = whichField.hidden = true;
+    about.hidden = !id;
+    said.textContent = id && !fields[id] ? "Looking…" : "";
+    try {
+      if (id) fields[id] ??= (await call("keys_in_item", { base: data.base, ...vault, item: id })).keys;
+    } catch (problem) {
+      if (item.value === id) said.textContent = problem instanceof Problem ? problem.message : "That did not work. Choose the item again.";
+      return;
+    }
+    if (!id || item.value !== id) return;
+    const found = fields[id];
+    const likely = found.length === 1 ? found : found.filter((field) => field.for === app.name);
+    said.textContent = found.length ? "" : "Nothing in that item can be an API key. Choose another one.";
+    which.disabled = whichField.hidden = !found.length;
+    which.replaceChildren(option("", "Choose…"), ...found.map((field) => option(field.address, field.name, likely.length === 1 && field === likely[0])));
+  };
+  look();
+  return [el("label", { class: "field" }, none ? `${app.title} API key, if you have one` : "Item with the key", item), said, whichField, about];
+}
+
+/** The address of the field chosen there, or an empty string for no key. */
+function keyChosen(form, app) {
+  const [item, field] = [form.elements[`item-${app.name}`], form.elements[`field-${app.name}`]];
+  if (!item?.value) return "";
+  if (field.disabled || !field.value) throw new Problem("problem", `Choose the field with the ${app.title} API key, or another item.`);
+  return field.value;
+}
 
 function askForConsole(known = null) {
   ask(known ? `Sign in to ${known.name} again` : "Add a console", [
@@ -1076,29 +1131,57 @@ function confirmConsole(found, known) {
     found.new_certificate && el("p", { class: "warn" }, "That is not the certificate it had before. It is expected if you updated or replaced the console. If you did not, find out why first."),
     known && found.known_as !== known.name && el("p", { class: "warn" }, found.known_as ? `This is ${found.known_as}, not ${known.name}.` : `This is not ${known.name}. Going on adds it as another console.`),
     el("p", { class: "soft" }, "From now on this container talks only to a console with this identity and certificate."),
-    field("Username", { name: "username", value: known?.username }), whereKept("password", secret("Password", { name: "password" }), known?.vault),
+    whereFrom("login", [field("Username", { name: "username", value: known?.username }), secret("Password", { name: "password" })], known?.vault),
     el("p", { class: "soft small gap" }, "Use a local account made just for this, not your own Ubiquiti account. If your bots will only look, give it the View Only role."),
-  ], "Yes, sign in", async (form, base) => {
+  ], "Yes, continue", async (form, base) => {
+    const source = await lookInVault(form, base);
+    if (source) return () => chooseLogin(found, source);
     const { username, password } = form.elements;
-    const [who, vault] = [{ base, draft: found.draft, username: username.value }, keptIn(form)];
-    const answer = await (vault ? call("sign_in_from_vault", { ...who, ...vault }) : call("sign_in_to_console", { ...who, password: password.value }));
+    const answer = await call("sign_in_to_console", { base, draft: found.draft, username: username.value, password: password.value });
     return () => chooseApps(found, answer);
   });
 }
 
-function chooseApps(found, answer) {
-  ask("What should bots see on it?", [
-    el("p", { class: "soft" }, answer.listed ? "Signed in. What you allow in an app holds on every console. Apps you did not have yet start at Look." : "Signed in, but the console did not say which apps it runs. Choose the ones it does."),
-    el("div", { class: "gap" }, answer.apps.map((app) => el("label", { class: "pick" }, el("input", { type: "checkbox", name: "app", value: app.name, checked: app.use }),
+function chooseLogin(found, source) {
+  const { vault, items } = source;
+  const start = likelyLogin(items, [found.label, found.known_as]);
+  ask("Which item has its login?", [
+    el("p", { class: "soft" }, `Your home takes the username and password for ${found.label} from it.`),
+    choice(`Item in ${VAULTS[vault.vault].name}`, { name: "chosen", required: true }, option("", "Choose…"),
+      group("Logins", items.filter((item) => item.login), start), group("Other items", items.filter((item) => !item.login))),
+  ], "Sign in", async (form, base) => {
+    const item = form.elements.chosen.value;
+    const answer = await call("sign_in_with_item", { base, draft: found.draft, ...vault, item });
+    return () => chooseApps(found, answer, { ...source, login: item, fields: { ...source.fields, [item]: answer.keys } });
+  });
+}
+
+function chooseApps(found, answer, source = null) {
+  const row = (app) => {
+    const keeps = app.key && !app.loses_key;
+    const key = source && app.adds && el("div", { class: "inner", hidden: !app.use },
+      keyFrom(source, app, keeps ? "Keep the one it has" : "None", [`It adds ${app.adds.what}.`, ...app.adds.must_allow].map((text) => el("p", { class: "soft small gap" }, text))));
+    const use = el("input", { type: "checkbox", name: "app", value: app.name, checked: app.use, onchange: () => { if (key) key.hidden = !use.checked; } });
+    return [el("label", { class: "pick" }, use,
       el("span", {}, app.title, el("span", {}, sentence(app.about)),
         app.new_here && LEVELS[levelOf(app)][1] > 1 && el("span", { class: "warn" }, `You already allow ${LEVELS[levelOf(app)][0]} in ${app.title}, so bots get that here too: ${whatTheyCan(app, levelOf(app))}`),
         app.limit === "off" && el("span", {}, "Turned off under Permissions, and stays off until you change that."),
-        app.key && el("span", { class: "warn" }, app.loses_key ? "Its API key has to be added again, because the console's address or certificate changed." : "Leaving this out also removes its API key."))))),
-  ], "Save", async (form, base) => {
-    const apps = [...form.querySelectorAll("input:checked")].map((input) => input.value);
-    const answer = await call("save_console", { base, draft: found.draft, apps });
-    return () => saved(answer);
+        app.key && el("span", { class: "warn" }, app.loses_key ? "Its API key has to be added again, because the console's address or certificate changed." : "Leaving this out also removes its API key."))), key];
+  };
+  ask("What should bots see on it?", [
+    el("p", { class: "soft" }, answer.listed ? "Signed in. What you allow in an app holds on every console. Apps you did not have yet start at Look." : "Signed in, but the console did not say which apps it runs. Choose the ones it does."),
+    el("div", { class: "gap" }, answer.apps.map(row)),
+  ], "Save", (form, base) => {
+    const apps = answer.apps.filter((app) => form.querySelector(`input[value="${app.name}"]`).checked);
+    const keys = Object.fromEntries(apps.map((app) => [app.name, keyChosen(form, app)]).filter(([, address]) => address));
+    return saveConsole(found.draft, apps.map((app) => app.name), keys, base);
   }, { saves: true });
+}
+
+async function saveConsole(draft, apps, keys, base, trust = "") {
+  const given = { base, draft, apps };
+  const answer = await (Object.keys(keys).length ? call("save_console_and_keys", { ...given, keys, trust }) : call("save_console", given));
+  return answer.trust ? () => trustPort("Access", answer, () => saveConsole(draft, apps, keys, base, answer.trust)) : () => saved(answer);
 }
 
 function removeConsole(console) {
@@ -1112,20 +1195,31 @@ function removeConsole(console) {
 function askForKey(console, app) {
   ask(`${app.key.saved ? "Replace" : "Add"} the ${app.title} API key`, [
     ...paragraphs([`It adds ${app.key.adds}.`, ...app.key.where.split("\n")]), ...paragraphs(app.key.must_allow, "gap"),
-    whereKept("key", secret("API key", { name: "key" }), app.key.vault),
+    whereFrom("key", secret("API key", { name: "key" }), app.key.vault),
     el("p", { class: "soft small gap" }, "It is tried before it is saved. A View Only login does not limit a key. What you allow under Permissions does."),
-  ], "Try it and save", (form, base) => tryKey(console, app, base, keptIn(form) ?? { key: form.elements.key.value }), { saves: true });
+  ], "Continue", async (form, base) => {
+    const source = await lookInVault(form, base);
+    return source ? () => chooseKey(console, app, source) : tryKey(console, app, base, { key: form.elements.key.value });
+  }, { saves: (form) => form.elements.from?.value !== "op" });
+}
+
+function chooseKey(console, app, source) {
+  ask(`Where is the ${app.title} API key?`, keyFrom(source, app), "Try it and save",
+    (form, base) => tryKey(console, app, base, { address: keyChosen(form, app), token: source.vault.token }), { saves: true });
 }
 
 async function tryKey(console, app, base, key, trust = "") {
   const answer = await call("address" in key ? "save_key_from_vault" : "save_key", { base, console: console.id, app: app.name, ...key, trust });
-  if (!answer.trust) return () => saved(answer);
-  return () => ask("Trust this certificate?", [
-    el("p", {}, `${app.title} takes its keys on a port of its own, ${answer.port}, which shows this:`),
-    el("p", {}, el("code", {}, pretty(answer.trust))),
-    answer.first ? el("p", { class: "soft" }, "From now on your key is sent only to a port with this certificate.")
+  return answer.trust ? () => trustPort(app.title, answer, () => tryKey(console, app, base, key, answer.trust)) : () => saved(answer);
+}
+
+function trustPort(title, port, save) {
+  ask("Trust this certificate?", [
+    el("p", {}, `${title} takes its keys on a port of its own, ${port.port}, which shows this:`),
+    el("p", {}, el("code", {}, pretty(port.trust))),
+    port.first ? el("p", { class: "soft" }, "From now on your key is sent only to a port with this certificate.")
       : el("p", { class: "warn" }, "That is not the one it showed before. It is expected if you updated or replaced the console. If you did not, find out why first. Your key has not been sent."),
-  ], "Trust it and save the key", () => tryKey(console, app, base, key, answer.trust), { saves: true });
+  ], "Trust it and save the key", save, { saves: true });
 }
 
 function readVaultAgain() {

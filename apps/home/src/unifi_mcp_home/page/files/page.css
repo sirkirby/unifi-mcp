@@ -91,6 +91,8 @@ dialog ul,dialog ol{padding-left:20px;margin:12px 0}dialog li{margin:8px 0}
 form .acts{justify-content:flex-end;margin-top:22px}
 label.field{display:block;margin-top:16px;font-weight:600}
 label.field input{display:block;width:100%;min-height:44px;margin-top:6px;padding:8px 12px;border:1px solid var(--edge);border-radius:10px;background:var(--panel);font-weight:400}
+label.field select{display:block;margin-top:6px;font-weight:400}
+.inner{padding:0 0 14px 34px}
 label.pick{display:flex;gap:12px;align-items:start;padding:10px 0;border-top:1px solid var(--line);cursor:pointer}
 label.pick input{flex:none;width:22px;height:22px;margin:2px 0 0;accent-color:var(--teal)}
 label.pick span span{display:block;font-size:14px;color:var(--soft)}
