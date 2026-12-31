@@ -23,7 +23,7 @@ from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
 from unifi_mcp_home import login_state
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.page import access
-from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSettings, SettingsError
+from unifi_mcp_home.settings import HomeSettings, NotSetUp, Product, ProductSettings, RelaySettings, SettingsError
 
 logger = logging.getLogger("unifi-mcp-home")
 
@@ -221,6 +221,7 @@ class Supervisor:
         # What runs now. A save restarts only the servers it changed: each start signs in to its consoles again.
         self._servers: dict[str, Served] = {}
         self._relay: tuple[Child, asyncio.Task] | None = None
+        self._linked: RelaySettings | None = None
         # What the control page says about itself, for the status.
         self._page: Callable[[], dict | None] = lambda: None
 
@@ -432,9 +433,20 @@ class Supervisor:
         self._servers[name] = Served(item, unlocked, token, folder, child, asyncio.create_task(child.keep_running()))
 
     async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
-        # Before the vault is read, which can take long: what a server may no longer do ends now.
+        # Before the vault is read, which can take long: what a server may no longer do ends now, and so does a relay
+        # this home is no longer linked to.
         items = {item.product.name: item for item in saved.products}
-        await self._stop_servers(but=[name for name, one in self._servers.items() if one.item == items.get(name)])
+        if self._linked != saved.relay:
+            await self._stop_relay()
+        self._linked = saved.relay
+        await self._stop_servers(
+            but=[
+                name
+                for name, one in self._servers.items()
+                # One whose login did not work is started again: what was wrong may be put right in UniFi.
+                if one.item == items.get(name) and not login_state.went_wrong(one.item)
+            ]
+        )
         unlocked = await self._unlock(saved, seen)
         if unlocked is None:
             return

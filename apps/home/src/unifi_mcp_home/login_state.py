@@ -21,6 +21,14 @@ def share_turns(config_dir: Path) -> None:
     sign_ins.share_turns(config_dir / RECORD)
 
 
+def went_wrong(item: ProductSettings) -> bool:
+    """Whether a console did not take its login. Some servers try again only when they are started again."""
+    return any(
+        sign_ins.last_login(item.product.name, host, port) in (sign_ins.REFUSED, sign_ins.FAILED)
+        for _, host, port, _ in item.reached
+    )
+
+
 def to_tell(products: Iterable[ProductSettings]) -> list[str]:
     """One sentence for each login that did not work or still waits. Empty when all is well."""
     return [
@@ -41,9 +49,10 @@ def _tell(name: str, handle: str, host: str, port: int, key: bool) -> str:
         return f"{where}: the console refused the login. Check the username and password.{meanwhile}"
     if went == sign_ins.FAILED:
         return f"{where}: the login did not work because the console did not answer as expected.{meanwhile}"
-    seconds = round(sign_ins.seconds_until_free(host, port))
-    when = f"in about {seconds} seconds" if seconds else "in a moment"
+    if not (seconds := round(sign_ins.seconds_until_free(host, port))):
+        # Nothing is in its way: it logs in now, or, like Drive, the next time a bot uses it.
+        return ""
     return (
         f"{where}: waiting to log in. UniFi takes only {sign_ins.PER_MINUTE} sign-ins a minute, "
-        f"so it logs in by itself {when}.{meanwhile}"
+        f"so this takes about {seconds} seconds more. You don't need to do anything.{meanwhile}"
     )

@@ -986,6 +986,7 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
           next = await act(form, base);
         } catch (problem) {
           wrong.textContent = problem instanceof Problem ? problem.message : "Something went wrong on this page. Reload it.";
+          wrong.className = problem.kind === "later" ? "gap" : "wrong";
           if (problem.kind === "outdated") elsewhere = true;
           if (problem.kind === "later") {
             // Nothing is wrong with what was typed, so it is sent again without asking, unless the person leaves.

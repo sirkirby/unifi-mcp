@@ -6,7 +6,6 @@ from pathlib import Path
 
 import typer
 import uvicorn
-from unifi_core import sign_ins
 
 from unifi_api.cli_sitemanager import app as sitemanager_app
 from unifi_api.config import ensure_db_encryption_key, load_config
@@ -51,8 +50,6 @@ def serve(
     configure_logging(cfg.logging.level)
     ensure_db_encryption_key(cfg.db.path)
     app_instance = create_app(cfg)
-    # Counted together with those of the MCP servers on this machine.
-    sign_ins.share_turns()
     uvicorn.run(app_instance, host=host or cfg.http.host, port=port or cfg.http.port, log_config=None, access_log=False)
 
 

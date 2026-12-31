@@ -621,6 +621,19 @@ async def test_a_new_name_for_the_home_restarts_only_the_relay(config, tmp_path)
         assert len(running.environments("network")) == len(running.environments("protect")) == 1
 
 
+async def test_a_relay_this_home_left_is_cut_off_before_the_vault_is_read(vault, config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        await running.environment("relay")
+        (old,) = running.environments("relay")
+        vault.fails = [VaultRefusedError("The vault refused that.")]
+        config.data["relay"] |= {"url": "https://other.example", "token": "SENTINEL-other"}
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "error")
+        assert not _alive(old) and len(running.environments("relay")) == 1
+
+
 async def test_what_a_server_may_no_longer_do_ends_before_a_slow_vault_is_read(vault, config, tmp_path):
     async with Running(config, tmp_path) as running:
         await running.until(lambda: running.status()["state"] == "connected")
@@ -658,12 +671,19 @@ async def test_the_status_tells_which_login_waits_or_was_refused(config, tmp_pat
         server("protect", sign_ins.REFUSED)
         await running.until(lambda: len(running.status()["logins"]) == 2)
         waits, refused = running.status()["logins"]
-        assert waits.startswith("Network on home: waiting to log in.") and " seconds." in waits
+        assert waits.startswith("Network on home: waiting to log in.") and " seconds more." in waits
         assert waits.endswith("Until then it can do only what its API key allows.")
         assert refused == "Protect: the console refused the login. Check the username and password."
-        server("network", sign_ins.WORKED)
-        server("protect", sign_ins.WORKED)
-        await running.until(lambda: running.status()["logins"] == [])
+        # Once the console takes sign-ins again nothing is in the way, also for a server that logs in only when used.
+        sign_ins._sign_ins._change(lambda db: db.execute("DELETE FROM sign_ins"), None)
+        await running.until(lambda: running.status()["logins"] == [refused])
+
+        # What was wrong may be put right in UniFi, so the next save starts that server again, and no other.
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: len(running.environments("protect")) == 2)
+        await running.until(lambda: running.status()["state"] == "connected" and not running.status()["logins"])
+        assert len(running.environments("network")) == 1
 
 
 async def test_stopping_leaves_nothing_running(config, tmp_path):
