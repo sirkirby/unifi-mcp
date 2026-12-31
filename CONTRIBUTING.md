@@ -88,6 +88,15 @@ Edit the shared navigation and footer in `scripts/site/header.html` and
 pages. The marked blocks in each HTML file come from these templates. The header
 uses the star count from `docs/data/project-stats.json` as its static fallback.
 
+The homepage reads [project statistics](https://api.chriskirby.net/v1/projects/unifi-mcp)
+on load. Each metric keeps its dated HTML fallback until a newer, complete
+reading arrives. Edit the markup in `scripts/site/metrics.html`. To refresh
+the fallback, run `python3 scripts/update_docs_stats.py` and `make site-catalog`.
+The homepage accepts additional packages, but requires every listed one.
+When adding a distribution, check its repository link and the API response
+before adding it to the required lists in the collector and `docs/app.js`.
+Home counts only toward container pulls.
+
 Root `make manifest` also runs `make site-catalog`. Commit the resulting
 `docs/data/tools.json`, homepage counts and README table with tool changes.
 These count the operations in each manifest's `module_map`. The explorer lists

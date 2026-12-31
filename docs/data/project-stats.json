@@ -1,51 +1,52 @@
 {
   "community": {
-    "contributors": 38,
-    "merged_pull_requests": 125,
+    "contributors": 44,
+    "merged_pull_requests": 146,
     "period": "trailing_90_days",
-    "period_end": "2026-12-21T02:00:33Z",
-    "period_start": "2026-09-22T02:00:33Z",
+    "period_end": "2026-12-31T22:51:33Z",
+    "period_start": "2026-10-02T22:51:33Z",
     "source": "https://api.github.com/search/issues"
   },
   "containers": {
     "packages": {
-      "unifi-access-mcp": 29408,
-      "unifi-api-server": 8691,
-      "unifi-drive-mcp": 434,
-      "unifi-innerspace-mcp": 100,
-      "unifi-mcp-relay": 13720,
-      "unifi-network-mcp": 763038,
-      "unifi-protect-mcp": 187164,
-      "unifi-sitemanager-mcp": 17926
+      "unifi-access-mcp": 35094,
+      "unifi-api-server": 9954,
+      "unifi-drive-mcp": 917,
+      "unifi-innerspace-mcp": 178,
+      "unifi-mcp": 805,
+      "unifi-mcp-relay": 13962,
+      "unifi-network-mcp": 865994,
+      "unifi-protect-mcp": 203308,
+      "unifi-sitemanager-mcp": 34967
     },
     "period": "lifetime",
     "source": "https://github.com/sirkirby/unifi-mcp/pkgs/container/",
-    "total": 1020481
+    "total": 1165179
   },
-  "generated_at": "2026-12-21T02:00:33Z",
+  "generated_at": "2026-12-31T22:51:33Z",
   "github": {
     "source": "https://api.github.com/repos/sirkirby/unifi-mcp",
-    "stars": 1326,
-    "stars_added_90_days": 491
+    "stars": 1567,
+    "stars_added_90_days": 706
   },
   "npm": {
     "source": "https://api.npmjs.org/downloads/point/last-month/unifi-mcp-worker",
-    "worker_downloads_30_days": 1918
+    "worker_downloads_30_days": 5306
   },
   "python": {
     "packages": {
-      "unifi-access-mcp": 5423,
-      "unifi-api-server": 2469,
-      "unifi-drive-mcp": 2673,
-      "unifi-innerspace-mcp": 2846,
-      "unifi-mcp-relay": 888,
-      "unifi-network-mcp": 78367,
-      "unifi-protect-mcp": 13057,
-      "unifi-sitemanager-mcp": 1726
+      "unifi-access-mcp": 6115,
+      "unifi-api-server": 2642,
+      "unifi-drive-mcp": 3319,
+      "unifi-innerspace-mcp": 3175,
+      "unifi-mcp-relay": 1183,
+      "unifi-network-mcp": 91711,
+      "unifi-protect-mcp": 16904,
+      "unifi-sitemanager-mcp": 2426
     },
     "period": "trailing_30_days",
     "source": "https://pypistats.org/",
-    "total": 107449
+    "total": 127475
   },
   "schema_version": 1
 }

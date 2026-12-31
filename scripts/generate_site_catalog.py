@@ -1,4 +1,4 @@
-"""Generate the static site header, footer, tool explorer and operation counts."""
+"""Generate the static site header, footer, community metrics, tool explorer and operation counts."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import ast
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,7 +94,21 @@ def main() -> int:
     readme = ROOT / "README.md"
     html, markdown, data = render(homepage.read_text(encoding="utf-8"), readme.read_text(encoding="utf-8"))
     templates = ROOT / "scripts/site"
-    stars = json.loads((ROOT / "docs/data/project-stats.json").read_text(encoding="utf-8"))["github"]["stars"]
+    stats = json.loads((ROOT / "docs/data/project-stats.json").read_text(encoding="utf-8"))
+    stars = stats["github"]["stars"]
+    timestamp = datetime.fromisoformat(stats["generated_at"])
+    metrics_template = (templates / "metrics.html").read_text(encoding="utf-8")
+    metrics = metrics_template.format(
+        timestamp=timestamp.isoformat().replace("+00:00", "Z"),
+        updated=f"{timestamp:%b} {timestamp.day}, {timestamp:%Y · %H:%M UTC}",
+        python=stats["python"]["total"],
+        packages=len(stats["python"]["packages"]),
+        containers=stats["containers"]["total"],
+        images=len(stats["containers"]["packages"]),
+        merged=stats["community"]["merged_pull_requests"],
+        people=stats["community"]["contributors"],
+    )
+    html = render_layout(homepage, html, {"metrics": metrics})
     components = {
         "header": (templates / "header.html").read_text(encoding="utf-8").replace("{{stars}}", f"{stars:,}"),
         "footer": (templates / "footer.html").read_text(encoding="utf-8"),
