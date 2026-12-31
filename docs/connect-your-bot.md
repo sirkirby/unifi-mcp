@@ -148,7 +148,7 @@ A View Only login doesn't limit an API key. What you allow for each app still do
 ## Before you allow changes
 
 - Names on your network, such as a guest's device or a visitor, are text your bot reads. Someone could put instructions in one. Let bots only look in any app where that would matter to you.
-- The home device keeps your console's password and any API keys in its Docker volume, so backups of that volume hold them too.
+- The home device keeps your console's password and any API keys in its Docker volume, so backups of that volume hold them too. If you use 1Password, it can [read them from there](../apps/home/README.md#passwords-in-1password) instead, and keeps only a token for that.
 - Whoever controls your Cloudflare account controls everything your home device allows. Turn on two-factor sign-in there.
 
 More detail: [home container](../apps/home/README.md), [relay](../apps/worker/README.md), [security](../SECURITY.md).

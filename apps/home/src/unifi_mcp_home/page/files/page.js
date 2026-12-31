@@ -16,6 +16,15 @@ const STATES = {
   offline: ["Relay not reached", "bad"], refused: ["Relay refuses this home", "bad"], error: ["Not working", "bad"], stopped: ["Stopped", "bad"],
 };
 
+// The vaults a home can read, by how their addresses start.
+const VAULTS = {
+  op: {
+    name: "1Password", looks: "op://UniFi/Console/password",
+    make: "On 1password.com, open Developer > Directory > Other > Create a Service Account. Make it just for this home, and let it only read one vault that holds nothing else. Keep a copy of the token in 1Password.",
+    rotate: "In 1Password, open Developer > Service accounts, choose the account and then Rotate Token. Let the old token work for another hour, so your home is never without one.",
+  },
+};
+
 const screen = document.getElementById("page");
 const dialog = document.getElementById("dialog");
 
@@ -791,15 +800,19 @@ async function connected(name) {
 
 function drawConsoles() {
   return [
-    el("div", { class: "top" }, el("div", {}, heading("Consoles and keys"), el("p", {}, "Passwords and keys are saved on your home device. They can be replaced here, but never shown.")), button("Add a console", () => askForConsole(), "main", { id: "add-console" })),
+    el("div", { class: "top" }, el("div", {}, heading("Consoles and keys"), el("p", {}, data.vaults?.op ? `Passwords and keys are saved on your home device or stay in ${VAULTS.op.name}. They can be replaced here, but never shown.` : "Passwords and keys are saved on your home device. They can be replaced here, but never shown.")), button("Add a console", () => askForConsole(), "main", { id: "add-console" })),
     ...data.consoles.map((console) => el("section", { class: "box" },
       el("div", { class: "head" }, el("div", {}, el("h2", {}, console.name), el("p", { class: "soft" }, `${console.address}, for ${list(console.apps.map((app) => app.title))}`)),
         data.consoles.length > 1 && button("Remove", () => removeConsole(console), "risk", { id: `remove-${console.id}`, "aria-label": `Remove ${console.name}` })),
       el("div", { class: "rows" },
-        el("div", {}, el("span", {}, "Login"), el("span", { class: "soft" }, console.username ? [el("code", {}, console.username), ", password saved"] : "No login, only a key"), button("Sign in again", () => askForConsole(console), "", { id: `sign-in-${console.id}`, "aria-label": `Sign in again to ${console.name}` })),
+        el("div", {}, el("span", {}, "Login"), el("span", { class: "soft" }, console.username ? [el("code", {}, console.username), console.vault ? `, password in ${inVault(console.vault)}` : ", password saved"] : "No login, only a key"), button("Sign in again", () => askForConsole(console), "", { id: `sign-in-${console.id}`, "aria-label": `Sign in again to ${console.name}` })),
         console.apps.filter((app) => app.key).map((app) => el("div", {}, el("span", {}, `${app.title} API key`),
-          el("span", { class: "soft" }, app.key.saved ? "Saved" : `None. It adds ${app.key.adds}.`),
+          el("span", { class: "soft" }, app.key.vault ? `In ${inVault(app.key.vault)}` : app.key.saved ? "Saved" : `None. It adds ${app.key.adds}.`),
           el("div", { class: "acts" }, keyButton(console, app, app.key.saved ? "Replace" : "Add", askForKey), app.key.saved && keyButton(console, app, "Remove", removeKey, "risk"))))))),
+    data.vaults?.op && el("section", { class: "box" }, el("h2", {}, VAULTS.op.name),
+      el("div", { class: "rows" },
+        el("div", {}, el("span", {}, "Passwords and keys"), el("span", { class: "soft" }, "Read when your servers start"), button("Read again", readVaultAgain, "", { id: "vault-again", "aria-label": `Read ${VAULTS.op.name} again` })),
+        el("div", {}, el("span", {}, "Service account token"), el("span", { class: "soft" }, "Saved on your home device, and deleted once nothing here uses it"), button("Replace", replaceToken, "", { id: "vault-token", "aria-label": `Replace the ${VAULTS.op.name} token` })))),
   ];
 }
 
@@ -976,7 +989,8 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
     dialog.showModal();
   }
   dialog.scrollTop = 0;
-  const input = form.querySelector("input[type=radio]:checked") ?? form.querySelector("input");
+  const first = form.querySelector("input");
+  const input = first?.type === "radio" ? form.querySelector("input[type=radio]:checked") ?? first : first;
   // Where there is only something to read, it starts at the top, however long it is.
   if (input) input.focus();
   else go.focus({ preventScroll: true });
@@ -1008,6 +1022,42 @@ dialog.addEventListener("close", () => {
 const field = (label, props) => el("label", { class: "field" }, label, el("input", { autocomplete: "off", autocapitalize: "off", spellcheck: "false", required: true, ...props }));
 const secret = (label, props) => field(label, { type: "password", autocomplete: "new-password", ...props });
 
+const inVault = (scheme) => VAULTS[scheme]?.name ?? "a vault";
+
+/**
+ * Where a password or key is kept: typed in here, or in a vault, which then gets its address and once a token.
+ * What is not chosen is turned off, so the form neither asks for it nor sends it. A home from before it could read
+ * a vault says nothing of one, and gets only the typed kind.
+ */
+function whereKept(what, typed, before = "") {
+  if (data.vaults?.op === undefined) return typed;
+  const { name, looks, make } = VAULTS.op;
+  const here = el("div", {}, typed);
+  const there = el("div", {},
+    field(`The ${what}'s address in ${name}`, { name: "address", placeholder: looks }),
+    el("p", { class: "soft small gap" }, "The names of the vault, the item and the field, with a slash between them."),
+    !data.vaults.op && [secret("Service account token", { name: "token" }), el("p", { class: "soft small gap" }, make)]);
+  const choose = (vault) => {
+    for (const [part, on] of [[here, !vault], [there, vault]]) {
+      part.hidden = !on;
+      for (const input of part.querySelectorAll("input")) input.disabled = !on;
+    }
+  };
+  const start = Boolean(before || data.vaults.op);
+  choose(start);
+  const pick = (value, title, about) => el("label", { class: "pick" },
+    el("input", { type: "radio", name: "kept", value, checked: (value === "op") === start, onchange: () => choose(value === "op") }), el("span", {}, title, el("span", {}, about)));
+  return [
+    el("div", { class: "gap", role: "radiogroup", "aria-label": `Where the ${what} is kept` },
+      pick("here", `Type the ${what} here`, "It is saved on your home device."),
+      pick("op", `Read it from ${name}`, "It stays there. Your home reads it whenever its servers start.")),
+    here, there,
+  ];
+}
+
+/** The address and token the person gave there, or nothing when they typed the secret itself. */
+const keptIn = (form) => (form.elements.kept?.value === "op" ? { address: form.elements.address.value, token: form.elements.token?.value ?? "" } : null);
+
 function askForConsole(known = null) {
   ask(known ? `Sign in to ${known.name} again` : "Add a console", [
     ...paragraphs([known ? "Use this if its password, address or certificate changed, or to choose other apps." : "The gateway, recorder or NAS that runs your UniFi apps."]),
@@ -1026,11 +1076,12 @@ function confirmConsole(found, known) {
     found.new_certificate && el("p", { class: "warn" }, "That is not the certificate it had before. It is expected if you updated or replaced the console. If you did not, find out why first."),
     known && found.known_as !== known.name && el("p", { class: "warn" }, found.known_as ? `This is ${found.known_as}, not ${known.name}.` : `This is not ${known.name}. Going on adds it as another console.`),
     el("p", { class: "soft" }, "From now on this container talks only to a console with this identity and certificate."),
-    field("Username", { name: "username", value: known?.username }), secret("Password", { name: "password" }),
+    field("Username", { name: "username", value: known?.username }), whereKept("password", secret("Password", { name: "password" }), known?.vault),
     el("p", { class: "soft small gap" }, "Use a local account made just for this, not your own Ubiquiti account. If your bots will only look, give it the View Only role."),
   ], "Yes, sign in", async (form, base) => {
     const { username, password } = form.elements;
-    const answer = await call("sign_in_to_console", { base, draft: found.draft, username: username.value, password: password.value });
+    const [who, vault] = [{ base, draft: found.draft, username: username.value }, keptIn(form)];
+    const answer = await (vault ? call("sign_in_from_vault", { ...who, ...vault }) : call("sign_in_to_console", { ...who, password: password.value }));
     return () => chooseApps(found, answer);
   });
 }
@@ -1061,13 +1112,13 @@ function removeConsole(console) {
 function askForKey(console, app) {
   ask(`${app.key.saved ? "Replace" : "Add"} the ${app.title} API key`, [
     ...paragraphs([`It adds ${app.key.adds}.`, ...app.key.where.split("\n")]), ...paragraphs(app.key.must_allow, "gap"),
-    secret("API key", { name: "key" }),
+    whereKept("key", secret("API key", { name: "key" }), app.key.vault),
     el("p", { class: "soft small gap" }, "It is tried before it is saved. A View Only login does not limit a key. What you allow under Permissions does."),
-  ], "Try it and save", (form, base) => tryKey(console, app, base, form.elements.key.value), { saves: true });
+  ], "Try it and save", (form, base) => tryKey(console, app, base, keptIn(form) ?? { key: form.elements.key.value }), { saves: true });
 }
 
 async function tryKey(console, app, base, key, trust = "") {
-  const answer = await call("save_key", { base, console: console.id, app: app.name, key, trust });
+  const answer = await call("address" in key ? "save_key_from_vault" : "save_key", { base, console: console.id, app: app.name, ...key, trust });
   if (!answer.trust) return () => saved(answer);
   return () => ask("Trust this certificate?", [
     el("p", {}, `${app.title} takes its keys on a port of its own, ${answer.port}, which shows this:`),
@@ -1075,6 +1126,28 @@ async function tryKey(console, app, base, key, trust = "") {
     answer.first ? el("p", { class: "soft" }, "From now on your key is sent only to a port with this certificate.")
       : el("p", { class: "warn" }, "That is not the one it showed before. It is expected if you updated or replaced the console. If you did not, find out why first. Your key has not been sent."),
   ], "Trust it and save the key", () => tryKey(console, app, base, key, answer.trust), { saves: true });
+}
+
+function readVaultAgain() {
+  const { name } = VAULTS.op;
+  ask(`Read ${name} again?`, [
+    el("p", {}, `Do this after you change a password or key in ${name}. Each one is tried first. If one does not work, nothing changes and your servers go on with what they have.`),
+    el("p", { class: "soft" }, "Your servers start again, which can take a minute."),
+  ], "Read again", async (_form, base) => {
+    const answer = await call("read_vault_again", { base });
+    return () => saved(answer);
+  }, { saves: true });
+}
+
+function replaceToken() {
+  const { name, rotate } = VAULTS.op;
+  ask(`Replace the ${name} token`, [
+    el("p", { class: "soft" }, rotate), secret("New token", { name: "token" }),
+    el("p", { class: "soft small gap" }, "It is saved only if it can read everything your home keeps there."),
+  ], "Try it and save", async (form, base) => {
+    const answer = await call("replace_vault_token", { base, vault: "op", token: form.elements.token.value });
+    return () => saved(answer);
+  }, { saves: true });
 }
 
 function removeKey(console, app) {
