@@ -76,9 +76,10 @@ function meter(level) {
 // -- talking to the home -----------------------------------------------------
 
 class Problem extends Error {
-  constructor(kind, message) {
+  constructor(kind, message, seconds = 0) {
     super(message);
     this.kind = kind;
+    this.seconds = seconds;
   }
 }
 
@@ -99,7 +100,7 @@ async function post(path, body = {}) {
   }
   if (answer.ok) return said;
   if (said.error === "signed_out") signedOut(said.message);
-  throw new Problem(said.error, said.message);
+  throw new Problem(said.error, said.message, said.seconds);
 }
 
 const call = (name, input) => post(`/call/${name}`, input);
@@ -475,6 +476,7 @@ function draw() {
     elsewhere && el("div", { class: "note first bad", role: "alert" }, el("p", {}, "These settings were changed somewhere else in the meantime."),
       el("div", { class: "acts gap" }, button("Show them, and drop my changes", showThem, "", { id: "show-them" }))),
     status?.detail && kind === "bad" && el("p", { class: "note first bad" }, `${word}: ${status.detail}.`),
+    ...(status?.logins ?? []).map((text) => el("p", { class: "note first" }, text)),
     ...VIEWS.get(now).content()].filter(Boolean));
   const changes = Object.keys(edits).length;
   bar.hidden = !changes || now !== "permissions";
@@ -947,6 +949,17 @@ function review() {
 
 // -- dialogs -----------------------------------------------------------------
 
+/** Count down on *button*, for as long as *here* holds. Whether it reached the end. */
+async function countDown(seconds, button, here) {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end;) {
+    button.textContent = `Again in ${Math.ceil((end - Date.now()) / 1000)} seconds…`;
+    await new Promise((done) => setTimeout(done, 500));
+    if (!here()) return false;
+  }
+  button.textContent = "One moment…";
+  return true;
+}
+
 /**
  * Show a dialog with one form. *act* runs when it is sent, with the settings it was opened on, and what it throws is
  * shown there. It returns what to do next, which happens only if the person is still looking at this very question.
@@ -967,11 +980,21 @@ function ask(title, content, action, act, { saves = false, kind = "main", only =
       wrong.textContent = "";
       go.textContent = saving && !stops ? "Saving…" : "One moment…";
       let next = null;
-      try {
-        next = await act(form, base);
-      } catch (problem) {
-        wrong.textContent = problem instanceof Problem ? problem.message : "Something went wrong on this page. Reload it.";
-        if (problem.kind === "outdated") elsewhere = true;
+      for (let again = true; again;) {
+        again = false;
+        try {
+          next = await act(form, base);
+        } catch (problem) {
+          wrong.textContent = problem instanceof Problem ? problem.message : "Something went wrong on this page. Reload it.";
+          if (problem.kind === "outdated") elsewhere = true;
+          if (problem.kind === "later") {
+            // Nothing is wrong with what was typed, so it is sent again without asking, unless the person leaves.
+            wrong.textContent = "UniFi takes only a few sign-ins a minute, and this console just had that many. Keep this open. Your login is sent again by itself.";
+            cancel.disabled = saving = false;
+            again = await countDown(problem.seconds, go, here);
+            if (again) wrong.textContent = "";
+          }
+        }
       }
       if (here()) saving = false;
       go.disabled = cancel.disabled = false;

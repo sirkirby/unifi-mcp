@@ -35,7 +35,7 @@ from unifi_mcp_home.answers import (
     take_out,
     write,
 )
-from unifi_mcp_home.console import Console, ConsoleProblem, PortNotTrusted, SignInPaused, SignInRefused
+from unifi_mcp_home.console import Console, ConsoleFull, ConsoleProblem, PortNotTrusted, SignInPaused, SignInRefused
 from unifi_mcp_home.logins import Logins
 from unifi_mcp_home.page import devices
 from unifi_mcp_home.page.sessions import Session
@@ -56,6 +56,14 @@ TRY_AGAIN = 5
 
 class Problem(Exception):
     """Something the person can act on. Never holds a password or key."""
+
+
+class Later(Problem):
+    """Nothing is wrong, but it works only in *seconds*. The page can wait and send it again."""
+
+    def __init__(self, text: str, seconds: int) -> None:
+        super().__init__(text)
+        self.seconds = seconds
 
 
 class Outdated(Problem):
@@ -131,6 +139,8 @@ class Operations:
             return await method(session, **given)
         except home.SavedElsewhere as problem:
             raise Outdated(str(problem)) from None
+        except ConsoleFull as problem:
+            raise Later(str(problem), problem.seconds) from None
         except (ConsoleProblem, LinkProblem, VaultError, home.SettingsError) as problem:
             raise Problem(str(problem)) from None
 
@@ -148,7 +158,15 @@ class Operations:
         if status is None:
             return {"base": saved, "running": None, "state": "stopped", "detail": "the container is stopping", **away}
         running = status["settings"] or NOTHING_YET
-        return {"base": saved, "running": running, "state": status["state"], "detail": status["detail"], **away}
+        return {
+            "base": saved,
+            "running": running,
+            "state": status["state"],
+            "detail": status["detail"],
+            # A server that has no login at a console right now, in words.
+            "logins": status.get("logins", []),
+            **away,
+        }
 
     @_operation(passive=True)
     async def settings(self, _session: Session) -> dict:

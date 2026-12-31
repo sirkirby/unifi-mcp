@@ -147,6 +147,19 @@ class ProductSettings:
         return key_words([bool(login.get("API_KEY") or login.get("API_KEY" + REF)) for login in names])
 
     @property
+    def reached(self) -> list[tuple[str, str, int, bool]]:
+        """Each console it logs in to: its name, host and port, and whether an API key works beside the login."""
+        found = []
+        for handle, login in (("", self.login), *self.consoles.items()):
+            short = _short_names(login, self.product)
+            if short.get("USERNAME"):
+                port = short.get("PORT") or "443"
+                name = handle or short.get("CONSOLE_NAME", "")
+                key = bool(short.get("API_KEY") or short.get("API_KEY" + REF)) and self.product.key_alone
+                found.append((name, short.get("HOST", ""), int(port) if port.isdecimal() else 443, key))
+        return found
+
+    @property
     def references(self) -> dict[str, str]:
         """The address of every secret that is in a vault, and in words which secret that is."""
         found = {}

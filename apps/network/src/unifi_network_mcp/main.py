@@ -83,6 +83,10 @@ async def start_event_listener_if_enabled(*, config, connection_manager, event_m
     if not auth_status.session_configured:
         logger.info("Network event websocket unavailable without session credentials.")
         return False
+    if auth_status.api_key_available and connection_manager.session_expected:
+        logger.info("Network event websocket starts once the console takes the login again.")
+        await connection_manager.wait_until_regained()
+        auth_status = connection_manager.authentication_status
     if auth_status.api_key_available:
         logger.info("Network event websocket unavailable while the API-key fallback is active.")
         return False

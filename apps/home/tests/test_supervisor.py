@@ -12,6 +12,7 @@ import time
 from dataclasses import replace
 
 import pytest
+from unifi_core import sign_ins
 from unifi_core.vault import Secret, VaultRefusedError, VaultUnavailableError
 from unifi_mcp_home import settings as home
 from unifi_mcp_home import supervisor
@@ -409,8 +410,14 @@ async def test_after_a_save_the_vault_is_read_anew_and_an_outage_does_not_stop_t
         assert await password_after("second") == "changed"
         for path in running.seen.glob("network-*"):
             path.unlink()
+        protect = running.environments("protect").keys()
         vault.fails = [VaultUnavailableError("The vault did not answer.")]
-        assert await password_after("third") == "changed"
+        config.data["id"] = "third"
+        config.save()
+        await running.until(
+            lambda: running.status()["settings"] == "third" and running.status()["state"] == "connected"
+        )
+        assert not running.environments("network"), "it has these logins already"
         assert running.status()["detail"].endswith("so with the logins from before")
 
         # Once the vault is back, what changed in it during the outage reaches the servers without another save.
@@ -418,6 +425,7 @@ async def test_after_a_save_the_vault_is_read_anew_and_an_outage_does_not_stop_t
             path.unlink()
         vault.holds[NETWORK_ADDRESS], vault.fails = "changed again", []
         assert (await running.environment("network")) and running.status()["settings"] == "third"
+        assert running.environments("protect").keys() == protect and len(protect) == 1, "nothing of its own changed"
         given = {"UNIFI_SETTINGS_FILE": (await running.environment("network"))["UNIFI_SETTINGS_FILE"]}
         apply_settings_file(given)
         assert given["UNIFI_NETWORK_PASSWORD"] == "changed again"
@@ -513,6 +521,7 @@ async def test_the_status_names_the_save_it_is_about(config, tmp_path):
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.status()["settings"] == "first"
         config.data["id"] = "second"
+        config.data["products"]["network"]["changes"] = True
         config.save()
         seen = []
         await running.until(lambda: seen.append(running.status()) or seen[-1]["settings"] == "second")
@@ -537,7 +546,10 @@ async def test_a_real_server_is_ready_only_with_a_login_and_its_token(tmp_path, 
         "-m",
         product.module,
         # The test is about the server's own answers: it never contacts a console.
-        env={**server_environment(item, token, folder), "UNIFI_DEFER_CONTROLLER_INIT": "true"},
+        env={
+            **server_environment(item, token, folder, tmp_path / "sign-ins.db"),
+            "UNIFI_DEFER_CONTROLLER_INIT": "true",
+        },
     )
     try:
         async with asyncio.timeout(40):
@@ -568,6 +580,90 @@ async def test_changed_settings_replace_every_process(config, tmp_path):
             fresh[0]["UNIFI_MCP_HTTP_AUTH_TOKEN"]
             != running.environments("network")[old[0]]["UNIFI_MCP_HTTP_AUTH_TOKEN"]
         )
+
+
+async def test_a_save_restarts_only_the_servers_it_changed(config, tmp_path):
+    """Every start signs in to each console again, and a console takes only a few sign-ins a minute."""
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        before = {name: running.environments(name).keys() for name in ("network", "protect", "relay")}
+        config.data["products"]["network"]["changes"] = True
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["settings"] == "second")
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert len(running.environments("network")) == len(running.environments("relay")) == 2
+        assert running.environments("protect").keys() == before["protect"]
+        assert all(_alive(pid) for pid in before["protect"])
+        assert not any(_alive(pid) for name in ("network", "relay") for pid in before[name])
+
+
+async def test_a_save_that_changes_no_server_restarts_nothing(config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        await running.environment("relay")
+        before = {path.name for path in running.seen.iterdir()}
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["settings"] == "second")
+        await running.until(lambda: running.status()["state"] == "connected")
+        await asyncio.sleep(0.3)
+        assert {path.name for path in running.seen.iterdir()} == before
+
+
+async def test_a_new_name_for_the_home_restarts_only_the_relay(config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        await running.environment("relay")
+        config.data["relay"]["location_name"], config.data["id"] = "Cabin", "second"
+        config.save()
+        await running.until(lambda: len(running.environments("relay")) == 2)
+        assert len(running.environments("network")) == len(running.environments("protect")) == 1
+
+
+async def test_what_a_server_may_no_longer_do_ends_before_a_slow_vault_is_read(vault, config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        (network,), (protect,) = running.environments("network"), running.environments("protect")
+        vault.fails = [VaultRefusedError("The vault refused that.")]
+        config.data["products"]["protect"]["changes"] = False
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "error")
+        assert not _alive(protect) and _alive(network)
+        vault.fails = []
+        config.data["id"] = "third"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert running.environments("network").keys() == {network}
+
+
+async def test_the_status_tells_which_login_waits_or_was_refused(config, tmp_path, monkeypatch):
+    config.data["products"]["network"]["login"] |= {"UNIFI_NETWORK_API_KEY": "key", **NAMED}
+    config.save()
+
+    def server(name, went):
+        monkeypatch.setenv(sign_ins.NAME_VARIABLE, name)
+        sign_ins._note(sign_ins._named("192.0.2.1", 443), went)
+        monkeypatch.delenv(sign_ins.NAME_VARIABLE)
+
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        network = await running.environment("network")
+        assert network[sign_ins.RECORD_VARIABLE] == str(config.folder / "sign-ins.db")
+        assert network[sign_ins.NAME_VARIABLE] == "network"
+        assert running.status()["logins"] == []
+        sign_ins._sign_ins.full(sign_ins._named("192.0.2.1", 443))
+        server("network", sign_ins.WAITING)
+        server("protect", sign_ins.REFUSED)
+        await running.until(lambda: len(running.status()["logins"]) == 2)
+        waits, refused = running.status()["logins"]
+        assert waits.startswith("Network on home: waiting to log in.") and " seconds." in waits
+        assert waits.endswith("Until then it can do only what its API key allows.")
+        assert refused == "Protect: the console refused the login. Check the username and password."
+        server("network", sign_ins.WORKED)
+        server("protect", sign_ins.WORKED)
+        await running.until(lambda: running.status()["logins"] == [])
 
 
 async def test_stopping_leaves_nothing_running(config, tmp_path):

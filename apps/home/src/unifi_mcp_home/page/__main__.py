@@ -8,6 +8,7 @@ import os
 import sys
 from pathlib import Path
 
+from unifi_mcp_home import login_state
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.page import access
 from unifi_mcp_home.page.asks import AtHome
@@ -28,6 +29,7 @@ def main() -> int:
     except home.SettingsError as problem:
         print(problem, file=sys.stderr)
         return 1
+    login_state.share_turns(config_dir)
     asyncio.run(_run(page, config_dir, status_file))
     return 0
 

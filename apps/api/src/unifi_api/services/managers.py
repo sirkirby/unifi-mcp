@@ -30,6 +30,7 @@ from typing import Any, Callable, Coroutine
 from urllib.parse import urlparse
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from unifi_core import sign_ins
 from unifi_core.request_budget import create_uncharged_task
 
 from unifi_api.db.crypto import ColumnCipher
@@ -409,7 +410,9 @@ class ManagerFactory:
         """Return ``cm`` once initialized. On an unsuccessful login, close it, or with
         ``keep_on_failure`` hand it back open on the raised error."""
         try:
-            initialized = await cm.initialize()
+            # A request waits for this, so a console that takes no more sign-ins must answer soon.
+            with sign_ins.waiting_at_most(sign_ins.DURING_A_CALL):
+                initialized = await cm.initialize()
         except BaseException:
             try:
                 await asyncio.shield(cls._close_connection_manager(cm))

@@ -19,16 +19,25 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestServer
 from test_supervisor import Config, Running, _free_port
+from unifi_core import sign_ins
 from unifi_core.policy_gate import PolicyGateChecker
 from unifi_core.vault import Item, ItemField, Secret, VaultRefusedError
-from unifi_mcp_home import answers, connections, linking, logins
+from unifi_mcp_home import answers, connections, linking, login_state, logins
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
+from unifi_mcp_home.console import (
+    Console,
+    ConsoleFull,
+    ConsoleProblem,
+    KeyRefused,
+    PortNotTrusted,
+    SignInPaused,
+    SignInRefused,
+)
 from unifi_mcp_home.page import access, asks, devices, operations
 from unifi_mcp_home.page import server as pageserver
 from unifi_mcp_home.page.asks import Ask, Asks, AtHome
 from unifi_mcp_home.page.door import Door, Refused, Wait
-from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
+from unifi_mcp_home.page.operations import BadRequest, Later, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
 from unifi_mcp_home.page.sessions import NotSignedIn, Session, Sessions
 from unifi_mcp_home.page.terminal import PageQuestions
@@ -883,6 +892,37 @@ async def test_a_login_is_tried_once(folder):
     assert len(tries) == 1
 
 
+async def test_a_full_console_is_no_refusal_and_says_when_to_send_it_again(folder):
+    tries = []
+
+    async def sign_in(*_):
+        tries.append(1)
+        raise ConsoleFull(62)
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    found = await work.call(someone, "look_at_console", {"base": "first", "address": "192.0.2.3"})
+    given = {"base": "first", "draft": found["draft"], "username": "bot", "password": "x"}
+    for _ in range(logins.TRIES + 1):
+        with pytest.raises(Later, match="not about your login") as later:
+            await work.call(someone, "sign_in_to_console", given)
+        assert 55 < later.value.seconds <= 62
+    assert len(tries) == 1, "nothing is sent until the console takes sign-ins again"
+    assert not logins.Logins(sign_in, folder).paused(CABIN)
+
+
+async def test_a_person_may_use_the_turn_the_servers_leave(tmp_path):
+    async def sign_in(*_):
+        return ["network"]
+
+    login_state.share_turns(tmp_path)
+    here = sign_ins._named(CABIN.host, CABIN.port)
+    while not sign_ins._sign_ins.wait(here, take=True):
+        pass
+    assert await logins.Logins(sign_in, tmp_path)(CABIN, "bot", "x") == ["network"]
+    with pytest.raises(ConsoleFull):
+        await logins.Logins(sign_in, tmp_path)(CABIN, "bot", "x")
+
+
 async def test_refusals_are_forgotten_after_the_console_would_have(tmp_path):
     now = [0.0]
 
@@ -1209,7 +1249,7 @@ async def test_unlocking_doors_is_its_own_choice(folder, monkeypatch, limit, doo
     """From the choice on the page to what the server then refuses."""
     await _set(folder, "access", limit, doors)
     saved = next(item for item in home.load(folder).products if item.product.name == "access")
-    for key, value in server_environment(saved, "t", folder).items():
+    for key, value in server_environment(saved, "t", folder, folder / "sign-ins.db").items():
         if key.startswith("UNIFI_"):
             monkeypatch.setenv(key, value)
     gate = PolicyGateChecker("ACCESS", {"door": "doors", "visitor": "visitors"})
