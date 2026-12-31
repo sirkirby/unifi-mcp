@@ -400,7 +400,7 @@ class Operations:
         """Use what is in the vault now, once it was tried. For a password or key that was changed there."""
         data = await self._current(base)
         secrets = await self._try_what_is_in(data, home.vault_tokens(data))
-        return await self._save(base, secrets=secrets, anyway=True)
+        return await self._save(base, secrets=secrets)
 
     @_operation(base=str, vault=str, token=str)
     async def replace_vault_token(self, _session: Session, base: str, vault: str, token: str) -> dict:
@@ -411,7 +411,7 @@ class Operations:
         if not token:
             raise Problem("Paste the new token.")
         secrets = await self._try_what_is_in(data, {**home.vault_tokens(data), vault: token})
-        return await self._save(base, vaults={vault: token}, secrets=secrets, anyway=True)
+        return await self._save(base, vaults={vault: token}, secrets=secrets)
 
     async def _from_vault(self, base: str, address: str, token: str) -> tuple[str, dict[str, str]]:
         """What is at an address, and what has to be saved to read it again."""
@@ -449,6 +449,9 @@ class Operations:
         except VaultError as error:
             which = named.get(error.reference)
             raise Problem(f"{which}: {error}" if which else str(error)) from None
+        # Also those of an app that is turned off, which is tried nowhere: it can be turned on again.
+        for address, secret in secrets.items():
+            _usable_secret(secret, named[address])
         tried = set()
         for app, place in places:
             if place.console is None or app.off:
@@ -457,10 +460,10 @@ class Operations:
             try:
                 if address and (login := (place.console_id, username, address)) not in tried:
                     tried.add(login)
-                    await self._logins(place.console, username, _usable_secret(secrets[address]))
+                    await self._logins(place.console, username, secrets[address])
                 if place.key_in_vault:
                     trusted = place.key_certificate or place.console.fingerprint
-                    await self.check_key(place.console, app.name, _usable_secret(secrets[place.key]), trusted)
+                    await self.check_key(place.console, app.name, secrets[place.key], trusted)
             except PortNotTrusted:
                 raise Problem(
                     f"{plain(place.handle) or 'Your console'} shows another certificate for {app.title} keys now. "
@@ -525,12 +528,11 @@ class Operations:
         *,
         vaults: dict[str, str] | None = None,
         secrets: dict[str, str] | None = None,
-        anyway: bool = False,
     ) -> dict:
         """Change the record and save what they make. The servers are started again from it a moment later.
 
-        *vaults* are tokens to sign in with from now on, and *secrets* what was read with them. *anyway* is for a save
-        that changes nothing here but makes the servers read their vault again.
+        *vaults* are tokens to sign in with from now on, and *secrets* what was just read. Those may be new at the same
+        address, so with any the servers start again even if nothing here changes.
         """
 
         def save() -> dict:
@@ -540,7 +542,7 @@ class Operations:
                 before = write(answers)
                 change(answers)
                 groups = write(answers)
-                if groups == before and not anyway:
+                if groups == before and not secrets:
                     return {"base": base, "removed": []}
                 if not groups["products"]:
                     raise Problem("Bots need at least one app to look at.")
@@ -694,9 +696,9 @@ class Operations:
         }
 
 
-def _usable_secret(text: str) -> str:
+def _usable_secret(text: str, which: str = "What is at that address") -> str:
     if len(text) > LONGEST_TEXT or not text.isprintable():
-        raise Problem("What is at that address is too long, or has a character this container cannot use.")
+        raise Problem(f"{which} is too long, or has a character this container cannot use.")
     return text
 
 

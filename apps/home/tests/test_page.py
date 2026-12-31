@@ -507,6 +507,31 @@ async def test_reading_the_vault_again_tries_everything_and_makes_the_servers_st
         assert home.load(folder).id == after["base"], "the servers go on with what they have"
 
 
+async def test_giving_the_same_address_again_uses_what_is_there_now(folder, opened):
+    """The settings stay the same, but the servers have to start again to get it."""
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    opened.holds[PASSWORD_AT] = "SENTINEL-changed"
+    again = (await _from_vault(work, someone, token="", base=base))["base"]
+    given = {"console": RECORDER.identity, "app": "access", "address": KEY_AT, "token": "", "trust": ""}
+    first = (await work.call(someone, "save_key_from_vault", {"base": again, **given}))["base"]
+    opened.holds[KEY_AT] = "SENTINEL-other"
+    second = (await work.call(someone, "save_key_from_vault", {"base": first, **given}))["base"]
+    assert len({base, again, first, second}) == 4 and home.load(folder).id == second
+
+
+async def test_what_an_app_that_is_turned_off_has_in_a_vault_is_checked_too(folder, opened):
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    off = {name: {"limit": "off", "doors": False} for name in ("protect", "access")}
+    base = (await work.call(someone, "set_limits", {"base": base, "apps": off}))["base"]
+    opened.holds[PASSWORD_AT] = "SENTINEL\0"
+    for name, more in (("read_vault_again", {}), ("replace_vault_token", {"vault": "op", "token": "ops_SENTINEL"})):
+        with pytest.raises(Problem, match="The password of recorder is too long, or has a character"):
+            await work.call(someone, name, {"base": base, **more})
+    assert home.load(folder).id == base
+
+
 async def test_a_new_token_is_saved_once_it_reads_everything(folder, opened):
     work, someone = _operations(folder), _someone()
     base = (await _from_vault(work, someone))["base"]
