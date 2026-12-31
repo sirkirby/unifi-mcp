@@ -58,8 +58,8 @@ def looks_like_key(text: str) -> bool:
 
 
 def can_be_key(text: str) -> bool:
-    """Whether to offer this as a key, of all that is hidden in an entry of a vault."""
-    return looks_like_key(text) and len(text) >= 16
+    """Whether to offer this as a key, of all that an entry of a vault holds."""
+    return looks_like_key(text) and len(text) >= 16 and "://" not in text
 
 
 def what_it_adds(app: App) -> str:

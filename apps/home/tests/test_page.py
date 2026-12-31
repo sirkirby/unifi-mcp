@@ -457,6 +457,9 @@ async def test_a_vault_is_shown_by_name_and_nothing_in_it(folder, opened):
     opened.holds[PASSWORD_AT] = "SENTINEL-long-enough"
     fields = (await work.call(_someone(), "keys_in_item", {**given, "item": ITEM}))["keys"]
     assert [field["name"] for field in fields] == ["password", "Türen"] and "long-enough" not in json.dumps(fields)
+    opened.holds[PASSWORD_AT] = "https://recorder.example"
+    fields = (await work.call(_someone(), "keys_in_item", {**given, "item": ITEM}))["keys"]
+    assert [field["name"] for field in fields] == ["Türen"], "a web address is no key"
     opened.lists = []
     with pytest.raises(Problem, match="sees no items"):
         await work.call(_someone(), "vault_items", given)
