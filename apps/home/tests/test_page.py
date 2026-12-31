@@ -549,6 +549,23 @@ async def test_a_new_name_in_the_vault_breaks_nothing(folder, opened):
     await work.call(someone, "read_vault_again", {"base": base})
 
 
+async def test_a_console_that_turns_down_a_password_from_a_vault_is_not_taken_for_a_vault_problem(
+    folder, opened, caplog
+):
+    async def sign_in(*_):
+        raise SignInRefused("The console did not accept that username and password.")
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    for words in ("did not accept", "did not accept", "did not accept.* in 15 minutes", "none is sent"):
+        if words != "none is sent":  # The dialog stays open for the last one.
+            await work.call(someone, "look_at_console", {"base": "first", "address": RECORDER.host})
+        with pytest.raises(Problem, match=words) as problem:
+            given = {"base": "first", "draft": someone.draft.id, "username": "bot", "address": PASSWORD_AT}
+            await work.call(someone, "sign_in_from_vault", {**given, "token": "ops_SENTINEL"})
+        assert str(problem.value).startswith("The password was read from your vault. ")
+    assert caplog.text.count("turned down a sign-in") == 3 and "SENTINEL" not in caplog.text
+
+
 async def test_an_items_private_link_is_as_good_as_an_address(folder, opened):
     item = f"op://{'v' * 26}/{'i' * 26}"
     link = f"https://start.1password.com/open/i?a=SENTINEL&v={'v' * 26}&i={'i' * 26}&h=my.1password.com"
@@ -785,8 +802,13 @@ async def test_refusals_are_forgotten_after_the_console_would_have(tmp_path):
     for _ in range(logins.TRIES):
         with pytest.raises(ConsoleProblem):
             await guarded(CABIN, "bot", "x")
-    assert guarded.paused(CABIN) and not guarded.paused(GATEWAY)
-    now[0] += logins.PAUSE
+    assert "in 15 minutes" in guarded.paused(CABIN) and not guarded.paused(GATEWAY)
+    now[0] += logins.PAUSE - 61
+    assert "in 2 minutes" in guarded.paused(CABIN)
+    now[0] += 30
+    with pytest.raises(SignInPaused, match="none is sent to it for now.* in 1 minute\\."):
+        await guarded(CABIN, "bot", "changed since")
+    now[0] += 31
     assert not guarded.paused(CABIN)
 
 
