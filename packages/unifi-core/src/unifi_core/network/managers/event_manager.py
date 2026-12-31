@@ -541,6 +541,9 @@ class EventManager:
                 # the retry or an expired cool-down would never be tried.
                 if self._cm.reconnect_cooldown_active:
                     raise _ListenerStateError("reconnect circuit open")
+                # ``is True`` keeps test doubles, whose attributes are mocks, inert.
+                if self._cm.login_waits_for_a_call is True:
+                    raise _ListenerStateError("the login is read with the next tool call")
                 if not await self._cm.ensure_session_connected():
                     raise _ListenerStateError("controller not connected")
                 controller = self._cm.controller

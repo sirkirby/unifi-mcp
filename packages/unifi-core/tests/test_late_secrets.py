@@ -12,7 +12,9 @@ from unifi_core.exceptions import UniFiConnectionError
 from unifi_core.innerspace.managers.connection_manager import InnerSpaceConnectionManager
 from unifi_core.late_secrets import LateSecrets, SecretNotReadError
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.network.managers.event_manager import EventManager as NetworkEventManager
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
+from unifi_core.protect.managers.event_manager import EventManager as ProtectEventManager
 from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager
 
 REFUSED = "UNIFI_X_PASSWORD_COMMAND: helper exited with status 1."
@@ -21,14 +23,14 @@ REFUSED = "UNIFI_X_PASSWORD_COMMAND: helper exited with status 1."
 class Kept:
     """Where the login is kept: counts how often it is read and answers what the test says."""
 
-    def __init__(self, **values):
+    def __init__(self, asks=False, **values):
         self.values = values or {"password": FAKE_PASSWORD}
         self.reads = 0
         self.fails = False
         self.answer = asyncio.Event()
         self.answer.set()
         self.now = 1000.0
-        self.late = LateSecrets(self.values, self.read, clock=lambda: self.now)
+        self.late = LateSecrets(self.values, self.read, asks=asks, clock=lambda: self.now)
 
     async def read(self):
         self.reads += 1
@@ -41,8 +43,8 @@ class Kept:
 async def test_nothing_to_read_reads_nothing():
     late = LateSecrets()
     await late.settle()
-    late.read_again()
-    await late.settle()
+    late.refused("password")
+    await late.settle("password")
     assert "password" not in late and late.get("password", "typed") == "typed"
 
 
@@ -79,6 +81,59 @@ async def test_a_failed_read_is_not_repeated_by_every_call():
     kept.fails = False
     await kept.late.settle()
     assert kept.reads == 2
+
+
+async def test_reads_that_bring_nothing_new_come_further_and_further_apart():
+    kept = Kept()
+    await kept.late.settle("password")
+    for wait in (0, 15, 60, 240, 900, 900):
+        kept.late.refused("password")
+        reads = kept.reads
+        if wait:
+            kept.now += wait - 1
+            await kept.late.settle("password")
+            assert kept.reads == reads, "too early, so the value it has is used"
+            kept.now += 1
+        await kept.late.settle("password")
+        assert kept.reads == reads + 1
+    kept.values["password"] = "new-password"
+    kept.now += 900
+    kept.late.refused("password")
+    await kept.late.settle("password")
+    kept.late.refused("password")
+    reads = kept.reads
+    await kept.late.settle("password")
+    assert kept.reads == reads + 1, "something new was read, so the pauses start over"
+
+
+async def test_a_vault_that_stays_shut_is_asked_about_a_hundred_times_a_day_and_the_answer_says_when():
+    kept = Kept()
+    kept.fails = True
+    for _ in range(24 * 60):
+        with pytest.raises(SecretNotReadError) as caught:
+            await kept.late.settle("password")
+        kept.now += 60
+    assert kept.reads < 105
+    assert "The next try is in" in str(caught.value) and "restart" in str(caught.value)
+
+
+async def test_only_what_was_refused_is_read_again_and_only_when_it_is_sent():
+    kept = Kept(password="a", api_key="b")
+    await kept.late.settle("password")
+    kept.late.refused("password")
+    await kept.late.settle("api_key")
+    assert kept.reads == 1
+    await kept.late.settle("password")
+    assert kept.reads == 2
+
+
+async def test_a_read_that_can_ask_a_person_waits_for_a_call():
+    kept, silent = Kept(asks=True), Kept()
+    assert kept.late.wait_for_a_call and not silent.late.wait_for_a_call
+    await kept.late.settle("password")
+    assert not kept.late.wait_for_a_call
+    kept.late.refused("password")
+    assert kept.late.wait_for_a_call
 
 
 async def test_an_api_key_is_read_when_it_is_first_used():
@@ -264,3 +319,125 @@ async def test_site_manager_reads_its_key_with_the_first_request(monkeypatch):
     await manager.get("/v1/sites")
     await manager.get("/v1/sites")
     assert sent == ["old-key", "new-key", "new-key"] and kept.reads == 2
+
+
+@pytest.fixture
+async def network(monkeypatch, tmp_path):
+    monkeypatch.setenv("UNIFI_CONTROLLER_TYPE", "direct")
+    one = FakeController("network")
+    one.password = FAKE_PASSWORD
+    one.port = closed_port()
+    await one.start(one.port, tmp_path)
+    yield one
+    await one.close()
+
+
+async def test_nothing_is_read_during_the_pause_after_a_refused_login(network):
+    kept = Kept(password="old-password")
+    manager = PRODUCTS["network"](network.port, kept.late)
+    try:
+        assert not await manager.initialize()
+        assert not await manager.initialize() and not await manager.ensure_session_connected()
+        assert (kept.reads, network.logins) == (1, 1)
+        # Corrected during the pause: the next login has to be the new one.
+        kept.values["password"] = FAKE_PASSWORD
+        manager._reconnect_block_until = 0.0
+        assert await manager.initialize()
+        assert (kept.reads, network.logins) == (2, 2)
+    finally:
+        await manager.close()
+
+
+async def test_a_refused_login_does_not_read_again_for_the_api_key_that_serves_instead(network):
+    kept = Kept(password="old-password", api_key="key")
+    auth = UniFiAuth(late_secrets=kept.late)
+    manager = ConnectionManager(
+        "127.0.0.1", FAKE_USERNAME, "", port=network.port, retry_delay=0, auth=auth, late_secrets=kept.late
+    )
+    manager._key_inventory_enabled = True
+    try:
+        await manager.initialize()
+        assert network.logins == 1 and kept.reads == 1
+        assert "/api/self/sites" in network.seen, "the key was tried"
+    finally:
+        await manager.close()
+
+
+async def test_a_new_api_key_is_used_on_a_session_that_is_already_open():
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    sent = []
+
+    async def answer(request):
+        sent.append(request.headers["X-API-Key"])
+        return web.Response(status=200 if sent[-1] == "new-key" else 401)
+
+    app = web.Application()
+    app.router.add_get("/", answer)
+    kept = Kept(api_key="old-key")
+    async with TestServer(app) as server:
+        async with await UniFiAuth(late_secrets=kept.late).get_api_key_session(str(server.make_url("/"))) as session:
+            await session.get(server.make_url("/"))
+            kept.values["api_key"] = "new-key"
+            await session.get(server.make_url("/"))
+            await session.get(server.make_url("/"))
+    assert sent == ["old-key", "new-key", "new-key"] and kept.reads == 2
+
+
+async def test_the_network_listener_leaves_a_question_to_the_next_call(network):
+    kept = Kept(asks=True)
+    manager = PRODUCTS["network"](network.port, kept.late)
+    events = NetworkEventManager(manager)
+    events._BACKOFF_INITIAL = 0.01
+    try:
+        await events.start_listening()
+        await asyncio.sleep(0.1)
+        assert not kept.reads and not network.seen
+    finally:
+        await events.stop_listening()
+        await manager.close()
+
+
+async def test_protect_reads_a_password_that_changed_while_it_was_connected(tmp_path):
+    console = FakeController("protect")
+    console.password = FAKE_PASSWORD
+    console.port = closed_port()
+    await console.start(console.port, tmp_path)
+    kept = Kept()
+    manager = PRODUCTS["protect"](console.port, kept.late)
+    events = ProtectEventManager(manager, {})
+    try:
+        assert await manager.initialize()
+        await events.start_listening()
+        first = manager.client
+        console.password = kept.values["password"] = "new-password"
+        console._issued_tokens.clear()
+        for _ in range(4):
+            with pytest.raises(Exception):
+                await first.api_request("nvr")
+        assert console.logins == 2 and kept.reads == 1, "one refused login, and then the pause"
+        assert not await manager.ensure_connected()
+        manager._reconnect_block_until = 0.0
+        manager._last_connect_attempt_at = None
+        assert await manager.ensure_connected()
+        assert (kept.reads, console.logins) == (2, 3)
+        assert events._ws_client is manager.client is not first, "events come through the new connection"
+    finally:
+        await events.stop_listening()
+        await manager.close()
+        await console.close()
+
+
+async def test_site_manager_does_not_read_with_every_call_while_its_key_is_wrong(monkeypatch):
+    kept = Kept(api_key="wrong-key")
+    manager = SiteManagerConnectionManager(None, late_secrets=kept.late)
+
+    async def send(*_args):
+        return 401, None, None
+
+    monkeypatch.setattr(manager, "_send", send)
+    for _ in range(6):
+        with pytest.raises(Exception, match="rejected the API key"):
+            await manager.get("/v1/sites")
+    assert kept.reads == 2

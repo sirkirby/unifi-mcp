@@ -167,7 +167,7 @@ class SiteManagerConnectionManager:
                 f"No Site Manager API key is configured. Set {API_KEY_ENV_VAR} to a key created at "
                 "unifi.ui.com > Settings > API Keys, with Site Manager ticked and UniFi Applications unticked."
             )
-        await self._late.settle()
+        await self._late.settle("api_key")
         self._api_key = (self._late.get("api_key") or self._api_key).strip()
         url = self._url(path)
         if params:
@@ -179,7 +179,7 @@ class SiteManagerConnectionManager:
             attempt += 1
             status, retry_after, payload = await self._send(method, path, url, headers, json_body)
             if status == 401:
-                self._late.read_again()
+                self._late.refused("api_key")
             if status != 429:
                 return _interpret(status, payload, resource, secret=self._api_key)
             wait = _retry_after_seconds(retry_after)

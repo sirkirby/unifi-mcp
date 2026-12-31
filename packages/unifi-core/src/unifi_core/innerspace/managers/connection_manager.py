@@ -570,7 +570,7 @@ class InnerSpaceConnectionManager:
             self._last_connection_error = self._with_auth_failure_hint(_NOT_CONFIGURED)
             return False
         try:
-            await self._late.settle()
+            await self._late.settle("password")
         except SecretNotReadError as error:
             self._last_connection_error = str(error)
             self._last_attempt_at = self._clock()
@@ -673,7 +673,7 @@ class InnerSpaceConnectionManager:
         return f"{message} {self.auth_failure_hint}" if self.auth_failure_hint else message
 
     def _block_automatic_reconnect(self) -> None:
-        self._late.read_again()
+        self._late.refused("password")
         self._reconnect_block_count += 1
         cooldown = min(
             _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),

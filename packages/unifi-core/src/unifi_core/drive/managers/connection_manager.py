@@ -330,7 +330,7 @@ class DriveConnectionManager:
             )
         closes = self._closes
         try:
-            await self._late.settle()
+            await self._late.settle("password")
         except SecretNotReadError as error:
             self._last_error = str(error)
             raise
@@ -401,7 +401,7 @@ class DriveConnectionManager:
         return f"UniFi Drive on console {self.console_name!r}" if self.console_name else "UniFi Drive"
 
     def _block_logins(self) -> None:
-        self._late.read_again()
+        self._late.refused("password")
         self._login_block_count += 1
         cooldown = min(_LOGIN_BLOCK_BASE_SECONDS * (2 ** (self._login_block_count - 1)), _LOGIN_BLOCK_MAX_SECONDS)
         self._login_block_until = time.monotonic() + cooldown

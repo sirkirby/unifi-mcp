@@ -296,6 +296,7 @@ class ProtectConnectionManager:
         self._sign_in_limit: str | None = None
         # Why no login was sent (fixed text): the console was not confirmed, or the login could not be read.
         self._why_not_logging_in: str | None = None
+        self._disposing: set[asyncio.Task[None]] = set()
         self._reconnect_block_class: str | None = None
         self._reconnect_block_until = 0.0
         self._reconnect_block_count = 0
@@ -584,7 +585,7 @@ class ProtectConnectionManager:
     async def _read_secrets(self) -> bool:
         """Read a login that is kept elsewhere. A failure is recorded as the connection failure."""
         try:
-            await self._late.settle()
+            await self._late.settle("password", "api_key")
         except SecretNotReadError as error:
             self._not_logging_in(str(error))
             logger.error("[protect-cm] Not connecting to %s: %s", self._console_label(), error)
@@ -616,6 +617,7 @@ class ProtectConnectionManager:
         login = client.authenticate
         # The SDK merges logins that overlap, but not those that wait for a turn, and each would use one.
         one_at_a_time, done = asyncio.Lock(), 0
+        refused: Exception | None = None
 
         async def login_in_turn() -> None:
             await sign_ins.sign_in(self.host, self.port, login, is_limit=_is_rate_limited)
@@ -630,19 +632,39 @@ class ProtectConnectionManager:
             await login_in_turn()
 
         async def authenticate() -> None:
-            nonlocal done
+            nonlocal done, refused
             before = done
             async with one_at_a_time:
                 if done != before:
                     return
+                if refused is not None:
+                    raise refused
                 if self._client is client:
-                    await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
+                    try:
+                        await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
+                    except NotAuthorized as error:
+                        refused = error
+                        self._drop_refused_client(client, error)
+                        raise
                 else:
                     # The attempt that makes this connection waits for a turn before its own time starts.
                     await login_in_turn()
                 done += 1
 
         client.authenticate = authenticate
+
+    def _drop_refused_client(self, client: ProtectApiClient, error: NotAuthorized) -> None:
+        """Give up a client whose login the console no longer takes.
+
+        It would send the same login with every request. The next connection starts with the pause that follows a
+        refused login, and reads the login again where it is kept.
+        """
+        self._client = None
+        self._connection_failed(error)
+        # The call that found out still runs on it.
+        disposing = asyncio.get_running_loop().create_task(self._dispose_client(client))
+        self._disposing.add(disposing)
+        disposing.add_done_callback(self._disposing.discard)
 
     async def _connection_succeeded(self) -> None:
         self._initialized = True
@@ -702,7 +724,7 @@ class ProtectConnectionManager:
 
     def _block_automatic_reconnect(self, error: BaseException) -> None:
         """Open the auth circuit with an escalating cool-down (half-open after expiry)."""
-        self._late.read_again()
+        self._late.refused("password", "api_key")
         self._reconnect_block_class = type(error).__name__
         self._reconnect_block_count += 1
         cooldown = min(
@@ -824,7 +846,11 @@ class ProtectConnectionManager:
     async def _refresh_bootstrap_forever(self) -> None:
         while True:
             await asyncio.sleep(self._bootstrap_refresh_seconds)
-            await self.refresh_bootstrap()
+            if self._client is not None:
+                await self.refresh_bootstrap()
+            elif not self._late.wait_for_a_call:
+                # Events come through this connection, also when no tool is called.
+                await self.ensure_connected()
 
     async def close(self) -> None:
         """Gracefully shut down websocket, client session, and API session."""

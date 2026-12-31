@@ -512,7 +512,7 @@ class AccessConnectionManager:
     async def _read_secrets(self) -> bool:
         """Read a login that is kept elsewhere. A failure is recorded as the connection error."""
         try:
-            await self._late.settle()
+            await self._late.settle("password", "api_key")
         except SecretNotReadError as error:
             self._not_logging_in(str(error))
             logger.error("[access-cm] Not connecting to %s: %s", self._console_label(), error)
@@ -680,7 +680,7 @@ class AccessConnectionManager:
 
     def _block_automatic_reconnect(self) -> None:
         """Open the auth circuit with an escalating cool-down (half-open after expiry)."""
-        self._late.read_again()
+        self._late.refused("password", "api_key")
         self._reconnect_block_count += 1
         cooldown = min(
             _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),

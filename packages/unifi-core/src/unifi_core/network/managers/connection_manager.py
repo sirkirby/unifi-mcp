@@ -1137,7 +1137,7 @@ class ConnectionManager:
         of them: :mod:`unifi_core.sign_ins` keeps those apart.
         """
         connection_error = self._record_connection_error(error)
-        self._late.read_again()
+        self._late.refused("password")
         self._reconnect_block_error = connection_error
         self._reconnect_block_count += 1
         cooldown = min(
@@ -1355,10 +1355,17 @@ class ConnectionManager:
         """Whether a username and password are set, read or not."""
         return bool(self.username and (self.password or "password" in self._late))
 
+    @property
+    def login_waits_for_a_call(self) -> bool:
+        """Whether logging in could ask a person for the login, which only a tool call should do."""
+        return self._late.wait_for_a_call
+
     async def _read_secrets(self) -> bool:
         """Read a login that is kept elsewhere. A failure is recorded as the connection error."""
+        if self._reconnect_block_active():
+            return True  # No login is sent now. What is read then would be old when one is.
         try:
-            await self._late.settle()
+            await self._late.settle("password")
         except SecretNotReadError as error:
             message = str(error)
             self._support_attempt = connection_attempt_failed(error)

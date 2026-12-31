@@ -119,14 +119,18 @@ class UniFiAuth:
         if not target.absolute or target.scheme not in {"http", "https"}:
             raise UniFiAuthError("API key sessions require an absolute http(s) controller URL.")
         origin = (target.scheme, target.host, target.port)
-        await self._late.settle()
-        api_key = self._late.get("api_key", self._api_key)
+        # Not left to the first request, whose own time limit would count the read.
+        await self._late.settle("api_key")
 
         async def attach_api_key(request: aiohttp.ClientRequest, handler: Any) -> aiohttp.ClientResponse:
             if (request.url.scheme, request.url.host, request.url.port) != origin:
                 raise UniFiAuthError("API-key requests cannot leave the configured controller.")
-            request.headers["X-API-Key"] = api_key
-            return await handler(request)
+            await self._late.settle("api_key")
+            request.headers["X-API-Key"] = self._late.get("api_key", self._api_key)
+            response = await handler(request)
+            if response.status == 401:
+                self._late.refused("api_key")
+            return response
 
         middlewares = (*session_options.pop("middlewares", ()), attach_api_key)
         return aiohttp.ClientSession(middlewares=middlewares, **session_options)
