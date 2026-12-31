@@ -55,11 +55,12 @@ class OnePasswordVault:
         except VaultError:
             raise
         except TimeoutError:
-            self._client = None
             raise VaultUnavailableError("1Password did not answer in time.") from None
         except Exception as error:
-            self._client = None
-            raise _explained(error) from None
+            problem, signed_out = _explained(error)
+            if signed_out:
+                self._client = None
+            raise problem from None
 
         secrets = {}
         for reference in references:
@@ -72,7 +73,8 @@ class OnePasswordVault:
         return secrets
 
     async def _signed_in(self) -> Client:
-        # One client for as long as it works: the SDK frees a client only when Python exits.
+        # One client until 1Password ends its sign-in, also through failed reads: the SDK frees a client only when
+        # Python exits, so a new one for every try would add up.
         async with self._signing_in:
             if self._client is None:
                 sdk = await asyncio.to_thread(_load_sdk)
@@ -90,18 +92,21 @@ def _load_sdk() -> type[Client]:
     return Client
 
 
-def _explained(error: Exception) -> VaultError:
-    from onepassword.errors import RateLimitExceededException
+def _explained(error: Exception) -> tuple[VaultError, bool]:
+    """What went wrong, and whether it ended the sign-in."""
+    from onepassword.errors import AuthExpiredException, RateLimitExceededException
 
     if isinstance(error, (ImportError, OSError)):
         # The native library loads at sign-in, not with the import: an unknown processor, or Linux without glibc.
-        return VaultRefusedError(_CANNOT_RUN)
+        return VaultRefusedError(_CANNOT_RUN), False
     if isinstance(error, RateLimitExceededException):
-        return VaultUnavailableError("The 1Password request limit is reached. It is counted by the hour and the day.")
+        text = "The 1Password request limit is reached. It is counted by the hour and the day."
+        return VaultUnavailableError(text), False
+    if isinstance(error, AuthExpiredException):
+        return VaultUnavailableError("The 1Password sign-in ended. The next try signs in again."), True
     # Everything else is a bare Exception. Only its words tell a token that is refused from a network that is down.
     said = str(error).lower()
     if any(words in said for words in _TOKEN_REFUSED):
-        return VaultRefusedError(
-            "1Password does not accept this service account token. It may be incomplete, revoked or expired."
-        )
-    return VaultUnavailableError("1Password could not be read. Check that it can be reached from here.")
+        text = "1Password does not accept this service account token. It may be incomplete, revoked or expired."
+        return VaultRefusedError(text), True
+    return VaultUnavailableError("1Password could not be read. Check that it can be reached from here."), False

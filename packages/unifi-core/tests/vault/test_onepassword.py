@@ -7,7 +7,7 @@ import sys
 import onepassword.client
 import pytest
 from onepassword.errors import raise_typed_exception
-from unifi_core.vault import VaultRefusedError, VaultUnavailableError, read_secrets
+from unifi_core.vault import VaultError, VaultRefusedError, VaultUnavailableError, read_secrets
 from unifi_core.vault.onepassword import OnePasswordVault
 
 TOKEN = "ops_SENTINEL-token"
@@ -151,16 +151,16 @@ async def test_a_token_1password_turns_down_needs_someone_to_fix_it(native, wher
     assert "SENTINEL" not in str(refused.value)
 
 
+LIMIT = json.dumps({"name": "RateLimitExceeded", "message": "SENTINEL"})
+EXPIRED = json.dumps({"name": "AuthExpired", "message": "SENTINEL"})
+OFFLINE = "authentication error: request library: error sending request for url SENTINEL"
+
+
 @pytest.mark.parametrize("where", ["sign_in_fails", "read_fails"])
 @pytest.mark.parametrize(
-    ("said", "words"),
-    [
-        (json.dumps({"name": "RateLimitExceeded", "message": "SENTINEL"}), "request limit"),
-        (json.dumps({"name": "AuthExpired", "message": "SENTINEL"}), "could not be read"),
-        ("authentication error: request library: error sending request for url SENTINEL", "could not be read"),
-    ],
+    ("said", "words"), [(LIMIT, "request limit"), (EXPIRED, "sign-in ended"), (OFFLINE, "could not be read")]
 )
-async def test_a_failure_can_be_tried_again_and_signs_in_anew(native, where, said, words):
+async def test_a_failure_can_be_tried_again(native, where, said, words):
     native.answers = {USER: holds("admin")}
     vault = OnePasswordVault(TOKEN)
     setattr(native, where, said)
@@ -172,13 +172,34 @@ async def test_a_failure_can_be_tried_again_and_signs_in_anew(native, where, sai
 
     setattr(native, where, None)
     assert await vault.read([USER]) == {USER: "admin"}
-    assert len(native.sign_ins) == 2
+
+
+@pytest.mark.parametrize(
+    ("said", "sign_ins"), [(LIMIT, 1), (OFFLINE, 1), (EXPIRED, 4), ("you are not authenticated", 4)]
+)
+async def test_only_a_sign_in_that_ended_is_made_again(native, said, sign_ins):
+    """The SDK never frees a client, so an outage must not cost one for every try."""
+    native.answers, native.read_fails = {USER: holds("admin")}, said
+    vault = OnePasswordVault(TOKEN)
+
+    for _ in range(3):
+        with pytest.raises(VaultError):
+            await vault.read([USER])
+    native.read_fails = None
+
+    assert await vault.read([USER]) == {USER: "admin"}
+    assert len(native.sign_ins) == sign_ins
 
 
 async def test_no_answer_ends_in_time(native):
     native.answers, native.delay = {USER: holds("admin")}, 30
+    vault = OnePasswordVault(TOKEN, read_seconds=0.02)
     with pytest.raises(VaultUnavailableError, match="in time"):
-        await OnePasswordVault(TOKEN, read_seconds=0.02).read([USER])
+        await vault.read([USER])
+
+    native.delay = 0
+    assert await vault.read([USER]) == {USER: "admin"}
+    assert len(native.sign_ins) == 1
 
 
 async def test_a_cancelled_read_stays_cancelled(native):
