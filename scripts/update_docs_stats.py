@@ -18,16 +18,18 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
-PACKAGE_MAP = {
-    "network": ("unifi-network-mcp", "unifi-network-mcp"),
-    "protect": ("unifi-protect-mcp", "unifi-protect-mcp"),
-    "access": ("unifi-access-mcp", "unifi-access-mcp"),
-    "sitemanager": ("unifi-sitemanager-mcp", "unifi-sitemanager-mcp"),
-    "innerspace": ("unifi-innerspace-mcp", "unifi-innerspace-mcp"),
-    "drive": ("unifi-drive-mcp", "unifi-drive-mcp"),
-    "api": ("unifi-api-server", "unifi-api-server"),
-    "relay": ("unifi-mcp-relay", "unifi-mcp-relay"),
-}
+PYPI_PACKAGES = (
+    "unifi-network-mcp",
+    "unifi-protect-mcp",
+    "unifi-access-mcp",
+    "unifi-sitemanager-mcp",
+    "unifi-innerspace-mcp",
+    "unifi-drive-mcp",
+    "unifi-api-server",
+    "unifi-mcp-relay",
+)
+# Home ships only as a container. The PyPI project named unifi-mcp is unrelated.
+GHCR_IMAGES = (*PYPI_PACKAGES, "unifi-mcp")
 
 USER_AGENT = "unifi-mcp-docs-stats/1"
 RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
@@ -316,7 +318,7 @@ class JsonClient:
     def ghcr_package_totals(self, token: str) -> dict[str, int]:
         del token  # Public package pages must not receive GitHub authorization.
         totals: dict[str, int] = {}
-        for _, package_name in PACKAGE_MAP.values():
+        for package_name in GHCR_IMAGES:
             source = f"GitHub package page {package_name}"
             html = request_text(
                 _request(
@@ -470,8 +472,8 @@ def validate_snapshot(snapshot: Any) -> None:
 
     python = _require_section(snapshot, "python", {"period", "total", "packages", "source"})
     containers = _require_section(snapshot, "containers", {"period", "total", "packages", "source"})
-    expected_python = {name for name, _ in PACKAGE_MAP.values()}
-    expected_containers = {name for _, name in PACKAGE_MAP.values()}
+    expected_python = set(PYPI_PACKAGES)
+    expected_containers = set(GHCR_IMAGES)
     for section, name, period, package_names, source in (
         (
             python,
@@ -539,14 +541,14 @@ def validate_snapshot(snapshot: Any) -> None:
 def collect_snapshot(client: JsonClient, token: str, now: datetime) -> dict[str, Any]:
     cutoff = now - timedelta(days=90)
     python_packages: dict[str, int] = {}
-    for pypi_name, _ in PACKAGE_MAP.values():
+    for pypi_name in PYPI_PACKAGES:
         try:
             python_packages[pypi_name] = _require_count(client.pypi_recent(pypi_name), f"PyPI package {pypi_name}")
         except KeyError as exc:
             raise StatsError(f"PyPI package {pypi_name} is missing") from exc
     ghcr_totals = client.ghcr_package_totals(token)
     container_packages: dict[str, int] = {}
-    for _, ghcr_name in PACKAGE_MAP.values():
+    for ghcr_name in GHCR_IMAGES:
         try:
             container_packages[ghcr_name] = _require_count(ghcr_totals[ghcr_name], f"GHCR package {ghcr_name}")
         except KeyError as exc:

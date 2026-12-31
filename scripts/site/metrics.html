@@ -1,0 +1,20 @@
+        <div data-project-stats>
+          <dl class="metrics">
+            <div>
+              <dt>Python downloads</dt>
+              <dd data-stat="python">{python:,}</dd>
+              <dd class="metric-period">Last 30 days across {packages} packages<br>Updated <time data-updated="python" datetime="{timestamp}">{updated}</time></dd>
+            </div>
+            <div>
+              <dt>Container pulls</dt>
+              <dd data-stat="containers">{containers:,}</dd>
+              <dd class="metric-period">Lifetime across {images} GHCR images<br>Updated <time data-updated="containers" datetime="{timestamp}">{updated}</time></dd>
+            </div>
+            <div>
+              <dt>Merged community PRs</dt>
+              <dd data-stat="community">{merged:,}</dd>
+              <dd class="metric-period">Last 90 days · <span data-stat="contributors">{people:,}</span> contributors<br>Updated <time data-updated="community" datetime="{timestamp}">{updated}</time></dd>
+            </div>
+          </dl>
+          <p class="metrics-note">Community counts exclude the repository owner and bots. <a href="https://api.chriskirby.net/v1/projects/unifi-mcp">View the data</a> from <a href="https://pypistats.org/">PyPI&nbsp;Stats</a> and <a href="https://github.com/sirkirby/unifi-mcp">GitHub</a>.</p>
+        </div>
