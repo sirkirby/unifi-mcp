@@ -19,7 +19,7 @@ const STATES = {
 // The vaults a home can read, by how their addresses start.
 const VAULTS = {
   op: {
-    name: "1Password", looks: "op://UniFi/Console/password",
+    name: "1Password", looks: "op://vault/item/field",
     make: "On 1password.com, open Developer > Directory > Other > Create a Service Account. Make it just for this home, and let it only read one vault that holds nothing else. Keep a copy of the token in 1Password.",
     rotate: "In 1Password, open Developer > Service accounts, choose the account and then Rotate Token. Let the old token work for another hour, so your home is never without one.",
   },
@@ -1035,7 +1035,7 @@ function whereKept(what, typed, before = "") {
   const here = el("div", {}, typed);
   const there = el("div", {},
     field(`The ${what}'s link or address in ${name}`, { name: "address", placeholder: looks }),
-    el("p", { class: "soft small gap" }, `Open the item in ${name}, choose Copy Private Link from its menu, and paste it here. ${what === "key" ? "For a key in a login or a field you added, use" : "Or use"} the names of the vault, the item and the field, as shown above.`),
+    el("p", { class: "soft small gap" }, `Open the item in ${name}, choose Copy Private Link from its menu, and paste it here. ${what === "key" ? "For a key in a login or in a field you added, give its address instead" : "Or give its address"}, such as ${looks}.`),
     !data.vaults.op && [secret("Service account token", { name: "token" }), el("p", { class: "soft small gap" }, make)]);
   const choose = (vault) => {
     for (const [part, on] of [[here, !vault], [there, vault]]) {
