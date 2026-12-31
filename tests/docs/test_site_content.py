@@ -685,7 +685,7 @@ class PrivacyDataFlowContractTests(unittest.TestCase):
                 self.assertIn(phrase, self.privacy_lower)
 
     def test_privacy_has_current_revision_date(self):
-        self.assertIn("Last updated: December 26, 2026", self.privacy)
+        self.assertIn("Last updated: December 31, 2026", self.privacy)
 
     def test_privacy_discloses_site_manager_cloud_path(self):
         section = self.privacy.split('<h2 id="site-manager">', 1)[1].split("<h2", 1)[0].lower()
@@ -1269,10 +1269,13 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_landing_page_keeps_three_product_paths(self):
         homepage = Path("docs/index.html").read_text(encoding="utf-8")
-        self.assertIn("<h2>Where will your code run?</h2>", homepage)
-        for path in ("On your network", "In your own app", "In a cloud agent"):
-            self.assertIn(f"<h3>{path}</h3>", homepage)
-        self.assertEqual(homepage.count('class="product-number"'), 3)
+        self.assertIn("<h2>How do you want to use UniFi?</h2>", homepage)
+        picker = homepage.split('<div class="path-picker"', 1)[1].split("</div>", 1)[0]
+        paths = [("relay", "Connect a bot"), ("install", "Use a local agent"), ("api", "Build an app")]
+        self.assertEqual(picker.count("<a "), 3)
+        self.assertEqual(re.findall(r'<a href="#([^"]+)"><strong>([^<]+)</strong>', picker), paths)
+        for path, _ in paths:
+            self.assertRegex(homepage, rf'<section [^>]*id="{path}"[^>]*>')
 
     def test_unreleased_site_manager_is_not_presented_as_installable(self):
         if SITEMANAGER_RELEASED:
