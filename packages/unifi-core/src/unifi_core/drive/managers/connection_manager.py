@@ -168,6 +168,8 @@ class DriveConnectionManager:
         self._session: aiohttp.ClientSession | None = None
         self._csrf_token = ""
         self._logged_in = False
+        # A login that waited for its turn is not sent once the connection was closed meanwhile.
+        self._closes = 0
         self._lock = asyncio.Lock()
         self._login_block_until = 0.0
         self._login_block_count = 0
@@ -274,6 +276,7 @@ class DriveConnectionManager:
 
     async def close(self) -> None:
         """Log out when logged in and close the session. Never raises."""
+        self._closes += 1
         session, self._session = self._session, None
         was_logged_in, self._logged_in = self._logged_in, False
         if session is None or session.closed:
@@ -321,8 +324,15 @@ class DriveConnectionManager:
                 f"{self._last_error or 'UniFi Drive rejected the configured credentials.'} "
                 f"Login attempts are paused for {remaining:.0f}s."
             )
+        closes = self._closes
+
+        async def confirmed_login() -> None:
+            if self._closes != closes:
+                raise UniFiConnectionError("UniFi Drive was closed while it waited to log in.")
+            await self._confirmed_login()
+
         try:
-            await sign_ins.when_free(self.host, self.port, self._confirmed_login, patience=sign_ins.DURING_A_CALL)
+            await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
         except sign_ins.SignInLimitReached as limit:
             self._logged_in = False
             self._last_error = str(limit)

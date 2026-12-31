@@ -1062,6 +1062,8 @@ class AccessConnectionManager:
                 logger.info("[access-cm] %s session expired, re-authenticating...", label)
 
                 async def confirmed_login() -> None:
+                    if self._closed or self._proxy_session is None:
+                        raise self.unavailable_error(f"{label} re-authentication failed: the connection was closed")
                     failure = await self._check_console_identity()
                     if failure is not None:
                         await self._drop_unconfirmed_proxy_session(failure)

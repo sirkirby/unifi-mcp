@@ -40,8 +40,9 @@ import os
 import random
 import sqlite3
 import time
-from collections.abc import Awaitable, Callable
-from contextlib import closing
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TypeVar
 
@@ -72,6 +73,8 @@ WORKED, WAITING, REFUSED, FAILED = "worked", "waiting", "refused", "failed"
 
 class SignInLimitReached(UniFiRateLimitError):
     """The console takes no more sign-ins for now. Not a refused login; ``seconds`` is how long until it does."""
+
+    status = 429
 
     def __init__(self, seconds: float) -> None:
         self.seconds = max(1, math.ceil(seconds))
@@ -237,6 +240,19 @@ async def sign_in(
     raise SignInLimitReached(WINDOW_SECONDS)
 
 
+_longest_wait: ContextVar[float] = ContextVar("longest_wait_for_a_sign_in", default=math.inf)
+
+
+@contextmanager
+def waiting_at_most(seconds: float) -> Iterator[None]:
+    """Within this, no connection waits longer for its turn: for a request that somebody is waiting for."""
+    token = _longest_wait.set(seconds)
+    try:
+        yield
+    finally:
+        _longest_wait.reset(token)
+
+
 async def when_free(
     host: str,
     port: int,
@@ -247,9 +263,10 @@ async def when_free(
 ) -> T:
     """Run *attempt*, which signs in with :func:`sign_in`, once the console takes a sign-in.
 
-    Raises :class:`SignInLimitReached` as soon as that would take longer than *patience* seconds.
+    Raises :class:`SignInLimitReached` as soon as that would take longer than *patience* seconds, or than
+    :func:`waiting_at_most` allows.
     """
-    until = time.monotonic() + patience
+    until = time.monotonic() + min(patience, _longest_wait.get())
     while True:
         seconds = seconds_until_free(host, port, keep_free=keep_free)
         if not seconds:

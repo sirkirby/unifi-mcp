@@ -33,6 +33,7 @@ from unifi_core.request_paths import check_sdk_request_path
 from unifi_core.retry import RetryPolicy, retry_with_backoff
 from unifi_core.support_bundle import (
     ConnectivityProbe,
+    ErrorCategory,
     SafeConnectionAttempt,
     connection_attempt_failed,
     connection_attempt_started,
@@ -79,7 +80,7 @@ RECONNECT_ATTEMPT_TIMEOUT_SECONDS = 30.0
 # after such an answer; the caller decides whether to try again.
 SDK_MAX_RETRIES = 0
 
-# Auth-circuit cool-down, as in Network: a rejected login
+# Auth-circuit cool-down, as in Network: a rejected login or a rate limit
 # blocks automatic reconnects for the base interval, doubling per consecutive
 # failure up to the cap, so repeated calls cannot lock the account out. The
 # circuit half-opens on the timer instead of requiring a process restart.
@@ -184,12 +185,14 @@ def _drop_malformed_anonymous_device_ids(client: ProtectApiClient) -> None:
 
 
 def _is_terminal_auth_error(error: BaseException) -> bool:
-    """A login the controller rejected; retrying it risks a lockout."""
-    return isinstance(error, NotAuthorized)
+    """A login the controller rejected, or an answer that it gets too many requests; another login helps neither.
+
+    A console that takes no more logins raises :class:`~unifi_core.sign_ins.SignInLimitReached` instead.
+    """
+    return isinstance(error, NotAuthorized) or _is_rate_limited(error)
 
 
-def _is_sign_in_limit(error: BaseException) -> bool:
-    """The console takes no more logins for now, which says nothing about this one."""
+def _is_rate_limited(error: BaseException) -> bool:
     return isinstance(error, NvrError) and _RATE_LIMITED_STATUS_RE.search(str(error)) is not None
 
 
@@ -587,11 +590,15 @@ class ProtectConnectionManager:
         and the next one asks again.
         """
         login = client.authenticate
+        # The SDK merges logins that overlap, but not those that wait for a turn, and each would use one.
+        one_at_a_time, done = asyncio.Lock(), 0
 
         async def login_in_turn() -> None:
-            await sign_ins.sign_in(self.host, self.port, login, is_limit=_is_sign_in_limit)
+            await sign_ins.sign_in(self.host, self.port, login, is_limit=_is_rate_limited)
 
         async def confirmed_login() -> None:
+            if self._client is not client:
+                raise UniFiConnectionError("UniFi Protect did not log in again: the connection was closed.")
             failure = await self._check_console_identity()
             self._identity_failure = failure
             if failure is not None:
@@ -599,11 +606,17 @@ class ProtectConnectionManager:
             await login_in_turn()
 
         async def authenticate() -> None:
-            if self._client is client:
-                await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
-            else:
-                # The attempt that makes this connection waits for a turn before its own time starts.
-                await login_in_turn()
+            nonlocal done
+            before = done
+            async with one_at_a_time:
+                if done != before:
+                    return
+                if self._client is client:
+                    await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
+                else:
+                    # The attempt that makes this connection waits for a turn before its own time starts.
+                    await login_in_turn()
+                done += 1
 
         client.authenticate = authenticate
 
@@ -634,7 +647,10 @@ class ProtectConnectionManager:
         self._initialization_failure = connection_failure(
             "Connecting to UniFi Protect failed.", cause, status=nvr_status(error)
         )
-        self._support_attempt = connection_attempt_failed(self._initialization_failure)
+        self._support_attempt = connection_attempt_failed(
+            self._initialization_failure,
+            **({"category": ErrorCategory.RATE_LIMITED, "http_status": 429} if self._sign_in_limit else {}),
+        )
         if is_certificate_error(error):
             logger.warning("%s", certificate_error_hint(env_prefix=self.tls_env_prefix))
         self._last_connect_attempt_at = self._clock()

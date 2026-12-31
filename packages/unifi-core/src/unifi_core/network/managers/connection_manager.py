@@ -119,6 +119,8 @@ _RECONNECT_MIN_INTERVAL_SECONDS = 30.0
 
 # How long reads that began with the API key may take to finish once the login is back.
 _KEY_READS_FINISH_SECONDS = 60.0
+# A try to get the login back must end before a call that waits for it gives up, because the key still works.
+_REGAIN_TIMEOUT_SECONDS = 12.0
 
 # aiounifi reports a transport failure as a RequestError with this prefix and
 # drops the original exception.
@@ -1354,28 +1356,42 @@ class ConnectionManager:
                 self._connected_event.set()
                 return True
             session_attempted = bool(self.username and self.password)
-            if session_attempted and await self._initialize_session():
+            # The key serves while the console takes no more logins, so there is no need to wait here.
+            if session_attempted and await self._initialize_session(patience=0.0):
                 self._key_mode = False
                 self._connected_event.set()
                 return True
-            if _time.monotonic() < self._key_retry_until:
+            if await self._connect_with_key(session_attempted):
+                return True
+            if not self._sign_in_limited:
                 return False
-            session_state = (
-                (dict(self._support_attempt), self._last_connection_error, self._last_connection_failure)
-                if session_attempted and self._last_connection_error is not None
-                else None
-            )
-            async with self._connect_lock:
-                succeeded = await self._initialize_key()
-                self._key_retry_until = 0.0 if succeeded else _time.monotonic() + _RECONNECT_BLOCK_BASE_SECONDS
-                if succeeded:
-                    self._connected_event.set()
-                    self._why_key_only = session_state[1] if session_state is not None else None
-                    if session_attempted and self._sign_in_limited:
-                        self._start_regaining_session()
-                elif session_state is not None:
-                    self._restore_session_failure(session_state)
-                return succeeded
+        # The key does not serve either, so only the login is left. Not under the lock, as without a key.
+        connected = await self._initialize_session()
+        if connected:
+            self._key_mode = False
+            self._connected_event.set()
+        return connected
+
+    async def _connect_with_key(self, session_attempted: bool) -> bool:
+        """Connect with the API key after the login did not work. Caller holds the initialization lock."""
+        if _time.monotonic() < self._key_retry_until:
+            return False
+        session_state = (
+            (dict(self._support_attempt), self._last_connection_error, self._last_connection_failure)
+            if session_attempted and self._last_connection_error is not None
+            else None
+        )
+        async with self._connect_lock:
+            succeeded = await self._initialize_key()
+            self._key_retry_until = 0.0 if succeeded else _time.monotonic() + _RECONNECT_BLOCK_BASE_SECONDS
+            if succeeded:
+                self._connected_event.set()
+                self._why_key_only = session_state[1] if session_state is not None else None
+                if session_attempted and self._sign_in_limited:
+                    self._start_regaining_session()
+            elif session_state is not None:
+                self._restore_session_failure(session_state)
+            return succeeded
 
     def _restore_session_failure(
         self,
@@ -1711,13 +1727,12 @@ class ConnectionManager:
         self._last_reauthentication_attempt_at = now
         return True
 
-    async def _initialize_session(self, *, rate_limit_login: bool = False, tries: int | None = None) -> bool:
-        """Log in to the controller, once the console takes another sign-in.
-
-        With an API key to serve meanwhile there is no wait: the key route starts and gets the login back later.
-        """
+    async def _initialize_session(
+        self, *, rate_limit_login: bool = False, tries: int | None = None, patience: float | None = None
+    ) -> bool:
+        """Log in to the controller, once the console takes another sign-in."""
         self._sign_in_limited = False
-        patience = 0.0 if self._key_inventory_enabled and self.unifi_auth.has_api_key else sign_ins.WHILE_CONNECTING
+        patience = sign_ins.WHILE_CONNECTING if patience is None else patience
         try:
             return await sign_ins.when_free(
                 self.host,
@@ -1979,7 +1994,8 @@ class ConnectionManager:
             rate_limit_login = self._last_reauthentication_attempt_at is not None
             if rate_limit_login and self._reauthentication_deferred():
                 return False
-            return await self._initialize_session(rate_limit_login=rate_limit_login)
+            # Calls wait for this one directly, without the bound of a connection attempt.
+            return await self._initialize_session(rate_limit_login=rate_limit_login, patience=sign_ins.DURING_A_CALL)
 
     async def reauthenticate(self) -> bool:
         """Refresh the controller login for the current session generation.
@@ -2095,15 +2111,21 @@ class ConnectionManager:
                 return self._route_available()
             controller, session, prefix = self.controller, self._aiohttp_session, self._integration_prefix
             override, attempt = self._unifi_os_override, dict(self._support_attempt)
+            versions = self._application_version, self._unifi_os_version
             self.controller = self._aiohttp_session = None
             self._key_mode = self._initialized = False
             regained = False
             try:
-                regained = await self._initialize_session(tries=1)
+                async with asyncio.timeout(_REGAIN_TIMEOUT_SECONDS):
+                    regained = await self._initialize_session(tries=1, patience=0.0)
+            except TimeoutError as error:
+                self._record_connection_error(error)
             finally:
                 if not regained:
+                    await self._discard_connection()
                     self.controller, self._aiohttp_session, self._integration_prefix = controller, session, prefix
                     self._unifi_os_override, self._support_attempt = override, attempt
+                    self._application_version, self._unifi_os_version = versions
                     # Kept for the calls a key cannot make; the connection itself is fine.
                     self._why_key_only = self._last_connection_error
                     self._last_connection_error = self._last_connection_failure = None

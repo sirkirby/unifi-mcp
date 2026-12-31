@@ -205,6 +205,18 @@ async def test_the_record_can_be_named(tmp_path, monkeypatch):
     assert (tmp_path / "named.db").exists()
 
 
+async def test_a_request_can_limit_every_wait_inside_it(shared, slept):
+    shared.full(sign_ins._named(HOST, PORT))
+
+    async def attempt():
+        raise AssertionError("nothing may be sent")
+
+    with sign_ins.waiting_at_most(15), pytest.raises(SignInLimitReached):
+        # Also in a task it starts, as connections do.
+        await asyncio.create_task(sign_ins.when_free(HOST, PORT, attempt, patience=130))
+    assert slept == []
+
+
 async def test_stopping_ends_a_wait(shared):
     shared.full(sign_ins._named(HOST, PORT))
     waiting = asyncio.create_task(sign_ins.when_free(HOST, PORT, None, patience=1000))

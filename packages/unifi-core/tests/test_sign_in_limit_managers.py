@@ -5,16 +5,21 @@ The console's minute and ours are both shortened, so the waits are real and the 
 
 import asyncio
 import time
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fake_controller import FAKE_PASSWORD, FAKE_USERNAME, FakeController, closed_port
+from uiprotect import ProtectApiClient
+from uiprotect.exceptions import NvrError
 from unifi_core import sign_ins
 from unifi_core.access.managers import connection_manager as access_module
 from unifi_core.access.managers.connection_manager import AccessConnectionManager
 from unifi_core.auth import UniFiAuth
+from unifi_core.drive.managers.connection_manager import DriveConnectionManager
 from unifi_core.exceptions import UniFiConnectionError, UniFiRateLimitError
+from unifi_core.network.managers import connection_manager as network_module
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.protect.errors import safe_protect_error
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 
 LIMIT = "takes only 5 sign-ins a minute"
@@ -142,6 +147,103 @@ async def test_protect_says_what_it_waits_for_and_is_not_paused(console, monkeyp
         assert not manager.reconnect_cooldown_active
     finally:
         await manager.close()
+
+
+async def test_network_waits_for_its_login_when_the_key_does_not_work(console):
+    console = await console("network")
+    manager = network(console, key="fake-key")
+    try:
+        with patch.object(manager, "_initialize_key", AsyncMock(return_value=False)):
+            assert await manager.initialize()
+        assert manager.authentication_status.session_available
+    finally:
+        await manager.close()
+
+
+async def test_network_keeps_serving_with_its_key_when_a_login_hangs(console, monkeypatch):
+    monkeypatch.setattr(network_module, "_REGAIN_TIMEOUT_SECONDS", 0.3)
+    console = await console("network")
+    manager = network(console, key="fake-key")
+    try:
+        assert await manager.initialize()
+        served_by = manager.controller
+        console.release.clear()
+        console.login_started.clear()
+        await asyncio.wait_for(console.login_started.wait(), 6)
+        assert await manager.ensure_connected(), "a call during the try waits for it and then uses the key"
+        assert manager.controller is served_by and manager.authentication_status.api_key_available
+        assert manager.last_connection_error is None and manager.session_expected
+    finally:
+        await manager.close()
+
+
+async def test_a_network_call_that_needs_the_login_does_not_wait_long(console, monkeypatch):
+    monkeypatch.setattr(sign_ins, "DURING_A_CALL", 0.1)
+    console = await console("network")
+    manager = network(console)
+    try:
+        async with asyncio.timeout(1):
+            assert not await manager.ensure_session_connected()
+        assert LIMIT in manager.last_connection_error
+    finally:
+        await manager.close()
+
+
+async def test_protect_calls_whose_session_ended_together_log_in_once(console):
+    console = await console("protect")
+    console.taken.clear()
+    console.logins_a_window = None
+    manager = ProtectConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+    try:
+        assert await manager.initialize()
+        before = console.logins
+        sign_ins._sign_ins.full(sign_ins._named("127.0.0.1", console.port))
+        await asyncio.gather(*(manager.client.authenticate() for _ in range(5)))
+        assert console.logins == before + 1
+    finally:
+        await manager.close()
+
+
+async def test_protect_does_not_log_in_again_and_again_when_its_reads_are_limited(console):
+    console = await console("protect")
+    console.taken.clear()
+    console.logins_a_window = None
+    manager = ProtectConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+    limited = NvrError("Request failed: /proxy/protect/api/bootstrap - Status: 429 - Reason: Too Many Requests")
+    try:
+        with patch.object(ProtectApiClient, "get_bootstrap", AsyncMock(side_effect=limited)):
+            assert not await manager.initialize()
+        assert console.logins <= 1 and manager.reconnect_cooldown_active
+    finally:
+        await manager.close()
+
+
+async def test_protect_reports_a_full_console_as_a_rate_limit(console, monkeypatch):
+    monkeypatch.setattr(sign_ins, "WHILE_CONNECTING", 0.0)
+    console = await console("protect")
+    manager = ProtectConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+    try:
+        assert not await manager.initialize()
+        attempt = manager.support_status()["last_attempt"]
+        assert (attempt["error_category"], attempt["http_status"]) == ("rate_limited", 429)
+        shown = safe_protect_error("Protect events read", sign_ins.SignInLimitReached(40))
+        assert isinstance(shown, UniFiRateLimitError) and shown.status == 429 and "40 seconds" in str(shown)
+    finally:
+        await manager.close()
+
+
+async def test_a_connection_that_closes_while_it_waits_sends_no_login(console):
+    console = await console("access")
+    console.logins_a_window = None
+    drive = DriveConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+    sign_ins._sign_ins.full(sign_ins._named("127.0.0.1", console.port))
+    waiting = asyncio.create_task(drive.get("/proxy/drive/api/v1/services/smb/settings"))
+    await asyncio.sleep(0.1)
+    await drive.close()
+    with pytest.raises(UniFiConnectionError, match="closed"):
+        await waiting
+    assert console.logins == 0
+    await drive.close()
 
 
 def access(console, key=None):
