@@ -99,7 +99,7 @@ dt{color:var(--soft)}dd{margin:0}
 summary{cursor:pointer;min-height:24px}details p{margin:8px 0 0}
 .picture{display:block;width:min(300px,100%);height:auto;margin:18px auto 0;border-radius:12px;image-rendering:pixelated}
 dialog a{color:var(--teal);font-weight:600}
-.wrong{color:var(--disrupt);font-weight:500;margin-top:14px}
+.wrong{color:var(--disrupt);font-weight:500;margin-top:14px;overflow-wrap:anywhere}
 .door{max-width:440px;margin:12vh auto 0}
 .door .btn.main{width:100%;margin-top:20px}
 .door .brand{margin-bottom:26px}

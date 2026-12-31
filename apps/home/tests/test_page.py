@@ -20,7 +20,7 @@ import pytest
 from aiohttp.test_utils import TestServer
 from test_supervisor import Config, Running, _free_port
 from unifi_core.policy_gate import PolicyGateChecker
-from unifi_core.vault import Secret, VaultRefusedError
+from unifi_core.vault import Secret, VaultFieldNotFoundError, VaultRefusedError
 from unifi_mcp_home import answers, connections, linking, logins
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
@@ -412,8 +412,9 @@ async def test_a_console_is_signed_in_to_with_a_password_from_a_vault(folder, op
         (PASSWORD_AT, "", "token is needed too"),
         (PASSWORD_AT, "ops_wrong", "not accepted"),
         ("op://SENTINEL/console/nothing", "ops_SENTINEL", "no such item"),
-        ("SENTINEL-kept", "ops_SENTINEL", "not an address in a vault"),
-        ("vault://SENTINEL", "ops_SENTINEL", "It looks like op://vault/item/field"),
+        ("SENTINEL-kept", "ops_SENTINEL", "not an item's private link or an address"),
+        ("https://share.1password.com/s#SENTINEL", "ops_SENTINEL", "not an item's private link"),
+        ("vault://SENTINEL", "ops_SENTINEL", "An address looks like op://vault/item/field"),
         (" ", "ops_SENTINEL", "Both the username and the password's address"),
     ],
 )
@@ -546,6 +547,24 @@ async def test_a_new_name_in_the_vault_breaks_nothing(folder, opened):
     opened.ids = {}  # The names are gone.
     (folder / "home.json").write_text(by_id)
     await work.call(someone, "read_vault_again", {"base": base})
+
+
+async def test_an_items_private_link_is_as_good_as_an_address(folder, opened):
+    item = f"op://{'v' * 26}/{'i' * 26}"
+    link = f"https://start.1password.com/open/i?a=SENTINEL&v={'v' * 26}&i={'i' * 26}&h=my.1password.com"
+    opened.holds = {f"{item}/password": "SENTINEL-kept", f"{item}/credential": "SENTINEL-key"}
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone, address=link))["base"]
+    given = {"base": base, "console": RECORDER.identity, "app": "access", "address": link, "token": "", "trust": ""}
+    base = (await work.call(someone, "save_key_from_vault", given))["base"]
+    products = _products(folder)
+    assert products["protect"]["login"]["UNIFI_PROTECT_PASSWORD_REF"] == f"{item}/password"
+    assert products["access"]["login"]["UNIFI_ACCESS_API_KEY_REF"] == f"{item}/credential"
+
+    # A key in a field of another name: the link cannot say which, so the person gets the start of the address.
+    opened.fails = VaultFieldNotFoundError("There is no such field.")
+    with pytest.raises(Problem, match=f'no field named "credential". Use {item}/ with'):
+        await work.call(someone, "save_key_from_vault", {**given, "base": base})
 
 
 async def test_what_an_app_that_is_turned_off_has_in_a_vault_is_checked_too(folder, opened):

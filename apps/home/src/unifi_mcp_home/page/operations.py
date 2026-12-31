@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import segno
-from unifi_core.vault import Secret, Vault, VaultError, read_secrets, scheme_of
+from unifi_core.vault import Secret, Vault, VaultError, VaultFieldNotFoundError, read_secrets, scheme_of
+from unifi_core.vault.onepassword import item_in_link
 
 from unifi_mcp_home import api_keys, connections, linking, relay_link
 from unifi_mcp_home import apps as about
@@ -271,7 +272,7 @@ class Operations:
         found = _draft(session, draft)
         if not username.strip() or not address.strip():
             raise Problem("Both the username and the password's address are needed.")
-        password, vaults = await self._from_vault(base, address.strip(), token.strip())
+        password, vaults = await self._from_vault(base, address.strip(), token.strip(), "password")
         login = _Draft(found.id, found.console, username, password.value, password.address, vaults)
         return await self._signed_in(session, base, login)
 
@@ -347,7 +348,7 @@ class Operations:
         """The same with a key that stays in a vault."""
         if not address.strip():
             raise Problem("The key's address is needed.")
-        key, vaults = await self._from_vault(base, address.strip(), token.strip())
+        key, vaults = await self._from_vault(base, address.strip(), token.strip(), "credential")
         return await self._save_key(base, console, app, key.value, trust, key.address, vaults)
 
     async def _save_key(
@@ -413,18 +414,32 @@ class Operations:
         secrets = await self._try_what_is_in(data, {**home.vault_tokens(data), vault: token})
         return await self._save_read(base, secrets, {vault: token})
 
-    async def _from_vault(self, base: str, address: str, token: str) -> tuple[Secret, dict[str, str]]:
-        """What is at an address, and what has to be saved to read it again."""
+    async def _from_vault(self, base: str, address: str, token: str, field: str) -> tuple[Secret, dict[str, str]]:
+        """What is at an address, and what has to be saved to read it again.
+
+        A link opens an item and names no field. Then it is *field*, as 1Password names it in an item made for that.
+        """
+        if item := item_in_link(address):
+            address = f"{item}/{field}"
         scheme, known = scheme_of(address), home.vault_tokens(await self._current(base))
         if scheme not in home.VAULTS:
             looks = " or ".join(f"{name}://vault/item/field" for name in home.VAULTS)
-            raise Problem(f"That is not an address in a vault. It looks like {looks}.")
+            raise Problem(
+                f"That is not an item's private link or an address in a vault. An address looks like {looks}."
+            )
         if token and scheme in known:
             raise BadRequest("This home is signed in to that vault already.")
         if not token and scheme not in known:
             raise Problem("The service account's token is needed too.")
         new = {scheme: token} if token else {}
-        secret = (await self._read_vaults([address], {**known, **new}))[address]
+        try:
+            secret = (await self._read_vaults([address], {**known, **new}))[address]
+        except VaultFieldNotFoundError:
+            if not item:
+                raise
+            raise Problem(
+                f'That item has no field named "{field}". Use {item}/ with the name of the right field after it.'
+            ) from None
         _usable_secret(secret.value)
         return secret, new
 

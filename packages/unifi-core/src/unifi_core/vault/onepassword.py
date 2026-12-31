@@ -7,9 +7,11 @@ instead. Its messages can quote what it was given, so none of them is passed on.
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import TYPE_CHECKING
+from urllib.parse import parse_qs, urlsplit
 
-from unifi_core.vault import Secret, VaultError, VaultRefusedError, VaultUnavailableError
+from unifi_core.vault import Secret, VaultError, VaultFieldNotFoundError, VaultRefusedError, VaultUnavailableError
 
 if TYPE_CHECKING:
     from onepassword.client import Client
@@ -17,6 +19,9 @@ if TYPE_CHECKING:
 
 READ_SECONDS = 20.0
 TOKEN_PREFIX = "ops_"
+
+_ID = re.compile(r"[a-z0-9]{26}")
+_HOST = re.compile(r"[a-z0-9-]+\.1password\.(?:com|ca|eu)")
 
 # From the SDK before it connects, and after 1Password turned the sign-in down.
 _TOKEN_REFUSED = ("invalid service account token", "you are not authenticated")
@@ -67,8 +72,9 @@ class OnePasswordVault:
         for reference in references:
             one = answer.individual_responses.get(reference)
             if one is not None and one.error is not None:
-                why = _NOT_FOUND.get(str(getattr(one.error.type, "value", one.error.type)))
-                raise VaultRefusedError(why or "1Password could not read this address.", reference=reference)
+                kind = str(getattr(one.error.type, "value", one.error.type))
+                refused = VaultFieldNotFoundError if kind == "fieldNotFound" else VaultRefusedError
+                raise refused(_NOT_FOUND.get(kind, "1Password could not read this address."), reference=reference)
             if one is not None and one.content is not None:
                 secrets[reference] = Secret(one.content.secret, _lasting(reference, one.content))
         return secrets
@@ -83,6 +89,21 @@ class OnePasswordVault:
                     auth=self._token, integration_name="UniFi MCP", integration_version=self._version
                 )
             return self._client
+
+
+def item_in_link(link: str) -> str:
+    """The address of the item a private link opens, without a field, or an empty string for anything else.
+
+    1Password's apps copy such a link for any item. It names the account, the vault and the item, by ID.
+    """
+    try:
+        parts = urlsplit(link)
+        host, named = parts.hostname or "", parse_qs(parts.query)
+    except ValueError:
+        return ""
+    ours = parts.scheme == "onepassword" or (parts.scheme == "https" and _HOST.fullmatch(host))
+    ids = [named.get(name, [""])[0] for name in ("v", "i")]
+    return f"op://{ids[0]}/{ids[1]}" if ours and all(_ID.fullmatch(one) for one in ids) else ""
 
 
 def _lasting(reference: str, found: ResolvedReference) -> str:

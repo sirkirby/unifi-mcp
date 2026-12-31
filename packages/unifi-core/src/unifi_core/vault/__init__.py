@@ -28,6 +28,10 @@ class VaultRefusedError(VaultError):
     """The address or the sign-in is wrong. Trying again does not help until someone changes it."""
 
 
+class VaultFieldNotFoundError(VaultRefusedError):
+    """The item is there, but has no such field."""
+
+
 class VaultUnavailableError(VaultError):
     """The vault gave no answer this time. A later try may work; wait longer after each one."""
 
