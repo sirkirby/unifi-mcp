@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2026-12-31 — unifi-network 1.32.3
+
+- Pins `unifi-network-mcp` [0.64.3](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.64.3).
+
+
 ## 2026-12-30 — unifi-network 1.32.2
 
 - Pins `unifi-network-mcp` [0.64.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.64.2).
