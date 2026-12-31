@@ -18,7 +18,7 @@ import types
 import aiohttp
 import pytest
 from aiohttp.test_utils import TestServer
-from test_supervisor import Config, Running, _free_port
+from test_supervisor import Config, Running, _free_port, products_on_free_ports
 from unifi_core import sign_ins
 from unifi_core.policy_gate import PolicyGateChecker
 from unifi_core.vault import Item, ItemField, Secret, VaultRefusedError
@@ -2278,9 +2278,7 @@ def test_a_page_file_that_cannot_be_used_can_be_made_new(folder):
 async def test_the_page_is_there_from_the_first_start_and_sets_up_the_home(tmp_path, monkeypatch):
     """The real page process, beside servers that are only pretended."""
     monkeypatch.setattr(access, "SCRYPT", REAL_COST)
-    monkeypatch.setattr(
-        home, "PRODUCTS", {k: dataclasses.replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()}
-    )
+    monkeypatch.setattr(home, "PRODUCTS", products_on_free_ports())
     (tmp_path / "config").mkdir()
     config = Config(tmp_path / "config")
     config.file.unlink()
@@ -2329,9 +2327,7 @@ async def test_the_page_is_there_from_the_first_start_and_sets_up_the_home(tmp_p
 
 
 async def test_a_page_that_cannot_start_does_not_touch_the_servers(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        home, "PRODUCTS", {k: dataclasses.replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()}
-    )
+    monkeypatch.setattr(home, "PRODUCTS", products_on_free_ports())
     (tmp_path / "config").mkdir()
     config = Config(tmp_path / "config")
     home.write_private(config.folder / "page.json", {"address": "x"})

@@ -50,9 +50,25 @@ def login(name: str) -> dict[str, str]:
     }
 
 
+def _free_ports(count: int) -> list[int]:
+    """All held at once, so no two are the same."""
+    servers = [socket.create_server(("127.0.0.1", 0)) for _ in range(count)]
+    try:
+        return [server.getsockname()[1] for server in servers]
+    finally:
+        for server in servers:
+            server.close()
+
+
 def _free_port() -> int:
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        return server.getsockname()[1]
+    return _free_ports(1)[0]
+
+
+def products_on_free_ports() -> dict[str, home.Product]:
+    ports = _free_ports(len(home.PRODUCTS))
+    return {
+        name: replace(product, port=port) for (name, product), port in zip(home.PRODUCTS.items(), ports, strict=True)
+    }
 
 
 class Config:
@@ -76,7 +92,7 @@ class Config:
 
 @pytest.fixture
 def config(tmp_path, monkeypatch):
-    monkeypatch.setattr(home, "PRODUCTS", {k: replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()})
+    monkeypatch.setattr(home, "PRODUCTS", products_on_free_ports())
     folder = tmp_path / "config"
     folder.mkdir()
     return Config(folder)
