@@ -403,7 +403,7 @@ async def test_empty_native_pages_keep_cursor_on_all_surfaces(tmp_path, monkeypa
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("surface", ["rest", "graphql", "action"])
-async def test_query_502_keeps_upstream_kind_with_site_access_guidance(tmp_path, monkeypatch, surface):
+async def test_query_502_keeps_upstream_kind_with_upstream_guidance(tmp_path, monkeypatch, surface):
     app, key, factory = await bootstrap(tmp_path, monkeypatch)
     factory.bundle.isp_metrics_manager.query_metrics.side_effect = SiteManagerHttpError(UPSTREAM, status=502)
     try:
@@ -416,7 +416,8 @@ async def test_query_502_keeps_upstream_kind_with_site_access_guidance(tmp_path,
             assert response.status_code == 502
             assert response.json()["detail"]["kind"] == "sitemanager_upstream_error"
             message = response.json()["detail"]["message"]
-        assert "Check access to the requested sites." in message
+        assert "Check network connectivity and Site Manager API access." in message
+        assert "Check access to the requested sites." not in message
         assert UPSTREAM not in response.text
     finally:
         await app.state.engine.dispose()
