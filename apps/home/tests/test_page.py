@@ -718,6 +718,7 @@ async def test_a_sign_in_that_is_stopped_halfway_counts(tmp_path):
     with pytest.raises(SignInPaused):
         await login(GATEWAY, "bot", "x")
     assert len(reached) == logins.TRIES and login.paused(GATEWAY)
+    assert "did not work" in login.paused(GATEWAY), "the console never said that it refused them"
 
 
 async def test_no_password_is_sent_when_its_refusal_could_not_be_counted(tmp_path, monkeypatch):
