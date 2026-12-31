@@ -12,7 +12,7 @@ import time
 from dataclasses import replace
 
 import pytest
-from unifi_core.vault import VaultRefusedError, VaultUnavailableError
+from unifi_core.vault import Secret, VaultRefusedError, VaultUnavailableError
 from unifi_mcp_home import settings as home
 from unifi_mcp_home import supervisor
 from unifi_mcp_home.supervisor import Supervisor, offers_tools, server_environment
@@ -262,7 +262,7 @@ class FakeVault:
         self.reads.append(references)
         if self.fails:
             raise self.fails.pop(0) if len(self.fails) > 1 else self.fails[0]
-        return {reference: self.holds[reference] for reference in references}
+        return {reference: Secret(self.holds[reference], reference) for reference in references}
 
 
 @pytest.fixture

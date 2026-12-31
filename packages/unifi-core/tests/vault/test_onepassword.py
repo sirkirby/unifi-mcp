@@ -7,7 +7,7 @@ import sys
 import onepassword.client
 import pytest
 from onepassword.errors import raise_typed_exception
-from unifi_core.vault import VaultError, VaultRefusedError, VaultUnavailableError, read_secrets
+from unifi_core.vault import Secret, VaultError, VaultRefusedError, VaultUnavailableError, read_secrets
 from unifi_core.vault.onepassword import OnePasswordVault
 
 TOKEN = "ops_SENTINEL-token"
@@ -57,6 +57,10 @@ def holds(secret):
     return {"content": {"secret": secret, "itemId": "i", "vaultId": "v"}, "error": None}
 
 
+def values(secrets):
+    return {reference: secret.value for reference, secret in secrets.items()}
+
+
 def lacks(kind):
     error = {"type": kind}
     if kind == "parsing":
@@ -76,7 +80,7 @@ async def test_all_addresses_come_in_one_request(native):
 
     secrets = await read_secrets([USER, PASSWORD], [OnePasswordVault(TOKEN + "\n", version="1.2.3")])
 
-    assert secrets == {USER: "admin", PASSWORD: "s3cret"}
+    assert values(secrets) == {USER: "admin", PASSWORD: "s3cret"}
     assert native.reads == [[USER, PASSWORD]]
     assert [c["serviceAccountToken"] for c in native.sign_ins] == [TOKEN]
     assert native.sign_ins[0]["integrationVersion"] == "1.2.3"
@@ -93,12 +97,26 @@ async def test_one_sign_in_serves_later_and_simultaneous_reads(native):
     assert len(native.sign_ins) == 1
 
 
+@pytest.mark.parametrize(
+    ("given", "lasting"),
+    [
+        ("op://home/console/password", "op://v/i/password"),
+        ("op://home/console/add more/key", "op://v/i/add more/key"),
+        ("op://home/console/password?attribute=value", "op://v/i/password?attribute=value"),
+        ("op://v/i/password", "op://v/i/password"),
+    ],
+)
+async def test_the_address_to_save_survives_a_new_name_for_the_vault_or_the_item(native, given, lasting):
+    native.answers = {given: holds("s3cret")}
+    assert await OnePasswordVault(TOKEN).read([given]) == {given: Secret("s3cret", lasting)}
+
+
 async def test_a_changed_secret_is_seen_by_the_next_read(native):
     vault = OnePasswordVault(TOKEN)
     native.answers = {PASSWORD: holds("before")}
-    assert await vault.read([PASSWORD]) == {PASSWORD: "before"}
+    assert values(await vault.read([PASSWORD])) == {PASSWORD: "before"}
     native.answers = {PASSWORD: holds("after")}
-    assert await vault.read([PASSWORD]) == {PASSWORD: "after"}
+    assert values(await vault.read([PASSWORD])) == {PASSWORD: "after"}
 
 
 @pytest.mark.parametrize(
@@ -125,7 +143,7 @@ async def test_a_wrong_address_says_what_is_wrong_and_keeps_the_sign_in(native, 
     assert words in str(refused.value)
     assert refused.value.reference == PASSWORD
     assert "SENTINEL" not in str(refused.value)
-    assert await vault.read([USER]) == {USER: "admin"}
+    assert values(await vault.read([USER])) == {USER: "admin"}
     assert len(native.sign_ins) == 1
 
 
@@ -171,7 +189,7 @@ async def test_a_failure_can_be_tried_again(native, where, said, words):
     assert failed.value.__cause__ is None and failed.value.__suppress_context__
 
     setattr(native, where, None)
-    assert await vault.read([USER]) == {USER: "admin"}
+    assert values(await vault.read([USER])) == {USER: "admin"}
 
 
 @pytest.mark.parametrize(
@@ -187,7 +205,7 @@ async def test_only_a_sign_in_that_ended_is_made_again(native, said, sign_ins):
             await vault.read([USER])
     native.read_fails = None
 
-    assert await vault.read([USER]) == {USER: "admin"}
+    assert values(await vault.read([USER])) == {USER: "admin"}
     assert len(native.sign_ins) == sign_ins
 
 
@@ -198,7 +216,7 @@ async def test_no_answer_ends_in_time(native):
         await vault.read([USER])
 
     native.delay = 0
-    assert await vault.read([USER]) == {USER: "admin"}
+    assert values(await vault.read([USER])) == {USER: "admin"}
     assert len(native.sign_ins) == 1
 
 

@@ -9,10 +9,11 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from unifi_core.vault import VaultError, VaultRefusedError, VaultUnavailableError
+from unifi_core.vault import Secret, VaultError, VaultRefusedError, VaultUnavailableError
 
 if TYPE_CHECKING:
     from onepassword.client import Client
+    from onepassword.types import ResolvedReference
 
 READ_SECONDS = 20.0
 TOKEN_PREFIX = "ops_"
@@ -46,7 +47,7 @@ class OnePasswordVault:
         self._client: Client | None = None
         self._signing_in = asyncio.Lock()
 
-    async def read(self, references: list[str]) -> dict[str, str]:
+    async def read(self, references: list[str]) -> dict[str, Secret]:
         if not self._token.startswith(TOKEN_PREFIX):
             raise VaultRefusedError(f"This is not a 1Password service account token. One starts with {TOKEN_PREFIX}.")
         try:
@@ -69,7 +70,7 @@ class OnePasswordVault:
                 why = _NOT_FOUND.get(str(getattr(one.error.type, "value", one.error.type)))
                 raise VaultRefusedError(why or "1Password could not read this address.", reference=reference)
             if one is not None and one.content is not None:
-                secrets[reference] = one.content.secret
+                secrets[reference] = Secret(one.content.secret, _lasting(reference, one.content))
         return secrets
 
     async def _signed_in(self) -> Client:
@@ -82,6 +83,16 @@ class OnePasswordVault:
                     auth=self._token, integration_name="UniFi MCP", integration_version=self._version
                 )
             return self._client
+
+
+def _lasting(reference: str, found: ResolvedReference) -> str:
+    """*reference* with the IDs of its vault and item, which stay when those are renamed.
+
+    1Password does not say the ID of the field, so its name stays.
+    """
+    _vault, _, rest = reference.removeprefix("op://").partition("/")
+    _item, _, field = rest.partition("/")
+    return f"op://{found.vault_id}/{found.item_id}/{field}"
 
 
 def _load_sdk() -> type[Client]:

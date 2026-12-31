@@ -54,7 +54,7 @@ Your home can read console passwords and API keys from 1Password, so they are no
 2. On 1password.com, open **Developer** > **Directory** > **Other** > **Create a Service Account**. Give it only that vault, and only permission to read. You can't change that later. Save the token in 1Password.
 3. On the page, add your console or choose **Sign in again**, then **Read it from 1Password**. Enter the password's address, and the token the first time.
 
-An address names the vault, the item and the field, such as `op://UniFi/Console/password`. If a name has anything but letters, digits, spaces and `-` `_` `.` in it, use its ID instead.
+An address names the vault, the item and the field, such as `op://UniFi/Console/password`. If a name has anything but letters, digits, spaces and `-` `_` `.` in it, use its ID instead. Your home looks up the IDs of the vault and the item and saves those, so you can rename both later. Renaming the field, or moving the item to another vault, needs the new address: sign in again, or replace the key.
 
 - **Nothing is saved until it worked.** The page reads the password and signs in to the console with it first.
 - **Changed a password or key in 1Password?** Choose **Read again** under **Consoles**. Your home reads them only when its servers start.

@@ -328,7 +328,7 @@ class Supervisor:
         self._say("starting", "reading your logins from the vault", saved=saved)
         while True:
             try:
-                self._secrets = await read_secrets(wanted, self._vaults.values())
+                self._secrets = await self._read(wanted)
                 return self._secrets, False
             except VaultError as error:
                 later = isinstance(error, VaultUnavailableError)
@@ -341,13 +341,16 @@ class Supervisor:
                 return None
             pause = min(pause * 2, VAULT_LONGEST_PAUSE)
 
+    async def _read(self, wanted: dict[str, str]) -> dict[str, str]:
+        return {address: one.value for address, one in (await read_secrets(wanted, self._vaults.values())).items()}
+
     async def _catch_up(self, wanted: dict[str, str]) -> bool:
         """Read the vault once it is back, for servers that run with secrets from before. Whether any is different."""
         pause = VAULT_FIRST_PAUSE
         while True:
             await asyncio.sleep(pause)
             try:
-                now = await read_secrets(wanted, self._vaults.values())
+                now = await self._read(wanted)
             except VaultError as error:
                 later = isinstance(error, VaultUnavailableError)
                 logger.warning("The vault still cannot be read: %s", error)
