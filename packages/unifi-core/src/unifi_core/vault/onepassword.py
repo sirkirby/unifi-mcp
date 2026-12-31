@@ -1,0 +1,100 @@
+"""1Password, signed in with a service account.
+
+Needs the ``onepassword`` extra. The SDK is 1Password's own and loads a native library; there is no web API to use
+instead. Its messages can quote what it was given, so none of them is passed on.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING
+
+from unifi_core.vault import VaultError, VaultRefusedError, VaultUnavailableError
+
+if TYPE_CHECKING:
+    from onepassword.client import Client
+
+READ_SECONDS = 20.0
+TOKEN_PREFIX = "ops_"
+
+_NOT_FOUND = {
+    "parsing": "This is not a complete 1Password address. It looks like op://vault/item/field.",
+    "vaultNotFound": "1Password found no such vault. Check the name, and that the service account may read that vault.",
+    "itemNotFound": "1Password found no such item in that vault.",
+    "noMatchingSections": "1Password found no such section in that item.",
+    "fieldNotFound": "1Password found no such field in that item.",
+    "tooManyVaults": "1Password has more than one vault with that name. Use the vault's ID in the address.",
+    "tooManyItems": "1Password has more than one item with that name. Use the item's ID in the address.",
+    "tooManyMatchingFields": "That item has more than one field with that name. Use the field's ID in the address.",
+}
+
+
+class OnePasswordVault:
+    """Reads ``op://`` addresses with a service account's token."""
+
+    scheme = "op"
+
+    def __init__(self, token: str, *, version: str = "0", read_seconds: float = READ_SECONDS) -> None:
+        self._token = token.strip()
+        self._version = version
+        self._read_seconds = read_seconds
+        self._client: Client | None = None
+        self._signing_in = asyncio.Lock()
+
+    async def read(self, references: list[str]) -> dict[str, str]:
+        if not self._token.startswith(TOKEN_PREFIX):
+            raise VaultRefusedError(f"This is not a 1Password service account token. One starts with {TOKEN_PREFIX}.")
+        try:
+            async with asyncio.timeout(self._read_seconds):
+                answer = await (await self._signed_in()).secrets.resolve_all(references)
+        except VaultError:
+            raise
+        except TimeoutError:
+            self._client = None
+            raise VaultUnavailableError("1Password did not answer in time.") from None
+        except Exception as error:
+            self._client = None
+            raise _explained(error) from None
+
+        secrets = {}
+        for reference in references:
+            one = answer.individual_responses.get(reference)
+            if one is not None and one.error is not None:
+                why = _NOT_FOUND.get(str(getattr(one.error.type, "value", one.error.type)))
+                raise VaultRefusedError(why or "1Password could not read this address.", reference=reference)
+            if one is not None and one.content is not None:
+                secrets[reference] = one.content.secret
+        return secrets
+
+    async def _signed_in(self) -> Client:
+        # One client for as long as it works: the SDK frees a client only when Python exits.
+        async with self._signing_in:
+            if self._client is None:
+                sdk = await asyncio.to_thread(_load_sdk)
+                self._client = await sdk.authenticate(
+                    auth=self._token, integration_name="UniFi MCP", integration_version=self._version
+                )
+            return self._client
+
+
+def _load_sdk() -> type[Client]:
+    try:
+        from onepassword.client import Client
+    except (ImportError, OSError):
+        raise VaultRefusedError(
+            "1Password support is not installed, or does not run on this system. Install unifi-core[onepassword]."
+        ) from None
+    return Client
+
+
+def _explained(error: Exception) -> VaultError:
+    from onepassword.errors import RateLimitExceededException
+
+    if isinstance(error, RateLimitExceededException):
+        return VaultUnavailableError("The 1Password request limit is reached. It is counted by the hour and the day.")
+    # Everything else is a bare Exception. Only its words tell a token the SDK refuses from a network it cannot reach.
+    if "invalid service account token" in str(error).lower():
+        return VaultRefusedError("1Password does not accept this service account token.")
+    return VaultUnavailableError(
+        "1Password could not be read. Check that it can be reached and that the service account's token still works."
+    )

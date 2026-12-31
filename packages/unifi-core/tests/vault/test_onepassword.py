@@ -1,0 +1,192 @@
+"""The 1Password vault over the real SDK, with a stand-in for the SDK's native library."""
+
+import asyncio
+import json
+import sys
+
+import onepassword.client
+import pytest
+from onepassword.errors import raise_typed_exception
+from unifi_core.vault import VaultRefusedError, VaultUnavailableError, read_secrets
+from unifi_core.vault.onepassword import OnePasswordVault
+
+TOKEN = "ops_SENTINEL-token"
+USER, PASSWORD = "op://home/console/username", "op://home/console/password"
+
+
+class NativeError(Exception):
+    def __init__(self, msg):
+        super().__init__(msg)
+        self.msg = msg
+
+
+class NativeLibrary:
+    """What the SDK calls below its Python code."""
+
+    def __init__(self):
+        self.answers = {}
+        self.sign_ins = []
+        self.reads = []
+        self.sign_in_fails = self.read_fails = None
+        self.delay = 0
+
+    def __call__(self):
+        return self
+
+    async def init_client(self, config):
+        self.sign_ins.append(config)
+        await asyncio.sleep(0)
+        if self.sign_in_fails:
+            raise_typed_exception(NativeError(self.sign_in_fails))
+        return str(len(self.sign_ins))
+
+    async def invoke(self, config):
+        call = config["invocation"]["parameters"]
+        assert call["name"] == "SecretsResolveAll"
+        self.reads.append(call["parameters"]["secret_references"])
+        await asyncio.sleep(self.delay)
+        if self.read_fails:
+            raise_typed_exception(NativeError(self.read_fails))
+        return json.dumps({"individualResponses": {ref: self.answers[ref] for ref in self.reads[-1]}})
+
+    def release_client(self, client_id):
+        pass
+
+
+def holds(secret):
+    return {"content": {"secret": secret, "itemId": "i", "vaultId": "v"}, "error": None}
+
+
+def lacks(kind):
+    error = {"type": kind}
+    if kind == "parsing":
+        error["message"] = "SENTINEL"
+    return {"content": None, "error": error}
+
+
+@pytest.fixture
+def native(monkeypatch):
+    library = NativeLibrary()
+    monkeypatch.setattr(onepassword.client, "UniffiCore", library)
+    return library
+
+
+async def test_all_addresses_come_in_one_request(native):
+    native.answers = {USER: holds("admin"), PASSWORD: holds("s3cret")}
+
+    secrets = await read_secrets([USER, PASSWORD], [OnePasswordVault(TOKEN + "\n", version="1.2.3")])
+
+    assert secrets == {USER: "admin", PASSWORD: "s3cret"}
+    assert native.reads == [[USER, PASSWORD]]
+    assert [c["serviceAccountToken"] for c in native.sign_ins] == [TOKEN]
+    assert native.sign_ins[0]["integrationVersion"] == "1.2.3"
+
+
+async def test_one_sign_in_serves_later_and_simultaneous_reads(native):
+    native.answers = {USER: holds("admin")}
+    vault = OnePasswordVault(TOKEN)
+
+    await asyncio.gather(vault.read([USER]), vault.read([USER]))
+    await vault.read([USER])
+
+    assert len(native.reads) == 3
+    assert len(native.sign_ins) == 1
+
+
+async def test_a_changed_secret_is_seen_by_the_next_read(native):
+    vault = OnePasswordVault(TOKEN)
+    native.answers = {PASSWORD: holds("before")}
+    assert await vault.read([PASSWORD]) == {PASSWORD: "before"}
+    native.answers = {PASSWORD: holds("after")}
+    assert await vault.read([PASSWORD]) == {PASSWORD: "after"}
+
+
+@pytest.mark.parametrize(
+    ("kind", "words"),
+    [
+        ("parsing", "op://vault/item/field"),
+        ("vaultNotFound", "no such vault"),
+        ("itemNotFound", "no such item"),
+        ("noMatchingSections", "no such section"),
+        ("fieldNotFound", "no such field"),
+        ("tooManyVaults", "the vault's ID"),
+        ("tooManyItems", "the item's ID"),
+        ("tooManyMatchingFields", "the field's ID"),
+        ("unableToParsePrivateKey", "could not read this address"),
+    ],
+)
+async def test_a_wrong_address_says_what_is_wrong_and_keeps_the_sign_in(native, kind, words):
+    native.answers = {USER: holds("admin"), PASSWORD: lacks(kind)}
+    vault = OnePasswordVault(TOKEN)
+
+    with pytest.raises(VaultRefusedError) as refused:
+        await vault.read([USER, PASSWORD])
+
+    assert words in str(refused.value)
+    assert refused.value.reference == PASSWORD
+    assert "SENTINEL" not in str(refused.value)
+    assert await vault.read([USER]) == {USER: "admin"}
+    assert len(native.sign_ins) == 1
+
+
+@pytest.mark.parametrize("token", ["", "SENTINEL", "Bearer ops_SENTINEL"])
+async def test_what_is_not_a_token_is_never_sent(native, token):
+    with pytest.raises(VaultRefusedError, match="starts with ops_") as refused:
+        await OnePasswordVault(token).read([USER])
+    assert "SENTINEL" not in str(refused.value)
+    assert native.sign_ins == []
+
+
+async def test_a_token_the_real_library_refuses(monkeypatch):
+    """No stand-in: the native library checks a token's form before it connects."""
+    with pytest.raises(VaultRefusedError, match="does not accept this service account token"):
+        await OnePasswordVault("ops_not-a-real-token").read([USER])
+
+
+@pytest.mark.parametrize("where", ["sign_in_fails", "read_fails"])
+@pytest.mark.parametrize(
+    ("said", "words"),
+    [
+        (json.dumps({"name": "RateLimitExceeded", "message": "SENTINEL"}), "request limit"),
+        (json.dumps({"name": "AuthExpired", "message": "SENTINEL"}), "could not be read"),
+        ("SENTINEL connection refused", "could not be read"),
+    ],
+)
+async def test_a_failure_can_be_tried_again_and_signs_in_anew(native, where, said, words):
+    native.answers = {USER: holds("admin")}
+    vault = OnePasswordVault(TOKEN)
+    setattr(native, where, said)
+
+    with pytest.raises(VaultUnavailableError, match=words) as failed:
+        await vault.read([USER])
+    assert "SENTINEL" not in str(failed.value)
+    assert failed.value.__cause__ is None and failed.value.__suppress_context__
+
+    setattr(native, where, None)
+    assert await vault.read([USER]) == {USER: "admin"}
+    assert len(native.sign_ins) == 2
+
+
+async def test_no_answer_ends_in_time(native):
+    native.answers, native.delay = {USER: holds("admin")}, 30
+    with pytest.raises(VaultUnavailableError, match="in time"):
+        await OnePasswordVault(TOKEN, read_seconds=0.02).read([USER])
+
+
+async def test_a_cancelled_read_stays_cancelled(native):
+    native.answers, native.delay = {USER: holds("admin")}, 30
+    reading = asyncio.create_task(OnePasswordVault(TOKEN).read([USER]))
+    await asyncio.sleep(0.01)
+    reading.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await reading
+
+
+async def test_without_the_extra_the_message_says_what_to_install(monkeypatch):
+    monkeypatch.setitem(sys.modules, "onepassword.client", None)
+    with pytest.raises(VaultRefusedError, match=r"unifi-core\[onepassword\]"):
+        await OnePasswordVault(TOKEN).read([USER])
+
+
+def test_the_token_does_not_show():
+    assert "SENTINEL" not in repr(OnePasswordVault(TOKEN))
