@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from unifi_core.vault import Vault, VaultError, VaultUnavailableError, read_secrets
 from unifi_mcp_relay.discovery import McpHttpClient
 from unifi_mcp_shared.protocol import DEFAULT_MCP_PROTOCOL_REVISION
 
@@ -34,6 +35,11 @@ PAGE_CONFIG, PAGE_STATUS, PAGE_PORT = "UNIFI_HOME_CONFIG_DIR", "UNIFI_HOME_STATU
 STALE_AFTER = 30  # seconds without news before a status no longer counts
 MAX_BACKOFF = 60
 STEADY_AFTER = 60  # seconds a process must stay up before its next restart is quick again
+# Between two reads of a vault that did not work, in seconds. Vaults count requests, some a thousand a day for a whole
+# account, so this must stay far below that however long it goes on.
+VAULT_FIRST_PAUSE, VAULT_LONGEST_PAUSE = 5, 300
+# After something a person has to change in the vault. A change on the page is picked up at once.
+VAULT_REFUSED_PAUSE = 900
 # What a child gets from the container. Nothing else is passed on, so a
 # setting given to ``docker run`` cannot quietly change what a server allows.
 PASSED_ON = ("PATH", "HOME", "LANG", "LC_ALL", "TZ", "PYTHONPATH", "VIRTUAL_ENV")
@@ -190,6 +196,9 @@ class Supervisor:
         self._ready = ready
         self._poll = poll
         self._said = ""
+        self._vaults: dict[tuple[str, str], Vault] = {}
+        # The secrets of the last read that worked, for when a vault is out of reach at the next start.
+        self._secrets: dict[str, str] = {}
         self._page_port = page_port
         # What the control page says about itself, for the status.
         self._page: Callable[[], dict | None] = lambda: None
@@ -300,15 +309,58 @@ class Supervisor:
                 continue
             await self._run_until_changed(saved, seen)
 
+    async def _unlock(self, saved: HomeSettings, seen: tuple) -> dict[str, str] | None:
+        """Every secret that is in a vault, by its address, or None once the settings changed.
+
+        Read here, once for all servers: none of them gets what signs in to the vault, and one that is started again
+        does not read it again.
+        """
+        wanted = saved.references
+        if not wanted:
+            return {}
+        # The same vaults as before, where it can be: 1Password's library keeps every one until this process ends.
+        if self._vaults.keys() != set(saved.vaults.items()):
+            self._vaults = {signed_in: home.VAULTS[signed_in[0]](signed_in[1]) for signed_in in saved.vaults.items()}
+            self._secrets = {}
+        pause = VAULT_FIRST_PAUSE
+        self._say("starting", "reading your logins from the vault", saved=saved)
+        while True:
+            try:
+                self._secrets = await read_secrets(wanted, self._vaults.values())
+                return self._secrets
+            except VaultError as error:
+                later = isinstance(error, VaultUnavailableError)
+                if later and wanted.keys() <= self._secrets.keys():
+                    logger.warning("The vault cannot be read (%s); using the logins from before", error)
+                    return self._secrets
+                secret = wanted.get(error.reference)
+                problem = f"{secret}: {error}" if secret else str(error)
+            if await self._changes_within(pause if later else VAULT_REFUSED_PAUSE, saved, seen, problem):
+                return None
+            pause = min(pause * 2, VAULT_LONGEST_PAUSE)
+
+    async def _changes_within(self, seconds: float, saved: HomeSettings, seen: tuple, problem: str) -> bool:
+        """Say what is wrong for that long, or until the settings change."""
+        until = time.monotonic() + seconds
+        while time.monotonic() < until:
+            if home.fingerprint(self._config_dir) != seen:
+                return True
+            self._say("error", problem, saved=saved)
+            await asyncio.sleep(self._poll)
+        return False
+
     async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
+        secrets_read = await self._unlock(saved, seen)
+        if secrets_read is None:
+            return
         private = Path(tempfile.mkdtemp(dir=self._run_dir))
         try:
             for item in saved.products:
-                item.write_to(private / item.product.name)
+                item.with_secrets(secrets_read).write_to(private / item.product.name)
         except SettingsError as error:
             shutil.rmtree(private, ignore_errors=True)
-            self._say("error", str(error), saved=saved)
-            await asyncio.sleep(self._poll)
+            # As long as for a vault: a secret no server can take is tried again only by reading it again.
+            await self._changes_within(VAULT_REFUSED_PAUSE, saved, seen, str(error))
             return
         self._say("starting", "starting your servers", saved=saved)
         tokens = {item.product.name: secrets.token_urlsafe(32) for item in saved.products}

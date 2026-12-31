@@ -325,7 +325,7 @@ class Operations:
 
         def change(answers: Answers) -> None:
             place = _key_place(answers, console, app)[1]
-            place.key, place.key_certificate = key, certificate
+            place.key, place.key_in_vault, place.key_certificate = key, False, certificate
 
         return await self._save(base, change)
 
@@ -334,6 +334,7 @@ class Operations:
         def change(answers: Answers) -> None:
             place = _key_place(answers, console, app)[1]
             place.key = place.key_certificate = ""
+            place.key_in_vault = False
 
         return await self._save(base, change)
 
@@ -352,7 +353,7 @@ class Operations:
             given = {"url": relay, "code": code}
         elif (given := await asyncio.to_thread(linking.unfinished, self.config_dir)) is None:
             raise Problem("Paste the line with your home code.")
-        apps = {group: data[group] for group in ("products", "off") if group in data}
+        apps = {group: data[group] for group in home.KEPT_WHEN_LINKED if group in data}
 
         def save() -> dict:
             # In a thread with a loop of its own: it waits for the lock and the disk, and the page goes on meanwhile.

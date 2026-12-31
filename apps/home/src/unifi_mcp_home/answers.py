@@ -18,6 +18,8 @@ class Place:
     # Everything that reaches the console, by the short names of its settings. The API key has fields of its own.
     login: dict[str, str] = field(repr=False)
     key: str = field(default="", repr=False)
+    # Whether ``key`` is the address of the key in a vault, and not the key.
+    key_in_vault: bool = False
     # The certificate the person trusts on the port that takes the key, for an app that has such a port.
     key_certificate: str = ""
 
@@ -81,7 +83,8 @@ def read(data: dict) -> Answers:
         # As for its server: an app's own name for a setting counts over the shared one, and a blank one not at all.
         login = {home.short_name(key, product): given[key] for key in sorted(given, key=len) if given[key]}
         handle = login.pop("CONSOLE_NAME", handle)
-        return Place(handle, login, key=login.pop("API_KEY", ""), key_certificate=login.pop("API_SSL_FINGERPRINT", ""))
+        key, address = login.pop("API_KEY", ""), login.pop("API_KEY_REF", "")
+        return Place(handle, login, key or address, bool(address), login.pop("API_SSL_FINGERPRINT", ""))
 
     return {
         name: App(
@@ -103,7 +106,8 @@ def write(answers: Answers) -> dict[str, dict]:
     """The settings for what was chosen, and for what is turned off. Each app's main console comes first."""
 
     def login(prefix: str, place: Place) -> dict[str, str]:
-        key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.key else {}
+        name = "API_KEY_REF" if place.key_in_vault else "API_KEY"
+        key = {name: place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.key else {}
         return {prefix + name: value for name, value in {**place.login, **key}.items() if value}
 
     groups = {"products": {}, "off": {}}
@@ -162,8 +166,14 @@ def _signed_in(old: Place | None, handle: str, console: Console, username: str, 
     login = _login_to(console, username, password)
     if old is None:
         return Place(handle, login)
-    kept = {} if moved(old, console) else {"key": old.key, "key_certificate": old.key_certificate}
-    return Place(handle, {**old.login, **login}, **kept)
+    kept = (
+        {}
+        if moved(old, console)
+        else {"key": old.key, "key_in_vault": old.key_in_vault, "key_certificate": old.key_certificate}
+    )
+    # The password that was typed takes the place of one in a vault.
+    before = {name: value for name, value in old.login.items() if name != "PASSWORD_REF"}
+    return Place(handle, {**before, **login}, **kept)
 
 
 def moved(place: Place, console: Console) -> bool:
