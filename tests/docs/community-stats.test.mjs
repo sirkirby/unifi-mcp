@@ -66,13 +66,36 @@ test('one public project request refreshes complete totals and the rolling commu
   assert.equal(requests[0].url, 'https://api.chriskirby.net/v1/projects/unifi-mcp');
   assert.equal(requests[0].credentials, 'omit');
   assert.equal(requests[0].referrerPolicy, 'no-referrer');
-  assert.deepEqual(writes, { python: '800', containers: '900', community: '30', contributors: '12' });
+  assert.deepEqual(writes, {
+    python: '800', python_packages: '8', containers: '900', containers_packages: '9',
+    community: '30', contributors: '12'
+  });
   for (const name of ['python', 'containers', 'community']) {
     assert.equal(times[name].dateTime, updated);
     assert.match(times[name].textContent, / UTC$/);
   }
   assert.deepEqual((await visit(project(), { homepage: false })).requests, []);
   assert.deepEqual((await visit(project(), { origin: 'http://localhost:8766' })).requests, []);
+});
+
+test('new packages increase both the count and total without replacing a required package', async () => {
+  const data = project();
+  data.community = null;
+  data.downloads.containers = null;
+  const pypi = data.downloads.pypi;
+  pypi.packages = { 'new-distribution': 20, ...pypi.packages };
+  pypi.total += 20;
+  assert.deepEqual((await visit(data)).writes, { python: '820', python_packages: '9' });
+  pypi.packages['new-distribution'] = null;
+  pypi.total -= 20;
+  assert.deepEqual((await visit(data)).writes, {});
+  delete pypi.packages['new-distribution'];
+  pypi.packages['unifi-mcp'] = 0;
+  assert.deepEqual((await visit(data)).writes, {});
+  delete pypi.packages['unifi-mcp'];
+  delete pypi.packages['unifi-drive-mcp'];
+  pypi.packages['replacement'] = 100;
+  assert.deepEqual((await visit(data)).writes, {});
 });
 
 test('incomplete, stale or inconsistent readings do not block healthy sources', async () => {
@@ -88,7 +111,7 @@ test('incomplete, stale or inconsistent readings do not block healthy sources', 
   delete mixed.downloads.containers.packages['unifi-mcp'];
   mixed.downloads.containers.total -= 100;
   mixed.community.days = 30;
-  assert.deepEqual((await visit(mixed)).writes, { python: '800' });
+  assert.deepEqual((await visit(mixed)).writes, { python: '800', python_packages: '8' });
 
   const bad = project();
   bad.downloads.pypi.total++;

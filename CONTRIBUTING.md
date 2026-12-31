@@ -92,9 +92,10 @@ The homepage reads [project statistics](https://api.chriskirby.net/v1/projects/u
 on load. Each metric keeps its dated HTML fallback until a newer, complete
 reading arrives. Edit the markup in `scripts/site/metrics.html`. To refresh
 the fallback, run `python3 scripts/update_docs_stats.py` and `make site-catalog`.
-When adding a distribution, update the package lists in the collector and
-`docs/app.js` and coordinate the corresponding change in the chriskirby.net
-Worker. Home counts only toward container pulls.
+The homepage accepts additional packages, but requires every listed one.
+When adding a distribution, check its repository link and the API response
+before adding it to the required lists in the collector and `docs/app.js`.
+Home counts only toward container pulls.
 
 Root `make manifest` also runs `make site-catalog`. Commit the resulting
 `docs/data/tools.json`, homepage counts and README table with tool changes.

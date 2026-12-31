@@ -3,12 +3,12 @@
             <div>
               <dt>Python downloads</dt>
               <dd data-stat="python">{python:,}</dd>
-              <dd class="metric-period">Last 30 days across {packages} packages<br>Updated <time data-updated="python" datetime="{timestamp}">{updated}</time></dd>
+              <dd class="metric-period">Last 30 days across <span data-stat="python_packages">{packages}</span> packages<br>Updated <time data-updated="python" datetime="{timestamp}">{updated}</time></dd>
             </div>
             <div>
               <dt>Container pulls</dt>
               <dd data-stat="containers">{containers:,}</dd>
-              <dd class="metric-period">Lifetime across {images} GHCR images<br>Updated <time data-updated="containers" datetime="{timestamp}">{updated}</time></dd>
+              <dd class="metric-period">Lifetime across <span data-stat="containers_packages">{images}</span> GHCR images<br>Updated <time data-updated="containers" datetime="{timestamp}">{updated}</time></dd>
             </div>
             <div>
               <dt>Merged community PRs</dt>

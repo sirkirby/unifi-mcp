@@ -113,16 +113,18 @@ function isCount(value) {
   return Number.isSafeInteger(value) && value >= 0;
 }
 
-// Never show a partial download total under a label promising the full set.
-function completeTotal(section, names) {
-  if (!isCount(section?.total) || !section.packages || Array.isArray(section.packages)) return false;
-  var packages = section.packages;
-  return Object.keys(packages).length === names.length &&
-    names.every(function (name) { return isCount(packages[name]); }) &&
-    names.reduce(function (sum, name) { return sum + packages[name]; }, 0) === section.total;
+// The registry may discover additional packages. Require the known set and
+// check every count in the sum, including the newly discovered packages.
+function completeTotal(section, required) {
+  var packages = section?.packages;
+  if (!isCount(section?.total) || !packages || typeof packages !== 'object' || Array.isArray(packages)) return false;
+  var values = Object.values(packages);
+  return required.every(function (name) { return Object.hasOwn(packages, name); }) &&
+    values.every(isCount) && values.reduce(function (sum, value) { return sum + value; }, 0) === section.total;
 }
 
-function updateMetric(name, count, timestamp, people) {
+function updateMetric(name, reading) {
+  var timestamp = reading.updated;
   var time = document.querySelector('[data-updated="' + name + '"]');
   if (!time || typeof timestamp !== 'string') return;
   var date = new Date(timestamp);
@@ -130,8 +132,13 @@ function updateMetric(name, count, timestamp, people) {
   var iso = date.toISOString();
   if (timestamp !== iso && timestamp !== iso.replace('.000Z', 'Z')) return;
 
-  setText('[data-stat="' + name + '"]', count.toLocaleString());
-  if (people !== undefined) setText('[data-stat="contributors"]', people.toLocaleString());
+  if (name === 'community') {
+    setText('[data-stat="community"]', reading.merged.toLocaleString());
+    setText('[data-stat="contributors"]', reading.people.toLocaleString());
+  } else {
+    setText('[data-stat="' + name + '"]', reading.total.toLocaleString());
+    setText('[data-stat="' + name + '_packages"]', Object.keys(reading.packages).length.toLocaleString());
+  }
   time.dateTime = timestamp;
   time.textContent = date.toLocaleDateString('en-US', {
     month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'
@@ -147,17 +154,18 @@ async function refreshProjectStats() {
 
   // Each source keeps its own last successful reading, including its timestamp.
   var pypi = project.downloads?.pypi;
-  if (pypi?.days === 30 && completeTotal(pypi, EXPECTED_PACKAGE_NAMES)) {
-    updateMetric('python', pypi.total, pypi.updated);
+  if (pypi?.days === 30 && completeTotal(pypi, EXPECTED_PACKAGE_NAMES) &&
+      !Object.hasOwn(pypi.packages, 'unifi-mcp')) {
+    updateMetric('python', pypi);
   }
   var containers = project.downloads?.containers;
   if (containers && containers.days == null && completeTotal(containers, EXPECTED_PACKAGE_NAMES.concat('unifi-mcp'))) {
-    updateMetric('containers', containers.total, containers.updated);
+    updateMetric('containers', containers);
   }
   var community = project.community;
   if (community?.days === 90 && isCount(community.merged) && isCount(community.people) &&
       community.people <= community.merged && (community.people > 0 || community.merged === 0)) {
-    updateMetric('community', community.merged, community.updated, community.people);
+    updateMetric('community', community);
   }
 }
 
