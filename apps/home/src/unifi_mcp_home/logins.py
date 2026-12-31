@@ -6,7 +6,6 @@ import asyncio
 import errno
 import fcntl
 import json
-import logging
 import math
 import os
 import time
@@ -17,8 +16,6 @@ from pathlib import Path
 
 from unifi_mcp_home import settings as home
 from unifi_mcp_home.console import Console, ConsoleProblem, SignInPaused, SignInRefused
-
-logger = logging.getLogger("unifi-mcp-home")
 
 LOGINS_FILE = "logins.json"
 TRIES = 3
@@ -104,7 +101,6 @@ class Logins:
                 self._correct(file, {**before, console.identity: (TRIES, self.now())})
                 raise
             except SignInRefused as problem:
-                logger.warning("The console at %s turned down a sign-in: %s", console.host, problem)
                 if count + 1 >= TRIES:
                     raise SignInPaused(f"{problem} {self.paused(console)}") from None
                 raise
