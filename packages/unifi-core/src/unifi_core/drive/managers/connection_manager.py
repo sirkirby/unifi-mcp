@@ -53,6 +53,7 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.late_secrets import LateSecrets, SecretNotReadError
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import strip_url_origins
 from unifi_core.request_paths import is_safe_request_path
@@ -151,10 +152,13 @@ class DriveConnectionManager:
         base_url: str | None = None,
         console_identity: ConsoleIdentity | None = None,
         console_name: str | None = None,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         self.host = host.strip() if isinstance(host, str) else ""
         self.username = username or ""
         self.password = password or ""
+        # A password kept elsewhere, read when a login needs it.
+        self._late = late_secrets or LateSecrets()
         self.port = int(port)
         self.tls_env_prefix = tls_env_prefix
         self.console_identity = console_identity
@@ -182,7 +186,7 @@ class DriveConnectionManager:
     @property
     def configured(self) -> bool:
         """Whether a host, username and password are set. Says nothing about whether they work."""
-        return bool(self.host and self.username and self.password)
+        return bool(self.host and self.username and (self.password or "password" in self._late))
 
     @property
     def is_connected(self) -> bool:
@@ -325,6 +329,12 @@ class DriveConnectionManager:
                 f"Login attempts are paused for {remaining:.0f}s."
             )
         closes = self._closes
+        try:
+            await self._late.settle()
+        except SecretNotReadError as error:
+            self._last_error = str(error)
+            raise
+        self.password = self._late.get("password", self.password)
 
         async def confirmed_login() -> None:
             if self._closes != closes:
@@ -391,6 +401,7 @@ class DriveConnectionManager:
         return f"UniFi Drive on console {self.console_name!r}" if self.console_name else "UniFi Drive"
 
     def _block_logins(self) -> None:
+        self._late.read_again()
         self._login_block_count += 1
         cooldown = min(_LOGIN_BLOCK_BASE_SECONDS * (2 ** (self._login_block_count - 1)), _LOGIN_BLOCK_MAX_SECONDS)
         self._login_block_until = time.monotonic() + cooldown

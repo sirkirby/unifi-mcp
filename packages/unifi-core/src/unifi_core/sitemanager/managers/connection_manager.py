@@ -35,6 +35,7 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.late_secrets import LateSecrets
 from unifi_core.sitemanager.validation import path_segment as path_segment
 from unifi_core.support_bundle import failure_label
 
@@ -103,8 +104,11 @@ class SiteManagerConnectionManager:
         base_url: str = SITE_MANAGER_API_ORIGIN,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         rate_limit_wait_seconds: float = DEFAULT_RATE_LIMIT_WAIT_SECONDS,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         self._api_key = api_key.strip() if isinstance(api_key, str) else ""
+        # A key kept elsewhere, read when a request needs it.
+        self._late = late_secrets or LateSecrets()
         self._base_url = base_url.rstrip("/")
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
         self._rate_limit_wait_seconds = max(0.0, rate_limit_wait_seconds)
@@ -113,7 +117,7 @@ class SiteManagerConnectionManager:
     @property
     def configured(self) -> bool:
         """Whether an API key is available. Says nothing about whether it is valid."""
-        return bool(self._api_key)
+        return bool(self._api_key) or "api_key" in self._late
 
     async def initialize(self) -> bool:
         """Report whether the client is configured. Makes no network request."""
@@ -163,6 +167,8 @@ class SiteManagerConnectionManager:
                 f"No Site Manager API key is configured. Set {API_KEY_ENV_VAR} to a key created at "
                 "unifi.ui.com > Settings > API Keys, with Site Manager ticked and UniFi Applications unticked."
             )
+        await self._late.settle()
+        self._api_key = (self._late.get("api_key") or self._api_key).strip()
         url = self._url(path)
         if params:
             url = url.with_query(params)
@@ -172,6 +178,8 @@ class SiteManagerConnectionManager:
         while True:
             attempt += 1
             status, retry_after, payload = await self._send(method, path, url, headers, json_body)
+            if status == 401:
+                self._late.read_again()
             if status != 429:
                 return _interpret(status, payload, resource, secret=self._api_key)
             wait = _retry_after_seconds(retry_after)

@@ -38,6 +38,7 @@ from unifi_core import sign_ins
 from unifi_core.auth import AuthenticationStatus, AuthMethod, api_key_variables
 from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError, UniFiRateLimitError
+from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.redaction import (
     append_exception_hint,
@@ -192,6 +193,8 @@ class AccessConnectionManager:
     console_name:
         The console's handle when a server reaches several; logs name the
         console by it and never by its address.
+    late_secrets:
+        A ``password`` or ``api_key`` that is read when a connection is made.
     """
 
     def __init__(
@@ -210,6 +213,7 @@ class AccessConnectionManager:
         *,
         console_identity: ConsoleIdentity | None = None,
         console_name: str | None = None,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         self.host = host
         self.username = username
@@ -229,6 +233,7 @@ class AccessConnectionManager:
         # Path 1: py-unifi-access (API key auth on dedicated port)
         self._api_client: Any | None = None  # UnifiAccessApiClient
         self._api_key = api_key
+        self._late = late_secrets or LateSecrets()
         self._api_port = api_port
         self._api_session: aiohttp.ClientSession | None = None
 
@@ -259,11 +264,11 @@ class AccessConnectionManager:
         self._initialize_attempted = False
         self._support_attempt = SafeConnectionAttempt().model_dump(mode="json")
         self._api_support_attempt = (
-            SafeConnectionAttempt().model_dump(mode="json") if api_key else connection_attempt_not_configured()
+            SafeConnectionAttempt().model_dump(mode="json") if self.has_api_key else connection_attempt_not_configured()
         )
         self._proxy_support_attempt = (
             SafeConnectionAttempt().model_dump(mode="json")
-            if username and password
+            if self._login_configured
             else connection_attempt_not_configured()
         )
 
@@ -358,6 +363,8 @@ class AccessConnectionManager:
             )
             self._record_connect_failure(error)
             return False
+        if not await self._read_secrets():
+            return False
         policy = RetryPolicy(
             max_retries=3,
             base_delay=2.0,
@@ -394,6 +401,11 @@ class AccessConnectionManager:
         self._mark_connected()
         return True
 
+    def connect_on_demand(self) -> None:
+        """Let the first operation make the connection, instead of :meth:`initialize`."""
+        self._closed = False
+        self._initialize_attempted = True
+
     async def reconnect(self) -> bool:
         """Make one automatic reconnect attempt when one is due.
 
@@ -419,7 +431,7 @@ class AccessConnectionManager:
                 return self.is_connected
             logger.info("[access-cm] Attempting automatic reconnect to %s", self._console_label())
             self._support_attempt = connection_attempt_started()
-            if not await self._confirm_console_identity():
+            if not await self._read_secrets() or not await self._confirm_console_identity():
                 return False
             try:
                 await self._connect_once()
@@ -441,8 +453,8 @@ class AccessConnectionManager:
     def reconnect_due(self) -> bool:
         """Whether an automatic reconnect attempt would run now.
 
-        Only a manager whose owner has called :meth:`initialize` reconnects;
-        one that was never started stays inert.
+        Only a manager whose owner has called :meth:`initialize` or
+        :meth:`connect_on_demand` connects; one that was never started stays inert.
         """
         if not self._initialize_attempted or self._closed or self.is_connected:
             return False
@@ -494,14 +506,35 @@ class AccessConnectionManager:
         failure = await self._check_console_identity(attempts, retry_delay)
         if failure is None:
             return True
+        self._not_logging_in(failure)
+        return False
+
+    async def _read_secrets(self) -> bool:
+        """Read a login that is kept elsewhere. A failure is recorded as the connection error."""
+        try:
+            await self._late.settle()
+        except SecretNotReadError as error:
+            self._not_logging_in(str(error))
+            logger.error("[access-cm] Not connecting to %s: %s", self._console_label(), error)
+            return False
+        self.password = self._late.get("password", self.password)
+        self._api_key = self._late.get("api_key", self._api_key)
+        return True
+
+    def _not_logging_in(self, failure: str) -> None:
+        """Record why no login was sent, in fixed text."""
         self._support_attempt = connection_attempt_failed(UniFiConnectionError(failure))
         self._last_connection_error = failure
         self._initialized = False
         self._last_attempt_at = time.monotonic()
-        return False
 
     def _credentials_configured(self) -> bool:
-        return self.authentication_status.configured(AuthMethod.API_KEY_ONLY) or bool(self.username and self.password)
+        return self.authentication_status.configured(AuthMethod.API_KEY_ONLY) or self._login_configured
+
+    @property
+    def _login_configured(self) -> bool:
+        """Whether a username and password are set, read or not."""
+        return bool(self.username and (self.password or "password" in self._late))
 
     async def _connect_once(self) -> None:
         """Try every configured path once, bounded by the attempt timeout.
@@ -647,6 +680,7 @@ class AccessConnectionManager:
 
     def _block_automatic_reconnect(self) -> None:
         """Open the auth circuit with an escalating cool-down (half-open after expiry)."""
+        self._late.read_again()
         self._reconnect_block_count += 1
         cooldown = min(
             _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),
@@ -732,6 +766,8 @@ class AccessConnectionManager:
         if self._attempt.in_progress or self.session_expected:
             if limit := sign_ins.limit_text(self.host, self.port):
                 return AccessUnavailableError(f"{message}: {limit} This server then logs in by itself; try again.")
+        if self._attempt.in_progress and self._late.reading:
+            return AccessUnavailableError(f"{message}: {STILL_READING}")
         if self._attempt.in_progress:
             return AccessUnavailableError(
                 f"{message}: still connecting to UniFi Access, which has not answered yet. "
@@ -1297,12 +1333,12 @@ class AccessConnectionManager:
     @property
     def has_api_key(self) -> bool:
         """Return whether an Access Developer API token is configured."""
-        return bool(self._api_key)
+        return bool(self._api_key) or "api_key" in self._late
 
     @property
     def authentication_status(self) -> AuthenticationStatus:
         return AuthenticationStatus(
-            session_configured=bool(self.username and self.password),
+            session_configured=self._login_configured,
             api_key_configured=self.has_api_key,
             session_available=self.has_proxy,
             api_key_available=self.has_api_client,

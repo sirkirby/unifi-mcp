@@ -9,6 +9,7 @@ import aiohttp
 from yarl import URL
 
 from unifi_core.exceptions import UniFiAuthError
+from unifi_core.late_secrets import LateSecrets
 
 logger = logging.getLogger(__name__)
 
@@ -81,13 +82,20 @@ class AuthenticationStatus:
 class UniFiAuth:
     """Dual auth: API key and/or local auth provider."""
 
-    def __init__(self, api_key: str | None = None, local_provider: LocalAuthProvider | None = None):
+    def __init__(
+        self,
+        api_key: str | None = None,
+        local_provider: LocalAuthProvider | None = None,
+        late_secrets: LateSecrets | None = None,
+    ):
+        """``late_secrets`` may hold the ``api_key``; it is then read when first used."""
         self._api_key = api_key
+        self._late = late_secrets or LateSecrets()
         self._local_provider = local_provider
 
     @property
     def has_api_key(self) -> bool:
-        return self._api_key is not None and self._api_key != ""
+        return bool(self._api_key) or "api_key" in self._late
 
     @property
     def has_local(self) -> bool:
@@ -111,7 +119,8 @@ class UniFiAuth:
         if not target.absolute or target.scheme not in {"http", "https"}:
             raise UniFiAuthError("API key sessions require an absolute http(s) controller URL.")
         origin = (target.scheme, target.host, target.port)
-        api_key = self._api_key
+        await self._late.settle()
+        api_key = self._late.get("api_key", self._api_key)
 
         async def attach_api_key(request: aiohttp.ClientRequest, handler: Any) -> aiohttp.ClientResponse:
             if (request.url.scheme, request.url.host, request.url.port) != origin:

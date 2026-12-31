@@ -28,6 +28,7 @@ from unifi_core.auth import AuthenticationStatus, UniFiAuth, api_key_variables, 
 from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.connection_failure import ControllerAuthFailed, ControllerConnectionFailed, connection_failure
 from unifi_core.exceptions import UniFiAuthError
+from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
 from unifi_core.mac import mask_exception_macs, mask_macs
 from unifi_core.network import controller_type as _controller_type
 from unifi_core.network.controller_type import VALID_CONTROLLER_TYPES
@@ -730,6 +731,7 @@ class ConnectionManager:
         console_identity: ConsoleIdentity | None = None,
         controller_type: str | None = None,
         console_name: str | None = None,
+        late_secrets: LateSecrets | None = None,
     ):
         """Initialize the Connection Manager.
 
@@ -748,7 +750,8 @@ class ConnectionManager:
         console's API paths are found; left unset, ``UNIFI_CONTROLLER_TYPE`` is
         read at each login, as before. ``console_name`` is the console's handle
         when a server reaches several; logs name the console by it and never
-        by its address.
+        by its address. ``late_secrets`` holds a ``password`` or ``api_key`` that is
+        read when a connection is made; give the same object to ``auth``.
 
         Raises:
             ValueError: ``ssl_fingerprint`` is set but malformed, or
@@ -758,6 +761,7 @@ class ConnectionManager:
         self.host = host
         self.username = username
         self.password = password
+        self._late = late_secrets or LateSecrets()
         self.port = port
         self.site = site
         self.verify_ssl = verify_ssl
@@ -1055,6 +1059,8 @@ class ConnectionManager:
         if self._attempt.in_progress:
             if limit := sign_ins.limit_text(self.host, self.port):
                 return f"Not connected to controller: {limit} This server then logs in by itself; try again."
+            if self._late.reading:
+                return f"Not connected to controller: {STILL_READING}"
             return (
                 "Not connected to controller: still connecting, and the controller has not answered yet. "
                 "Check the configured host and port and that the controller is reachable; the attempt "
@@ -1131,6 +1137,7 @@ class ConnectionManager:
         of them: :mod:`unifi_core.sign_ins` keeps those apart.
         """
         connection_error = self._record_connection_error(error)
+        self._late.read_again()
         self._reconnect_block_error = connection_error
         self._reconnect_block_count += 1
         cooldown = min(
@@ -1339,9 +1346,31 @@ class ConnectionManager:
         return False
 
     async def _connect_attempt(self) -> bool:
-        connected = await self._initialize_routes()
+        connected = await self._read_secrets() and await self._initialize_routes()
         self._last_failed_connect_at = None if connected else _time.monotonic()
         return connected
+
+    @property
+    def _login_configured(self) -> bool:
+        """Whether a username and password are set, read or not."""
+        return bool(self.username and (self.password or "password" in self._late))
+
+    async def _read_secrets(self) -> bool:
+        """Read a login that is kept elsewhere. A failure is recorded as the connection error."""
+        try:
+            await self._late.settle()
+        except SecretNotReadError as error:
+            message = str(error)
+            self._support_attempt = connection_attempt_failed(error)
+            self._last_connection_error = message
+            self._last_connection_failure = (
+                message,
+                connection_failure("Connecting to the Network controller failed.", error),
+            )
+            logger.error("Not connecting to the Unifi controller: %s", message)
+            return False
+        self.password = self._late.get("password", self.password)
+        return True
 
     async def _initialize_routes(self) -> bool:
         if not self._key_inventory_enabled or not self.unifi_auth.has_api_key:
@@ -1427,7 +1456,7 @@ class ConnectionManager:
             self._initialized and self.controller and self._aiohttp_session and not self._aiohttp_session.closed
         )
         return AuthenticationStatus(
-            session_configured=bool(self.username and self.password),
+            session_configured=self._login_configured,
             api_key_configured=self.unifi_auth.has_api_key,
             session_available=available and not self._key_mode,
             api_key_available=available if self._key_mode else None,
@@ -1455,7 +1484,7 @@ class ConnectionManager:
 
     def _how_to_get_a_session(self) -> str:
         """What stands between this API key route and a login: a wait, a refused login, or no login configured."""
-        if not (self.username and self.password):
+        if not self._login_configured:
             return session_credentials_remediation(self.tls_env_prefix)
         if self.session_expected:
             limit = sign_ins.limit_text(self.host, self.port)
@@ -1993,6 +2022,8 @@ class ConnectionManager:
                 return True
             rate_limit_login = self._last_reauthentication_attempt_at is not None
             if rate_limit_login and self._reauthentication_deferred():
+                return False
+            if not await self._read_secrets():
                 return False
             # Calls wait for this one directly, without the bound of a connection attempt.
             return await self._initialize_session(rate_limit_login=rate_limit_login, patience=sign_ins.DURING_A_CALL)
