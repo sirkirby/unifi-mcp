@@ -309,15 +309,17 @@ class Supervisor:
                 continue
             await self._run_until_changed(saved, seen)
 
-    async def _unlock(self, saved: HomeSettings, seen: tuple) -> dict[str, str] | None:
+    async def _unlock(self, saved: HomeSettings, seen: tuple) -> tuple[dict[str, str], bool] | None:
         """Every secret that is in a vault, by its address, or None once the settings changed.
+
+        Also whether they are from an earlier read, because the vault was out of reach.
 
         Read here, once for all servers: none of them gets what signs in to the vault, and one that is started again
         does not read it again.
         """
         wanted = saved.references
         if not wanted:
-            return {}
+            return {}, False
         # The same vaults as before, where it can be: 1Password's library keeps every one until this process ends.
         if self._vaults.keys() != set(saved.vaults.items()):
             self._vaults = {signed_in: home.VAULTS[signed_in[0]](signed_in[1]) for signed_in in saved.vaults.items()}
@@ -327,17 +329,32 @@ class Supervisor:
         while True:
             try:
                 self._secrets = await read_secrets(wanted, self._vaults.values())
-                return self._secrets
+                return self._secrets, False
             except VaultError as error:
                 later = isinstance(error, VaultUnavailableError)
                 if later and wanted.keys() <= self._secrets.keys():
                     logger.warning("The vault cannot be read (%s); using the logins from before", error)
-                    return self._secrets
+                    return self._secrets, True
                 which = wanted.get(error.reference)
                 problem = f"{which}: {error}" if which else str(error)
             if await self._changes_within(pause if later else VAULT_REFUSED_PAUSE, saved, seen, problem):
                 return None
             pause = min(pause * 2, VAULT_LONGEST_PAUSE)
+
+    async def _catch_up(self, wanted: dict[str, str]) -> bool:
+        """Read the vault once it is back, for servers that run with secrets from before. Whether any is different."""
+        pause = VAULT_FIRST_PAUSE
+        while True:
+            await asyncio.sleep(pause)
+            try:
+                now = await read_secrets(wanted, self._vaults.values())
+            except VaultError as error:
+                later = isinstance(error, VaultUnavailableError)
+                logger.warning("The vault still cannot be read: %s", error)
+                pause = min(pause * 2, VAULT_LONGEST_PAUSE) if later else VAULT_REFUSED_PAUSE
+                continue
+            changed, self._secrets = now != self._secrets, now
+            return changed
 
     async def _changes_within(self, seconds: float, saved: HomeSettings, seen: tuple, problem: str) -> bool:
         """Say what is wrong for that long, or until the settings change."""
@@ -350,9 +367,10 @@ class Supervisor:
         return False
 
     async def _run_until_changed(self, saved: HomeSettings, seen: tuple) -> None:
-        secrets_read = await self._unlock(saved, seen)
-        if secrets_read is None:
+        unlocked = await self._unlock(saved, seen)
+        if unlocked is None:
             return
+        secrets_read, from_before = unlocked
         private = Path(tempfile.mkdtemp(dir=self._run_dir))
         try:
             for item in saved.products:
@@ -380,6 +398,9 @@ class Supervisor:
         )
         self._relay_file.unlink(missing_ok=True)
         tasks = [asyncio.create_task(child.keep_running()) for child in children]
+        catching_up = asyncio.create_task(self._catch_up(saved.references)) if from_before else None
+        if catching_up:
+            tasks.append(catching_up)
         everyone = [*children, relay]
         up: dict[str, int] = {}
         try:
@@ -400,6 +421,13 @@ class Supervisor:
                 if not waiting:
                     state = self._connection(relay)
                     detail = CONNECTION[state]
+                if catching_up and catching_up.done():
+                    if catching_up.result():
+                        logger.info("The vault has other logins now; starting again")
+                        return
+                    catching_up = None
+                if catching_up:
+                    detail += "; the vault cannot be read, so with the logins from before"
                 self._say(state, detail, everyone, saved)
                 await asyncio.sleep(self._poll)
             logger.info("Settings changed; starting again")

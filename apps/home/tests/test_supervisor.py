@@ -376,6 +376,22 @@ async def test_a_secret_no_server_can_take_does_not_read_the_vault_over_and_over
         await running.until(lambda: running.status()["state"] == "connected")
 
 
+async def test_a_vault_that_comes_back_with_the_same_logins_restarts_nothing(vault, config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        vault.fails = [VaultUnavailableError("The vault did not answer.")]
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: "from before" in running.status()["detail"])
+        await running.until(lambda: running.status()["state"] == "connected")
+        before = running.environments("network").keys()
+        vault.fails = []
+        await running.until(lambda: "from before" not in running.status()["detail"])
+        reads = len(vault.reads)
+        await asyncio.sleep(0.5)
+        assert running.environments("network").keys() == before and len(vault.reads) == reads
+
+
 async def test_after_a_save_the_vault_is_read_anew_and_an_outage_does_not_stop_the_home(vault, config, tmp_path):
     async def password_after(name: str) -> str:
         config.data["id"] = name
@@ -395,9 +411,22 @@ async def test_after_a_save_the_vault_is_read_anew_and_an_outage_does_not_stop_t
             path.unlink()
         vault.fails = [VaultUnavailableError("The vault did not answer.")]
         assert await password_after("third") == "changed"
+        assert running.status()["detail"].endswith("so with the logins from before")
+
+        # Once the vault is back, what changed in it during the outage reaches the servers without another save.
+        for path in running.seen.glob("network-*"):
+            path.unlink()
+        vault.holds[NETWORK_ADDRESS], vault.fails = "changed again", []
+        assert (await running.environment("network")) and running.status()["settings"] == "third"
+        given = {"UNIFI_SETTINGS_FILE": (await running.environment("network"))["UNIFI_SETTINGS_FILE"]}
+        apply_settings_file(given)
+        assert given["UNIFI_NETWORK_PASSWORD"] == "changed again"
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert "from before" not in running.status()["detail"]
         assert vault.tokens == ["ops_SENTINEL"], "one sign-in serves every save"
 
         # Another account may not hold the same, so what the one before it held is not used for it.
+        vault.fails = [VaultUnavailableError("The vault did not answer.")]
         config.data |= {"id": "fourth", "vaults": {"op": {"token": "ops_other"}}}
         config.save()
         await running.until(lambda: running.status()["settings"] == "fourth" and running.status()["state"] == "error")
