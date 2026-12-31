@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 READ_SECONDS = 20.0
 TOKEN_PREFIX = "ops_"
 
+# From the SDK before it connects, and after 1Password turned the sign-in down.
+_TOKEN_REFUSED = ("invalid service account token", "you are not authenticated")
+
 _NOT_FOUND = {
     "parsing": "This is not a complete 1Password address. It looks like op://vault/item/field.",
     "vaultNotFound": "1Password found no such vault. Check the name, and that the service account may read that vault.",
@@ -92,9 +95,10 @@ def _explained(error: Exception) -> VaultError:
 
     if isinstance(error, RateLimitExceededException):
         return VaultUnavailableError("The 1Password request limit is reached. It is counted by the hour and the day.")
-    # Everything else is a bare Exception. Only its words tell a token the SDK refuses from a network it cannot reach.
-    if "invalid service account token" in str(error).lower():
-        return VaultRefusedError("1Password does not accept this service account token.")
-    return VaultUnavailableError(
-        "1Password could not be read. Check that it can be reached and that the service account's token still works."
-    )
+    # Everything else is a bare Exception. Only its words tell a token that is refused from a network that is down.
+    said = str(error).lower()
+    if any(words in said for words in _TOKEN_REFUSED):
+        return VaultRefusedError(
+            "1Password does not accept this service account token. It may be incomplete, revoked or expired."
+        )
+    return VaultUnavailableError("1Password could not be read. Check that it can be reached from here.")

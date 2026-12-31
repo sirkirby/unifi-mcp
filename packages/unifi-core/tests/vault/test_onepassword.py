@@ -144,12 +144,20 @@ async def test_a_token_the_real_library_refuses(monkeypatch):
 
 
 @pytest.mark.parametrize("where", ["sign_in_fails", "read_fails"])
+async def test_a_token_1password_turns_down_needs_someone_to_fix_it(native, where):
+    setattr(native, where, "authentication error: you are not authenticated SENTINEL")
+    with pytest.raises(VaultRefusedError, match="revoked or expired") as refused:
+        await OnePasswordVault(TOKEN).read([USER])
+    assert "SENTINEL" not in str(refused.value)
+
+
+@pytest.mark.parametrize("where", ["sign_in_fails", "read_fails"])
 @pytest.mark.parametrize(
     ("said", "words"),
     [
         (json.dumps({"name": "RateLimitExceeded", "message": "SENTINEL"}), "request limit"),
         (json.dumps({"name": "AuthExpired", "message": "SENTINEL"}), "could not be read"),
-        ("SENTINEL connection refused", "could not be read"),
+        ("authentication error: request library: error sending request for url SENTINEL", "could not be read"),
     ],
 )
 async def test_a_failure_can_be_tried_again_and_signs_in_anew(native, where, said, words):
