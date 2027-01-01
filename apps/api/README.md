@@ -700,6 +700,21 @@ The distribution name `unifi-api-server` establishes `unifi-api-*` as the family
 namespace for the API and its future ecosystem (planned: `unifi-api-python-sdk`,
 `unifi-api-ts-sdk`, `unifi-api-cli`). The import name remains `unifi_api`.
 
+## Protect and Access on one console
+
+Access takes only an API token made in UniFi Access, and a token made elsewhere on the
+console doesn't work there. When a controller has Access and another product, give the
+Access token as `access_api_token`, next to `api_token` for the others. Without it, Access
+uses `api_token`, as a controller for Access alone can. Visitors and live Access events
+need this token; visitors answer `501` with `detail.kind` `api_key_required` without one.
+
+## Changing where a login is sent
+
+A `write` key can add controllers and change most of a controller. Changing the address
+of an existing one, turning certificate checks off, changing its pinned certificate or
+resetting its recorded identity needs an `admin` key. Each of these could send the
+stored login to another machine, where it could be read.
+
 ## Logins in 1Password
 
 The server can read controller logins from 1Password instead of storing them. It
@@ -713,13 +728,12 @@ uses a 1Password service account, which the server signs in with by itself.
    read that vault, so keep it like a password.
 3. In the **Controllers** tab, add or edit a controller and press **Choose from
    1Password**. Pick the login; the username is filled in. The API token can come
-   from the same item or another one. The Site Manager key works the same way in the
+   from the same item or another one, and Access can have a token of its own. The Site Manager key works the same way in the
    **Site Manager** tab.
 
 With REST, give the address of a secret in place of the secret. This needs an `admin`
 key, because a `write` key could otherwise send any secret of that vault to a console
-of its choice. So does changing the address, TLS settings or recorded identity of a
-controller whose login is in 1Password:
+of its choice:
 
 ```bash
 curl -s -X POST http://localhost:8080/v1/controllers \
@@ -729,7 +743,7 @@ curl -s -X POST http://localhost:8080/v1/controllers \
        "password_ref": "op://UniFi/Console/password", "verify_tls": false}'
 ```
 
-`password_ref` and `api_token_ref` work on `POST` and `PATCH /v1/controllers`, and
+`password_ref`, `api_token_ref` and `access_api_token_ref` work on `POST` and `PATCH /v1/controllers`, and
 `site_manager_api_key_ref` on `/v1/sitemanager/connection`. A value and an address
 replace each other, and an empty address removes the one that is there. The address
 is read once when you save it, so a wrong one is refused with `422`, and then stored

@@ -3546,3 +3546,27 @@ def test_each_general_read_tool_is_given_a_read_that_needs_no_arguments(server):
     assert len(general) == 1
     target = manifest[live_smoke.DISPATCHED_READS[general[0]]]
     assert live_smoke.is_read_only(target) and not live_smoke.required_params(target)
+
+
+def test_products_of_one_console_are_registered_as_one_controller(monkeypatch):
+    import live_smoke
+
+    def payload(product, url):
+        return {"base_url": url, "product_kinds": [product], "api_token": f"{product}-token"}
+
+    consoles = {"network": "https://a", "protect": "https://b", "access": "https://b"}
+    found = {product: payload(product, url) for product, url in consoles.items()}
+    monkeypatch.setattr(live_smoke, "_api_actions_controllers_from_env", lambda: found)
+    sent = []
+
+    def request(_method, _url, *, headers, body):
+        sent.append(body)
+        return 201, {"id": str(len(sent))}
+
+    monkeypatch.setattr(live_smoke, "_http_request", request)
+    artifact = {"controllers": []}
+    ids = live_smoke._register_controllers("http://api", {}, artifact)
+    assert ids == {"network": "1", "protect": "2", "access": "2"}
+    assert sent[1]["product_kinds"] == ["protect", "access"]
+    assert (sent[1]["api_token"], sent[1]["access_api_token"]) == ("protect-token", "access-token")
+    assert [c["product"] for c in artifact["controllers"]] == ["network", "protect", "access"]

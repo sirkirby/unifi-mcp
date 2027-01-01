@@ -50,6 +50,13 @@
           placeholder="{% if isset.api_token_in_vault %}(in 1Password){% elif isset.api_token %}(set){% endif %}" />
       </label>
       {% endcall %}
+      {% call m.secret_source("access_api_token_ref", signed_in) %}
+      <label>Access API token <small>(optional)</small>
+        <input type="password" name="access_api_token" value="" autocomplete="off"
+          placeholder="{% if isset.access_api_token_in_vault %}(in 1Password){% elif isset.access_api_token %}(set){% endif %}" />
+        <small>Made in UniFi Access. Needed when this console also runs a product with an API token of its own.</small>
+      </label>
+      {% endcall %}
       {{ m.vault_hint(signed_in) }}
     </fieldset>
 

@@ -37,7 +37,7 @@ from unifi_core.request_budget import create_uncharged_task
 from unifi_api.db.crypto import ColumnCipher
 from unifi_api.db.models import Controller
 from unifi_api.services.console_identity import ConsoleIdentityRefused, console_identity_for, controller_count
-from unifi_api.services.controllers import get_controller, in_vault
+from unifi_api.services.controllers import get_controller, in_vault, token_for
 from unifi_api.services.login_vault import LoginVault, VaultLogin
 from unifi_api.services.operation_gate import gate_for, in_read_scope, take_read_slot
 
@@ -581,7 +581,8 @@ class ManagerFactory:
         # Read as one, so a connection that uses only the password still waits for an API token that cannot be read.
         logins = self._vault_logins if vault_logins is None else vault_logins
         vault_login = self._vault_login(controller, creds, logins)
-        late = {"late_secrets": vault_login.secrets} if vault_login else {}
+        token = token_for(product, creds)
+        late = {"late_secrets": vault_login.for_connection(token)} if vault_login else {}
         # Before the identity: reading that asks the console already.
         await self._read_login(controller_id, product, logins)
         host, port = _split_base_url(controller.base_url)
@@ -626,7 +627,7 @@ class ManagerFactory:
                 port=port,
                 site=site or "default",
                 verify_ssl=controller.verify_tls,
-                auth=UniFiAuth(api_key=creds.get("api_token") or None, **late),
+                auth=UniFiAuth(api_key=creds.get(token) or None, **late),
                 **console,
                 **late,
             )
@@ -643,7 +644,7 @@ class ManagerFactory:
                 password=creds["password"],
                 port=port,
                 verify_ssl=controller.verify_tls,
-                api_key=creds.get("api_token"),
+                api_key=creds.get(token),
                 **console,
                 **late,
             )
@@ -659,7 +660,7 @@ class ManagerFactory:
                 password=creds["password"],
                 port=port,
                 verify_ssl=controller.verify_tls,
-                api_key=creds.get("api_token"),
+                api_key=creds.get(token),
                 **console,
                 **late,
             )

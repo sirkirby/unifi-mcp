@@ -5,8 +5,11 @@ VisitorManager.get_visitor raises UniFiNotFoundError on miss → 404.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -16,6 +19,7 @@ from unifi_api.routes.resources._common import (
 )
 from unifi_api.routes.resources.access.doors import _maybe_set_site
 from unifi_api.services.pagination import Cursor, InvalidCursor, paginate
+from unifi_api.services.read_errors import ACCESS_TOKEN_NEEDED
 
 router = APIRouter()
 
@@ -33,6 +37,22 @@ def _decode_cursor(cursor: str | None) -> Cursor | None:
         return Cursor.decode(cursor)
     except InvalidCursor:
         raise HTTPException(status_code=400, detail="invalid cursor")
+
+
+async def _with_token(call: Awaitable[Any], controller_id: str) -> Any:
+    """Await a visitor read, which only an Access API token can do."""
+    try:
+        return await call
+    except UniFiAuthError:
+        raise HTTPException(
+            status_code=501,
+            detail={
+                "kind": "api_key_required",
+                "missing": "controller_access_api_token",
+                "controller": controller_id,
+                "hint": ACCESS_TOKEN_NEEDED,
+            },
+        ) from None
 
 
 @router.get(
@@ -63,7 +83,7 @@ async def list_visitors(
         )
         cm = await factory.get_connection_manager(session, controller.id, "access")
         await _maybe_set_site(cm, site_id)
-        items = await mgr.list_visitors()
+        items = await _with_token(mgr.list_visitors(), controller.id)
 
     cursor_obj = _decode_cursor(cursor)
     page, next_cursor = paginate(
@@ -118,7 +138,7 @@ async def get_visitor(
             )
             cm = await factory.get_connection_manager(session, controller.id, "access")
             await _maybe_set_site(cm, site_id)
-            visitor = await mgr.get_visitor(visitor_id)
+            visitor = await _with_token(mgr.get_visitor(visitor_id), controller.id)
     except UniFiNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 

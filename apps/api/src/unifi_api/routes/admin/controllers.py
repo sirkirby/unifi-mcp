@@ -26,6 +26,7 @@ from unifi_api.routes.admin._common import render
 from unifi_api.routes.controllers import addresses_to_store
 from unifi_api.services.controllers import (
     CONTROLLER_PRODUCTS,
+    SECRETS,
     ControllerNotFound,
     CreateControllerPayload,
     InvalidControllerCredentials,
@@ -65,10 +66,8 @@ def _creds_is_set(row: Controller, cipher: ColumnCipher) -> dict[str, bool]:
         return {}
     return {
         "username": bool(creds.get("username")),
-        "password": bool(creds.get("password") or creds.get("password_ref")),
-        "api_token": bool(creds.get("api_token") or creds.get("api_token_ref")),
-        "password_in_vault": bool(creds.get("password_ref")),
-        "api_token_in_vault": bool(creds.get("api_token_ref")),
+        **{name: bool(creds.get(name) or creds.get(f"{name}_ref")) for name in SECRETS},
+        **{f"{name}_in_vault": bool(creds.get(f"{name}_ref")) for name in SECRETS},
     }
 
 
@@ -139,11 +138,18 @@ async def controllers_create(
     api_token: str = Form(""),
     password_ref: str = Form(""),
     api_token_ref: str = Form(""),
+    access_api_token: str = Form(""),
+    access_api_token_ref: str = Form(""),
     product_kinds: list[str] = Form([]),
     verify_tls: str = Form(""),
     is_default: str = Form(""),
 ):
-    addresses = await addresses_to_store(request, _blank_to_none(password_ref), _blank_to_none(api_token_ref))
+    given = {
+        "password_ref": _blank_to_none(password_ref),
+        "api_token_ref": _blank_to_none(api_token_ref),
+        "access_api_token_ref": _blank_to_none(access_api_token_ref),
+    }
+    addresses = await addresses_to_store(request, given)
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     payload = CreateControllerPayload(
@@ -152,6 +158,7 @@ async def controllers_create(
         username=username.strip(),
         password=password,
         api_token=_blank_to_none(api_token),
+        access_api_token=_blank_to_none(access_api_token),
         product_kinds=_parse_product_kinds(product_kinds),
         verify_tls=_coerce_checkbox(verify_tls),
         is_default=_coerce_checkbox(is_default),
@@ -211,11 +218,18 @@ async def controllers_update(
     api_token: str = Form(""),
     password_ref: str = Form(""),
     api_token_ref: str = Form(""),
+    access_api_token: str = Form(""),
+    access_api_token_ref: str = Form(""),
     product_kinds: list[str] = Form([]),
     verify_tls: str = Form(""),
     is_default: str = Form(""),
 ):
-    addresses = await addresses_to_store(request, _blank_to_none(password_ref), _blank_to_none(api_token_ref))
+    given = {
+        "password_ref": _blank_to_none(password_ref),
+        "api_token_ref": _blank_to_none(api_token_ref),
+        "access_api_token_ref": _blank_to_none(access_api_token_ref),
+    }
+    addresses = await addresses_to_store(request, given)
     # Before the change is written: no confirm previewed against the controller
     # as it was may run on what it reaches afterwards.
     request.app.state.preview_tokens.revoke_controller(cid)
@@ -235,6 +249,7 @@ async def controllers_update(
                 username=_blank_to_none(username),
                 password=_blank_to_none(password),
                 api_token=_blank_to_none(api_token),
+                access_api_token=_blank_to_none(access_api_token),
                 **addresses,
             )
             await session.commit()
