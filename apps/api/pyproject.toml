@@ -63,7 +63,8 @@ dependencies = [
     # Telling a missing Protect event from a failed read requires Core 0.4.141.
     # Paging the Network and Access event logs requires Core 0.4.142.
     # Keeping the coverage note on empty Integration API client lists requires Core 0.4.145.
-    "unifi-core[network,protect,access]>=0.4.145,<0.5",
+    # Reading a login from a vault when connecting, and never showing what a vault hides as a username, require Core 0.4.153.
+    "unifi-core[network,protect,access]>=0.4.153,<0.5",
     # The API server is a deployable Network client too. Pin the authentication
     # transport exactly so a released API version has a reproducible login stack
     # even when installed from PyPI without the workspace uv.lock.
@@ -94,6 +95,10 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "jsonschema>=4.23,<5",
 ]
+
+[project.optional-dependencies]
+# Reading logins from 1Password. Our image has it.
+onepassword = ["unifi-core[onepassword]"]
 
 [project.urls]
 Homepage = "https://unifimcp.com/"

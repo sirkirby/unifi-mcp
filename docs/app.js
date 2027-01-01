@@ -9,10 +9,6 @@ var EXPECTED_PACKAGE_NAMES = [
   'unifi-sitemanager-mcp'
 ];
 
-// Packages too new for the committed stats snapshot. The snapshot stays valid
-// without them; remove a name once a stats refresh has added its totals.
-var AWAITING_FIRST_STATS = [];
-
 var copyResetTimers = new WeakMap();
 
 function activateTab(tab) {
@@ -113,40 +109,64 @@ async function copyPanelCode(button) {
   }, 1800));
 }
 
-function isNonNegativeInteger(value) {
-  return Number.isInteger(value) && value >= 0;
+function isCount(value) {
+  return Number.isSafeInteger(value) && value >= 0;
 }
 
-function hasCompletePackageMap(packages) {
-  if (!packages || typeof packages !== 'object' || Array.isArray(packages)) return false;
-
-  var names = Object.keys(packages);
-  var known = names.every(function (name) {
-    return EXPECTED_PACKAGE_NAMES.indexOf(name) !== -1 && isNonNegativeInteger(packages[name]);
-  });
-
-  return known && EXPECTED_PACKAGE_NAMES.every(function (name) {
-    return Object.prototype.hasOwnProperty.call(packages, name) || AWAITING_FIRST_STATS.indexOf(name) !== -1;
-  });
+// The registry may discover additional packages. Require the known set and
+// check every count in the sum, including the newly discovered packages.
+function completeTotal(section, required) {
+  var packages = section?.packages;
+  if (!isCount(section?.total) || !packages || typeof packages !== 'object' || Array.isArray(packages)) return false;
+  var values = Object.values(packages);
+  return required.every(function (name) { return Object.hasOwn(packages, name); }) &&
+    values.every(isCount) && values.reduce(function (sum, value) { return sum + value; }, 0) === section.total;
 }
 
-function validProjectStats(snapshot) {
-  if (!snapshot || typeof snapshot !== 'object' || snapshot.schema_version !== 1) return false;
-  if (!snapshot.python || !snapshot.containers || !snapshot.community || !snapshot.github) return false;
-  if (!hasCompletePackageMap(snapshot.python.packages)) return false;
-  if (!hasCompletePackageMap(snapshot.containers.packages)) return false;
-  if (typeof snapshot.generated_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(snapshot.generated_at)) {
-    return false;
+function updateMetric(name, reading) {
+  var timestamp = reading.updated;
+  var time = document.querySelector('[data-updated="' + name + '"]');
+  if (!time || typeof timestamp !== 'string') return;
+  var date = new Date(timestamp);
+  if (Number.isNaN(date.getTime()) || date.getTime() <= Date.parse(time.dateTime)) return;
+  var iso = date.toISOString();
+  if (timestamp !== iso && timestamp !== iso.replace('.000Z', 'Z')) return;
+
+  if (name === 'community') {
+    setText('[data-stat="community"]', reading.merged.toLocaleString());
+    setText('[data-stat="contributors"]', reading.people.toLocaleString());
+  } else {
+    setText('[data-stat="' + name + '"]', reading.total.toLocaleString());
+    setText('[data-stat="' + name + '_packages"]', Object.keys(reading.packages).length.toLocaleString());
   }
+  time.dateTime = timestamp;
+  time.textContent = date.toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'
+  }) + ' · ' + iso.slice(11, 16) + ' UTC';
+}
 
-  var generatedAt = new Date(snapshot.generated_at);
-  var canonicalGeneratedAt = snapshot.generated_at.slice(0, -1) + '.000Z';
-  return !Number.isNaN(generatedAt.getTime()) && generatedAt.toISOString() === canonicalGeneratedAt &&
-    isNonNegativeInteger(snapshot.python.total) &&
-    isNonNegativeInteger(snapshot.containers.total) &&
-    isNonNegativeInteger(snapshot.community.merged_pull_requests) &&
-    isNonNegativeInteger(snapshot.community.contributors) &&
-    isNonNegativeInteger(snapshot.github.stars);
+async function refreshProjectStats() {
+  if (!document.querySelector('[data-project-stats]') || location.origin !== 'https://unifimcp.com') return;
+  var project = await fetchJSON('https://api.chriskirby.net/v1/projects/unifi-mcp', {
+    credentials: 'omit', referrerPolicy: 'no-referrer'
+  });
+  if (project?.repo !== 'sirkirby/unifi-mcp') return;
+
+  // Each source keeps its own last successful reading, including its timestamp.
+  var pypi = project.downloads?.pypi;
+  if (pypi?.days === 30 && completeTotal(pypi, EXPECTED_PACKAGE_NAMES) &&
+      !Object.hasOwn(pypi.packages, 'unifi-mcp')) {
+    updateMetric('python', pypi);
+  }
+  var containers = project.downloads?.containers;
+  if (containers && containers.days == null && completeTotal(containers, EXPECTED_PACKAGE_NAMES.concat('unifi-mcp'))) {
+    updateMetric('containers', containers);
+  }
+  var community = project.community;
+  if (community?.days === 90 && isCount(community.merged) && isCount(community.people) &&
+      community.people <= community.merged && (community.people > 0 || community.merged === 0)) {
+    updateMetric('community', community);
+  }
 }
 
 function setText(selector, text) {
@@ -159,28 +179,9 @@ function formatStars(value) {
   return '★ ' + new Intl.NumberFormat().format(value);
 }
 
-function renderProjectStats(snapshot) {
-  if (!validProjectStats(snapshot)) return;
-
-  var numberFormat = new Intl.NumberFormat();
-  var generatedAt = new Date(snapshot.generated_at);
-  var dateText = new Intl.DateTimeFormat(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC'
-  }).format(generatedAt);
-
-  setText('[data-stat="python"]', numberFormat.format(snapshot.python.total));
-  setText('[data-stat="containers"]', numberFormat.format(snapshot.containers.total));
-  setText('[data-stat="community"]', numberFormat.format(snapshot.community.merged_pull_requests));
-  setText('[data-stat="contributors"]', numberFormat.format(snapshot.community.contributors));
-  setText('[data-stat="updated"]', dateText);
-}
-
-async function fetchJSON(url) {
+async function fetchJSON(url, options) {
   try {
-    var response = await fetch(url, { headers: { Accept: 'application/json' } });
+    var response = await fetch(url, { headers: { Accept: 'application/json' }, ...options });
     if (!response.ok) return null;
     return await response.json();
   } catch (error) {
@@ -206,18 +207,7 @@ async function refreshStars() {
 async function refreshPackageVersions() {
   if (!document.querySelector('[data-pkg-version], [data-npm-version]')) return;
 
-  var pythonPackages = [
-    'unifi-network-mcp',
-    'unifi-protect-mcp',
-    'unifi-access-mcp',
-    'unifi-sitemanager-mcp',
-    'unifi-innerspace-mcp',
-    'unifi-drive-mcp',
-    'unifi-api-server',
-    'unifi-mcp-relay'
-  ];
-
-  var requests = pythonPackages.map(async function (packageName) {
+  var requests = EXPECTED_PACKAGE_NAMES.map(async function (packageName) {
     var result = await fetchJSON('https://pypi.org/pypi/' + packageName + '/json');
     if (result && result.info && typeof result.info.version === 'string' && result.info.version) {
       setText('[data-pkg-version="' + packageName + '"]', 'v' + result.info.version);
@@ -263,9 +253,7 @@ document.querySelectorAll('[data-copy]').forEach(function (button) {
   });
 });
 
-if (document.querySelector('[data-project-stats]')) {
-  fetchJSON('/data/project-stats.json').then(renderProjectStats);
-}
+refreshProjectStats();
 
 refreshStars();
 refreshPackageVersions();

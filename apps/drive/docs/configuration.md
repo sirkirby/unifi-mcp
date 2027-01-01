@@ -10,10 +10,10 @@ A UniFi NAS (UNAS Pro, UNAS Pro 8 and similar) is its own UniFi OS console. It i
 |---|---|
 | `UNIFI_DRIVE_HOST` | IP address or hostname of the NAS |
 | `UNIFI_DRIVE_USERNAME` | Local UniFi OS username on the NAS |
-| `UNIFI_DRIVE_PASSWORD` | Its password; `UNIFI_DRIVE_PASSWORD_FILE` and `UNIFI_DRIVE_PASSWORD_COMMAND` work too (set one) |
+| `UNIFI_DRIVE_PASSWORD` | Its password; or `UNIFI_DRIVE_PASSWORD_FILE`, `_COMMAND` or `_REF` (set one) |
 | `UNIFI_DRIVE_PORT` | HTTPS port of the NAS, default `443` |
 
-**No shared fallback.** `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME` and `UNIFI_PASSWORD` name the gateway, so this server never reads them, and it never sends the NAS login to any other host. Set the four `UNIFI_DRIVE_*` values even when the NAS uses the same account name as the gateway. The `_FILE` and `_COMMAND` forms follow the shared [credential provider](../../../docs/credential-providers.md) rules.
+**No shared fallback.** `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME` and `UNIFI_PASSWORD` name the gateway, so this server never reads them, and it never sends the NAS login to any other host. Set the four `UNIFI_DRIVE_*` values even when the NAS uses the same account name as the gateway. The `_FILE`, `_COMMAND` and `_REF` forms follow the shared [credential provider](../../../docs/credential-providers.md) rules; `_REF` reads the password from [1Password](../../../docs/credential-providers.md#1password).
 
 The account needs access to UniFi Drive. Reads work for an account that can open Drive; turning file services on or off and changing NFS clients need an administrator of Drive. A request the account may not make returns a 403 error that says so.
 
@@ -28,7 +28,7 @@ One server can reach several NAS consoles. The NAS configured above stays as it 
 | `UNIFI_DRIVE_CONSOLE_NAME` | Name of the NAS configured above, required once a console file exists |
 | `UNIFI_DRIVE_CONSOLE_IDENTITY` | Identity recorded for that NAS |
 
-A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` (or its `_FILE`/`_COMMAND` provider), `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. Drive has no sites and no API key, so a file that sets `UNIFI_SITE` or `UNIFI_API_KEY` stops the server, as does any other setting: policy and permission settings apply to every NAS and stay in the server's own settings. The directory must be owned by you and not writable by others.
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` (or its `_FILE`, `_COMMAND` or `_REF` provider), `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. Drive has no sites and no API key, so a file that sets `UNIFI_SITE` or `UNIFI_API_KEY` stops the server, as does any other setting: policy and permission settings apply to every NAS and stay in the server's own settings. The directory must be owned by you and not writable by others.
 
 Read a NAS's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login the server checks that the NAS still reports the identity recorded for it, and sends no credentials if it does not. Each NAS has its own session, login pause and operation gate.
 
@@ -51,6 +51,7 @@ With more than one NAS, every tool call names its `console`. A read also takes a
 | `UNIFI_ENABLED_CATEGORIES` | all | Eager mode only: see [Tool categories](#tool-categories) |
 | `UNIFI_ENABLED_TOOLS` | all | Eager mode only: specific tool names |
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Log level (logs go to stderr) |
+| `UNIFI_DEFER_CONTROLLER_INIT` | `false` | This server always connects with the first tool call. Set `true` to run a `_COMMAND` program that prints the password only then too ([details](../../../docs/credential-providers.md#when-a-program-runs)) |
 | `UNIFI_SETTINGS_FILE` | none | Per-user settings file of `KEY=value` lines, applied before configuration is read |
 
 Settings are read once at startup. Restart the server, or start a new client session, after changing any of them. There are no event or websocket settings: Drive has no event stream here.

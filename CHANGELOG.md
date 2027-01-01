@@ -11,6 +11,27 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2027-01-01 — unifi-network 1.34.0, unifi-protect 1.23.0, unifi-access 1.14.0, unifi-sitemanager 1.5.0, unifi-innerspace 1.7.0, unifi-drive 1.9.0
+
+- Setup can use a login you keep in 1Password. Give the plugin a service account's
+  token, and setup lists what is in the vault and lets you pick the login. The server
+  reads it from there when it connects, so no password or key is copied. Setup sees
+  item, field and user names, never a password or key.
+- New Claude Code options: the 1Password token, the place of the password and API key
+  in 1Password, and "Connect on first use", which runs a password command when a tool
+  first needs it instead of when every session starts.
+
+
+## 2027-01-01 — unifi-network 1.33.0, unifi-protect 1.22.0, unifi-access 1.13.0, unifi-sitemanager 1.4.0, unifi-innerspace 1.6.0, unifi-drive 1.8.0
+
+- Pins `unifi-network-mcp` [0.65.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.65.0), `unifi-protect-mcp` [0.26.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.26.0), `unifi-access-mcp` [0.17.0](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.17.0), `unifi-sitemanager-mcp` [0.5.0](https://github.com/sirkirby/unifi-mcp/releases/tag/sitemanager/v0.5.0), `unifi-innerspace-mcp` [0.7.0](https://github.com/sirkirby/unifi-mcp/releases/tag/innerspace/v0.7.0) and `unifi-drive-mcp` [0.8.0](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.8.0).
+
+
+## 2026-12-31 — unifi-network 1.32.3
+
+- Pins `unifi-network-mcp` [0.64.3](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.64.3).
+
+
 ## 2026-12-30 — unifi-network 1.32.2
 
 - Pins `unifi-network-mcp` [0.64.2](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.64.2).

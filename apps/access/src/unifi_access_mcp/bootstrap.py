@@ -92,6 +92,7 @@ def load_config(path_override: str | Path | None = None) -> OmegaConf:
         env_prefix="ACCESS",
         keys=("host", "username", "password", "port", "site", "verify_ssl", "api_key"),
         logger=logger,
+        reads_late=True,
     )
 
 

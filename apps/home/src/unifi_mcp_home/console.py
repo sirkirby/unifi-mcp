@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
+import re
 import ssl
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import aiohttp
+from unifi_core import sign_ins
 from unifi_core.targeting.identity import (
     ConsoleIdentityUnavailable,
     ConsoleIdentityUnreachable,
@@ -19,6 +22,8 @@ from unifi_core.targeting.identity import (
 from unifi_core.tls import CertificateVerificationError, ssl_setting
 
 from unifi_mcp_home.web import plain, read_object
+
+logger = logging.getLogger("unifi-mcp-home")
 
 TIMEOUT = 15
 SYSTEM_PATH, STATUS_PATH = "/api/system", "/status"
@@ -31,6 +36,8 @@ KEY_PATHS = {
     "access": tuple(f"/api/v1/developer/{what}" for what in ("doors", "devices", "visitors?page_num=1&page_size=100")),
 }
 ACCESS_API_PORT = 12445
+# How UniFi names the reason for an answer, such as AUTHENTICATION_FAILED_INVALID_CREDENTIALS.
+_REASON = re.compile(r"[A-Z_]{1,80}")
 
 
 class ConsoleProblem(Exception):
@@ -43,6 +50,17 @@ class SignInRefused(ConsoleProblem):
 
 class SignInPaused(ConsoleProblem):
     """The console is refusing every sign-in for now, so asking for another password would only make it worse."""
+
+
+class ConsoleFull(ConsoleProblem):
+    """The console takes no more sign-ins for now, which says nothing about this login. *seconds* is how long."""
+
+    def __init__(self, seconds: int) -> None:
+        super().__init__(
+            f"UniFi takes only {sign_ins.PER_MINUTE} sign-ins a minute, and this console just had that many. "
+            f"That is not about your login. Try again in {seconds} seconds."
+        )
+        self.seconds = seconds
 
 
 class KeyRefused(ConsoleProblem):
@@ -196,11 +214,14 @@ async def sign_in(console: Console, username: str, password: str) -> list[str]:
                 base + login, ssl=pin, allow_redirects=False, json={"username": username, "password": password}
             ) as answer:
                 status, headers = answer.status, answer.headers
-                await answer.read()
+                reason = str((await read_object(answer, MAX_BODY)).get("code"))
+            if status != 200:
+                known = reason if _REASON.fullmatch(reason) else "no reason"
+                logger.warning("The console at %s answered a sign-in with %s (%s)", console.host, status, known)
             if status == 499:
                 raise SignInRefused("That account asks for a second step at sign-in, which this container cannot do.")
             if status == 429:
-                raise SignInPaused("The console is refusing sign-ins for now. Wait 15 minutes before the next try.")
+                raise ConsoleFull(round(sign_ins.WINDOW_SECONDS))
             if status in (400, 401, 403):
                 raise SignInRefused("The console did not accept that username and password.")
             if status != 200:

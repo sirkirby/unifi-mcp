@@ -9,13 +9,22 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
+from unifi_core.exceptions import UniFiAuthError, UniFiMalformedResponseError, UniFiValidationError
 from unifi_core.network.managers.stats_manager import (
     AnomaliesUnavailableError,
     PortHistoryUnavailableError,
     StatsPermissionError,
     StatsWindowError,
 )
+
+from unifi_api.services.managers import ControllerLoginRefused
+
+ACCESS_TOKEN_NEEDED = (
+    "Access visitors need a UniFi Access API token with visitor access, and this controller has no working one. "
+    "Make one in UniFi Access and set it as access_api_token via PATCH /v1/controllers/{id} "
+    "(or the Controllers tab in the admin UI)."
+)
+_VISITOR_READS = ("access_list_visitors", "access_get_visitor")
 
 
 class ReadUnavailable(Exception):
@@ -43,6 +52,8 @@ _FIXED_TEXT_ERRORS_BY_TOOL: Mapping[str, tuple[type[Exception], ...]] = {
 
 def explained(tool_name: str, error: Exception) -> ReadUnavailable | None:
     """``error`` as something the caller may read, or ``None`` when its text may not leave the audit log."""
+    if tool_name in _VISITOR_READS and isinstance(error, (UniFiAuthError, ControllerLoginRefused)):
+        return ReadUnavailable(UniFiAuthError(ACCESS_TOKEN_NEEDED))  # Core's text can quote the controller.
     if isinstance(error, (*_FIXED_TEXT_ERRORS, *_FIXED_TEXT_ERRORS_BY_TOOL.get(tool_name, ()))):
         return ReadUnavailable(error)
     return None

@@ -10,7 +10,7 @@ import unifi_test_guard  # noqa: E402
 
 unifi_test_guard.protect_test_session()
 
-from unifi_test_guard import fail_on_outbound_network_access, pytest_configure  # noqa: E402,F401
+from unifi_test_guard import fail_on_outbound_network_access, own_sign_ins, pytest_configure  # noqa: E402,F401
 
 stub_automatic_controller_connects = unifi_test_guard.connect_stub("unifi_network_mcp.runtime")
 

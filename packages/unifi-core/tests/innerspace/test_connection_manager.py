@@ -4,10 +4,12 @@ import asyncio
 import json
 import logging
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from unifi_core import sign_ins
 from unifi_core.exceptions import (
     UniFiMalformedResponseError,
     UniFiPermissionError,
@@ -728,8 +730,10 @@ async def _no_session_issued(console, manager):
 
 async def _login_rate_limited(console, manager):
     console.reply("POST", LOGIN, status=429)
-    assert await manager.initialize() is False
-    return cm_module._RATE_LIMITED
+    with patch.object(sign_ins, "WHILE_CONNECTING", 0.0):
+        assert await manager.initialize() is False
+    assert manager.reconnect_blocked is False
+    return str(sign_ins.SignInLimitReached(62))
 
 
 async def _request_403(console, manager):

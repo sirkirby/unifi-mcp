@@ -151,7 +151,8 @@ def test_the_home_container_names_a_version_for_every_package_it_holds() -> None
     listed = {package: folder for _, package, folder in package_versions.HOME_PACKAGES}
     ours = {name for name, source in home["tool"]["uv"]["sources"].items() if source.get("workspace")}
     assert ours | {"unifi-core"} == set(listed)
-    assert ours <= set(home["project"]["dependencies"])
+    # A dependency may ask for an extra, such as name[extra].
+    assert ours <= {dependency.partition("[")[0] for dependency in home["project"]["dependencies"]}
     for package, folder in listed.items():
         project = tomllib.loads((ROOT / folder / "pyproject.toml").read_text())
         assert project["project"]["name"] == package

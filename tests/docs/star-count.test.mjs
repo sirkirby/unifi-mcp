@@ -40,7 +40,6 @@ async function visit(page, localStorage, github) {
       getElementById: () => null
     },
     async fetch(url) {
-      if (url === '/data/project-stats.json') return { ok: true, json: async () => snapshot };
       if (github === undefined) throw new Error('offline');
       const data = { stargazers_count: github };
       return { ok: true, json: async () => data };

@@ -99,13 +99,18 @@ async def test_reconnect_blocked_latches_on_a_refused_login_until_one_succeeds(c
     assert connection.reconnect_blocked is False
 
 
-async def test_a_rate_limited_login_latches_reconnect_blocked(connection, console):
+async def test_a_console_that_takes_no_more_logins_is_no_rejected_login(connection, console):
     console.reply("POST", "/api/auth/login", {}, status=429)
 
-    with pytest.raises(UniFiRateLimitError):
+    with pytest.raises(UniFiRateLimitError, match="not about the username or password") as limit:
+        await connection.get(SMB)
+    # Nothing more is sent until the console's minute is over.
+    with pytest.raises(UniFiRateLimitError, match="takes the next one in about"):
         await connection.get(SMB)
 
-    assert connection.reconnect_blocked is True
+    assert limit.value.seconds == 62
+    assert connection.reconnect_blocked is False
+    assert len(console.calls("POST", "/api/auth/login")) == 1
 
 
 async def test_a_console_that_is_down_does_not_latch_reconnect_blocked(connection, console):

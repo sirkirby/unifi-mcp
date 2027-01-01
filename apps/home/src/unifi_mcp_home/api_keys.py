@@ -48,12 +48,18 @@ def takes_key(app: App, place: Place) -> bool:
     """Whether a key can be added here. A login of only a key, or one that does not say which console it is for,
     was not made by this container: it is left as it is."""
     console = place.console
-    return bool(app.name in KEYS and console and console.runs_unifi_os and place.login.get("PASSWORD"))
+    password = place.login.get("PASSWORD") or place.password_in_vault
+    return bool(app.name in KEYS and console and console.runs_unifi_os and password)
 
 
 def looks_like_key(text: str) -> bool:
     """Anything else could not be sent as it is, or read back the same."""
     return re.fullmatch(r"[\x21\x23-\x26\x28-\x7e]+", text) is not None
+
+
+def can_be_key(text: str) -> bool:
+    """Whether to offer this as a key, of all that an entry of a vault holds."""
+    return looks_like_key(text) and len(text) >= 16 and "://" not in text
 
 
 def what_it_adds(app: App) -> str:

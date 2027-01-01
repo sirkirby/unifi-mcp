@@ -659,6 +659,7 @@ class PrivacyDataFlowContractTests(unittest.TestCase):
         required = (
             "google fonts",
             "github api",
+            "api.chriskirby.net",
             "pypi",
             "npm registry",
             "standard request metadata",
@@ -685,7 +686,7 @@ class PrivacyDataFlowContractTests(unittest.TestCase):
                 self.assertIn(phrase, self.privacy_lower)
 
     def test_privacy_has_current_revision_date(self):
-        self.assertIn("Last updated: December 26, 2026", self.privacy)
+        self.assertIn("Last updated: December 31, 2026", self.privacy)
 
     def test_privacy_discloses_site_manager_cloud_path(self):
         section = self.privacy.split('<h2 id="site-manager">', 1)[1].split("<h2", 1)[0].lower()
@@ -915,7 +916,7 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
         self.assertIn("defer", shared_scripts[0])
 
         app = Path("docs/app.js").read_text(encoding="utf-8")
-        self.assertIn("fetchJSON('/data/project-stats.json')", app)
+        self.assertNotIn("data-project-stats", Path("docs/sponsor/index.html").read_text(encoding="utf-8"))
         self.assertIn(
             "if (!document.querySelector('[data-pkg-version], [data-npm-version]')) return;",
             app,
@@ -937,12 +938,9 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
     def test_app_js_package_lists_include_every_published_python_server(self):
         app = Path("docs/app.js").read_text(encoding="utf-8")
         expected = re.search(r"var EXPECTED_PACKAGE_NAMES = \[(.*?)\];", app, flags=re.DOTALL).group(1)
-        refreshed = re.search(r"var pythonPackages = \[(.*?)\];", app, flags=re.DOTALL).group(1)
         expected_names = re.findall(r"'([^']+)'", expected)
-        refreshed_names = re.findall(r"'([^']+)'", refreshed)
 
         self.assertEqual(expected_names, sorted(expected_names))
-        self.assertEqual(set(expected_names), set(refreshed_names))
         released = {**MCP_SERVER_LINKS, **DRIVE_SERVER_LINKS}
         if INNERSPACE_RELEASED:
             released |= INNERSPACE_SERVER_LINKS
@@ -950,17 +948,18 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
             with self.subTest(package=name):
                 self.assertEqual(name in expected_names, SITEMANAGER_RELEASED or name != "unifi-sitemanager-mcp")
 
-    def test_app_js_tolerates_exactly_the_packages_the_snapshot_lacks(self):
-        app = Path("docs/app.js").read_text(encoding="utf-8")
-        expected = re.search(r"var EXPECTED_PACKAGE_NAMES = \[(.*?)\];", app, flags=re.DOTALL).group(1)
-        awaiting = re.search(r"var AWAITING_FIRST_STATS = \[(.*?)\];", app, flags=re.DOTALL).group(1)
-        expected_names = set(re.findall(r"'([^']+)'", expected))
-        awaiting_names = set(re.findall(r"'([^']+)'", awaiting))
+    def test_homepage_ships_dated_stats_without_javascript(self):
+        home = Path("docs/index.html").read_text(encoding="utf-8")
         snapshot = json.loads(Path("docs/data/project-stats.json").read_text(encoding="utf-8"))
-
-        for section in ("python", "containers"):
-            with self.subTest(section=section):
-                self.assertEqual(expected_names - set(snapshot[section]["packages"]), awaiting_names)
+        for field, value in (
+            ("python", snapshot["python"]["total"]),
+            ("containers", snapshot["containers"]["total"]),
+            ("community", snapshot["community"]["merged_pull_requests"]),
+            ("contributors", snapshot["community"]["contributors"]),
+        ):
+            self.assertIn(f'data-stat="{field}">{value:,}<', home)
+            if field != "contributors":
+                self.assertIn(f'data-updated="{field}" datetime="{snapshot["generated_at"]}"', home)
 
     def test_header_links_keep_the_same_icons_and_spacing_across_pages(self):
         home = Path("docs/index.html").read_text(encoding="utf-8")
@@ -1269,10 +1268,13 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_landing_page_keeps_three_product_paths(self):
         homepage = Path("docs/index.html").read_text(encoding="utf-8")
-        self.assertIn("<h2>Where will your code run?</h2>", homepage)
-        for path in ("On your network", "In your own app", "In a cloud agent"):
-            self.assertIn(f"<h3>{path}</h3>", homepage)
-        self.assertEqual(homepage.count('class="product-number"'), 3)
+        self.assertIn("<h2>How do you want to use UniFi?</h2>", homepage)
+        picker = homepage.split('<div class="path-picker"', 1)[1].split("</div>", 1)[0]
+        paths = [("relay", "Connect a bot"), ("install", "Use a local agent"), ("api", "Build an app")]
+        self.assertEqual(picker.count("<a "), 3)
+        self.assertEqual(re.findall(r'<a href="#([^"]+)"><strong>([^<]+)</strong>', picker), paths)
+        for path, _ in paths:
+            self.assertRegex(homepage, rf'<section [^>]*id="{path}"[^>]*>')
 
     def test_unreleased_site_manager_is_not_presented_as_installable(self):
         if SITEMANAGER_RELEASED:

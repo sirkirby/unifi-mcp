@@ -63,7 +63,7 @@ from unifi_core.operation_gate import (
     signal_admitted,
 )
 
-from unifi_mcp_shared.bootstrap import resolve_env
+from unifi_mcp_shared.bootstrap import plain_setting
 from unifi_mcp_shared.call_arguments import caller_supplied
 
 GateProvider = Callable[[], OperationGate | None]
@@ -95,7 +95,7 @@ def _refuse(logger: logging.Logger, variable: str, value: str, expected: str) ->
 
 
 def _seconds(key: str, env_prefix: str, default: float, bounds: tuple[float, float], logger: logging.Logger) -> float:
-    raw = resolve_env(key, env_prefix=env_prefix, logger=logger)
+    raw = plain_setting(key, env_prefix=env_prefix)
     if raw is None:
         return default
     expected = f"a number of seconds from {bounds[0]:g} to {bounds[1]:g}"
@@ -109,7 +109,7 @@ def _seconds(key: str, env_prefix: str, default: float, bounds: tuple[float, flo
 
 
 def _count(key: str, env_prefix: str, default: int, bounds: tuple[int, int], logger: logging.Logger) -> int:
-    raw = resolve_env(key, env_prefix=env_prefix, logger=logger)
+    raw = plain_setting(key, env_prefix=env_prefix)
     if raw is None:
         return default
     expected = f"a whole number from {bounds[0]} to {bounds[1]}"

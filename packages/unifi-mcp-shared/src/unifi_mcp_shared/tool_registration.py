@@ -12,6 +12,7 @@ import logging
 from typing import Any, Callable, Sequence
 
 from unifi_mcp_shared.tool_index import normalize_tool_annotations
+from unifi_mcp_shared.vault_list import register_vault_list, vault_list_name, vault_list_offered
 
 
 def _parse_filter_list(value: Any) -> list[str] | None:
@@ -155,6 +156,9 @@ async def register_tools_for_mode(
             meta_kwargs["effects"] = ("read",)
             run_tools = f"{tool_prefix}_read"
         register_meta_tools(**meta_kwargs)
+        if vault_list_offered(config.server):
+            register_vault_list(original_tool_decorator, tool_prefix)
+            server.accept_unmanifested(vault_list_name(tool_prefix))
     else:
         logger.info("Meta-tools disabled for confined eager registration")
 

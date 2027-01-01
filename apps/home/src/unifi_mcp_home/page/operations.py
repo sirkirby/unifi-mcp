@@ -10,12 +10,13 @@ import asyncio
 import logging
 import secrets
 import uuid
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import segno
+from unifi_core.vault import ItemField, Secret, Vault, VaultError, read_secrets, scheme_of
 
 from unifi_mcp_home import api_keys, connections, linking, relay_link
 from unifi_mcp_home import apps as about
@@ -34,8 +35,8 @@ from unifi_mcp_home.answers import (
     take_out,
     write,
 )
-from unifi_mcp_home.console import Console, ConsoleProblem, PortNotTrusted
-from unifi_mcp_home.logins import WAIT, Logins
+from unifi_mcp_home.console import Console, ConsoleFull, ConsoleProblem, PortNotTrusted, SignInPaused, SignInRefused
+from unifi_mcp_home.logins import Logins
 from unifi_mcp_home.page import devices
 from unifi_mcp_home.page.sessions import Session
 from unifi_mcp_home.relay_link import LinkProblem
@@ -57,6 +58,14 @@ class Problem(Exception):
     """Something the person can act on. Never holds a password or key."""
 
 
+class Later(Problem):
+    """Nothing is wrong, but it works only in *seconds*. The page can wait and send it again."""
+
+    def __init__(self, text: str, seconds: int) -> None:
+        super().__init__(text)
+        self.seconds = seconds
+
+
 class Outdated(Problem):
     """The settings changed since the page read them, so it has to read them again."""
 
@@ -73,6 +82,9 @@ class _Draft:
     console: Console
     username: str = ""
     password: str = field(default="", repr=False)
+    # Where the password was read, when it is in a vault, and what signed in there if this home did not know it yet.
+    address: str = field(default="", repr=False)
+    vaults: dict[str, str] = field(default_factory=dict, repr=False)
     # What may be chosen, once the login worked.
     applications: tuple[str, ...] = ()
 
@@ -101,6 +113,8 @@ class Operations:
     def __post_init__(self) -> None:
         self._logins = Logins(self.sign_in, self.config_dir)
         # Codes are made and ended one at a time, so that none is made while they are being ended.
+        # A vault's library may keep every sign-in until this process ends, so each token gets one.
+        self._vaults: dict[tuple[str, str], Vault] = {}
         self._codes, self._ending, self._times_ended = asyncio.Lock(), set(), 0
         self._named = {
             name: method
@@ -125,7 +139,9 @@ class Operations:
             return await method(session, **given)
         except home.SavedElsewhere as problem:
             raise Outdated(str(problem)) from None
-        except (ConsoleProblem, LinkProblem, home.SettingsError) as problem:
+        except ConsoleFull as problem:
+            raise Later(str(problem), problem.seconds) from None
+        except (ConsoleProblem, LinkProblem, VaultError, home.SettingsError) as problem:
             raise Problem(str(problem)) from None
 
     # -- reading --------------------------------------------------------------
@@ -142,7 +158,15 @@ class Operations:
         if status is None:
             return {"base": saved, "running": None, "state": "stopped", "detail": "the container is stopping", **away}
         running = status["settings"] or NOTHING_YET
-        return {"base": saved, "running": running, "state": status["state"], "detail": status["detail"], **away}
+        return {
+            "base": saved,
+            "running": running,
+            "state": status["state"],
+            "detail": status["detail"],
+            # A server that has no login at a console right now, in words.
+            "logins": status.get("logins", []),
+            **away,
+        }
 
     @_operation(passive=True)
     async def settings(self, _session: Session) -> dict:
@@ -159,6 +183,8 @@ class Operations:
             else None,
             # A home code whose answer was lost, or a link that was made and not saved: it can be carried on with.
             "unfinished_link": await asyncio.to_thread(linking.unfinished, self.config_dir) is not None,
+            # The vaults this home can read, and whether it is signed in to each. An older home does not say.
+            "choose_from": {scheme: scheme in data.get("vaults", {}) for scheme in home.VAULTS},
             "apps": [self._app(name, answers.get(name)) for name in TITLES],
             "consoles": [self._console(answers, console_id) for console_id in _console_ids(answers)],
         }
@@ -183,6 +209,7 @@ class Operations:
             "address": _address(login.get("HOST", ""), login.get("PORT", "")),
             "username": plain(login.get("USERNAME", "")),
             "certificate": login.get("SSL_FINGERPRINT", ""),
+            "vault": scheme_of(found[0][1].password_in_vault),
             "apps": [{"name": app.name, "title": app.title, "key": self._key(app, place)} for app, place in found],
         }
 
@@ -191,6 +218,7 @@ class Operations:
             return None
         return {
             "saved": bool(place.key),
+            "vault": scheme_of(place.key) if place.key_in_vault else "",
             "adds": api_keys.what_it_adds(app),
             "where": api_keys.KEYS[app.name].where,
             "must_allow": api_keys.what_it_must_allow(app),
@@ -230,8 +258,8 @@ class Operations:
         """Who answers at an address, for the person to confirm before any password is typed."""
         answers = await self._answers(base)
         console = await self.look_at(address)
-        if self._logins.paused(console):
-            raise Problem(WAIT)
+        if why := self._logins.paused(console):
+            raise Problem(why)
         session.draft = _Draft(secrets.token_hex(8), console)
         before = place_on(answers, console)
         return {
@@ -248,10 +276,38 @@ class Operations:
     @_operation(base=str, draft=str, username=str, password=str)
     async def sign_in_to_console(self, session: Session, base: str, draft: str, username: str, password: str) -> dict:
         """Try the login, and say which apps can be chosen on that console."""
-        answers, found = await self._answers(base), _draft(session, draft)
+        found = _draft(session, draft)
         if not username or not password:
             raise Problem("Both the username and the password are needed.")
-        runs = await self._logins(found.console, username, password)
+        return await self._signed_in(session, base, _Draft(found.id, found.console, username, password))
+
+    @_operation(base=str, draft=str, vault=str, item=str, token=str)
+    async def sign_in_with_item(
+        self, session: Session, base: str, draft: str, vault: str, item: str, token: str
+    ) -> dict:
+        """The same with an item in a vault that holds the username and password, where the password stays.
+
+        *token* signs in to that vault, and is given only the first time.
+        """
+        found = _draft(session, draft)
+        fields, vaults = await self._fields(base, vault, item, token.strip())
+        login = {name: next((one for one in fields if one.kind == name), None) for name in ("username", "password")}
+        if missing := [name for name, one in login.items() if one is None]:
+            raise Problem(f"That item has no {' and no '.join(missing)}. Add it there, or choose another item.")
+        for name, one in login.items():
+            _usable_secret(one.value, f"The {name} in that item")
+        username, password = login["username"].value, login["password"]
+        given = _Draft(found.id, found.console, username, password.value, password.address, vaults)
+        try:
+            answer = await self._signed_in(session, base, given)
+        except (SignInRefused, SignInPaused) as problem:
+            # Else a person looks for the mistake in the vault, or in the token.
+            raise Problem(f"The login was read from your vault. {problem}") from None
+        return {**answer, "keys": _keys_in(fields, but=password.address)}
+
+    async def _signed_in(self, session: Session, base: str, found: _Draft) -> dict:
+        answers = await self._answers(base)
+        runs = await self._logins(found.console, found.username, found.password)
         listed = [name for name in TITLES if name in runs]
         here = {
             app.name: place
@@ -261,7 +317,7 @@ class Operations:
         }
         # An app that is updating may be missing from the console's own list, so one in use can always be kept.
         offered = [name for name in TITLES if name in listed or name in here] if listed else list(TITLES)
-        session.draft = _Draft(found.id, found.console, username, password, tuple(offered))
+        session.draft = replace(found, applications=tuple(offered))
         return {
             "listed": bool(listed),
             "apps": [
@@ -274,23 +330,73 @@ class Operations:
                     "new_here": name not in here,
                     **_allowed(answers.get(name) or App(name)),
                     "key": bool(name in here and here[name].key),
+                    "adds": self._adds(answers.get(name) or App(name), found.console),
                     "loses_key": bool(name in here and here[name].key and moved(here[name], found.console)),
                 }
                 for name in offered
             ],
         }
 
+    @staticmethod
+    def _adds(app: App, console: Console) -> dict | None:
+        """What a key would add, for an app that can have one on that console."""
+        if app.name not in api_keys.KEYS or not console.runs_unifi_os:
+            return None
+        return {"what": api_keys.what_it_adds(app), "must_allow": api_keys.what_it_must_allow(app)}
+
     @_operation(base=str, draft=str, apps=list)
     async def save_console(self, session: Session, base: str, draft: str, apps: list) -> dict:
         """Use the console the person just signed in to, for the apps they chose."""
+        return await self._save_console(session, base, draft, apps, {}, "")
+
+    @_operation(base=str, draft=str, apps=list, keys=dict, trust=str)
+    async def save_console_and_keys(
+        self, session: Session, base: str, draft: str, apps: list, keys: dict, trust: str
+    ) -> dict:
+        """The same with API keys from a vault: the address of one for each app that gets one.
+
+        Each is tried first. *trust* is the certificate the person agreed to for the port that takes Access keys.
+        """
+        return await self._save_console(session, base, draft, apps, keys, trust)
+
+    async def _save_console(self, session: Session, base: str, draft: str, apps: list, keys: dict, trust: str) -> dict:
         found = _draft(session, draft)
         if not all(isinstance(name, str) and name in found.applications for name in apps):
             raise BadRequest("Those apps were not offered.")
         if not apps:
             raise Problem("Choose at least one app.")
-        saved = await self._save(
-            base, lambda answers: put_console(answers, found.console, found.username, found.password, apps)
-        )
+        if not all(name in apps and isinstance(address, str) for name, address in keys.items()):
+            raise BadRequest("A key needs an app that is used, and an address.")
+        password, in_vault = found.address or found.password, bool(found.address)
+
+        def put(answers: Answers) -> None:
+            put_console(answers, found.console, found.username, password, apps, in_vault)
+
+        answers, certificates = await self._answers(base), {}
+        put(answers)
+        given = {}
+        if keys:
+            tokens = {**home.vault_tokens(await self._current(base)), **found.vaults}
+            given = await self._read_vaults(keys.values(), tokens)
+        for name, address in keys.items():
+            place = _key_place(answers, found.console.identity, name)[1]
+            _usable_key(given[address].value, f"The {TITLES[name]} API key you chose")
+            try:
+                certificates[name] = await self._try_key(place, name, given[address].value, trust)
+            except PortNotTrusted as port:
+                return _untrusted(place, port)
+            except ConsoleProblem as problem:
+                raise Problem(f"The {TITLES[name]} API key: {problem}") from None
+
+        def change(answers: Answers) -> None:
+            put(answers)
+            for name, address in keys.items():
+                place = _key_place(answers, found.console.identity, name)[1]
+                place.key, place.key_in_vault, place.key_certificate = given[address].address, True, certificates[name]
+
+        read_now = {found.address: found.password} if in_vault else {}
+        read_now |= {one.address: one.value for one in given.values()}
+        saved = await self._save(base, change, vaults=found.vaults, secrets=read_now)
         session.draft = None
         return saved
 
@@ -308,34 +414,180 @@ class Operations:
     @_operation(base=str, console=str, app=str, key=str, trust=str)
     async def save_key(self, _session: Session, base: str, console: str, app: str, key: str, trust: str) -> dict:
         """Try a key and save it. *trust* is the certificate the person agreed to for the port that takes it."""
+        return await self._save_key(base, console, app, key.strip(), trust)
+
+    @_operation(base=str, console=str, app=str, address=str, token=str, trust=str)
+    async def save_key_from_vault(
+        self, _session: Session, base: str, console: str, app: str, address: str, token: str, trust: str
+    ) -> dict:
+        """The same with a key that stays in a vault."""
+        if not address.strip():
+            raise Problem("Choose the field that holds the key.")
+        tokens, vaults = await self._tokens(base, scheme_of(address), token.strip())
+        key = (await self._read_vaults([address], tokens))[address]
+        return await self._save_key(base, console, app, key.value, trust, key.address, vaults)
+
+    async def _save_key(
+        self,
+        base: str,
+        console: str,
+        app: str,
+        key: str,
+        trust: str,
+        address: str = "",
+        vaults: dict[str, str] | None = None,
+    ) -> dict:
         chosen, place = _key_place(await self._answers(base), console, app)
-        key = key.strip()
-        if not api_keys.looks_like_key(key):
-            raise Problem("That does not look like an API key. Paste only the key.")
+        _usable_key(key, "What that field holds" if address else "That")
         try:
-            certificate = await self.check_key(
-                place.console, chosen.name, key, trust or place.key_certificate or place.console.fingerprint
-            )
+            certificate = await self._try_key(place, chosen.name, key, trust)
         except PortNotTrusted as port:
-            return {
-                "trust": port.certificate,
-                "port": place.console.access_port,
-                "first": not place.key_certificate,
-            }
+            return _untrusted(place, port)
 
         def change(answers: Answers) -> None:
             place = _key_place(answers, console, app)[1]
-            place.key, place.key_certificate = key, certificate
+            place.key, place.key_in_vault, place.key_certificate = address or key, bool(address), certificate
 
-        return await self._save(base, change)
+        return await self._save(base, change, vaults=vaults, secrets={address: key} if address else {})
+
+    async def _try_key(self, place: Place, app: str, key: str, trust: str) -> str:
+        trusted = trust or place.key_certificate or place.console.fingerprint
+        return await self.check_key(place.console, app, key, trusted)
 
     @_operation(base=str, console=str, app=str)
     async def remove_key(self, _session: Session, base: str, console: str, app: str) -> dict:
         def change(answers: Answers) -> None:
             place = _key_place(answers, console, app)[1]
             place.key = place.key_certificate = ""
+            place.key_in_vault = False
 
         return await self._save(base, change)
+
+    # -- logins kept in a vault -----------------------------------------------
+
+    @_operation(base=str, vault=str, token=str)
+    async def vault_items(self, _session: Session, base: str, vault: str, token: str) -> dict:
+        """What is in a vault, by name, for the person to choose from. *token* is given only the first time."""
+        tokens, _new = await self._tokens(base, vault, token.strip())
+        found = await self._vault(vault, tokens[vault]).items()
+        if not found:
+            raise Problem("This service account sees no items. Add your console's login to the vault it may read.")
+        several = len({item.vault for item in found}) > 1
+        return {
+            "items": [
+                {
+                    "id": item.id,
+                    "name": plain(item.name) + (f" ({plain(item.vault)})" if several else ""),
+                    "login": item.is_login,
+                }
+                for item in sorted(found, key=lambda item: item.name.lower())
+            ]
+        }
+
+    @_operation(base=str, vault=str, item=str, token=str)
+    async def keys_in_item(self, _session: Session, base: str, vault: str, item: str, token: str) -> dict:
+        """The fields of an item that can hold an API key, by name."""
+        fields, _new = await self._fields(base, vault, item, token.strip())
+        return {"keys": _keys_in(fields)}
+
+    async def _fields(self, base: str, vault: str, item: str, token: str) -> tuple[list[ItemField], dict[str, str]]:
+        tokens, new = await self._tokens(base, vault, token)
+        return await self._vault(vault, tokens[vault]).fields(item), new
+
+    async def _tokens(self, base: str, scheme: str, token: str) -> tuple[dict[str, str], dict[str, str]]:
+        """What signs in to each vault, and what of that is new and has to be saved to use it again."""
+        known = home.vault_tokens(await self._current(base))
+        if scheme not in home.VAULTS:
+            raise BadRequest("This home cannot read that vault.")
+        if token and scheme in known:
+            raise BadRequest("This home is signed in to that vault already.")
+        if not token and scheme not in known:
+            raise Problem("The service account's token is needed too.")
+        new = {scheme: token} if token else {}
+        return {**known, **new}, new
+
+    def _vault(self, *signed_in: str) -> Vault:
+        if signed_in not in self._vaults:
+            self._vaults[signed_in] = home.VAULTS[signed_in[0]](signed_in[1])
+        return self._vaults[signed_in]
+
+    @_operation(base=str)
+    async def read_vault_again(self, _session: Session, base: str) -> dict:
+        """Use what is in the vault now, once it was tried. For a password or key that was changed there."""
+        data = await self._current(base)
+        secrets = await self._try_what_is_in(data, home.vault_tokens(data))
+        return await self._save_read(base, secrets)
+
+    @_operation(base=str, vault=str, token=str)
+    async def replace_vault_token(self, _session: Session, base: str, vault: str, token: str) -> dict:
+        """Sign in to a vault with another token, once it was seen to read everything the one before it does."""
+        data, token = await self._current(base), token.strip()
+        if vault not in home.vault_tokens(data):
+            raise BadRequest("This home is not signed in to that vault.")
+        if not token:
+            raise Problem("Paste the new token.")
+        secrets = await self._try_what_is_in(data, {**home.vault_tokens(data), vault: token})
+        return await self._save_read(base, secrets, {vault: token})
+
+    async def _read_vaults(self, addresses: Iterable[str], tokens: dict[str, str]) -> dict[str, Secret]:
+        return await read_secrets(addresses, [self._vault(*signed_in) for signed_in in tokens.items()])
+
+    async def _try_what_is_in(self, data: dict, tokens: dict[str, str]) -> dict[str, Secret]:
+        """Read every secret that is in a vault, and try each login and key once where it is used."""
+        places = [(app, place) for app in read(data).values() for place in app.places]
+        named = {}
+        for app, place in places:
+            where = plain(place.handle) or "your console"
+            if place.password_in_vault:
+                named.setdefault(place.password_in_vault, f"The password of {where}")
+            if place.key_in_vault:
+                named.setdefault(place.key, f"The {app.title} API key of {where}")
+        if not named:
+            raise BadRequest("Nothing here is in a vault.")
+        try:
+            secrets = await self._read_vaults(named, tokens)
+        except VaultError as error:
+            which = named.get(error.reference)
+            raise Problem(f"{which}: {error}" if which else str(error)) from None
+        # Also those of an app that is turned off, which is tried nowhere: it can be turned on again.
+        for address, secret in secrets.items():
+            _usable_secret(secret.value, named[address])
+        tried = set()
+        for app, place in places:
+            if place.console is None or app.off:
+                continue
+            address, username = place.password_in_vault, place.login.get("USERNAME", "")
+            try:
+                if address and (login := (place.console_id, username, address)) not in tried:
+                    tried.add(login)
+                    await self._logins(place.console, username, secrets[address].value)
+                if place.key_in_vault:
+                    trusted = place.key_certificate or place.console.fingerprint
+                    await self.check_key(place.console, app.name, secrets[place.key].value, trusted)
+            except PortNotTrusted:
+                raise Problem(
+                    f"{plain(place.handle) or 'Your console'} shows another certificate for {app.title} keys now. "
+                    "Replace that key first."
+                ) from None
+            except ConsoleFull as problem:
+                raise Later(f"{plain(place.handle) or 'Your console'}: {problem}", problem.seconds) from None
+            except ConsoleProblem as problem:
+                raise Problem(f"{plain(place.handle) or 'Your console'}: {problem}") from None
+        return secrets
+
+    async def _save_read(self, base: str, secrets: dict[str, Secret], vaults: dict[str, str] | None = None) -> dict:
+        """Save what was just read, each at the address that stays when something in the vault is renamed."""
+
+        def change(answers: Answers) -> None:
+            for place in (place for app in answers.values() for place in app.places):
+                if place.password_in_vault:
+                    place.login["PASSWORD_REF"] = secrets[place.password_in_vault].address
+                if place.key_in_vault:
+                    place.key = secrets[place.key].address
+
+        return await self._save(
+            base, change, vaults=vaults, secrets={one.address: one.value for one in secrets.values()}
+        )
 
     # -- the relay ------------------------------------------------------------
 
@@ -352,7 +604,7 @@ class Operations:
             given = {"url": relay, "code": code}
         elif (given := await asyncio.to_thread(linking.unfinished, self.config_dir)) is None:
             raise Problem("Paste the line with your home code.")
-        apps = {group: data[group] for group in ("products", "off") if group in data}
+        apps = {group: data[group] for group in home.KEPT_WHEN_LINKED if group in data}
 
         def save() -> dict:
             # In a thread with a loop of its own: it waits for the lock and the disk, and the page goes on meanwhile.
@@ -385,8 +637,19 @@ class Operations:
     async def _answers(self, base: str) -> Answers:
         return read(await self._current(base))
 
-    async def _save(self, base: str, change: Callable[[Answers], None]) -> dict:
-        """Change the record and save what they make. The servers are started again from it a moment later."""
+    async def _save(
+        self,
+        base: str,
+        change: Callable[[Answers], None] = lambda _answers: None,
+        *,
+        vaults: dict[str, str] | None = None,
+        secrets: dict[str, str] | None = None,
+    ) -> dict:
+        """Change the record and save what they make. The servers are started again from it a moment later.
+
+        *vaults* are tokens to sign in with from now on, and *secrets* what was just read. Those may be new at the same
+        address, so with any the servers start again even if nothing here changes.
+        """
 
         def save() -> dict:
             with home.saving(self.config_dir, base or None):
@@ -395,12 +658,17 @@ class Operations:
                 before = write(answers)
                 change(answers)
                 groups = write(answers)
-                if groups == before:
+                if groups == before and not secrets:
                     return {"base": base, "removed": []}
                 if not groups["products"]:
                     raise Problem("Bots need at least one app to look at.")
-                home.check_products(groups["products"])
-                new = {**data, "id": uuid.uuid4().hex, **groups}
+                home.check_products(groups["products"], secrets or {})
+                signed_in = {**data.get("vaults", {}), **{name: {"token": one} for name, one in (vaults or {}).items()}}
+                new = {**data, "id": uuid.uuid4().hex, **groups, "vaults": signed_in}
+                if not (still_used := home.used_vaults(new)):
+                    del new["vaults"]
+                else:
+                    new["vaults"] = still_used
                 home.parse(new)
                 home.write_private(self.config_dir / home.HOME_FILE, new)
                 return {"base": new["id"], "removed": removed(read(data), groups)}
@@ -542,6 +810,38 @@ class Operations:
             "url": self.away.door.url if self.away.door else None,
             "devices": [{"id": one.id, "name": one.name, "added": one.added} for one in away.devices],
         }
+
+
+def _untrusted(place: Place, port: PortNotTrusted) -> dict:
+    """What the person has to agree to before a key is sent."""
+    return {"trust": port.certificate, "port": place.console.access_port, "first": not place.key_certificate}
+
+
+def _keys_in(fields: list[ItemField], but: str = "") -> list[dict]:
+    """The fields that can hold an API key, by name, each with the app its name speaks of if that is only one.
+
+    A key can be in any field, whatever it is called. *but* is the address of the password that is no key.
+    """
+
+    def meant_for(name: str) -> str:
+        said = [app for app in api_keys.KEYS if app in name.lower()]
+        return said[0] if len(said) == 1 else ""
+
+    return [
+        {"address": one.address, "name": plain(one.name) or one.kind, "for": meant_for(one.name)}
+        for one in fields
+        if one.kind != "username" and one.address != but and api_keys.can_be_key(one.value)
+    ]
+
+
+def _usable_key(text: str, which: str) -> None:
+    if not api_keys.looks_like_key(text):
+        raise Problem(f"{which} does not look like an API key. It must be only the key.")
+
+
+def _usable_secret(text: str, which: str) -> None:
+    if len(text) > LONGEST_TEXT or not text.isprintable():
+        raise Problem(f"{which} is too long, or has a character this container cannot use.")
 
 
 def _bot_name(name: str) -> str:

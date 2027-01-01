@@ -87,10 +87,12 @@ class ConnectAttempt:
         """Wait for the running attempt within the window from its start.
 
         Returns the attempt's result, or ``None`` when it is still running at
-        the end of the window. Never cancels the attempt.
+        the end of the window. Never cancels the attempt. What the attempt
+        itself runs is not a caller: it gets ``None`` at once, since the
+        attempt cannot end while it waits.
         """
         task = self._task
-        if task is None:
+        if task is None or task is asyncio.current_task():
             return None
         if not task.done():
             remaining = self._started_at + self.wait_seconds - self._clock()

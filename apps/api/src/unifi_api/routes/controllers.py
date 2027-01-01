@@ -2,30 +2,42 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from unifi_core.core_model import CoreModel
+from unifi_core.vault import VaultError, VaultRefusedError
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
 from unifi_api.config import ApiConfig
 from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.services.controllers import (
+    SECRETS,
     ControllerNotFound,
     CreateControllerPayload,
     InvalidControllerCredentials,
+    RedirectRefused,
     create_controller,
     delete_controller,
     get_controller,
     list_controllers,
+    login_given,
+    one_source_each,
     update_controller,
     validate_controller_credentials,
     validate_tls_fingerprint,
 )
 
 router = APIRouter()
+
+_ACCESS_TOKEN = (
+    "Access API token, made in UniFi Access. Without it, Access uses api_token. "
+    "Needed when the console also runs a product that has an API token of its own."
+)
+_ADDRESS = "Where the {} is in 1Password (op://vault/item/field), instead of the value. Needs an admin key."
 
 
 class ControllerIn(CoreModel):
@@ -38,10 +50,15 @@ class ControllerIn(CoreModel):
     verify_tls: bool = True
     is_default: bool = False
     tls_fingerprint: str | None = None
+    password_ref: str | None = Field(default=None, description=_ADDRESS.format("password"))
+    api_token_ref: str | None = Field(default=None, description=_ADDRESS.format("API token"))
+    access_api_token: str | None = Field(default=None, description=_ACCESS_TOKEN)
+    access_api_token_ref: str | None = Field(default=None, description=_ADDRESS.format("Access API token"))
 
     @model_validator(mode="after")
     def validate_credentials(self) -> ControllerIn:
-        validate_controller_credentials(self.product_kinds, self.username, self.password, self.api_token)
+        one_source_each(vars(self))
+        validate_controller_credentials(self.product_kinds, *login_given(vars(self)))
         validate_tls_fingerprint(self.tls_fingerprint)
         return self
 
@@ -55,6 +72,10 @@ class ControllerPatch(CoreModel):
     username: str | None = None
     password: str | None = None
     api_token: str | None = None
+    password_ref: str | None = Field(default=None, description=_ADDRESS.format("password"))
+    api_token_ref: str | None = Field(default=None, description=_ADDRESS.format("API token"))
+    access_api_token: str | None = Field(default=None, description=_ACCESS_TOKEN)
+    access_api_token_ref: str | None = Field(default=None, description=_ADDRESS.format("Access API token"))
     # An empty string removes the pin.
     tls_fingerprint: str | None = None
     # Forget the recorded console identity; the next connection records it again.
@@ -94,6 +115,26 @@ def _cipher() -> ColumnCipher:
     return ColumnCipher(derive_key(ApiConfig.read_db_key()))
 
 
+async def addresses_to_store(request: Request, given: Mapping[str, str | None]) -> dict[str, str | None]:
+    """The addresses among *given* (``password_ref`` and so on), each read once.
+
+    Called before the database is opened: a vault can take seconds.
+
+    Only an admin gives one. Whoever names both an address and a console has the server send that secret there, so a
+    write key could otherwise get at everything the service account may read.
+    """
+    addresses = {name: given.get(f"{name}_ref") for name in SECRETS}
+    if any(addresses.values()):
+        await require_scope(Scope.ADMIN)(request)
+    try:
+        found = await request.app.state.login_vault.lasting(addresses)
+    except VaultRefusedError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except VaultError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    return {f"{name}_ref": address for name, address in found.items()}
+
+
 @router.post(
     "/controllers",
     status_code=status.HTTP_201_CREATED,
@@ -101,10 +142,11 @@ def _cipher() -> ColumnCipher:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def post_controller(request: Request, body: ControllerIn) -> ControllerOut:
+    addresses = await addresses_to_store(request, vars(body))
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     async with sm() as session:
-        row = await create_controller(session, cipher, CreateControllerPayload(**body.model_dump()))
+        row = await create_controller(session, cipher, CreateControllerPayload(**body.model_dump() | addresses))
         await session.commit()
         return _row_to_out(row)
 
@@ -141,22 +183,30 @@ async def get_endpoint(request: Request, cid: str) -> ControllerOut:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> ControllerOut:
+    changes = body.model_dump(exclude_unset=True) | await addresses_to_store(request, vars(body))
     # Before the change is written: no confirm previewed against the controller
     # as it was may run on what it reaches afterwards.
     request.app.state.preview_tokens.revoke_controller(cid)
-    sm = request.app.state.sessionmaker
-    cipher = _cipher()
-    async with sm() as session:
+    try:
         try:
-            row = await update_controller(session, cipher, cid, **body.model_dump(exclude_unset=True))
-            await session.commit()
-            await request.app.state.manager_factory.invalidate_controller(cid)
-            request.app.state.capability_cache.invalidate(cid)
-            return _row_to_out(row)
-        except ControllerNotFound:
-            raise HTTPException(status_code=404, detail="controller not found")
-        except InvalidControllerCredentials as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from None
+            out = await _change(request, cid, changes, may_redirect=False)
+        except RedirectRefused:
+            await require_scope(Scope.ADMIN)(request)
+            out = await _change(request, cid, changes, may_redirect=True)
+    except ControllerNotFound:
+        raise HTTPException(status_code=404, detail="controller not found")
+    except InvalidControllerCredentials as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await request.app.state.manager_factory.invalidate_controller(cid)
+    request.app.state.capability_cache.invalidate(cid)
+    return out
+
+
+async def _change(request: Request, cid: str, changes: dict, *, may_redirect: bool) -> ControllerOut:
+    async with request.app.state.sessionmaker() as session:
+        row = await update_controller(session, _cipher(), cid, **changes, may_redirect=may_redirect)
+        await session.commit()
+        return _row_to_out(row)
 
 
 @router.delete(
