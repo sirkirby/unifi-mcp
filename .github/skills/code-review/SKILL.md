@@ -16,7 +16,7 @@ Resolve conflicts according to the claim being tested:
 1. For repository-local deterministic claims—exact code, generated artifacts, tests, packaging, and static contracts—current exact-head code and deterministic CI or focused validation are authoritative.
 2. For controller-dependent claims—firmware, endpoint or authentication behavior, response shapes, events, mutations, controller state, and topology—independently verified maintainer live-controller evidence for the exact changed path outranks CI and mocks. Deterministic CI does not prove controller behavior.
 3. Label contributor-supplied evidence and require independent verification before treating it as authoritative.
-4. Treat Copilot findings and optional Myco context as advisory inputs.
+4. Treat automated reviewer findings (Codex by default) and optional Myco context as advisory inputs.
 
 Never claim tests, CI, controller calls, or hardware checks ran unless the review session contains that evidence.
 

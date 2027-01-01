@@ -84,4 +84,4 @@ reviewer's findings are resolved.
 ## 5. PR
 
 One PR per suite group, with the ledger summary, collected cases before and after, net lines, and
-the coverage result. Then address every valid point in the Copilot review before merging.
+the coverage result. Then address every valid point in the Codex review before merging.

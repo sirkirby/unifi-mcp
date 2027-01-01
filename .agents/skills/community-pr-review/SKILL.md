@@ -430,7 +430,7 @@ There is no goodwill concern — a bot is a tool whose value is the idea, not th
 
 ## Step 1b — Post Feedback With the Right Review Type
 
-**Copilot review threads are not approval gates.** "Open Copilot reviews" shown on a GitHub PR are review threads/comments, not a blocking review state — they do not by themselves prevent merge the way a human REQUEST_CHANGES review does. Do not treat an unresolved Copilot thread as a hard blocker unless its content identifies a real issue; verify against the actual PR review state (`gh pr view --json reviews`), not the presence of Copilot comments.
+**Codex review threads are not approval gates.** Codex is the default automated reviewer; do not request Copilot reviews. Open Codex threads shown on a GitHub PR are review threads/comments, not a blocking review state — they do not by themselves prevent merge the way a human REQUEST_CHANGES review does. Do not treat an unresolved Codex thread as a hard blocker unless its content identifies a real issue; verify against the actual PR review state (`gh pr view --json reviews`), not the presence of Codex comments.
 
 **PR head can drift between pre-submit refresh and GitHub accepting the review.** Refreshing the PR head immediately before posting a formal review (REQUEST_CHANGES or otherwise) does not guarantee the review lands against that exact commit — a contributor can push a new commit in the narrow window between your refresh and GitHub accepting the review call, silently attaching your review to a stale diff. Re-check the PR head SHA right before submitting, and re-verify after submission that the review's `commit_id` matches what you expect.
 
@@ -763,11 +763,11 @@ Only after all three checks pass should you treat the AI-traced diagnosis as act
 
 ---
 
-## Copilot PR-Review Calibration
+## Codex PR-Review Calibration
 
-**Governance note:** Copilot Code Review's own configuration is live and mutable — the source of truth for what Copilot reads (instructions/config files) and who can change it must be tightly scoped and audited, the same way code changes are. Treat Copilot config changes with the same rigor as the quality gate above, not as a lower-stakes doc change.
+**Governance note:** Codex code review's own configuration is live and mutable — the source of truth for what Codex reads (the `## Code Review Rules` sections in the root and app `AGENTS.md` files, and the review skill they name) and who can change it must be tightly scoped and audited, the same way code changes are. Treat Codex config changes with the same rigor as the quality gate above, not as a lower-stakes doc change.
 
-When automating GitHub Copilot code review on unifi-mcp PRs, calibrate methodology, budget, and scope around one theme: optimize for the real operational outcome (faster, trustworthy community PR/issue triage) rather than maximizing raw review coverage. Treat Copilot review output as an input to the existing quality gate checklist above, not a replacement for it — apply the same hard-blocker/minor-item triage and evidence-first standards to Copilot-sourced findings as to human or dual-subagent findings.
+When automating Codex code review on unifi-mcp PRs, calibrate methodology, budget, and scope around one theme: optimize for the real operational outcome (faster, trustworthy community PR/issue triage) rather than maximizing raw review coverage. Treat Codex review output as an input to the existing quality gate checklist above, not a replacement for it — apply the same hard-blocker/minor-item triage and evidence-first standards to Codex-sourced findings as to human or dual-subagent findings.
 
 ## Quick Reference — Gate Summary
 
