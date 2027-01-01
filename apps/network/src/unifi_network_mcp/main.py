@@ -144,6 +144,7 @@ async def main_async():
     """Main asynchronous function to setup and run the server."""
     from unifi_core.config_helpers import parse_config_bool
     from unifi_core.policy_gate import check_deprecated_env_vars, check_unknown_policy_env_vars
+    from unifi_mcp_shared.bootstrap import connects_on_demand
     from unifi_mcp_shared.server_lifecycle import apply_log_level, install_asyncio_exception_handler
     from unifi_mcp_shared.setup_required import controller_host_configured, serve_setup_required
     from unifi_mcp_shared.tool_registration import register_tools_for_mode
@@ -176,7 +177,7 @@ async def main_async():
         # is made in the background, and tool calls wait for it within a bound.
         # Confined stdio deployments can defer controller I/O entirely until
         # the first tool call.
-        defer_controller_init = parse_config_bool(config.server.get("defer_controller_init", False))
+        defer_controller_init = connects_on_demand(config)
         if defer_controller_init:
             logger.info("Deferring controller initialization until the first tool call")
         # One connection, and one event listener, per console.

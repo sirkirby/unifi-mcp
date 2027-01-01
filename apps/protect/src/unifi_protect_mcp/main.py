@@ -137,6 +137,7 @@ async def connect_at_startup(handle: str | None = None) -> bool:
 async def main_async():
     """Main asynchronous function to setup and run the server."""
     from unifi_core.policy_gate import check_deprecated_env_vars, check_unknown_policy_env_vars
+    from unifi_mcp_shared.bootstrap import connects_on_demand
     from unifi_mcp_shared.server_lifecycle import apply_log_level, install_asyncio_exception_handler
     from unifi_mcp_shared.setup_required import controller_host_configured, serve_setup_required
     from unifi_mcp_shared.tool_registration import register_tools_for_mode
@@ -167,10 +168,15 @@ async def main_async():
         # Answer initialize before reaching the controller: clients enforce a
         # short startup timeout. Each console connects on its own, and its event
         # listener starts after that connect, or after a later automatic reconnect.
+        on_demand = connects_on_demand(config)
+        if on_demand:
+            logger.info("Deferring controller initialization until the first tool call")
         for handle in console_handles():
             for_console(handle, "connection_manager").add_connect_hook(
                 start_event_listener if handle is None else partial(start_event_listener, handle)
             )
+            if on_demand:
+                continue
             startup_tasks.append(
                 asyncio.create_task(
                     connect_at_startup() if handle is None else connect_at_startup(handle),

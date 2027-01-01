@@ -3,36 +3,109 @@
 The MCP servers read the controller password and API key from the environment.
 An MCP client passes that environment to the server it spawns, and to every
 other process it spawns, so a plain `UNIFI_PASSWORD` is inherited far more
-widely than it needs to be. Two indirect spellings keep the value inside the
+widely than it needs to be. Three indirect spellings keep the value inside the
 server process:
 
 | Spelling | Value |
 |----------|-------|
 | `UNIFI_<SERVER>_PASSWORD_FILE` | A path to a file whose contents are the password. |
 | `UNIFI_<SERVER>_PASSWORD_COMMAND` | An argv, run without a shell, whose stdout is the password. |
+| `UNIFI_<SERVER>_PASSWORD_REF` | The password's address in 1Password, `op://vault/item/field`. See [1Password](#1password). |
 
-`UNIFI_<SERVER>_API_KEY_FILE` and `UNIFI_<SERVER>_API_KEY_COMMAND` work the same
-way, as do the shared `UNIFI_PASSWORD_*` and `UNIFI_API_KEY_*` forms. Set exactly
+The same endings work on `UNIFI_<SERVER>_API_KEY`, as do the shared `UNIFI_PASSWORD_*` and `UNIFI_API_KEY_*` forms. Set exactly
 one spelling per precedence level; two is refused as ambiguous rather than
 resolved by a rule nobody remembers.
+
+## 1Password
+
+A server can read its login from 1Password itself. Nothing is copied: you give it
+the address of each secret and a service account that may read them.
+
+1. In 1Password, put the console's login in a vault of its own.
+2. On 1password.com, open Developer > Directory > Other > Create a Service
+   Account. Let it read that vault only, and copy the token.
+3. Set the addresses and the token where you set the rest of the server's
+   settings:
+
+```bash
+UNIFI_NETWORK_HOST=192.168.1.1
+UNIFI_NETWORK_USERNAME=mcp-service
+UNIFI_NETWORK_PASSWORD_REF=op://UniFi/Console/password
+UNIFI_ONEPASSWORD_TOKEN_FILE=/absolute/path/to/token
+```
+
+An address is the names you see in 1Password: the vault, the item and the field, as
+in `op://UniFi/Console/password`. After you rename one of them, change the address
+too, or use IDs in place of names. To copy an address instead of typing it, turn on
+Settings > Developer > Integrate with 1Password CLI in the 1Password app, then open
+the arrow beside the field and choose Copy Secret Reference.
+
+The token is one setting for all servers: `UNIFI_ONEPASSWORD_TOKEN`, or its
+`_FILE` or `_COMMAND` form. Whoever has it can read that vault, so keep it like a
+password.
+
+- **What to install.** The Docker images have 1Password support. With pip or uvx,
+  install the server with its `onepassword` extra, for example
+  `uvx "unifi-network-mcp[onepassword]"`. It uses 1Password's own Python SDK, which
+  has ready-made packages for Linux, macOS and Windows on Python 3.13.
+- **When it is read.** When the server connects to the console, and again before
+  the next login after the console refuses one, so a changed password is picked up
+  without a restart. All secrets of one console come in one request. A changed API
+  key is picked up the same way by Network and Site Manager; Protect and Access
+  read it again only after a refused login or a restart.
+- **When it fails.** The server keeps running and sends nothing to the console.
+  The tool's answer names the setting and says why. A call 15 seconds later tries
+  again, then the pauses grow to 1, 4 and 15 minutes, because 1Password limits how
+  many reads an account gets in a day. Restart the server to try sooner. Protect's
+  real-time events stay off until a call has connected. A setting
+  that can never work (not an address, no token, support not installed) refuses
+  startup instead.
+
+Without a service account, 1Password's own command line tool works in two ways:
+
+- `op run -- <the server's command>` replaces `op://` addresses in ordinary
+  settings such as `UNIFI_NETWORK_PASSWORD` before the server starts.
+- `UNIFI_NETWORK_PASSWORD_COMMAND="/usr/local/bin/op read op://UniFi/Console/password"`
+  has the server ask it. If `op` asks you to approve that, see the next section.
+
+## When a program runs
+
+By default the server runs a `_COMMAND` program when it starts. If the program asks
+you for something, every start asks: each new chat in a desktop client, for example.
+
+Set `UNIFI_DEFER_CONTROLLER_INIT=true` to have the server connect, and run the
+program, only when the first tool needs the console. It asks once for each time the
+server runs, again after the console refused the login, and not at all when no tool
+is used. Real-time events start with that first connection. For Network, Protect,
+Access and InnerSpace the first call waits up to 15 seconds; if you take longer to
+answer, it says so and the next call goes on from there. Drive and Site Manager
+wait until the program is done. The program itself has 30 seconds. After a failure the server runs the
+program again only after 15 seconds, then after 1, 4 and 15 minutes, so it does not
+ask on every call.
+
+A program that fails then does not stop the server. The tool's answer names the
+setting and what went wrong.
+
+`_FILE` is always read at startup, and `_REF` always when connecting. The 1Password
+token is read with the first `_REF`, whichever form it has.
 
 ## Site Manager: one level, no shared fallback
 
 The Site Manager server has one secret, its cloud API key, and one precedence
-level. It reads `UNIFI_SITEMANAGER_API_KEY`, `UNIFI_SITEMANAGER_API_KEY_FILE` or
-`UNIFI_SITEMANAGER_API_KEY_COMMAND`, exactly one of them, and nothing else:
+level. It reads `UNIFI_SITEMANAGER_API_KEY` or its `_FILE`, `_COMMAND` or `_REF`
+form, exactly one of them, and for a `_REF` the 1Password token. It reads no other
+credential:
 
-- No shared fallback. It never reads `UNIFI_API_KEY`, `UNIFI_API_KEY_FILE`,
-  `UNIFI_API_KEY_COMMAND` or any other shared `UNIFI_*` variable. Those hold
-  console credentials, which must never be sent to Ubiquiti's cloud.
+- No shared fallback. It never reads `UNIFI_API_KEY` in any form. That holds a
+  console credential, which must never be sent to Ubiquiti's cloud.
 - No configuration file. `config.yaml` and a `CONFIG_PATH` file hold no
   credential for this server.
 - No password and no host. The destination is the fixed `https://api.ui.com`.
 - No migration. Setup never offers to reuse or copy a console's `UNIFI_API_KEY`
   as a Site Manager key; they are different credentials for different places.
 
-Setting two of the three spellings refuses startup, and a provider that fails
-refuses startup rather than falling back. The `_FILE` and `_COMMAND` contract
+Setting two of the spellings refuses startup, and a provider that fails at
+startup refuses it rather than falling back. The `_FILE` and `_COMMAND` contract
 below applies unchanged. A per-user settings file named by
 `UNIFI_SETTINGS_FILE` may hold the provider for clients without per-user
 server options; see
@@ -54,7 +127,7 @@ The Drive server is the exception among the console servers. A UniFi NAS is its
 own console, so its host, port, username and password come from `UNIFI_DRIVE_*`
 only and never fall back to `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME` or
 `UNIFI_PASSWORD`; its certificate pin comes from `UNIFI_DRIVE_SSL_FINGERPRINT`
-only. The password takes the same `_FILE` and `_COMMAND` providers. Only
+only. The password takes the same `_FILE`, `_COMMAND` and `_REF` providers. Only
 `UNIFI_DRIVE_VERIFY_SSL` falls back to `UNIFI_VERIFY_SSL`. See
 [Drive configuration](../apps/drive/docs/configuration.md).
 
@@ -74,8 +147,8 @@ level the host came from:
   hostname for the same console count as different.
 - **Any other product-specific host, or no `UNIFI_HOST` to compare against**: the
   credentials come from the product level only. A shared `UNIFI_USERNAME`,
-  `UNIFI_PASSWORD` or `UNIFI_API_KEY`, or a `_FILE` / `_COMMAND` spelling of the
-  two secrets, is not read and not run. The server names each one it ignored in a
+  `UNIFI_PASSWORD` or `UNIFI_API_KEY`, or a `_FILE`, `_COMMAND` or `_REF` spelling
+  of the two secrets, is not read and not run. The server names each one it ignored in a
   startup warning, without values, for example: `UNIFI_PASSWORD is set but not
   used: the host comes from UNIFI_PROTECT_HOST, which differs from UNIFI_HOST;
   set UNIFI_PROTECT_PASSWORD (or its _FILE/_COMMAND form).` When the hosts
@@ -100,7 +173,7 @@ credentials to whatever host was configured, so whenever a server's host differs
 from `UNIFI_HOST`, give that server its own credentials.
 
 For each secret the server reads, the first level with a non-empty spelling is
-selected. Exactly one of its plain, `_FILE`, or `_COMMAND` spellings may be set;
+selected. Exactly one of its plain, `_FILE`, `_COMMAND` or `_REF` spellings may be set;
 ambiguity or a failing provider at that level refuses startup rather than falling
 back. Lower levels are ignored once a level is selected. Removing a
 product-specific provider can therefore reactivate a shared provider, when the
@@ -163,8 +236,11 @@ race. `set-env.sh --target claude --migrate` (or `set-env.ps1 -Target claude
 
 ## Startup failures
 
-Every failure refuses startup with exit code 6 and names the variable. Nothing
-the file or the helper produces is ever logged.
+Every failure while starting refuses startup with exit code 6 and names the
+variable. A console file that cannot be used, for example because its `_REF` is
+not an address, exits with code 2. Nothing the file, the helper or the vault produces is ever logged. What
+is read later, when connecting, reports the same failure in the tool's answer
+instead and leaves the server running.
 
 The file provider is the simpler one and covers the Docker and systemd secrets
 convention. The rest of this page is the contract for the command provider,
@@ -185,11 +261,12 @@ credential. macOS and Windows differ in kind, not just in degree: macOS runs the
 same POSIX code path as Linux, whereas Windows has native process and path handling
 that these tests do not exercise, which is why only Windows warns at runtime.
 
-A provider that prompts interactively is not supported on any platform. The
-helper's stdin is closed, so a helper that needs a passphrase, a PIN or a touch
-confirmation fails immediately instead of hanging the server's startup or
-reading the MCP client's protocol stream. Unlock the agent before the server
-starts: `gpg-agent` with a cached passphrase, a logged-in `op` session, an
+A provider that prompts in the terminal is not supported on any platform. The
+helper's stdin is closed, so a helper that needs a passphrase or a PIN there fails
+immediately instead of hanging the server or reading the MCP client's protocol
+stream. One that asks in a window of its own can work with
+[`UNIFI_DEFER_CONTROLLER_INIT=true`](#when-a-program-runs). Otherwise unlock the
+agent before the server starts: `gpg-agent` with a cached passphrase, a logged-in `op` session, an
 unlocked Keychain.
 
 ## What the boundary does not cover
@@ -250,7 +327,7 @@ that holds it, is writable by group or others (a sticky directory such as
   introduced after that -- `PYTHONPATH`, `LD_PRELOAD` or similar -- is not passed
   to the helper. Provider settings such as `PASSWORD_STORE_DIR`, `GNUPGHOME` or
   `GPG_TTY` must be exported to the server by its launcher.
-- **Trust.** The `_COMMAND` and `_FILE` variables are honoured only for names
+- **Trust.** The `_COMMAND`, `_FILE` and `_REF` variables are honoured only for names
   present in that startup snapshot. The server never loads a project `.env`, so
   a directory an MCP client opens cannot supply any of these, nor a plain
   password.
@@ -280,7 +357,7 @@ that holds it, is writable by group or others (a sticky directory such as
   `gpgconf --kill gpg-agent`.
 - **Failure.** A non-zero exit, a timeout, an unresolvable executable, output
   that is empty, multi-line, oversized or not valid UTF-8, all refuse startup
-  with exit code 6. The log names the variable, the executable and the status,
+  with exit code 6, or fail the connection when the program runs later. The log names the variable, the executable and the status,
   and nothing else.
 
 ## Examples
@@ -298,7 +375,7 @@ UNIFI_NETWORK_PASSWORD_COMMAND="/usr/bin/gpg --quiet --decrypt /etc/unifi/passwo
 # macOS Keychain
 UNIFI_NETWORK_PASSWORD_COMMAND="/usr/bin/security find-generic-password -a admin -s unifi-mcp -w"
 
-# 1Password CLI, with an already-signed-in session
+# 1Password CLI, with an already-signed-in session (see 1Password above for a way without it)
 UNIFI_NETWORK_PASSWORD_COMMAND="/usr/local/bin/op read op://Private/UniFi/password"
 ```
 

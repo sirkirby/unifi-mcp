@@ -11,6 +11,7 @@ Create a key at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys. 
 | `UNIFI_SITEMANAGER_API_KEY` | The key itself |
 | `UNIFI_SITEMANAGER_API_KEY_FILE` | Path to a file holding the key |
 | `UNIFI_SITEMANAGER_API_KEY_COMMAND` | A command that prints the key |
+| `UNIFI_SITEMANAGER_API_KEY_REF` | The key's address in [1Password](../../../docs/credential-providers.md#1password), read with the token in `UNIFI_ONEPASSWORD_TOKEN` |
 
 The key is read from these variables and nowhere else:
 
@@ -24,8 +25,8 @@ The key covers every console the account can see. Treat it accordingly.
 ### How the key is resolved
 
 - An empty `UNIFI_SITEMANAGER_API_KEY` counts as unset.
-- Setting more than one of the three variables refuses startup and names the variables that conflict. Keep exactly one.
-- A `_FILE` or `_COMMAND` value that cannot be read, resolves to an empty value, or holds more than one line refuses startup. Trailing newlines are dropped.
+- Setting more than one of these variables refuses startup and names the variables that conflict. Keep exactly one.
+- A `_FILE` or `_COMMAND` value that cannot be read at startup, resolves to an empty value, or holds more than one line refuses startup. Trailing newlines are dropped.
 - `_FILE` takes a path. A leading `~` is expanded; otherwise give an absolute path. A file other users can read logs a warning; use `chmod 600`.
 - `_COMMAND` is split like a shell command line but run without a shell. Give the helper's absolute path or a bare name found on `PATH`; a relative path is refused. The command must finish within 30 seconds.
 
@@ -64,6 +65,7 @@ Requests go to `https://api.ui.com`. This is fixed and cannot be changed by conf
 | `UNIFI_ENABLED_CATEGORIES` | all | Eager mode only: see [Tool categories](#tool-categories) |
 | `UNIFI_ENABLED_TOOLS` | all | Eager mode only: specific tool names |
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Log level (logs go to stderr) |
+| `UNIFI_DEFER_CONTROLLER_INIT` | `false` | This server always connects with the first tool call. Set `true` to run a `_COMMAND` program that prints the key only then too ([details](../../../docs/credential-providers.md#when-a-program-runs)) |
 | `UNIFI_SETTINGS_FILE` | none | [Per-user settings file](#per-user-settings-file), such as `~/.config/unifi-mcp/sitemanager.env` |
 
 Settings are read once at startup. Restart the server, or start a new client session, after changing any of them.
