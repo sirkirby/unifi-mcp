@@ -1,0 +1,20 @@
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% elif purpose %}
+{% if purpose == "password_ref" %}
+<label>Username <input type="text" name="username" value="{{ username }}" required /></label>
+{% endif %}
+{% if choices %}
+<label>{{ "Password" if purpose == "password_ref" else "Field with the key" }}
+  <select name="{{ purpose }}" required>
+    {% if not chosen %}<option value="">Choose the field…</option>{% endif %}
+    {% for field in choices %}
+    <option value="{{ field.address }}" {% if field.address == chosen %}selected{% endif %}>{{ field.name or "Unnamed field" }}</option>
+    {% endfor %}
+  </select>
+  <small>It stays in 1Password. This server reads it when it connects.</small>
+</label>
+{% else %}
+<p class="error" role="alert">This item has no {{ "password" if purpose == "password_ref" else "key" }}. Choose another one.</p>
+{% endif %}
+{% endif %}

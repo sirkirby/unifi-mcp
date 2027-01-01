@@ -16,6 +16,8 @@ services:
       # Required — encrypts controller credentials in the state DB.
       # Generate once with: openssl rand -hex 32
       - UNIFI_API_DB_KEY=${UNIFI_API_DB_KEY:?DB encryption key required}
+      # Optional: read controller logins from 1Password with a service account.
+      # - UNIFI_ONEPASSWORD_TOKEN=${UNIFI_ONEPASSWORD_TOKEN}
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/v1/health"]
       interval: 30s

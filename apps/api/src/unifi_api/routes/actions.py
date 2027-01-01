@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field, ValidationError
 from unifi_core.core_model import CoreModel, describe_validation_failure
 from unifi_core.drive.managers.connection_manager import DriveWriteNotSent, DriveWriteOutcomeUnknown
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout
 from unifi_core.redaction import collect_secret_values, redact_sensitive_fields, scrub_secret_values
 from unifi_core.targeting import PREVIEW_REFUSAL_CODE
@@ -22,7 +23,7 @@ from unifi_api.services.action_results import ShapedReadResult
 from unifi_api.services.audit import write_audit
 from unifi_api.services.console_identity import controller_count
 from unifi_api.services.controllers import ControllerNotFound, get_controller
-from unifi_api.services.managers import ControllerConsoleRefused
+from unifi_api.services.managers import ControllerConsoleRefused, ControllerLoginNotRead
 from unifi_api.services.manifest import ToolNotFound
 from unifi_api.services.preview_tokens import PreviewTokenRejected
 from unifi_api.services.read_errors import ReadUnavailable
@@ -374,6 +375,16 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             error_kind="console_not_confirmed",
         )
         raise HTTPException(status_code=409, detail={"kind": "console_not_confirmed", "message": str(e)})
+    except (ControllerLoginNotRead, SecretNotReadError) as e:
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="error",
+            error_kind="login_not_read",
+        )
+        raise HTTPException(status_code=503, detail={"kind": "login_not_read", "message": str(e)})
     except ControllerBusyError as e:
         await _write_audit_row(
             sm,
