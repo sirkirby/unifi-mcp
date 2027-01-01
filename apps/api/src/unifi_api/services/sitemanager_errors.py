@@ -89,12 +89,6 @@ def map_error(exc: Exception, operation: str, *, management: bool = False) -> Si
             "sitemanager_upstream_error",
             "Check network connectivity and Site Manager API access.",
         )
-        if (
-            isinstance(exc, SiteManagerHttpError)
-            and exc.status == 502
-            and operation == "query isp metrics from Site Manager"
-        ):
-            guidance += " Check access to the requested sites."
     else:
         status, kind, guidance = 500, "sitemanager_internal_error", "Ask an administrator to check the API service."
         _log.error("Site Manager %s failed (%s)", operation, type(exc).__name__)
