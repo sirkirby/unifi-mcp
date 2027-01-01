@@ -198,3 +198,12 @@ Releases are tag-triggered. Do NOT manually edit `package.json` version on `main
 - The `.dev.vars` and `.env` files are gitignored and MUST remain so.
 - Config files written to disk MUST use restrictive permissions (`0o600` for files, `0o700` for directories).
 - Token generation MUST use `crypto.getRandomValues` (32 bytes, URL-safe base64). Short-lived pairing codes use 80 random bits encoded as grouped base32.
+
+---
+
+## Code Review Rules
+
+- Flag any listing or call path that does not enforce connection access through `mayRun`.
+- Flag any new endpoint that bypasses the existing authentication or enrollment checks.
+- Flag changes that break compatibility between the relay and older home containers.
+- Flag hand edits to `worker/src/page-files.json`, the generated copy of the home page. Change `apps/home` and run `make worker-page` instead.

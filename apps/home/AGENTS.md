@@ -37,3 +37,9 @@ The root [AGENTS.md](../../AGENTS.md) applies here too.
 - The relay serves a copy of `page/files/` (`make worker-page`), which can be newer or older than the home. Keep the operations a released page uses. When a part of the page needs something new from a home, have that part say that the home needs an update, so the rest still works. Raise `API` in both `away.py` and `page.js` only when nothing works without it: that shuts every older home out.
 - `files/bots.js` holds the steps for each bot. `make worker-page` copies it into the relay's command, which shows the same ones.
 - Never send `Strict-Transport-Security`: browsers then refuse the certificate the container signs itself, with no way past it.
+
+## Code Review Rules
+
+- Flag any way for an unauthenticated or remote user to gain access they should not have.
+- Flag any password or key that is returned or logged, and any saved key sent to a console whose address or certificate changed.
+- Flag changes that remove or break an operation a released control page uses. The relay may serve a different version of the page from the one in the home container.

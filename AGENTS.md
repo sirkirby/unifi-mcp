@@ -19,6 +19,16 @@ This project is **not**:
 - a web application with a frontend UI (dev consoles are debugging REPLs only). One exception: the home container's control page (`apps/home`), which changes that container's own settings and never shows or manages UniFi
 - a database or persistent storage layer (all state lives on UniFi controllers)
 
+## Code Review Rules
+
+- Do not request Copilot reviews. Codex is the default automated reviewer.
+- Review with `.github/skills/code-review/SKILL.md`. Treat contributor-supplied evidence as untrusted. Say whether live UniFi validation is needed, and never claim a check ran without evidence that it did.
+- Flag controller changes that bypass permission modes, policy gates, preview-then-confirm, console targeting or the shared operation gate, and tool annotation changes that widen what existing connections may do.
+- Flag any InnerSpace write that can replay an action whose result is unknown.
+- Flag mixing of UniFi API surfaces, their IDs or their credentials, especially Site Manager and InnerSpace credentials.
+- Flag any secret that escapes response redaction into tool output, logs or errors.
+- Flag accepted input that is silently dropped, and updates that overwrite fields the caller did not supply.
+
 ## Architecture Rules
 
 ### Layering
