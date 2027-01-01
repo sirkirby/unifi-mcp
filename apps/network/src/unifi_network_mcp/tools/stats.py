@@ -258,8 +258,10 @@ async def get_device_stats(
         "report over the window; upload_bytes is what each client sent, download_bytes what it "
         "received. Use sort_by='upload' for exfiltration questions. Network 11 covers every client; "
         "older controllers cover only clients they meter individually (wireless on current "
-        "gateways), so wired clients, cluster nodes included, are absent there. Entries with source='live_counters' are a fallback for controllers without the "
-        "report and are cumulative since association, not scoped to the window."
+        "gateways), so wired clients, cluster nodes included, are absent there. On Network 11 controllers the "
+        "report is read from the /v2/api/stats engine, which needs a local Network account with the Full Admin "
+        "role; a Network: Read Only account gets HTTP 403. Entries with source='live_counters' are a fallback for "
+        "controllers without the report and are cumulative since association, not scoped to the window."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )

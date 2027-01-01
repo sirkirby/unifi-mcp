@@ -32,6 +32,16 @@ If the server starts, run `unifi_get_support_bundle(probe="summary")` and review
 
 If logs show `SSO MFA required but no totp_secret configured`, the controller is reachable but the configured account requires an MFA flow that Network MCP does not currently expose in configuration. Configure a dedicated local UniFi admin/service account without SSO MFA or local 2FA, then restart the MCP client so the updated environment is loaded.
 
+### Statistics tools return 403 and ask for Full Admin
+
+**Symptoms:** `unifi_get_top_clients`, `unifi_get_network_stats`, `unifi_get_gateway_stats` or another statistics tool returns `HTTP 403` from `/v2/api/stats`, with an error that asks for the Full Admin role.
+
+**Cause:** Network 11 controllers keep historical statistics in the Network 11 statistics engine behind `/v2/api/stats`. That API needs a local Network account with the **Full Admin** role. An account set to **Network: Read Only** (or a custom role without Full Admin) gets HTTP 403 from the statistics engine.
+
+**Fix:**
+1. For historical statistics, use a local Network account with the **Full Admin** role.
+2. If the account must stay **Network: Read Only**, inventory reads such as `unifi_list_clients`, `unifi_list_devices` and `unifi_get_client_details` still work, but tools that read `/v2/api/stats` report the permission error instead of returning empty data.
+
 ### 404 errors on API calls
 
 **Symptoms:** Tools return 404 Not Found or "endpoint not found" errors.

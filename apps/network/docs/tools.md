@@ -455,6 +455,8 @@ treating that list as complete.
 - `unifi_get_client_stats` — Per-client traffic time-series with upload/download totals; optional absolute `start`/`end` window
 - `unifi_get_device_stats` — Per-device traffic time-series
 - `unifi_get_top_clients` — Clients ranked by traffic inside a window (`duration` or `start`/`end`), sortable by upload or download
+
+On Network 11 controllers the statistics tools read `/v2/api/stats`, which needs a local Network account with the **Full Admin** role; a **Network: Read Only** account gets HTTP 403. `unifi_list_clients` and other inventory reads still work read-only.
 - `unifi_get_dpi_stats` — DPI restriction rules and groups (configuration; for DPI traffic see `unifi_get_site_dpi_traffic`)
 - `unifi_get_site_dpi_traffic` -- Get site-wide traffic by application or category (requires Traffic Identification)
 - `unifi_get_client_dpi_traffic` -- Get traffic by application or category for one client (requires Traffic Identification)
