@@ -3911,13 +3911,16 @@ def _api_actions_controllers_from_env() -> dict[str, dict[str, Any]]:
 def _register_controllers(base_url: str, headers: dict[str, str], artifact: dict[str, Any]) -> dict[str, str]:
     """Register the consoles in .env and return the controller id for each product.
 
-    Products that share a console go on one record, with the login of the first: the server refuses a second record
+    Products that share a console go on one record, with the first complete login: the server refuses a second record
     for a console it knows.
     """
     by_console: dict[str, dict[str, Any]] = {}
     for payload in _api_actions_controllers_from_env().values():
         known = by_console.setdefault(payload["base_url"], payload | {"product_kinds": []})
         known["product_kinds"] += payload["product_kinds"]
+        if not (known["username"] and known["password"]):
+            known |= {"username": payload["username"], "password": payload["password"]}
+        known["api_token"] = known["api_token"] or payload["api_token"]
         if payload["product_kinds"] == ["access"]:
             known["access_api_token"] = payload["api_token"]
     if not by_console:

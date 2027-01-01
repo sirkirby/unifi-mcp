@@ -5,8 +5,8 @@ VisitorManager.get_visitor raises UniFiNotFoundError on miss → 404.
 
 from __future__ import annotations
 
-from collections.abc import Awaitable
-from typing import Any
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from unifi_core.exceptions import UniFiAuthError, UniFiNotFoundError
@@ -18,6 +18,7 @@ from unifi_api.routes.resources._common import (
     resolve_controller,
 )
 from unifi_api.routes.resources.access.doors import _maybe_set_site
+from unifi_api.services.managers import ControllerLoginRefused
 from unifi_api.services.pagination import Cursor, InvalidCursor, paginate
 from unifi_api.services.read_errors import ACCESS_TOKEN_NEEDED
 
@@ -39,11 +40,12 @@ def _decode_cursor(cursor: str | None) -> Cursor | None:
         raise HTTPException(status_code=400, detail="invalid cursor")
 
 
-async def _with_token(call: Awaitable[Any], controller_id: str) -> Any:
-    """Await a visitor read, which only an Access API token can do."""
+@asynccontextmanager
+async def _needs_token(controller_id: str) -> AsyncIterator[None]:
+    """Around a visitor read, which only an Access API token can do, and around the connection it needs."""
     try:
-        return await call
-    except UniFiAuthError:
+        yield
+    except (UniFiAuthError, ControllerLoginRefused):
         raise HTTPException(
             status_code=501,
             detail={
@@ -74,7 +76,7 @@ async def list_visitors(
     require_capability(controller, "access")
     factory = request.app.state.manager_factory
     sm = request.app.state.sessionmaker
-    async with sm() as session:
+    async with _needs_token(controller.id), sm() as session:
         mgr = await factory.get_domain_manager(
             session,
             controller.id,
@@ -83,7 +85,7 @@ async def list_visitors(
         )
         cm = await factory.get_connection_manager(session, controller.id, "access")
         await _maybe_set_site(cm, site_id)
-        items = await _with_token(mgr.list_visitors(), controller.id)
+        items = await mgr.list_visitors()
 
     cursor_obj = _decode_cursor(cursor)
     page, next_cursor = paginate(
@@ -129,7 +131,7 @@ async def get_visitor(
     factory = request.app.state.manager_factory
     sm = request.app.state.sessionmaker
     try:
-        async with sm() as session:
+        async with _needs_token(controller.id), sm() as session:
             mgr = await factory.get_domain_manager(
                 session,
                 controller.id,
@@ -138,7 +140,7 @@ async def get_visitor(
             )
             cm = await factory.get_connection_manager(session, controller.id, "access")
             await _maybe_set_site(cm, site_id)
-            visitor = await _with_token(mgr.get_visitor(visitor_id), controller.id)
+            visitor = await mgr.get_visitor(visitor_id)
     except UniFiNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
 

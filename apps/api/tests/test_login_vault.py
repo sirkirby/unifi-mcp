@@ -1,5 +1,6 @@
 """Logins that stay in 1Password: storing their addresses, reading them to connect, and choosing them in the page."""
 
+import asyncio
 import json
 from datetime import datetime, timezone
 
@@ -12,8 +13,12 @@ from sqlalchemy import select
 from uiprotect.exceptions import NotAuthorized
 from unifi_api.auth.api_key import generate_key, hash_key
 from unifi_api.db.models import ApiKey, Controller, SiteManagerConnection
+from unifi_api.services.controllers import update_controller
 from unifi_api.services.login_vault import TOKEN, LoginVault
+from unifi_api.services.managers import ControllerInitializationFailed
 from unifi_api.services.sitemanager_connections import associated_data, stored_key
+from unifi_core.access.managers.connection_manager import AccessConnectionManager
+from unifi_core.exceptions import UniFiAuthError
 from unifi_core.vault import Item, ItemField, Secret, VaultRefusedError, VaultUnavailableError
 
 from tests.test_admin_controllers import _bootstrap_app_with_admin_key
@@ -181,6 +186,20 @@ async def test_only_an_admin_sends_a_stored_login_somewhere_else(api, login):
     api.client.headers["Authorization"] = admin
     for change in elsewhere:
         assert (await api.client.patch(url, json=change)).status_code == 200, change
+
+
+async def test_a_write_key_cannot_undo_an_admins_move_that_it_overtakes(api):
+    cid = (await api.add(password="typed")).json()["id"]
+    await use_a_write_key(api)
+    async with api.app.state.sessionmaker() as session:
+        await update_controller(session, api.app.state.cipher, cid, base_url="https://192.0.2.1")
+        # Names the address that is stored until the admin's change is committed.
+        change = api.client.patch(f"/v1/controllers/{cid}", json={"base_url": "https://127.0.0.1:1"})
+        overtaking = asyncio.create_task(change)
+        await asyncio.sleep(0.3)
+        await session.commit()
+    assert (await overtaking).status_code == 403
+    assert (await api.client.get(f"/v1/controllers/{cid}")).json()["base_url"] == "https://192.0.2.1"
 
 
 async def test_a_refusal_never_quotes_the_address(api):
@@ -445,6 +464,28 @@ async def test_visitors_say_that_access_needs_a_token(api, tmp_path):
     answer = (await api.client.post("/v1/actions/access_list_visitors", json=action)).json()
     assert "access_api_token" in answer["error"], answer
     await fake.close()
+
+
+async def test_visitors_say_so_when_the_only_credential_is_a_refused_token(api, monkeypatch):
+    alone = {"username": "", "access_api_token": "wrong", "product_kinds": ["access"]}
+    cid = (await api.add(**alone)).json()["id"]
+    url, action = f"/v1/sites/default/visitors?controller={cid}", {"site": "default", "controller": cid, "args": {}}
+
+    async def both():
+        rest = await api.client.get(url)
+        return rest, (await api.client.post("/v1/actions/access_list_visitors", json=action)).json()["error"]
+
+    async def refused(cm):
+        cm._path_failures.append(UniFiAuthError("no"))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(AccessConnectionManager, "_try_api_client", refused)
+        rest, said = await both()
+        assert rest.status_code == 501 and rest.json()["detail"]["kind"] == "api_key_required", rest.text
+        assert "access_api_token" in said
+
+    with pytest.raises(ControllerInitializationFailed):  # An unreachable console is no token problem.
+        await api.client.get(url)
 
 
 # -- choosing in the admin page ---------------------------------------------------

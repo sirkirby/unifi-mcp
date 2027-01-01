@@ -42,6 +42,10 @@ class InvalidControllerCredentials(ValueError):
     """The merged product/credential configuration cannot authenticate."""
 
 
+class RedirectRefused(Exception):
+    """The change would have the server send the stored login to another console."""
+
+
 def one_source_each(given: dict[str, str | None]) -> None:
     """Refuse a secret that is given both as a value and as its address in a vault."""
     for name in SECRETS:
@@ -195,15 +199,32 @@ async def update_controller(
     access_api_token_ref: str | None = None,
     tls_fingerprint: str | None = None,
     reset_identity: bool = False,
+    may_redirect: bool = True,
 ) -> Controller:
     """Change a controller record.
+
+    A login is never shown to anyone, and whoever decides where it is sent can
+    read it there. Without ``may_redirect`` such a change raises
+    :class:`RedirectRefused`; a value that stays as it is, and a stricter
+    certificate check, are fine.
 
     The console identity recorded for it is cleared, to be recorded again on the
     next connection, when its address changes or ``reset_identity`` asks for it;
     nothing else re-records it. An empty ``tls_fingerprint`` removes the pin.
     A password or token replaces its address in the vault, and the other way round.
     """
+    # Takes the database's write lock before the record is read, so that nothing changes it until this commits.
+    await session.execute(
+        sa_update(Controller).where(Controller.id == controller_id).values(updated_at=Controller.updated_at)
+    )
     row = await get_controller(session, controller_id)
+    if not may_redirect and (
+        reset_identity
+        or (base_url is not None and base_url != row.base_url)
+        or (verify_tls is False and row.verify_tls)
+        or (tls_fingerprint is not None and tls_fingerprint != (row.tls_fingerprint or ""))
+    ):
+        raise RedirectRefused
     secrets = {
         "password": password,
         "api_token": api_token,

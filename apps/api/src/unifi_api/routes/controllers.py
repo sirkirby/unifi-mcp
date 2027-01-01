@@ -19,6 +19,7 @@ from unifi_api.services.controllers import (
     ControllerNotFound,
     CreateControllerPayload,
     InvalidControllerCredentials,
+    RedirectRefused,
     create_controller,
     delete_controller,
     get_controller,
@@ -134,26 +135,6 @@ async def addresses_to_store(request: Request, given: Mapping[str, str | None]) 
     return {f"{name}_ref": address for name, address in found.items()}
 
 
-async def _only_an_admin_redirects_a_login(request: Request, cid: str, body: ControllerPatch) -> None:
-    """Refuse a write key that would have the server send the stored login to another console.
-
-    A login is never shown to anyone, and whoever decides where it is sent can read it there. A value that stays as it
-    is, and a stricter certificate check, are fine.
-    """
-    async with request.app.state.sessionmaker() as session:
-        try:
-            row = await get_controller(session, cid)
-        except ControllerNotFound:
-            return
-    if (
-        body.reset_identity
-        or (body.base_url is not None and body.base_url != row.base_url)
-        or (body.verify_tls is False and row.verify_tls)
-        or (body.tls_fingerprint is not None and body.tls_fingerprint != (row.tls_fingerprint or ""))
-    ):
-        await require_scope(Scope.ADMIN)(request)
-
-
 @router.post(
     "/controllers",
     status_code=status.HTTP_201_CREATED,
@@ -202,24 +183,30 @@ async def get_endpoint(request: Request, cid: str) -> ControllerOut:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> ControllerOut:
-    addresses = await addresses_to_store(request, vars(body))
-    await _only_an_admin_redirects_a_login(request, cid, body)
+    changes = body.model_dump(exclude_unset=True) | await addresses_to_store(request, vars(body))
     # Before the change is written: no confirm previewed against the controller
     # as it was may run on what it reaches afterwards.
     request.app.state.preview_tokens.revoke_controller(cid)
-    sm = request.app.state.sessionmaker
-    cipher = _cipher()
-    async with sm() as session:
+    try:
         try:
-            row = await update_controller(session, cipher, cid, **body.model_dump(exclude_unset=True) | addresses)
-            await session.commit()
-            await request.app.state.manager_factory.invalidate_controller(cid)
-            request.app.state.capability_cache.invalidate(cid)
-            return _row_to_out(row)
-        except ControllerNotFound:
-            raise HTTPException(status_code=404, detail="controller not found")
-        except InvalidControllerCredentials as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from None
+            out = await _change(request, cid, changes, may_redirect=False)
+        except RedirectRefused:
+            await require_scope(Scope.ADMIN)(request)
+            out = await _change(request, cid, changes, may_redirect=True)
+    except ControllerNotFound:
+        raise HTTPException(status_code=404, detail="controller not found")
+    except InvalidControllerCredentials as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    await request.app.state.manager_factory.invalidate_controller(cid)
+    request.app.state.capability_cache.invalidate(cid)
+    return out
+
+
+async def _change(request: Request, cid: str, changes: dict, *, may_redirect: bool) -> ControllerOut:
+    async with request.app.state.sessionmaker() as session:
+        row = await update_controller(session, _cipher(), cid, **changes, may_redirect=may_redirect)
+        await session.commit()
+        return _row_to_out(row)
 
 
 @router.delete(

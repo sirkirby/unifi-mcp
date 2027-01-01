@@ -84,6 +84,10 @@ class ControllerConsoleRefused(ControllerInitializationFailed):
     """
 
 
+class ControllerLoginRefused(ControllerInitializationFailed):
+    """The console refused the controller's stored login, its token included."""
+
+
 class ControllerLoginNotRead(ControllerInitializationFailed):
     """The controller's login could not be read from the vault; nothing was sent to the console.
 
@@ -450,7 +454,10 @@ class ManagerFactory:
         detail = getattr(cm, "last_connection_error", None)
         suffix = f": {detail}" if detail else ""
         not_read = vault_login is not None and vault_login.failed
-        failed = ControllerLoginNotRead if not_read else ControllerInitializationFailed
+        refused = getattr(cm, "reconnect_blocked", False) is True
+        failed = ControllerLoginRefused if refused else ControllerInitializationFailed
+        if not_read:
+            failed = ControllerLoginNotRead
         # A login that was not read keeps its own pause, so there is nothing to keep the manager for.
         if keep_on_failure and not not_read:
             raise failed(f"Failed to initialize {product} controller connection{suffix}", connection_manager=cm)
