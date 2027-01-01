@@ -661,6 +661,12 @@ def _bases(key: str, env_prefix: str, shared_fallback: bool) -> list[str]:
     return [f"UNIFI_{env_prefix}_{key.upper()}"] + ([f"UNIFI_{key.upper()}"] if shared_fallback else [])
 
 
+def plain_setting(key: str, *, env_prefix: str, shared_fallback: bool = True) -> str | None:
+    """One setting that is no secret, by the levels of :func:`resolve_env`. An error may quote what this returns."""
+    bases = _bases(key, env_prefix, shared_fallback)
+    return next((value for base in bases if (value := os.getenv(base))), None)
+
+
 def secret_or_later(
     key: str, *, env_prefix: str, logger: logging.Logger, shared_fallback: bool, on_demand: bool
 ) -> str | PointedSecret | None:
@@ -710,11 +716,10 @@ def resolve_env(key: str, *, env_prefix: str, logger: logging.Logger, shared_fal
     Returns:
         The resolved value, or ``None`` when nothing is set at the levels consulted.
     """
-    bases = _bases(key, env_prefix, shared_fallback)
     if not is_sensitive_key(key):
-        return next((value for base in bases if (value := os.getenv(base))), None)
+        return plain_setting(key, env_prefix=env_prefix, shared_fallback=shared_fallback)
     with or_refuse_to_start(logger):
-        found = secret_setting(bases, logger)
+        found = secret_setting(_bases(key, env_prefix, shared_fallback), logger)
         return found.read(logger, Stop()) if isinstance(found, PointedSecret) else found
 
 
