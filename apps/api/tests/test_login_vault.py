@@ -1,5 +1,6 @@
 """Logins that stay in 1Password: storing their addresses, reading them to connect, and choosing them in the page."""
 
+import asyncio
 import json
 from datetime import datetime, timezone
 
@@ -12,8 +13,12 @@ from sqlalchemy import select
 from uiprotect.exceptions import NotAuthorized
 from unifi_api.auth.api_key import generate_key, hash_key
 from unifi_api.db.models import ApiKey, Controller, SiteManagerConnection
+from unifi_api.services.controllers import update_controller
 from unifi_api.services.login_vault import TOKEN, LoginVault
+from unifi_api.services.managers import ControllerInitializationFailed
 from unifi_api.services.sitemanager_connections import associated_data, stored_key
+from unifi_core.access.managers.connection_manager import AccessConnectionManager
+from unifi_core.exceptions import UniFiAuthError
 from unifi_core.vault import Item, ItemField, Secret, VaultRefusedError, VaultUnavailableError
 
 from tests.test_admin_controllers import _bootstrap_app_with_admin_key
@@ -160,15 +165,41 @@ async def test_only_an_admin_gives_an_address(api):
     assert (await api.client.patch(f"/v1/controllers/{cid}", json={"password": "new"})).status_code == 200
 
 
-async def test_only_an_admin_sends_a_login_from_the_vault_somewhere_else(api):
-    typed = (await api.add(password="typed")).json()["id"]
-    kept = (await api.add(name="kept", password_ref=PASSWORD)).json()["id"]
+@pytest.mark.parametrize("login", [{"password": "typed"}, {"password_ref": PASSWORD}])
+async def test_only_an_admin_sends_a_stored_login_somewhere_else(api, login):
+    pin = "ab" * 32
+    cid = (await api.add(**login, verify_tls=True, tls_fingerprint=pin)).json()["id"]
+    url = f"/v1/controllers/{cid}"
+    elsewhere = [
+        {"base_url": "https://192.0.2.1"},
+        {"verify_tls": False},
+        {"tls_fingerprint": ""},
+        {"tls_fingerprint": "cd" * 32},
+        {"reset_identity": True},
+    ]
+    same = {"name": "renamed", "base_url": "https://127.0.0.1:1", "verify_tls": True, "tls_fingerprint": pin}
+    admin = api.client.headers["Authorization"]
     await use_a_write_key(api)
-    for change in ({"base_url": "https://192.0.2.1"}, {"verify_tls": False}, {"tls_fingerprint": ""}):
-        assert (await api.client.patch(f"/v1/controllers/{kept}", json=change)).status_code == 403
-        assert (await api.client.patch(f"/v1/controllers/{typed}", json=change)).status_code == 200
-    assert (await api.client.patch(f"/v1/controllers/{kept}", json={"reset_identity": True})).status_code == 403
-    assert (await api.client.patch(f"/v1/controllers/{kept}", json={"name": "renamed"})).status_code == 200
+    for change in elsewhere:
+        assert (await api.client.patch(url, json=change)).status_code == 403, change
+    assert (await api.client.patch(url, json=same)).status_code == 200
+    api.client.headers["Authorization"] = admin
+    for change in elsewhere:
+        assert (await api.client.patch(url, json=change)).status_code == 200, change
+
+
+async def test_a_write_key_cannot_undo_an_admins_move_that_it_overtakes(api):
+    cid = (await api.add(password="typed")).json()["id"]
+    await use_a_write_key(api)
+    async with api.app.state.sessionmaker() as session:
+        await update_controller(session, api.app.state.cipher, cid, base_url="https://192.0.2.1")
+        # Names the address that is stored until the admin's change is committed.
+        change = api.client.patch(f"/v1/controllers/{cid}", json={"base_url": "https://127.0.0.1:1"})
+        overtaking = asyncio.create_task(change)
+        await asyncio.sleep(0.3)
+        await session.commit()
+    assert (await overtaking).status_code == 403
+    assert (await api.client.get(f"/v1/controllers/{cid}")).json()["base_url"] == "https://192.0.2.1"
 
 
 async def test_a_refusal_never_quotes_the_address(api):
@@ -354,6 +385,109 @@ async def test_a_probe_frees_connections_that_wait_for_the_vault(api, console):
     assert list(factory._connection_cache.values()) != cached
 
 
+# -- a token for each product -------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "tokens, protect, access",
+    [
+        ({"api_token": "general"}, "general", "general"),
+        ({"api_token": "general", "access_api_token": "own"}, "general", "own"),
+        ({"access_api_token": "own"}, None, "own"),
+        ({"api_token": "general", "access_api_token_ref": TOKEN_AT}, "general", "the-key"),
+        ({"api_token_ref": TOKEN_AT, "access_api_token": "own"}, "the-key", "own"),
+        ({"api_token_ref": TOKEN_AT}, "the-key", "the-key"),
+    ],
+)
+async def test_access_uses_its_own_token_when_there_is_one(api, tmp_path, monkeypatch, tokens, protect, access):
+    factory = api.app.state.manager_factory
+
+    async def as_built(cm, product, **_):
+        return cm
+
+    monkeypatch.setattr(factory, "_require_initialized", as_built)
+    answer = await api.add(product_kinds=["protect", "access"], password_ref=PASSWORD, **tokens)
+    assert answer.status_code == 201, answer.text
+    used = {}
+    async with api.app.state.sessionmaker() as session:
+        for product in ("protect", "access"):
+            cm = await factory.get_connection_manager(session, answer.json()["id"], product)
+            await cm._late.settle("password", "api_key")
+            used[product] = cm._late.get("api_key", cm._api_key)
+            assert cm._late.get("password") == FAKE_PASSWORD
+    assert used == {"protect": protect, "access": access}
+    assert api.vault.reads == 2  # Once to save, once for both connections.
+
+
+async def test_a_refused_access_token_is_read_again_and_no_other_secret(api):
+    login = api.app.state.login_vault.login({"password": LASTING[PASSWORD], "access_api_token": LASTING[TOKEN_AT]})
+    access, protect = login.for_connection("access_api_token"), login.for_connection("api_token")
+    await access.settle("api_key")
+    assert "api_key" in access and "api_key" not in protect and protect.get("api_key", "typed") == "typed"
+    api.vault.values[TOKEN_AT] = "replaced"
+    protect.refused("api_key")
+    await access.settle("api_key")
+    assert access.get("api_key") == "the-key"
+    access.refused("api_key")
+    await access.settle("api_key")
+    assert access.get("api_key") == "replaced"
+
+
+async def test_an_access_token_alone_serves_access_only(api):
+    alone = {"username": "", "access_api_token": "own"}
+    assert (await api.add(**alone, product_kinds=["access"])).status_code == 201
+    assert (await api.add(**alone, product_kinds=["network"])).status_code == 422
+    assert (await api.add(**alone, product_kinds=["access", "network"])).status_code == 422
+
+
+async def test_an_access_token_is_changed_and_removed(api):
+    cid = (await api.add(password="typed", access_api_token_ref=TOKEN_AT)).json()["id"]
+    url = f"/v1/controllers/{cid}"
+    assert (await api.stored())["access_api_token_ref"] == LASTING[TOKEN_AT]
+    assert (await api.client.patch(url, json={"access_api_token": "own"})).status_code == 200
+    stored = await api.stored()
+    assert stored["access_api_token"] == "own" and "access_api_token_ref" not in stored
+    assert (await api.client.patch(url, json={"access_api_token": ""})).status_code == 200
+    assert not (await api.stored())["access_api_token"]
+
+
+async def test_visitors_say_that_access_needs_a_token(api, tmp_path):
+    fake = FakeController("access")
+    fake.password, fake.port = FAKE_PASSWORD, closed_port()
+    await fake.start(fake.port, tmp_path)
+    url = f"https://127.0.0.1:{fake.port}"
+    cid = (await api.add(product_kinds=["access"], base_url=url, password=FAKE_PASSWORD)).json()["id"]
+    for path in ("visitors", "visitors/0000"):
+        answer = await api.client.get(f"/v1/sites/default/{path}?controller={cid}")
+        assert answer.status_code == 501 and answer.json()["detail"]["kind"] == "api_key_required", answer.text
+    action = {"site": "default", "controller": cid, "args": {}}
+    answer = (await api.client.post("/v1/actions/access_list_visitors", json=action)).json()
+    assert "access_api_token" in answer["error"], answer
+    await fake.close()
+
+
+async def test_visitors_say_so_when_the_only_credential_is_a_refused_token(api, monkeypatch):
+    alone = {"username": "", "access_api_token": "wrong", "product_kinds": ["access"]}
+    cid = (await api.add(**alone)).json()["id"]
+    url, action = f"/v1/sites/default/visitors?controller={cid}", {"site": "default", "controller": cid, "args": {}}
+
+    async def both():
+        rest = await api.client.get(url)
+        return rest, (await api.client.post("/v1/actions/access_list_visitors", json=action)).json()["error"]
+
+    async def refused(cm):
+        cm._path_failures.append(UniFiAuthError("no"))
+
+    with monkeypatch.context() as patched:
+        patched.setattr(AccessConnectionManager, "_try_api_client", refused)
+        rest, said = await both()
+        assert rest.status_code == 501 and rest.json()["detail"]["kind"] == "api_key_required", rest.text
+        assert "access_api_token" in said
+
+    with pytest.raises(ControllerInitializationFailed):  # An unreachable console is no token problem.
+        await api.client.get(url)
+
+
 # -- choosing in the admin page ---------------------------------------------------
 
 
@@ -382,7 +516,7 @@ async def test_only_an_administrator_sees_the_vault(api):
 
 async def test_the_form_offers_the_vault_only_when_signed_in(api):
     form = (await api.client.get("/admin/controllers/_new_form")).text
-    assert form.count("Choose from 1Password") == 2 and TOKEN not in form
+    assert form.count("Choose from 1Password") == 3 and TOKEN not in form
     api.app.state.login_vault = LoginVault()
     form = (await api.client.get("/admin/controllers/_new_form")).text
     assert "Choose from 1Password" not in form and TOKEN in form

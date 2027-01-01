@@ -80,7 +80,7 @@ class LoginVault:
         return {name: found[address].address if address else "" for name, address in given.items()}
 
     def login(self, addresses: Mapping[str, str]) -> VaultLogin:
-        """What a connection reads, by the name core gives it (``password``, ``api_key``)."""
+        """What the connections of one stored login read, by the name of each secret."""
         return VaultLogin(self, addresses)
 
 
@@ -93,6 +93,11 @@ class VaultLogin:
         self.failed = False
         """Whether the last read brought nothing, so that connections wait before they try again."""
         self.secrets = LateSecrets(self._addresses, self._read)
+
+    def for_connection(self, token: str) -> _ForConnection:
+        """What one product's connection reads, which uses the stored secret *token* as its API key."""
+        names = {"password": "password", "api_key": token}
+        return _ForConnection(self.secrets, {name: of for name, of in names.items() if of in self._addresses})
 
     async def settle(self) -> None:
         """Read what was not read yet, and again what the console refused. Raises ``SecretNotReadError``."""
@@ -114,10 +119,40 @@ class VaultLogin:
         return {name: found[address].value for name, address in self._addresses.items()}
 
 
+class _ForConnection:
+    """A :class:`LateSecrets` for one connection, which knows its secrets as ``password`` and ``api_key``."""
+
+    def __init__(self, secrets: LateSecrets, names: Mapping[str, str]) -> None:
+        self._secrets = secrets
+        self._names = names
+
+    def _stored(self, names: tuple[str, ...]) -> list[str]:
+        return [self._names[name] for name in names if name in self._names]
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._names
+
+    def get(self, name: str, otherwise: str | None = None) -> str | None:
+        return self._secrets.get(self._names[name], otherwise) if name in self._names else otherwise
+
+    @property
+    def reading(self) -> bool:
+        return self._secrets.reading
+
+    def waits_for_a_call(self, *names: str) -> bool:
+        return self._secrets.waits_for_a_call(*self._stored(names))
+
+    def refused(self, *names: str) -> None:
+        self._secrets.refused(*self._stored(names))
+
+    async def settle(self, *names: str) -> None:
+        await self._secrets.settle(*self._stored(names))
+
+
 def _which(addresses: Mapping[str, str], error: VaultError) -> str:
     """*error* with the secrets it is about, by name and never by address."""
     names = [
-        name.replace("_", " ").replace("api", "API")
+        name.replace("_", " ").replace("api", "API").replace("access", "Access")
         for name, address in addresses.items()
         if address and error.reference in (None, address)
     ]

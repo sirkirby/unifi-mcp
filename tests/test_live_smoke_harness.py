@@ -3546,3 +3546,34 @@ def test_each_general_read_tool_is_given_a_read_that_needs_no_arguments(server):
     assert len(general) == 1
     target = manifest[live_smoke.DISPATCHED_READS[general[0]]]
     assert live_smoke.is_read_only(target) and not live_smoke.required_params(target)
+
+
+def test_products_of_one_console_are_registered_as_one_controller(monkeypatch):
+    import live_smoke
+
+    def payload(product, url, **login):
+        token = {"api_token": f"{product}-token"}
+        return {"base_url": url, "product_kinds": [product], "username": "", "password": ""} | token | login
+
+    found = {
+        "network": payload("network", "https://b"),  # Only a key, while Protect needs a login.
+        "protect": payload("protect", "https://b", username="u", password="p"),
+        "access": payload("access", "https://b", username="other", password="other"),
+        "drive": payload("drive", "https://a", username="nas", password="nas", api_token=None),
+    }
+    monkeypatch.setattr(live_smoke, "_api_actions_controllers_from_env", lambda: found)
+    sent = []
+
+    def request(_method, _url, *, headers, body):
+        sent.append(body)
+        return 201, {"id": str(len(sent))}
+
+    monkeypatch.setattr(live_smoke, "_http_request", request)
+    artifact = {"controllers": []}
+    ids = live_smoke._register_controllers("http://api", {}, artifact)
+    assert ids == {"network": "1", "protect": "1", "access": "1", "drive": "2"}
+    assert sent[0]["product_kinds"] == ["network", "protect", "access"]
+    assert (sent[0]["username"], sent[0]["password"]) == ("u", "p")
+    assert (sent[0]["api_token"], sent[0]["access_api_token"]) == ("network-token", "access-token")
+    assert (sent[1]["username"], sent[1]["api_token"]) == ("nas", None)
+    assert [c["product"] for c in artifact["controllers"]] == ["network", "protect", "access", "drive"]

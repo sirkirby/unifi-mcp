@@ -17,7 +17,7 @@ from unifi_api.routes.admin._common import render
 router = APIRouter(prefix="/admin/vault", include_in_schema=False, dependencies=[Depends(require_scope(Scope.ADMIN))])
 
 # What is chosen, by the form field that takes its address.
-Purpose = Literal["password_ref", "api_token_ref", "site_manager_api_key_ref"]
+Purpose = Literal["password_ref", "api_token_ref", "access_api_token_ref", "site_manager_api_key_ref"]
 
 
 @router.get("/_items")

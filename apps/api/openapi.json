@@ -1019,6 +1019,30 @@
       },
       "ControllerIn": {
         "properties": {
+          "access_api_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Access API token, made in UniFi Access. Without it, Access uses api_token. Needed when the console also runs a product that has an API token of its own.",
+            "title": "Access Api Token"
+          },
+          "access_api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the Access API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Access Api Token Ref"
+          },
           "api_token": {
             "anyOf": [
               {
@@ -1179,6 +1203,30 @@
       },
       "ControllerPatch": {
         "properties": {
+          "access_api_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Access API token, made in UniFi Access. Without it, Access uses api_token. Needed when the console also runs a product that has an API token of its own.",
+            "title": "Access Api Token"
+          },
+          "access_api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the Access API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Access Api Token Ref"
+          },
           "api_token": {
             "anyOf": [
               {
