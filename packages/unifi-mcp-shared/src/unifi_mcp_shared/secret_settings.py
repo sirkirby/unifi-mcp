@@ -81,8 +81,10 @@ Token = str | PointedSecret | None
 
 def check_reference(var: str, raw: str, token: Token) -> str | None:
     """What is wrong with an address that can never be read here, or ``None``. Never quotes the address."""
-    if scheme_of(raw) != "op":
-        return f"{var} is not an address in 1Password. It looks like op://vault/item/field."
+    # A vault, an item, perhaps a section, and a field.
+    parts = raw.removeprefix("op://").split("/")
+    if scheme_of(raw) != "op" or len(parts) not in (3, 4) or not all(part.strip() for part in parts):
+        return f"{var} is not a complete address in 1Password. It looks like op://vault/item/field."
     if token is None:
         return f"{var} needs a 1Password service account. Set {TOKEN} to its token, or {TOKEN}_FILE or {TOKEN}_COMMAND."
     if importlib.util.find_spec("onepassword") is None:

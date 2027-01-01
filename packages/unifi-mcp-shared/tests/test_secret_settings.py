@@ -111,7 +111,11 @@ async def test_what_the_vault_refuses_names_the_setting_and_never_the_address(lo
 @pytest.mark.parametrize(
     ("settings", "said"),
     [
-        ({"UNIFI_PASSWORD_REF": "hunter2", "UNIFI_ONEPASSWORD_TOKEN": "ops_t"}, "not an address in 1Password"),
+        ({"UNIFI_PASSWORD_REF": "hunter2", "UNIFI_ONEPASSWORD_TOKEN": "ops_t"}, "not a complete address in 1Password"),
+        *(
+            ({"UNIFI_PASSWORD_REF": raw, "UNIFI_ONEPASSWORD_TOKEN": "ops_t"}, "not a complete address in 1Password")
+            for raw in ("op://", "op://home", "op://home/console", "op://home//password", "op://a/b/c/d/e")
+        ),
         ({"UNIFI_PASSWORD_REF": PASSWORD_AT}, "needs a 1Password service account"),
         ({"UNIFI_PASSWORD_REF": PASSWORD_AT, "UNIFI_PASSWORD": "hunter2"}, "keep exactly one"),
         (
@@ -185,7 +189,7 @@ async def test_a_consoles_own_file_can_name_the_vault(tmp_path, monkeypatch, vau
 
     path.write_text(f"{base}UNIFI_PASSWORD_REF=hunter2\n", encoding="utf-8")
     (console,) = load_console_files(path.parent)
-    with pytest.raises(ConsoleSettingsError, match="'lake'.*not an address in 1Password") as caught:
+    with pytest.raises(ConsoleSettingsError, match="'lake'.*not a complete address in 1Password") as caught:
         console.late_secrets(on_demand=False)
     assert "hunter2" not in str(caught.value)
 
@@ -267,3 +271,8 @@ def test_a_server_that_does_not_read_late_gets_every_secret_at_startup(load, tmp
     monkeypatch.delenv("UNIFI_PASSWORD_COMMAND")
     with pytest.raises(SecretUnresolved):
         load(reads_late=False, UNIFI_PASSWORD_REF=PASSWORD_AT)
+
+
+def test_an_address_can_name_a_section(load):
+    _cfg, late = load(UNIFI_PASSWORD_REF="op://home/console/admin/password", UNIFI_ONEPASSWORD_TOKEN="ops_t")
+    assert "password" in late
