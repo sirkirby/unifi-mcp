@@ -68,7 +68,7 @@ async def test_probe_happy_path(tmp_path: Path, monkeypatch) -> None:
     headers = {"Authorization": f"Bearer {key}"}
 
     # Stub _construct_connection_manager to avoid network round-trip.
-    async def _stub_construct(self, session, controller_id, product):
+    async def _stub_construct(self, session, controller_id, product, **_kwargs):
         return object()
 
     monkeypatch.setattr(

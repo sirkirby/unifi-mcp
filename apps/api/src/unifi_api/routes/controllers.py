@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -20,6 +21,7 @@ from unifi_api.services.controllers import (
     create_controller,
     delete_controller,
     get_controller,
+    in_vault,
     list_controllers,
     one_source_each,
     update_controller,
@@ -127,6 +129,24 @@ async def addresses_to_store(
     return {f"{name}_ref": address for name, address in found.items()}
 
 
+# What decides which console gets the login.
+_DESTINATION = {"base_url", "verify_tls", "tls_fingerprint", "reset_identity"}
+
+
+async def _only_an_admin_redirects_a_vault_login(request: Request, cid: str, body: ControllerPatch) -> None:
+    """Refuse to send a login from the vault somewhere else, for the same reason as in :func:`addresses_to_store`."""
+    if not _DESTINATION & body.model_fields_set:
+        return
+    async with request.app.state.sessionmaker() as session:
+        try:
+            row = await get_controller(session, cid)
+        except ControllerNotFound:
+            return
+        kept_in_vault = in_vault(json.loads(_cipher().decrypt(row.credentials_blob)))
+    if kept_in_vault:
+        await require_scope(Scope.ADMIN)(request)
+
+
 @router.post(
     "/controllers",
     status_code=status.HTTP_201_CREATED,
@@ -176,6 +196,7 @@ async def get_endpoint(request: Request, cid: str) -> ControllerOut:
 )
 async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> ControllerOut:
     addresses = await addresses_to_store(request, body.password_ref, body.api_token_ref)
+    await _only_an_admin_redirects_a_vault_login(request, cid, body)
     # Before the change is written: no confirm previewed against the controller
     # as it was may run on what it reaches afterwards.
     request.app.state.preview_tokens.revoke_controller(cid)

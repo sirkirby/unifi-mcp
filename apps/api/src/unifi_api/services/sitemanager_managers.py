@@ -149,9 +149,10 @@ class SiteManagerFactory:
             self._bundles.add(bundle)
         try:
             yield bundle
-            # It works now, so cached requests need not wait to read the key from the vault again.
-            waiting = self._active.vault_login if self._active is not None else None
-            if waiting is not None and waiting.failed:
+            # It works now, so cached requests need not wait to read the key, or its replacement, from the vault.
+            cached = self._active.vault_login if self._active is not None else None
+            probed = bundle.vault_login
+            if cached is not None and probed is not None and (cached.failed or cached.values != probed.values):
                 await self.invalidate()
         finally:
             await _cleanup(self._release(bundle))

@@ -94,6 +94,16 @@ class VaultLogin:
         """Whether the last read brought nothing, so that connections wait before they try again."""
         self.secrets = LateSecrets(self._addresses, self._read)
 
+    async def settle(self) -> None:
+        """Read what was not read yet, and again what the console refused. Raises ``SecretNotReadError``."""
+        await self.secrets.settle(*self._addresses)
+
+    @property
+    def values(self) -> dict[str, str]:
+        """What was last read, empty before that."""
+        found = {name: self.secrets.get(name) for name in self._addresses}
+        return {name: value for name, value in found.items() if value is not None}
+
     async def _read(self) -> dict[str, str]:
         try:
             found = await read_secrets(self._addresses.values(), [self._vault._account()])

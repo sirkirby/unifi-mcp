@@ -718,7 +718,8 @@ uses a 1Password service account, which the server signs in with by itself.
 
 With REST, give the address of a secret in place of the secret. This needs an `admin`
 key, because a `write` key could otherwise send any secret of that vault to a console
-of its choice:
+of its choice. So does changing the address, TLS settings or recorded identity of a
+controller whose login is in 1Password:
 
 ```bash
 curl -s -X POST http://localhost:8080/v1/controllers \

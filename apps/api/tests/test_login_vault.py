@@ -9,11 +9,11 @@ from cryptography.exceptions import InvalidTag
 from fake_controller import FAKE_PASSWORD, FAKE_USERNAME, FakeController, closed_port
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
+from uiprotect.exceptions import NotAuthorized
 from unifi_api.auth.api_key import generate_key, hash_key
 from unifi_api.db.models import ApiKey, Controller, SiteManagerConnection
 from unifi_api.services.login_vault import TOKEN, LoginVault
 from unifi_api.services.sitemanager_connections import associated_data, stored_key
-from unifi_core.exceptions import UniFiConnectionError
 from unifi_core.vault import Item, ItemField, Secret, VaultRefusedError, VaultUnavailableError
 
 from tests.test_admin_controllers import _bootstrap_app_with_admin_key
@@ -133,8 +133,7 @@ async def test_an_address_that_cannot_work_is_refused_when_it_is_given(api, give
         assert (await session.scalars(select(Controller))).all() == []
 
 
-async def test_only_an_admin_gives_an_address(api):
-    cid = (await api.add(password="typed")).json()["id"]
+async def use_a_write_key(api):
     async with api.app.state.sessionmaker() as session:
         key = generate_key()
         session.add(
@@ -149,11 +148,27 @@ async def test_only_an_admin_gives_an_address(api):
         )
         await session.commit()
     api.client.headers["Authorization"] = f"Bearer {key.plaintext}"
+
+
+async def test_only_an_admin_gives_an_address(api):
+    cid = (await api.add(password="typed")).json()["id"]
+    await use_a_write_key(api)
     for given in ({"password_ref": PASSWORD}, {"password": "typed", "api_token_ref": TOKEN_AT}):
         assert (await api.add(name="other", **given)).status_code == 403
         assert (await api.client.patch(f"/v1/controllers/{cid}", json=given)).status_code == 403
     assert api.vault.reads == 0 and (await api.stored())["password"] == "typed"
     assert (await api.client.patch(f"/v1/controllers/{cid}", json={"password": "new"})).status_code == 200
+
+
+async def test_only_an_admin_sends_a_login_from_the_vault_somewhere_else(api):
+    typed = (await api.add(password="typed")).json()["id"]
+    kept = (await api.add(name="kept", password_ref=PASSWORD)).json()["id"]
+    await use_a_write_key(api)
+    for change in ({"base_url": "https://192.0.2.1"}, {"verify_tls": False}, {"tls_fingerprint": ""}):
+        assert (await api.client.patch(f"/v1/controllers/{kept}", json=change)).status_code == 403
+        assert (await api.client.patch(f"/v1/controllers/{typed}", json=change)).status_code == 200
+    assert (await api.client.patch(f"/v1/controllers/{kept}", json={"reset_identity": True})).status_code == 403
+    assert (await api.client.patch(f"/v1/controllers/{kept}", json={"name": "renamed"})).status_code == 200
 
 
 async def test_a_refusal_never_quotes_the_address(api):
@@ -277,22 +292,66 @@ async def test_one_read_serves_every_product(api):
     assert not probe["ok"] and api.vault.reads == 2, probe
 
 
-async def test_a_waiting_drive_connection_is_replaced_once_a_probe_works(api, monkeypatch):
+async def test_a_vault_that_fails_after_a_connection_worked_gives_the_same_answer(api, console):
+    cid = await added(api, console)
+    path, tool = READS[console.product]
+    assert (await api.client.get(f"{path}?controller={cid}")).status_code == 200
+    _, login = api.app.state.manager_factory._vault_logins[cid]
+    api.vault.down = True
+    assert (await api.client.get(f"{path}?controller={cid}")).status_code == 200  # Nothing needs to be read.
+
+    login.secrets.refused("password")
+    for answer in (
+        await api.client.get(f"{path}?controller={cid}"),
+        await api.client.post(f"/v1/actions/{tool}", json={"site": "default", "controller": cid, "args": {}}),
+    ):
+        assert answer.status_code == 503 and answer.json()["detail"]["kind"] == "login_not_read", answer.text
+
+
+async def test_once_the_console_refused_the_login_a_failing_vault_is_named(api, tmp_path):
+    fake = FakeController("protect")
+    fake.password, fake.port = FAKE_PASSWORD, closed_port()
+    await fake.start(fake.port, tmp_path)
+    cid = await added(api, fake)
+    path = f"/v1/sites/default/events?controller={cid}"
+    assert (await api.client.get(path)).status_code == 200
+    fake.password = "changed-since"
+    fake._issued_tokens.clear()
+    api.vault.down = True
+    with pytest.raises(NotAuthorized):  # This one the console refused; the vault was not asked yet.
+        await api.client.get(path)
+    for _ in range(2):
+        answer = await api.client.get(path)
+        print(answer.status_code, answer.text[:300])
+        assert answer.status_code == 503 and answer.json()["detail"]["kind"] == "login_not_read"
+    await fake.close()
+
+
+async def test_the_vault_is_read_before_the_console_is_asked_which_one_it_is(api, console):
+    await api.add(name="another", password="typed")
+    cid = await added(api, console)
+    api.vault.down = True
+    answer = await api.client.get(f"{READS[console.product][0]}?controller={cid}")
+    assert answer.status_code == 503 and answer.json()["detail"]["kind"] == "login_not_read", answer.text
+    assert console.seen == []
+
+
+async def test_a_probe_frees_connections_that_wait_for_the_vault(api, console):
+    cid = await added(api, console)
     factory = api.app.state.manager_factory
-    cid = (await api.add(product_kinds=["drive"], password_ref=PASSWORD)).json()["id"]
-    async with api.app.state.sessionmaker() as session:
-        first = await factory.get_connection_manager(session, cid, "drive")
-        api.vault.down = True
-        with pytest.raises(UniFiConnectionError, match="1Password"):
-            await first.request("GET", "/x")
-        api.vault.down = False
+    await connect(api, console)
+    cached = list(factory._connection_cache.values())
+    assert (await api.client.post(f"/v1/controllers/{cid}/probe")).json()["ok"]
+    assert list(factory._connection_cache.values()) == cached  # Healthy, so left alone.
 
-        async def works(cm, product):
-            await cm._late.settle("password")
-
-        monkeypatch.setattr(factory, "_prove_login", works)
-        assert (await factory.probe_controller(cid))["ok"]
-        assert await factory.get_connection_manager(session, cid, "drive") is not first
+    factory._vault_logins[cid][1].secrets.refused("password")
+    api.vault.down = True
+    with pytest.raises(ConnectionError, match="1Password"):
+        await connect(api, console)
+    api.vault.down = False
+    assert (await api.client.post(f"/v1/controllers/{cid}/probe")).json()["ok"]
+    await connect(api, console)
+    assert list(factory._connection_cache.values()) != cached
 
 
 # -- choosing in the admin page ---------------------------------------------------
@@ -376,6 +435,24 @@ async def test_a_cloud_key_that_cannot_be_read_says_so(api):
     api.vault.down = True
     probe = await api.client.post(f"{where}/probe")
     assert probe.status_code == 503 and "The API key could not be read from 1Password" in probe.json()["message"]
+
+
+async def test_a_probe_that_works_with_a_replaced_cloud_key_replaces_the_cached_one(api):
+    await api.client.post("/v1/sitemanager/connection", json={"name": "cloud", "site_manager_api_key_ref": TOKEN_AT})
+    factory = api.app.state.sitemanager_factory
+
+    async def key_after(probes):
+        for _ in range(probes):
+            async with factory.isolated() as probe:
+                await probe.connection._late.settle("api_key")
+        async with factory.acquire() as bundle:
+            await bundle.connection._late.settle("api_key")
+            return bundle, bundle.connection._late.get("api_key")
+
+    first, key = await key_after(probes=0)
+    assert (await key_after(probes=1))[0] is first and key == "the-key"
+    api.vault.values[TOKEN_AT] = "replaced"
+    assert (await key_after(probes=1))[1] == "replaced"
 
 
 # -- signing in to the vault ------------------------------------------------------

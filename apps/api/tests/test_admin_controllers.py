@@ -226,7 +226,7 @@ async def test_controllers_edit_with_blank_password_preserves_creds(tmp_path: Pa
 async def test_controllers_probe_returns_fragment(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
 
-    async def _stub(self, session, controller_id, product):
+    async def _stub(self, session, controller_id, product, **_kwargs):
         return object()
 
     monkeypatch.setattr(
