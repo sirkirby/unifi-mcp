@@ -1039,7 +1039,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value.",
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
             "title": "Api Token Ref"
           },
           "base_url": {
@@ -1069,7 +1069,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value.",
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
             "title": "Password Ref"
           },
           "product_kinds": {
@@ -1199,7 +1199,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value.",
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
             "title": "Api Token Ref"
           },
           "base_url": {
@@ -1255,7 +1255,7 @@
                 "type": "null"
               }
             ],
-            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value.",
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
             "title": "Password Ref"
           },
           "product_kinds": {

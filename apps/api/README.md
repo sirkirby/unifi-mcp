@@ -716,7 +716,9 @@ uses a 1Password service account, which the server signs in with by itself.
    from the same item or another one. The Site Manager key works the same way in the
    **Site Manager** tab.
 
-With REST, give the address of a secret in place of the secret:
+With REST, give the address of a secret in place of the secret. This needs an `admin`
+key, because a `write` key could otherwise send any secret of that vault to a console
+of its choice:
 
 ```bash
 curl -s -X POST http://localhost:8080/v1/controllers \

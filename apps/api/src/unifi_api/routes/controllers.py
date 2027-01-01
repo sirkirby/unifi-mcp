@@ -29,7 +29,7 @@ from unifi_api.services.controllers import (
 
 router = APIRouter()
 
-_ADDRESS = "Where the {} is in 1Password (op://vault/item/field), instead of the value."
+_ADDRESS = "Where the {} is in 1Password (op://vault/item/field), instead of the value. Needs an admin key."
 
 
 class ControllerIn(CoreModel):
@@ -111,7 +111,13 @@ def _cipher() -> ColumnCipher:
 async def addresses_to_store(
     request: Request, password_ref: str | None, api_token_ref: str | None
 ) -> dict[str, str | None]:
-    """The given addresses, each read once. Called before the database is opened: a vault can take seconds."""
+    """The given addresses, each read once. Called before the database is opened: a vault can take seconds.
+
+    Only an admin gives one. Whoever names both an address and a console has the server send that secret there, so a
+    write key could otherwise get at everything the service account may read.
+    """
+    if password_ref or api_token_ref:
+        await require_scope(Scope.ADMIN)(request)
     try:
         found = await request.app.state.login_vault.lasting({"password": password_ref, "api_token": api_token_ref})
     except VaultRefusedError as exc:

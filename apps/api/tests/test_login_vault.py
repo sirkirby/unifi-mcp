@@ -1,6 +1,7 @@
 """Logins that stay in 1Password: storing their addresses, reading them to connect, and choosing them in the page."""
 
 import json
+from datetime import datetime, timezone
 
 import pytest
 import pytest_asyncio
@@ -8,7 +9,8 @@ from cryptography.exceptions import InvalidTag
 from fake_controller import FAKE_PASSWORD, FAKE_USERNAME, FakeController, closed_port
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
-from unifi_api.db.models import Controller, SiteManagerConnection
+from unifi_api.auth.api_key import generate_key, hash_key
+from unifi_api.db.models import ApiKey, Controller, SiteManagerConnection
 from unifi_api.services.login_vault import TOKEN, LoginVault
 from unifi_api.services.sitemanager_connections import associated_data, stored_key
 from unifi_core.exceptions import UniFiConnectionError
@@ -129,6 +131,29 @@ async def test_an_address_that_cannot_work_is_refused_when_it_is_given(api, give
     assert answer.status_code == status and said in answer.text
     async with api.app.state.sessionmaker() as session:
         assert (await session.scalars(select(Controller))).all() == []
+
+
+async def test_only_an_admin_gives_an_address(api):
+    cid = (await api.add(password="typed")).json()["id"]
+    async with api.app.state.sessionmaker() as session:
+        key = generate_key()
+        session.add(
+            ApiKey(
+                id="w",
+                prefix=key.prefix,
+                hash=hash_key(key.plaintext),
+                scopes="read,write",
+                name="w",
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+        await session.commit()
+    api.client.headers["Authorization"] = f"Bearer {key.plaintext}"
+    for given in ({"password_ref": PASSWORD}, {"password": "typed", "api_token_ref": TOKEN_AT}):
+        assert (await api.add(name="other", **given)).status_code == 403
+        assert (await api.client.patch(f"/v1/controllers/{cid}", json=given)).status_code == 403
+    assert api.vault.reads == 0 and (await api.stored())["password"] == "typed"
+    assert (await api.client.patch(f"/v1/controllers/{cid}", json={"password": "new"})).status_code == 200
 
 
 async def test_a_refusal_never_quotes_the_address(api):
