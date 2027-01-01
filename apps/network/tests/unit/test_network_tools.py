@@ -614,45 +614,6 @@ class TestWlanToolRedaction:
 
         assert result["preview"]["will_create"]["x_passphrase"] == REDACTED
 
-    @pytest.mark.asyncio
-    async def test_create_wlan_preview_warns_when_wpa3_flag_skips_wpa_mode_default(self):
-        from unifi_network_mcp.tools.network import create_wlan
-
-        result = await create_wlan(
-            {"name": "SSID", "security": "wpapsk", "x_passphrase": "wifi-secret", "wpa3_support": True},
-            confirm=False,
-        )
-
-        assert "wpa_mode" not in result["preview"]["will_create"]
-        assert any("wpa_mode was not set" in w for w in result["warnings"])
-
-    @pytest.mark.asyncio
-    async def test_create_wlan_confirm_appends_wpa_mode_warning_to_existing_warnings(self):
-        created = {"_id": "w99", "name": "SSID"}
-        with patch("unifi_network_mcp.tools.network.network_manager") as mock_mgr:
-            mock_mgr.create_wlan = AsyncMock(
-                return_value=verify_write(
-                    operation="create",
-                    requested={},
-                    after=created,
-                    metadata={"wlan_id": "w99", "warnings": ["pre-existing warning"]},
-                )
-            )
-            mock_mgr._connection.site = "default"
-
-            from unifi_network_mcp.tools.network import create_wlan
-
-            result = await create_wlan(
-                {"name": "SSID", "security": "wpapsk", "x_passphrase": "wifi-secret", "wpa3_support": True},
-                confirm=True,
-            )
-
-        assert result["success"] is True
-        assert "wpa_mode" not in mock_mgr.create_wlan.call_args[0][0]
-        assert len(result["warnings"]) == 2
-        assert result["warnings"][0] == "pre-existing warning"
-        assert "wpa_mode was not set" in result["warnings"][1]
-
 
 class TestCreateWlanFieldsReachManager:
     """create_wlan must forward fields to the manager: networkconf_id whether the caller uses

@@ -914,10 +914,10 @@ async def get_wlan_details(
     "Pass only the fields you want to change — current values are automatically preserved. "
     "Every WLAN field below is a key inside the update_data dict, not a top-level argument, e.g. "
     "update_data={'enabled': false, 'hide_ssid': true}. Unknown keys are rejected. "
-    "Basic: name (str), security ('open'/'wpapsk'/'wpa2-psk'), x_passphrase (str), "
+    "Basic: name (str), security ('open'/'wpapsk'), x_passphrase (str), "
     "enabled (bool), hide_ssid (bool), guest_policy (controller-dependent bool; may be reported as dropped), "
     "usergroup_id (str), networkconf_id (str). "
-    "Security: wpa_mode (str, e.g. 'wpa2'), wpa3_support (bool), wpa3_transition (bool), pmf_mode ('disabled'/'optional'/'required'), "
+    "Security: wpa_mode ('wpa2', also with WPA3), wpa3_support (bool), wpa3_transition (bool, WPA2 and WPA3), pmf_mode ('disabled'/'optional'/'required'), "
     "fast_roaming_enabled (bool), group_rekey (int seconds, 0=disabled). "
     "Roaming: rrm_enabled (bool, 802.11k neighbour reports), "
     "roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), "
@@ -1053,7 +1053,7 @@ async def create_wlan(
     wlan_data: Annotated[
         Dict[str, Any],
         Field(
-            description="WLAN configuration dict. Required: name (SSID string), security ('open'/'wpa-psk'/'wpa2-psk'). Required if security != 'open': x_passphrase (password). Optional: enabled (bool, default true), hide_ssid (bool), guest_policy (controller-dependent; current versions may silently ignore it and report it as dropped), usergroup_id, networkconf_id (network to associate). Roaming: rrm_enabled (bool, 802.11k neighbour reports), roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), roaming_assistant_6e_enabled (bool), roaming_assistant_6e_rssi (int dBm, 6GHz kick threshold e.g. -88). Scheduling: schedule_enabled (bool), schedule_reversed (bool), schedule (list[str]), schedule_with_duration (list of objects with duration_minutes, optional name, start_days_of_week, start_hour, start_minute)"
+            description="WLAN configuration dict. Required: name (SSID string), security ('open', or 'wpapsk' for any WPA version). Required if security != 'open': x_passphrase (password). Optional: wpa3_support (bool), wpa3_transition (bool, WPA2 and WPA3), wpa_mode (default 'wpa2', also with WPA3), enabled (bool, default true), hide_ssid (bool), guest_policy (controller-dependent; current versions may silently ignore it and report it as dropped), usergroup_id, networkconf_id (network to associate). Roaming: rrm_enabled (bool, 802.11k neighbour reports), roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), roaming_assistant_6e_enabled (bool), roaming_assistant_6e_rssi (int dBm, 6GHz kick threshold e.g. -88). Scheduling: schedule_enabled (bool), schedule_reversed (bool), schedule (list[str]), schedule_with_duration (list of objects with duration_minutes, optional name, start_days_of_week, start_hour, start_minute)"
         ),
     ],
     confirm: Annotated[
@@ -1069,7 +1069,7 @@ async def create_wlan(
 
     Required parameters in wlan_data:
     - name (string): Name of the wireless network (SSID)
-    - security (string): Security protocol ("open", "wpa-psk", "wpa2-psk", etc.)
+    - security (string): Security protocol ("open", or "wpapsk" for any WPA version)
 
     If security is not "open":
     - x_passphrase (string): Password for the wireless network
@@ -1111,29 +1111,13 @@ async def create_wlan(
     except ValueError as e:
         return {"success": False, "error": str(e)}
 
-    # Derive the warning from the validated payload, whose WPA3 flags are
-    # already normalized booleans, instead of the raw caller dict (where
-    # 1 or "true" would slip past an `is True` check). This also avoids a
-    # top-level import of a helper that older unifi-core releases within
-    # the declared dependency range do not provide yet.
-    warning = None
-    if (
-        validated_data.get("security") == "wpapsk"
-        and not validated_data.get("wpa_mode")
-        and (validated_data.get("wpa3_support") is True or validated_data.get("wpa3_transition") is True)
-    ):
-        warning = (
-            "wpa_mode was not set: wpa3_support/wpa3_transition were passed without wpa_mode, "
-            "so no wpa2 default was applied. Pass wpa_mode explicitly to choose the WPA version."
-        )
     if not confirm:
         return redact_sensitive_fields(
             create_preview(
                 resource_type="wlan",
                 resource_data=validated_data,
                 resource_name=validated_data.get("name"),
-                warnings=["Creating a WLAN may temporarily affect wireless connectivity"]
-                + ([warning] if warning else []),
+                warnings=["Creating a WLAN may temporarily affect wireless connectivity"],
             ),
             redact_sensitive=redact_sensitive,
         )
@@ -1146,13 +1130,6 @@ async def create_wlan(
             site=network_manager._connection.site,
             success_message=f"WLAN '{validated_data['name']}' created successfully.",
         )
-        if warning:
-            # Append, never assign: format_tool_payload passes through any
-            # warnings carried in the write result's metadata.
-            existing_warnings = payload.get("warnings") or []
-            if not isinstance(existing_warnings, list):
-                existing_warnings = [existing_warnings]
-            payload["warnings"] = [*existing_warnings, warning]
         if write_result.success:
             logger.info("Successfully created WLAN '%s' with ID %s", validated_data["name"], payload.get("wlan_id"))
         else:

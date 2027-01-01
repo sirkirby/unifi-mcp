@@ -90,7 +90,7 @@ class Wlan(CoreModel):
     )
     security: Optional[str] = Field(
         default=None,
-        description="Security protocol: open, wpa-psk, wpa2-psk, wpa3, wpapsk, wep",
+        description="Security type: open, wpapsk (any WPA version with a password), wpaeap",
     )
     x_passphrase: Optional[str] = Field(
         default=None,
@@ -154,7 +154,7 @@ class Wlan(CoreModel):
     )
     wpa_mode: Optional[str] = Field(
         default=None,
-        description="WPA mode: wpa2, wpa3, wpa2/wpa3 (controller field: wpa_mode)",
+        description="WPA version: wpa2 (also for WPA3, which wpa3_support and wpa3_transition choose), auto, wpa1",
     )
     wpa3_support: Optional[bool] = Field(
         default=None,
@@ -472,41 +472,6 @@ def _validate_payload(fields: Dict[str, Any], *, operation: str) -> tuple[Wlan, 
     return model, set(normalized)
 
 
-WPA_MODE_NOT_SET_WARNING = (
-    "wpa_mode was not set: wpa3_support/wpa3_transition were passed without wpa_mode, "
-    "so no wpa2 default was applied. Pass wpa_mode explicitly to choose the WPA version."
-)
-
-
-def wpa_mode_warning(fields: Dict[str, Any]) -> Optional[str]:
-    """Warning when a wpapsk create enables WPA3 flags but no wpa_mode (#1439).
-
-    The wpa2 default is skipped in that case because it could contradict the
-    caller's WPA3 fields, so the caller is told wpa_mode was left unset.
-    Explicitly disabling a flag (``False``) does not contradict wpa2, so the
-    default still applies and no warning is returned.
-    """
-    # Normalize through the model first: it coerces flag values such as
-    # 1 or "true" to True, and equivalent accepted inputs must warn (and
-    # skip the wpa2 default) the same way a JSON boolean does.
-    try:
-        model = Wlan(
-            security=fields.get("security"),
-            wpa_mode=fields.get("wpa_mode"),
-            wpa3_support=fields.get("wpa3_support"),
-            wpa3_transition=fields.get("wpa3_transition"),
-        )
-    except ValidationError:
-        return None
-    if (
-        model.security == "wpapsk"
-        and not model.wpa_mode
-        and (model.wpa3_support or model.wpa3_transition)
-    ):
-        return WPA_MODE_NOT_SET_WARNING
-    return None
-
-
 def validate_create(fields: Dict[str, Any]) -> Dict[str, Any]:
     """Validate a public WLAN create dictionary and return controller fields."""
     model, _ = _validate_payload(fields, operation="create")
@@ -517,11 +482,9 @@ def validate_create(fields: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("'x_passphrase' is required when security is not 'open'")
     payload = to_controller_create(model)
     payload.setdefault("enabled", True)
-    # A wpapsk WLAN stored without wpa_mode opens in the UI as WPA2/WPA3
-    # with PMF disabled and cannot be saved (#1439); default to wpa2 unless
-    # the caller passed WPA3 flags, which a wpa2 default could contradict
-    # (wpa_mode_warning tells the caller it was left unset then).
-    if model.security == "wpapsk" and not model.wpa_mode and wpa_mode_warning(model.model_dump()) is None:
+    # Stored without a mode, the UniFi page shows WPA2/WPA3 and refuses to save. WPA3 needs
+    # wpa2 here too: only its own two flags turn it on.
+    if model.security == "wpapsk" and not model.wpa_mode:
         payload["wpa_mode"] = "wpa2"
     return payload
 

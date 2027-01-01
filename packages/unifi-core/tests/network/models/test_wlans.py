@@ -13,7 +13,6 @@ from unifi_core.network.models.wlans import (
     to_controller_update,
     validate_create,
     validate_update,
-    wpa_mode_warning,
 )
 
 from .model_assertions import assert_fields
@@ -481,58 +480,23 @@ class TestSettingPreference:
 
 
 class TestWpaMode:
-    """#1439: wpa_mode is settable; wpapsk creates default to wpa2."""
-
-    def test_wpapsk_create_defaults_to_wpa2(self) -> None:
-        payload = validate_create({"name": "SSID", "security": "wpapsk", "x_passphrase": "password1"})
+    @pytest.mark.parametrize(
+        "given",
+        [{}, {"wpa3_support": True, "wpa3_transition": False}, {"wpa3_support": True, "wpa3_transition": True}],
+    )
+    def test_wpapsk_create_defaults_to_wpa2_with_or_without_wpa3(self, given) -> None:
+        payload = validate_create({"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", **given})
         assert payload["wpa_mode"] == "wpa2"
+        assert {field: payload[field] for field in given} == given
 
     def test_explicit_wpa_mode_is_kept_on_create_and_update(self) -> None:
-        payload = validate_create(
-            {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", "wpa_mode": "wpa3"}
-        )
-        assert payload["wpa_mode"] == "wpa3"
-        assert validate_update({"wpa_mode": "wpa2"}) == {"wpa_mode": "wpa2"}
+        fields = {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", "wpa_mode": "auto"}
+        assert validate_create(fields)["wpa_mode"] == "auto"
+        assert validate_update({"wpa_mode": "auto"}) == {"wpa_mode": "auto"}
 
-    @pytest.mark.parametrize("flag", ["wpa3_support", "wpa3_transition"])
-    def test_wpa3_flag_without_wpa_mode_skips_default_and_warns(self, flag) -> None:
-        fields = {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", flag: True}
-        assert "wpa_mode" not in validate_create(fields)
-        warning = wpa_mode_warning(fields)
-        assert warning is not None and "wpa_mode was not set" in warning
-
-    @pytest.mark.parametrize("flag", ["wpa3_support", "wpa3_transition"])
-    @pytest.mark.parametrize("value", [1, "true"])
-    def test_coerced_wpa3_flag_skips_default_and_warns(self, flag, value) -> None:
-        # The model coerces 1 / "true" to True, so they must behave like
-        # the JSON boolean instead of silently getting the wpa2 default.
-        fields = {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", flag: value}
-        assert "wpa_mode" not in validate_create(fields)
-        assert wpa_mode_warning(fields) is not None
-
-    @pytest.mark.parametrize("flag", ["wpa3_support", "wpa3_transition"])
-    def test_disabled_wpa3_flag_still_defaults_to_wpa2_without_warning(self, flag) -> None:
-        # Explicit False does not contradict wpa2, so the default applies.
-        fields = {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", flag: False}
-        assert validate_create(fields)["wpa_mode"] == "wpa2"
-        assert wpa_mode_warning(fields) is None
-
-    def test_one_disabled_and_one_enabled_wpa3_flag_skips_default_and_warns(self) -> None:
-        fields = {
-            "name": "SSID",
-            "security": "wpapsk",
-            "x_passphrase": "password1",
-            "wpa3_support": False,
-            "wpa3_transition": True,
-        }
-        assert "wpa_mode" not in validate_create(fields)
-        warning = wpa_mode_warning(fields)
-        assert warning is not None and "wpa_mode was not set" in warning
-
-    def test_open_network_gets_no_wpa_mode_default_or_warning(self) -> None:
-        fields = {"name": "SSID", "security": "open"}
-        assert "wpa_mode" not in validate_create(fields)
-        assert wpa_mode_warning(fields) is None
+    def test_no_default_on_an_open_network_or_an_update(self) -> None:
+        assert "wpa_mode" not in validate_create({"name": "SSID", "security": "open"})
+        assert "wpa_mode" not in validate_update({"security": "wpapsk"})
 
     def test_from_controller_carries_wpa_mode(self) -> None:
         assert from_controller({"_id": "w1", "wpa_mode": "wpa2"}).wpa_mode == "wpa2"
