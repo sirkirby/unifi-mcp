@@ -36,7 +36,7 @@ If logs show `SSO MFA required but no totp_secret configured`, the controller is
 
 **Symptoms:** `unifi_get_top_clients`, `unifi_get_network_stats`, `unifi_get_gateway_stats` or another statistics tool returns `HTTP 403` from `/v2/api/stats`, with an error that asks for the Full Admin role.
 
-**Cause:** Network 11 controllers keep historical statistics in the Network 11 statistics engine behind `/v2/api/stats`. That API needs a local Network account with the **Full Admin** role. An account set to **Network: Read Only** (or a custom role without Full Admin) gets HTTP 403 from the statistics engine.
+**Cause:** Network 11 controllers keep historical statistics in the Network 11 statistics engine behind `/v2/api/stats`. That API needs a local Network account with the **Full Admin** role. An account set to **Network: Read Only** gets HTTP 403 from the statistics engine.
 
 **Fix:**
 1. For historical statistics, use a local Network account with the **Full Admin** role.
