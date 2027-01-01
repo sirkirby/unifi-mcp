@@ -35,7 +35,6 @@ from unifi_core.network.models.networks import validate_update as validate_netwo
 from unifi_core.network.models.vpn import is_vpn_network
 from unifi_core.network.models.wlans import validate_create as validate_wlan_create
 from unifi_core.network.models.wlans import validate_update as validate_wlan_update
-from unifi_core.network.models.wlans import wpa_mode_warning
 from unifi_core.network.read_views import shape_network_details, shape_network_list, shape_wlan_list
 from unifi_core.redaction import redact_sensitive_fields
 from unifi_core.write_verification import format_tool_payload
@@ -1112,7 +1111,21 @@ async def create_wlan(
     except ValueError as e:
         return {"success": False, "error": str(e)}
 
-    warning = wpa_mode_warning(wlan_data)
+    # Derive the warning from the validated payload, whose WPA3 flags are
+    # already normalized booleans, instead of the raw caller dict (where
+    # 1 or "true" would slip past an `is True` check). This also avoids a
+    # top-level import of a helper that older unifi-core releases within
+    # the declared dependency range do not provide yet.
+    warning = None
+    if (
+        validated_data.get("security") == "wpapsk"
+        and not validated_data.get("wpa_mode")
+        and (validated_data.get("wpa3_support") is True or validated_data.get("wpa3_transition") is True)
+    ):
+        warning = (
+            "wpa_mode was not set: wpa3_support/wpa3_transition were passed without wpa_mode, "
+            "so no wpa2 default was applied. Pass wpa_mode explicitly to choose the WPA version."
+        )
     if not confirm:
         return redact_sensitive_fields(
             create_preview(

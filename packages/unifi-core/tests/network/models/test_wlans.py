@@ -502,6 +502,15 @@ class TestWpaMode:
         assert warning is not None and "wpa_mode was not set" in warning
 
     @pytest.mark.parametrize("flag", ["wpa3_support", "wpa3_transition"])
+    @pytest.mark.parametrize("value", [1, "true"])
+    def test_coerced_wpa3_flag_skips_default_and_warns(self, flag, value) -> None:
+        # The model coerces 1 / "true" to True, so they must behave like
+        # the JSON boolean instead of silently getting the wpa2 default.
+        fields = {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", flag: value}
+        assert "wpa_mode" not in validate_create(fields)
+        assert wpa_mode_warning(fields) is not None
+
+    @pytest.mark.parametrize("flag", ["wpa3_support", "wpa3_transition"])
     def test_disabled_wpa3_flag_still_defaults_to_wpa2_without_warning(self, flag) -> None:
         # Explicit False does not contradict wpa2, so the default applies.
         fields = {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", flag: False}

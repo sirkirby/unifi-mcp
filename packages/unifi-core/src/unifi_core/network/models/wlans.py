@@ -486,10 +486,22 @@ def wpa_mode_warning(fields: Dict[str, Any]) -> Optional[str]:
     Explicitly disabling a flag (``False``) does not contradict wpa2, so the
     default still applies and no warning is returned.
     """
+    # Normalize through the model first: it coerces flag values such as
+    # 1 or "true" to True, and equivalent accepted inputs must warn (and
+    # skip the wpa2 default) the same way a JSON boolean does.
+    try:
+        model = Wlan(
+            security=fields.get("security"),
+            wpa_mode=fields.get("wpa_mode"),
+            wpa3_support=fields.get("wpa3_support"),
+            wpa3_transition=fields.get("wpa3_transition"),
+        )
+    except ValidationError:
+        return None
     if (
-        fields.get("security") == "wpapsk"
-        and not fields.get("wpa_mode")
-        and (fields.get("wpa3_support") is True or fields.get("wpa3_transition") is True)
+        model.security == "wpapsk"
+        and not model.wpa_mode
+        and (model.wpa3_support or model.wpa3_transition)
     ):
         return WPA_MODE_NOT_SET_WARNING
     return None
@@ -509,7 +521,7 @@ def validate_create(fields: Dict[str, Any]) -> Dict[str, Any]:
     # with PMF disabled and cannot be saved (#1439); default to wpa2 unless
     # the caller passed WPA3 flags, which a wpa2 default could contradict
     # (wpa_mode_warning tells the caller it was left unset then).
-    if model.security == "wpapsk" and not model.wpa_mode and wpa_mode_warning(fields) is None:
+    if model.security == "wpapsk" and not model.wpa_mode and wpa_mode_warning(model.model_dump()) is None:
         payload["wpa_mode"] = "wpa2"
     return payload
 
