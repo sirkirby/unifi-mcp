@@ -2612,7 +2612,7 @@ network = [
     { name = "aiounifi" },
 ]
 onepassword = [
-    { name = "onepassword-sdk" },
+    { name = "onepassword-sdk", marker = "platform_machine == 'AMD64' or platform_machine == 'aarch64' or platform_machine == 'arm64' or platform_machine == 'x86_64'" },
 ]
 protect = [
     { name = "pyjwt" },
@@ -2635,7 +2635,7 @@ requires-dist = [
     { name = "aiohttp", specifier = ">=3.14.5" },
     { name = "aiounifi", marker = "extra == 'network'", specifier = ">=92" },
     { name = "multidict", specifier = ">=6.9.1" },
-    { name = "onepassword-sdk", marker = "extra == 'onepassword'", specifier = ">=0.5.0,<0.6" },
+    { name = "onepassword-sdk", marker = "(platform_machine == 'AMD64' and extra == 'onepassword') or (platform_machine == 'aarch64' and extra == 'onepassword') or (platform_machine == 'arm64' and extra == 'onepassword') or (platform_machine == 'x86_64' and extra == 'onepassword')", specifier = ">=0.5.0,<0.6" },
     { name = "py-unifi-access", marker = "extra == 'access'", specifier = ">=1.6.1" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyjwt", marker = "extra == 'protect'", specifier = ">=2.15.0" },
