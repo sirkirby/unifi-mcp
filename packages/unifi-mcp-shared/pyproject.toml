@@ -7,7 +7,7 @@ dependencies = [
     # Controller credential redaction requires Core 0.4.51.
     # Reading a write's hold-budget cut-off from its ticket requires Core 0.4.107.
     # Reading a resource from the console its URI names requires Core 0.4.126.
-    "unifi-core>=0.4.151,<0.5",
+    "unifi-core>=0.4.152,<0.5",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
     # floors explicit so upgrades cannot retain vulnerable installed versions.

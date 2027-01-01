@@ -19,16 +19,26 @@ import stat
 import subprocess
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NoReturn, Sequence
 
+from unifi_core.config_helpers import parse_config_bool
+from unifi_core.late_secrets import LateSecrets
 from unifi_core.redaction import is_sensitive_key, redact_sensitive_fields
 
+from unifi_mcp_shared.secret_settings import (
+    COMMAND,
+    REFERENCE,
+    TOKEN,
+    PointedSecret,
+    SecretUnresolved,
+    Stop,
+    check_reference,
+    read_later,
+)
+from unifi_mcp_shared.secret_settings import EXIT_SECRET_UNRESOLVED as EXIT_SECRET_UNRESOLVED
 from unifi_mcp_shared.settings_file import SETTINGS_FILE_VAR, SettingsFileReport, apply_settings_file
-
-# Exit code used when a credential indirection cannot be resolved.
-EXIT_SECRET_UNRESOLVED = 6
 
 _SECRET_MAX_BYTES = 64 * 1024
 
@@ -116,8 +126,16 @@ def _escape_interpolation(value: str) -> str:
 
 def _fail_secret(logger: logging.Logger, message: str, *args: Any) -> NoReturn:
     logger.error("[credentials] " + message, *args)
-    logger.error("[credentials] Refusing to start until the credential source is fixed.")
-    raise SystemExit(EXIT_SECRET_UNRESOLVED)
+    raise SecretUnresolved(message % args)
+
+
+@contextlib.contextmanager
+def or_refuse_to_start(logger: logging.Logger) -> Iterator[None]:
+    try:
+        yield
+    except SecretUnresolved:
+        logger.error("[credentials] Refusing to start until the credential source is fixed.")
+        raise
 
 
 def _origin(var: str) -> str:
@@ -127,7 +145,7 @@ def _origin(var: str) -> str:
     return f"{var} (from a .env file)"
 
 
-def _read_secret_file(var: str, path_str: str, logger: logging.Logger) -> str:
+def _read_secret_file(var: str, path_str: str, logger: logging.Logger, _stop: Stop) -> str:
     path = Path(path_str)
     try:
         path = path.expanduser()
@@ -396,7 +414,7 @@ def _warn_unverified_platform(var: str, logger: logging.Logger, os_name: str = o
         )
 
 
-def _run_secret_command(var: str, command: str, logger: logging.Logger) -> str:
+def _run_secret_command(var: str, command: str, logger: logging.Logger, stop: Stop) -> str:
     """Run *command* as an argv (no shell) and return its stdout.
 
     Nothing the helper writes is ever logged: it may print the credential to
@@ -438,7 +456,13 @@ def _run_secret_command(var: str, command: str, logger: logging.Logger) -> str:
     except OSError as exc:
         _fail_secret(logger, "%s: could not run %s (%s).", var, name, exc.strerror or type(exc).__name__)
 
-    stdout, reason = _read_capped(proc, _SECRET_COMMAND_TIMEOUT_S)
+    stop.watch(lambda: _terminate_process_tree(proc, var, name, logger))
+    try:
+        stdout, reason = _read_capped(proc, _SECRET_COMMAND_TIMEOUT_S)
+    finally:
+        stop.watch(None)
+    if stop.asked:
+        raise SecretUnresolved(f"{var}: {name} was ended because this server is closing.")
     if reason == "deadline" or reason.startswith("error"):
         reaped = _terminate_process_tree(proc, var, name, logger)
         if reason.startswith("error"):
@@ -559,12 +583,17 @@ def _read_capped_threaded(proc: subprocess.Popen, deadline: float) -> tuple[byte
     return captured[0], "eof"
 
 
-_SecretReader = Callable[[str, str, logging.Logger], str]
+def _refuse_reference(var: str, _address: str, logger: logging.Logger, _stop: Stop) -> str:
+    _fail_secret(logger, "%s is not read from a vault. Use its _FILE or _COMMAND form.", var)
+
+
+_SecretReader = Callable[[str, str, logging.Logger, Stop], str]
 
 # Indirect spellings for a secret key, in the order they are reported.
 _SECRET_READERS: tuple[tuple[str, _SecretReader], ...] = (
     ("_FILE", _read_secret_file),
-    ("_COMMAND", _run_secret_command),
+    (COMMAND, _run_secret_command),
+    (REFERENCE, _refuse_reference),
 )
 
 
@@ -578,6 +607,83 @@ def _listed(names: list[str]) -> str:
     return f"{joined} are both" if len(names) == 2 else f"{joined} are all"
 
 
+def pointed_secret(suffix: str, var: str, raw: str) -> PointedSecret:
+    """The secret that *var*, whose name ends in *suffix*, points to."""
+    reader = dict(_SECRET_READERS)[suffix]
+
+    def read(logger: logging.Logger, stop: Stop) -> str:
+        value = reader(var, raw, logger, stop).rstrip("\r\n")
+        if not value:
+            _fail_secret(logger, "%s resolved to an empty value.", var)
+        if "\n" in value:
+            # A second line is not part of the secret; a wrong value accepted here
+            # would surface later as an unexplained 401.
+            _fail_secret(logger, "%s holds %d lines; expected exactly one.", var, value.count("\n") + 1)
+        return value
+
+    return PointedSecret(var, raw, suffix, read)
+
+
+def secret_setting(bases: Sequence[str], logger: logging.Logger | None = None) -> str | PointedSecret | None:
+    """The first of the settings *bases* that is set, in any one spelling. Reads nothing that it points to."""
+    logger = logger or logging.getLogger(__name__)
+    for base in bases:
+        plain = os.getenv(base)
+        pointed = [
+            pointed_secret(suffix, f"{base}{suffix}", raw)
+            for suffix, _ in _SECRET_READERS
+            if (raw := os.getenv(f"{base}{suffix}"))
+        ]
+        spellings = ([base] if plain else []) + [one.var for one in pointed]
+        if len(spellings) > 1:
+            _fail_secret(logger, "%s set; keep exactly one of them.", _listed([_origin(v) for v in spellings]))
+        if plain:
+            return plain
+        if not pointed:
+            continue
+        if _TRUSTED_VARS is not None and pointed[0].var not in _TRUSTED_VARS:
+            _fail_secret(
+                logger,
+                "%s was supplied by a .env file, not by the environment the server was started with; "
+                "credential indirection is only honoured from the process environment.",
+                pointed[0].var,
+            )
+        return pointed[0]
+    return None
+
+
+def vault_token() -> str | PointedSecret | None:
+    """What signs in to 1Password for every ``_REF`` setting, unread."""
+    return secret_setting([TOKEN])
+
+
+def _bases(key: str, env_prefix: str, shared_fallback: bool) -> list[str]:
+    return [f"UNIFI_{env_prefix}_{key.upper()}"] + ([f"UNIFI_{key.upper()}"] if shared_fallback else [])
+
+
+def secret_or_later(
+    key: str, *, env_prefix: str, logger: logging.Logger, shared_fallback: bool, on_demand: bool
+) -> str | PointedSecret | None:
+    """Like :func:`resolve_env` for a secret, but leaves one that is read when connecting unread.
+
+    One that could never be read is refused now, since only a changed setting helps.
+    """
+    with or_refuse_to_start(logger):
+        found = secret_setting(_bases(key, env_prefix, shared_fallback), logger)
+        if not isinstance(found, PointedSecret):
+            return found
+        if not found.is_late(on_demand):
+            return found.read(logger, Stop())
+        if found.suffix == REFERENCE and (problem := check_reference(found.var, found.raw, vault_token())):
+            _fail_secret(logger, "%s", problem)
+        return found
+
+
+def connects_on_demand(cfg: Any) -> bool:
+    """Whether the server connects when the first tool needs the console, and not at startup."""
+    return parse_config_bool(cfg.get("server", {}).get("defer_controller_init", False))
+
+
 def resolve_env(key: str, *, env_prefix: str, logger: logging.Logger, shared_fallback: bool = True) -> str | None:
     """Resolve one config key from the environment.
 
@@ -587,7 +693,7 @@ def resolve_env(key: str, *, env_prefix: str, logger: logging.Logger, shared_fal
     the shared level.
 
     Secret keys (by :func:`unifi_core.redaction.is_sensitive_key`: ``password``,
-    ``api_key``) also accept two indirect spellings, whose value is the resolved
+    ``api_key``) also accept indirect spellings, whose value is the resolved
     secret with trailing newlines dropped:
 
     * ``<VAR>_FILE``     a path whose contents are the value
@@ -604,41 +710,12 @@ def resolve_env(key: str, *, env_prefix: str, logger: logging.Logger, shared_fal
     Returns:
         The resolved value, or ``None`` when nothing is set at the levels consulted.
     """
-    upper = key.upper()
-    secret = is_sensitive_key(key)
-    bases = (f"UNIFI_{env_prefix}_{upper}", f"UNIFI_{upper}") if shared_fallback else (f"UNIFI_{env_prefix}_{upper}",)
-    for base in bases:
-        plain = os.getenv(base)
-        indirect: list[tuple[str, str, _SecretReader]] = []
-        if secret:
-            for suffix, reader in _SECRET_READERS:
-                indirect_var = f"{base}{suffix}"
-                if raw := os.getenv(indirect_var):
-                    indirect.append((indirect_var, raw, reader))
-        spellings = ([base] if plain else []) + [var for var, _, _ in indirect]
-        if len(spellings) > 1:
-            _fail_secret(logger, "%s set; keep exactly one of them.", _listed([_origin(v) for v in spellings]))
-        if plain:
-            return plain
-        if not indirect:
-            continue
-        var, raw, reader = indirect[0]
-        if _TRUSTED_VARS is not None and var not in _TRUSTED_VARS:
-            _fail_secret(
-                logger,
-                "%s was supplied by a .env file, not by the environment the server was started with; "
-                "credential indirection is only honoured from the process environment.",
-                var,
-            )
-        value = reader(var, raw, logger).rstrip("\r\n")
-        if not value:
-            _fail_secret(logger, "%s resolved to an empty value.", var)
-        if "\n" in value:
-            # A second line is not part of the secret; a wrong value accepted here
-            # would surface later as an unexplained 401.
-            _fail_secret(logger, "%s holds %d lines; expected exactly one.", var, value.count("\n") + 1)
-        return value
-    return None
+    bases = _bases(key, env_prefix, shared_fallback)
+    if not is_sensitive_key(key):
+        return next((value for base in bases if (value := os.getenv(base))), None)
+    with or_refuse_to_start(logger):
+        found = secret_setting(bases, logger)
+        return found.read(logger, Stop()) if isinstance(found, PointedSecret) else found
 
 
 # Credentials meant for one console. A shared value of these is sent only to the
@@ -647,6 +724,9 @@ _HOST_BOUND_KEYS = ("username", "password", "api_key")
 
 # The warning for a cut credential: shared spellings, server prefix, reason, remedy.
 _HOST_CUT_NOTE = "%s set but not used: the host comes from UNIFI_%s_HOST%s; set %s."
+
+# The secrets the last load_server_config call left to be read when connecting, per server prefix.
+_LATE: dict[str, LateSecrets] = {}
 
 # The cut-credential warnings of the last load_server_config call per server prefix.
 _CREDENTIAL_CUT_NOTES: dict[str, tuple[str, ...]] = {}
@@ -702,6 +782,11 @@ def credential_cut_hint(env_prefix: str) -> str | None:
     shared credential was ignored and what to set instead.
     """
     return " ".join(_CREDENTIAL_CUT_NOTES.get(env_prefix, ())) or None
+
+
+def late_secrets(env_prefix: str) -> LateSecrets:
+    """The secrets :func:`load_server_config` left unread for this server, for its connection to read."""
+    return _LATE.get(env_prefix) or LateSecrets()
 
 
 def _host_level_cut(
@@ -780,6 +865,7 @@ def load_server_config(
     keys: Sequence[str] = ("host", "username", "password", "port", "site", "verify_ssl", "api_key"),
     logger: logging.Logger,
     isolated_keys: Sequence[str] = (),
+    reads_late: bool = False,
 ):
     """Load YAML config with environment variable substitution.
 
@@ -792,7 +878,9 @@ def load_server_config(
 
     Then merges server-specific env vars (e.g. ``UNIFI_NETWORK_HOST``)
     with fallback to shared vars (e.g. ``UNIFI_HOST``) via :func:`resolve_env`.
-    Secret keys may also be supplied as ``..._FILE`` or ``..._COMMAND``.
+    Secret keys may also be supplied as ``..._FILE``, ``..._COMMAND`` or ``..._REF``.
+    With ``reads_late``, one that is read when connecting is left empty here; see
+    :func:`late_secrets`.
 
     Credentials follow the host. When the host comes from the server's own level
     (``UNIFI_PROTECT_HOST``) and does not name the same console as ``UNIFI_HOST``
@@ -828,6 +916,9 @@ def load_server_config(
                        credentials are never sent to it. Every entry must be in
                        ``keys``; a typo would otherwise quietly allow the
                        shared fallback.
+        reads_late: The server hands :func:`late_secrets` to its connection.
+                    Without it every secret is read here, as released servers
+                    that install this version of the package expect.
 
     Returns:
         An OmegaConf config object.
@@ -876,9 +967,21 @@ def load_server_config(
     host_cut, cut_why = _host_level_cut(keys, isolated_keys, env_prefix=env_prefix, logger=logger)
     no_fallback = host_cut.union(isolated_keys)
     cut_notes: list[str] = []
+    late: dict[str, PointedSecret] = {}
+    on_demand = connects_on_demand(cfg)
     unifi_env_overrides: dict[str, Any] = {}
     for key in keys:
-        val = resolve_env(key, env_prefix=env_prefix, logger=logger, shared_fallback=key not in no_fallback)
+        shared = key not in no_fallback
+        if reads_late and is_sensitive_key(key):
+            val = secret_or_later(
+                key, env_prefix=env_prefix, logger=logger, shared_fallback=shared, on_demand=on_demand
+            )
+        else:
+            val = resolve_env(key, env_prefix=env_prefix, logger=logger, shared_fallback=shared)
+        if isinstance(val, PointedSecret):
+            late[key] = val
+            unifi_env_overrides[key] = ""
+            continue
         if val is None and key in _HOST_BOUND_KEYS and key in no_fallback:
             # A file can interpolate the shared variable itself, so compare values,
             # whatever the file's syntax. Only the plain variable can be interpolated.
@@ -913,7 +1016,8 @@ def load_server_config(
             else:
                 if val == "???":
                     # OmegaConf's missing-value marker; it cannot be stored literally.
-                    _fail_secret(logger, "the %s value '???' cannot be represented; choose another.", key)
+                    with or_refuse_to_start(logger):
+                        _fail_secret(logger, "the %s value '???' cannot be represented; choose another.", key)
                 # Keep "${" literal: a generated password may contain it, and a value
                 # from a .env must not be able to interpolate other variables.
                 val = _escape_interpolation(val)
@@ -926,6 +1030,7 @@ def load_server_config(
         cfg.unifi = OmegaConf.merge(cfg.unifi, unifi_env_overrides)
 
     _CREDENTIAL_CUT_NOTES[env_prefix] = tuple(cut_notes)
+    _LATE[env_prefix] = read_later(late, vault_token)
     return cfg
 
 
