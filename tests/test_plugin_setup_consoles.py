@@ -329,7 +329,9 @@ class TestEveryConsoleProduct:
 
     def test_console_file_keys_match_the_server(self, product):
         name, module = product
-        assert module.console_file_keys(name) == SERVER_KEYS[name]
+        # Setup learns to write an address in a vault with the plugin release that pins servers reading one.
+        in_a_vault = {key for key in SERVER_KEYS[name] if key.endswith("_REF")}
+        assert module.console_file_keys(name) == SERVER_KEYS[name] - in_a_vault
 
     def test_every_key_the_server_takes_is_read_back_by_it(self, product, monkeypatch, tmp_path):
         name, module = product

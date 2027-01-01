@@ -26,9 +26,20 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from unifi_core.late_secrets import LateSecrets
 from unifi_core.targeting import ConsoleIdentity, ConsoleProfile, ConsoleRegistry, is_console_handle, is_valid_site
 
+from unifi_mcp_shared.bootstrap import or_refuse_to_start, pointed_secret, vault_token
 from unifi_mcp_shared.console_targeting import set_lone_console
+from unifi_mcp_shared.secret_settings import (
+    COMMAND,
+    REFERENCE,
+    PointedSecret,
+    SecretUnresolved,
+    Stop,
+    check_reference,
+    read_later,
+)
 from unifi_mcp_shared.settings_file import SettingsFileReport, _read, parse_settings
 
 __all__ = [
@@ -40,7 +51,7 @@ __all__ = [
     "load_console_registry",
 ]
 
-_SECRET_KEYS = ("UNIFI_PASSWORD", "UNIFI_API_KEY")
+_SECRET_KEYS = {"UNIFI_PASSWORD": "password", "UNIFI_API_KEY": "api_key"}
 CONSOLE_FILE_KEYS = frozenset(
     {
         "UNIFI_HOST",
@@ -50,7 +61,7 @@ CONSOLE_FILE_KEYS = frozenset(
         "UNIFI_SSL_FINGERPRINT",
         "UNIFI_SITE",
         "UNIFI_CONSOLE_IDENTITY",
-        *(f"{key}{suffix}" for key in _SECRET_KEYS for suffix in ("", "_FILE", "_COMMAND")),
+        *(f"{key}{suffix}" for key in _SECRET_KEYS for suffix in ("", "_FILE", "_COMMAND", "_REF")),
     }
 )
 
@@ -69,35 +80,49 @@ class ConsoleSettings:
 
     def get(self, key: str) -> str | None:
         """A non-secret setting from the file (``UNIFI_HOST``, ``UNIFI_VERIFY_SSL``, ...)."""
-        if key.startswith(_SECRET_KEYS):
+        if key.startswith(tuple(_SECRET_KEYS)):
             raise KeyError("read credentials with secret()")
         value = self.values.get(key)
         return value or None
 
-    def secret(self, key: str, logger: logging.Logger) -> str | None:
-        """``UNIFI_PASSWORD`` or ``UNIFI_API_KEY``, resolving its ``_FILE``/``_COMMAND`` spelling."""
-        from unifi_mcp_shared.bootstrap import _read_secret_file, _run_secret_command
-
-        if key not in _SECRET_KEYS:
-            raise KeyError(key)
-        given = [name for name in (key, f"{key}_FILE", f"{key}_COMMAND") if self.values.get(name)]
+    def _given(self, key: str) -> str | PointedSecret | None:
+        given = [suffix for suffix in ("", "_FILE", COMMAND, REFERENCE) if self.values.get(f"{key}{suffix}")]
         if len(given) > 1:
-            raise ConsoleSettingsError(
-                f"Console {self.profile.console!r} ({self.path.name}) sets {' and '.join(given)}; keep one."
-            )
+            names = " and ".join(f"{key}{suffix}" for suffix in given)
+            raise ConsoleSettingsError(f"{self._where} sets {names}; keep one.")
         if not given:
             return None
-        name = given[0]
-        raw = self.values[name]
-        if name == key:
-            return raw
-        reader = _read_secret_file if name.endswith("_FILE") else _run_secret_command
-        value = reader(name, raw, logger).rstrip("\r\n")
-        if not value or "\n" in value:
-            raise ConsoleSettingsError(
-                f"Console {self.profile.console!r} ({self.path.name}): {name} must resolve to exactly one line."
-            )
-        return value
+        name = f"{key}{given[0]}"
+        return self.values[name] if name == key else pointed_secret(given[0], name, self.values[name])
+
+    @property
+    def _where(self) -> str:
+        return f"Console {self.profile.console!r} ({self.path.name})"
+
+    def late_secrets(self, *, on_demand: bool) -> LateSecrets:
+        """The credentials to read when connecting, for a server that connects *on_demand* or at startup."""
+        late = {}
+        for key, name in _SECRET_KEYS.items():
+            given = self._given(key)
+            if isinstance(given, PointedSecret) and given.is_late(on_demand):
+                if given.suffix == REFERENCE and (problem := check_reference(given.var, given.raw, vault_token())):
+                    raise ConsoleSettingsError(f"{self._where}: {problem}")
+                late[name] = given
+        return read_later(late, vault_token, where=f"{self._where}: ")
+
+    def secret(self, key: str, logger: logging.Logger, late: LateSecrets | None = None) -> str | None:
+        """``UNIFI_PASSWORD`` or ``UNIFI_API_KEY``, read from where it is kept unless it is one of *late*."""
+        given = self._given(key)
+        if late is not None and _SECRET_KEYS[key] in late:
+            return None
+        if not isinstance(given, PointedSecret):
+            return given
+        with or_refuse_to_start(logger):
+            try:
+                return given.read(logger, Stop())
+            except SecretUnresolved:
+                logger.error("[credentials] %s has that setting.", self._where)
+                raise
 
 
 def console_directory(product: str, environ: Mapping[str, str] = os.environ) -> Path:
