@@ -129,14 +129,15 @@ Connect on first use: with a password or API key command that prompts,
 runs it with the first tool call instead of at every session start.
 
 Credentials follow the host. Whenever this server's host is set and is not the
-console `UNIFI_HOST` names (or `UNIFI_HOST` is unset), set Protect's own username
-and password, or API key. Newer releases then ignore a shared `UNIFI_USERNAME`,
-`UNIFI_PASSWORD` or `UNIFI_API_KEY` (and their `_FILE`/`_COMMAND`/`_REF` forms) and log
-which one they ignored; older releases would send the shared ones to this host.
-Shared credentials apply only when the host is empty, or names the same console
-as `UNIFI_HOST` on the same port (compared as written apart from letter case;
-`https://`, a trailing `/`, a space, or an IP address for a console named by
-hostname makes it a different host).
+console `UNIFI_HOST` names (or `UNIFI_HOST` is unset), set Protect's own
+username and password, or API key. Newer releases then ignore a shared
+`UNIFI_USERNAME`, `UNIFI_PASSWORD` or `UNIFI_API_KEY` (and their
+`_FILE`/`_COMMAND`/`_REF` forms) and log which one they ignored; older releases
+would send the shared ones to this host. Shared credentials apply only when the
+host is empty, or names the same console as `UNIFI_HOST` on the same port
+(compared as written apart from letter case; `https://`, a trailing `/`, a
+space, or an IP address for a console named by hostname makes it a different
+host).
 
 The setup helper switches providers atomically: selecting one spelling removes
 its saved siblings at the same level while preserving unrelated settings. To
@@ -150,16 +151,16 @@ alone can reactivate shared credentials when the host is empty or names the
 also be corrected in the launcher. Never delete a working provider in a separate
 preparatory write.
 
-Claude Code 2.1.296 and earlier are the exception for a raw password or API
-key held in the system keychain: they cannot clear one through `claude plugin
-configure` or the options dialog. Setup therefore refuses, with nothing changed, any change that
-would clear it, such as selecting a `_FILE`, `_COMMAND` or `_REF` provider for
-that credential or a null deletion. The message names the variable and the choices:
-keep the saved secret, or run `claude plugin uninstall` and `claude plugin
-install` with the plugin id it names (usually `unifi-protect@unifi-plugins`),
-then rerun setup with the provider and the options the message lists.
-Uninstalling clears every option of the plugin, so offer it to the user and
-never run it without their consent.
+Claude Code 2.1.296 and earlier are the exception for a raw password or API key
+held in the system keychain: they cannot clear one through `claude plugin
+configure` or the options dialog. Setup therefore refuses, with nothing
+changed, any change that would clear it, such as selecting a `_FILE`,
+`_COMMAND` or `_REF` provider for that credential or a null deletion. The
+message names the variable and the choices: keep the saved secret, or run
+`claude plugin uninstall` and `claude plugin install` with the plugin id it
+names (usually `unifi-protect@unifi-plugins`), then rerun setup with the
+provider and the options the message lists. Uninstalling clears every option of
+the plugin, so offer it to the user and never run it without their consent.
 
 On a newer or unrecognized Claude Code release, setup clears a keychain
 secret only in a run that changes that one credential: send its patch alone,
@@ -424,13 +425,15 @@ console; nothing else changes). With more than one console, every tool call must
    `set-env.sh --target <target> UNIFI_PROTECT_CONSOLE_NAME=<name>`
 2. Add each other console from JSON on stdin, which holds only its connection
    settings and credentials (`UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
-   `UNIFI_PASSWORD` or `UNIFI_API_KEY` or their `_FILE`/`_COMMAND`/`_REF` provider,
-   `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`). Have the user
-   supply it from a private file, as for any raw secret:
-   `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
-   (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the console's
-   identity and writes `~/.config/unifi-mcp/protect.d/<name>.env`, readable by
-   the user only. Policy and permission settings stay server-wide.
+   `UNIFI_PASSWORD` or `UNIFI_API_KEY` or their `_FILE`/`_COMMAND`/`_REF`
+   provider, `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`). Have
+   the user supply it from a private file, as for any raw secret: `set-env.sh
+   --target <target> --console-add <name> --input-json < <private-file>`
+   (PowerShell: `-ConsoleAdd <name> -InputJson`). With `UNIFI_PASSWORD_REF`
+   picked from 1Password the JSON holds no secret, so write it yourself and
+   pipe it in. Setup reads the console's identity and writes
+   `~/.config/unifi-mcp/protect.d/<name>.env`, readable by the user only.
+   Policy and permission settings stay server-wide.
 3. List or remove consoles with `--console-list` and `--console-remove <name>`
    (PowerShell: `-ConsoleList`, `-ConsoleRemove <name>`).
 

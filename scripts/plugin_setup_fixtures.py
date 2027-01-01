@@ -1558,6 +1558,21 @@ class Fixtures:
         )
         invoke({base + "_COMMAND": None})
         self.check(options()["password_command"] == "", "null provider deletion")
+        # A login picked from 1Password: the token is in the keychain, its value unknown to setup.
+        address, token = "op://vaultid/itemid/password", "UNIFI_ONEPASSWORD_TOKEN"
+        before = state()
+        refused = invoke({base + "_REF": address}, 1).stderr.decode("utf-8", "replace")
+        self.check("needs a 1Password service account" in refused and state() == before, "an address needs the token")
+        invoke({token: "FAKE-ops-token"})
+        invoke({f"UNIFI_{upper}_USERNAME": "fixture-user", base + "_REF": address})
+        saved = options()
+        self.check(
+            saved["password_ref"] == address
+            and saved["onepassword_token"] == "FAKE-ops-token"
+            and "FAKE-ops-token" not in settings_path.read_text(encoding="utf-8"),
+            "an address is saved beside a token that only the keychain holds",
+        )
+        seed()
         # Safety options default closed and a null deletion restores the default.
         invoke({f"UNIFI_POLICY_{upper}_CREATE": "TRUE", f"UNIFI_{upper}_TOOL_PERMISSION_MODE": "bypass"})
         self.check(options()["policy_create"] is True and options()["permission_mode"] == "bypass", "safety options")

@@ -46,6 +46,9 @@ NOT_BARE_TOOLS = frozenset({"create_allow_respond", "remove_port_idxs", "update_
 GENERATED_BLOCK = re.compile(r"^<!-- (/?)AUTO:")
 # Every server registers these meta-tools, whatever its manifest lists. The manifest names the dispatchers it offers.
 META_TOOLS = ("tool_index", "load_tools")
+# So does the shared package every server installs at its newest release, once that release has it.
+VAULT_LIST = "setup_list_vault"
+VAULT_LIST_SOURCE = "packages/unifi-mcp-shared/src/unifi_mcp_shared/vault_list.py"
 # Prefixed identifiers that are not tools: Access event types and topics, and field names.
 NOT_TOOLS = frozenset({"access_granted", "access_denied", "access_denial", "access_end", "protect_camera_id"})
 WORKER_SOURCE = "apps/worker/worker/src/"
@@ -117,7 +120,14 @@ def pinned_release(root: Path, product: str) -> Release:
     tag, manifest = pinned_manifest(root, product)
     tools = {tool["name"] for tool in manifest["tools"]}
     prefix = next(p for p, owner in PREFIXES.items() if owner == product)
-    return Release(f"{tag} (pinned by unifi-{product})", tools | {f"{prefix}_{meta}" for meta in META_TOOLS})
+    registered = {*META_TOOLS, VAULT_LIST} if vault_list_released(root) else META_TOOLS
+    return Release(f"{tag} (pinned by unifi-{product})", tools | {f"{prefix}_{name}" for name in registered})
+
+
+def vault_list_released(root: Path) -> bool:
+    """Whether the newest shared release has the tool that lists a vault during setup."""
+    version = latest_tag(set(git(root, "tag", "--list", "shared/v*").splitlines()), "shared")
+    return version is not None and bool(git(root, "ls-tree", "--name-only", f"shared/v{version}", VAULT_LIST_SOURCE))
 
 
 def worker_release(root: Path) -> Release:

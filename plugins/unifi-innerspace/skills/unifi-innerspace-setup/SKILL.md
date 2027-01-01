@@ -144,22 +144,21 @@ Code that UI is the plugin's options dialog (`/plugin`, then
 stored in the system keychain.
 
 InnerSpace settings use the `UNIFI_INNERSPACE_` prefix only. Setup refuses the
-shared `UNIFI_HOST`, `UNIFI_USERNAME` and `UNIFI_PASSWORD` keys and any API key,
-and it never counts a shared password as InnerSpace's. The server itself still
-falls back, key by key, to a shared `UNIFI_HOST`, `UNIFI_USERNAME` or
-`UNIFI_PASSWORD` (or its `_FILE` / `_COMMAND` / `_REF`) for each InnerSpace setting left
-unset, but it uses the shared username and password only when no InnerSpace
-host is set or when the InnerSpace host names the same console as
-`UNIFI_HOST`. Claude Code starts the server with the environment it was
-started in; Codex and OpenClaw pass only the variables the plugin lists. So if
-that environment holds shared values, set every InnerSpace connection value
-here rather than relying on them. Two spellings of the
-password (plain, `_FILE`, `_COMMAND`, `_REF`) refuse startup; selecting one removes the
-saved others. To remove the password, pipe a JSON patch setting all four to
-`null`.
-Connect on first use: with a password command that prompts,
-`UNIFI_DEFER_CONTROLLER_INIT=true` (Claude Code option **Connect on first use**)
-runs it with the first tool call instead of at every session start.
+shared `UNIFI_HOST`, `UNIFI_USERNAME` and `UNIFI_PASSWORD` keys and any API
+key, and it never counts a shared password as InnerSpace's. The server itself
+still falls back, key by key, to a shared `UNIFI_HOST`, `UNIFI_USERNAME` or
+`UNIFI_PASSWORD` (or its `_FILE` / `_COMMAND` / `_REF`) for each InnerSpace
+setting left unset, but it uses the shared username and password only when no
+InnerSpace host is set or when the InnerSpace host names the same console as
+`UNIFI_HOST`. Claude Code starts the server with the environment it was started
+in; Codex and OpenClaw pass only the variables the plugin lists. So if that
+environment holds shared values, set every InnerSpace connection value here
+rather than relying on them. Two spellings of the password (plain, `_FILE`,
+`_COMMAND`, `_REF`) refuse startup; selecting one removes the saved others. To
+remove the password, pipe a JSON patch setting all four to `null`. Connect on
+first use: with a password command that prompts,
+`UNIFI_DEFER_CONTROLLER_INIT=true` (Claude Code option **Connect on first
+use**) runs it with the first tool call instead of at every session start.
 
 Claude Code 2.1.296 and earlier cannot clear a password held in the system
 keychain. Setup then refuses, with nothing changed, any change that would
@@ -279,15 +278,17 @@ console; nothing else changes). With more than one console, every tool call must
    `set-env.sh --target <target> UNIFI_INNERSPACE_CONSOLE_NAME=<name>`
 2. Add each other console from JSON on stdin, which holds only its connection
    settings and credentials (`UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`,
-   `UNIFI_PASSWORD` or its `_FILE`/`_COMMAND`/`_REF` provider, `UNIFI_VERIFY_SSL`,
-   `UNIFI_SSL_FINGERPRINT`; in a console file the names carry no
-   `INNERSPACE_` part). InnerSpace logs in with a password only and has no
-   sites, so setup refuses `UNIFI_SITE` and `UNIFI_API_KEY`. Have the user
-   supply it from a private file, as for any raw secret:
-   `set-env.sh --target <target> --console-add <name> --input-json < <private-file>`
-   (PowerShell: `-ConsoleAdd <name> -InputJson`). Setup reads the console's
-   identity and writes `~/.config/unifi-mcp/innerspace.d/<name>.env`, readable
-   by the user only. Policy and permission settings stay server-wide.
+   `UNIFI_PASSWORD` or its `_FILE`/`_COMMAND`/`_REF` provider,
+   `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`; in a console file the names
+   carry no `INNERSPACE_` part). InnerSpace logs in with a password only and
+   has no sites, so setup refuses `UNIFI_SITE` and `UNIFI_API_KEY`. Have the
+   user supply it from a private file, as for any raw secret: `set-env.sh
+   --target <target> --console-add <name> --input-json < <private-file>`
+   (PowerShell: `-ConsoleAdd <name> -InputJson`). With `UNIFI_PASSWORD_REF`
+   picked from 1Password the JSON holds no secret, so write it yourself and
+   pipe it in. Setup reads the console's identity and writes
+   `~/.config/unifi-mcp/innerspace.d/<name>.env`, readable by the user only.
+   Policy and permission settings stay server-wide.
 3. List or remove consoles with `--console-list` and `--console-remove <name>`
    (PowerShell: `-ConsoleList`, `-ConsoleRemove <name>`).
 

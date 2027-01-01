@@ -66,6 +66,18 @@ def test_tool_absent_from_pinned_release_fails(repo: Path) -> None:
         refs.check(repo)
 
 
+def test_the_vault_list_passes_once_the_shared_release_has_it(repo: Path) -> None:
+    write(repo, SKILL, "Call `unifi_setup_list_vault` first.\n")
+    release(repo, "shared/v0.7.6")
+    with pytest.raises(ValueError, match="unifi_setup_list_vault"):
+        refs.check(repo)
+    write(repo, refs.VAULT_LIST_SOURCE, "")
+    with pytest.raises(ValueError, match="unifi_setup_list_vault"):
+        refs.check(repo)  # Written, but not released.
+    release(repo, "shared/v0.7.7")
+    assert refs.check(repo) == 1
+
+
 def test_tool_passes_once_the_pinned_release_has_it(repo: Path) -> None:
     write(repo, SKILL, "Call `unifi_list_routes` first.\n")
     release_manifest(repo, "unifi_list_clients", "unifi_list_routes")
