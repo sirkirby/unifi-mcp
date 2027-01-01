@@ -695,8 +695,8 @@ class AccessConnectionManager:
 
     @property
     def reconnect_blocked(self) -> bool:
-        """Whether the console refused the last login with no success since."""
-        return self._reconnect_block_count > 0
+        """Whether nothing connects since the console refused a login. The API key can go on working without one."""
+        return self._reconnect_block_count > 0 and not self.is_connected
 
     def _reconnect_block_remaining(self) -> float:
         return max(0.0, self._reconnect_block_until - time.monotonic())

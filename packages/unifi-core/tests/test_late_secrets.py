@@ -559,3 +559,23 @@ async def test_an_answer_that_repeats_the_key_it_was_sent_is_cleaned_of_that_key
     with pytest.raises(Exception, match="no such thing") as caught:
         await slow
     assert "old-key" not in str(caught.value)
+
+
+async def test_access_keeps_a_connection_whose_api_key_works_after_a_refused_login(monkeypatch, tmp_path):
+    async def api_client(self):
+        self._api_client, self._api_client_available = object(), True
+
+    monkeypatch.setattr(access_module.AccessConnectionManager, "_try_api_client", api_client)
+    console = FakeController("access")
+    console.password = "new-password"
+    console.port = closed_port()
+    await console.start(console.port, tmp_path)
+    manager = PRODUCTS["access"](console.port, Kept(password=FAKE_PASSWORD, api_key="key").late)
+    try:
+        assert await manager.initialize() and console.logins
+        manager._block_automatic_reconnect()
+        assert manager.is_connected and not manager.reconnect_blocked
+    finally:
+        manager._api_client = None
+        await manager.close()
+        await console.close()
