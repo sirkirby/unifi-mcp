@@ -29,3 +29,26 @@
   </select>
 </label>
 {% endmacro %}
+
+{# Typed inputs (the caller's) that can be swapped for a choice from the vault. *purpose* is the form field that takes
+   the address. Needs the switch in admin.js. #}
+{% macro secret_source(purpose, signed_in) %}
+<div data-secret>
+  <fieldset data-typed>
+    {{ caller() }}
+    {% if signed_in %}
+    <button type="button" class="secondary" data-secret-from="vault"
+      hx-get="/admin/vault/_items?purpose={{ purpose }}" hx-params="none"
+      hx-target="next [data-from-vault]" hx-swap="innerHTML">Choose from 1Password</button>
+    {% endif %}
+  </fieldset>
+  <div data-from-vault hidden></div>
+</div>
+{% endmacro %}
+
+{% macro vault_hint(signed_in) %}
+{% if not signed_in %}
+<p><small>To choose logins from 1Password, set <code>UNIFI_ONEPASSWORD_TOKEN</code> to a service account's token and
+restart this server.</small></p>
+{% endif %}
+{% endmacro %}

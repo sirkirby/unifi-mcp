@@ -248,7 +248,7 @@ in front, and pass `--config-path` if you use a custom `config.yaml`.
 
 | Method and path | Purpose |
 |---|---|
-| `POST /v1/sitemanager/connection` | Create; body `{"name": "...", "site_manager_api_key": "..."}`. Returns `201`, or `409` (`sitemanager_already_configured`) when one exists |
+| `POST /v1/sitemanager/connection` | Create; body `{"name": "...", "site_manager_api_key": "..."}`, or `site_manager_api_key_ref` for a key in [1Password](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#logins-in-1password). Returns `201`, or `409` (`sitemanager_already_configured`) when one exists |
 | `GET /v1/sitemanager/connection` | `id`, `name`, `key_configured`, `revision`, `created_at`, `updated_at` |
 | `PATCH /v1/sitemanager/connection` | Rename, or rotate with a new `site_manager_api_key` |
 | `DELETE /v1/sitemanager/connection` | Remove the connection and its stored key; `204` |
@@ -700,6 +700,51 @@ The distribution name `unifi-api-server` establishes `unifi-api-*` as the family
 namespace for the API and its future ecosystem (planned: `unifi-api-python-sdk`,
 `unifi-api-ts-sdk`, `unifi-api-cli`). The import name remains `unifi_api`.
 
+## Logins in 1Password
+
+The server can read controller logins from 1Password instead of storing them. It
+uses a 1Password service account, which the server signs in with by itself.
+
+1. In 1Password, put the logins in a vault of their own. On 1password.com, open
+   Developer > Directory > Other > Create a Service Account, let it read that vault
+   only, and copy its token.
+2. Start the server with `UNIFI_ONEPASSWORD_TOKEN` set to the token, or
+   `UNIFI_ONEPASSWORD_TOKEN_FILE` to a file that holds it. Whoever has the token can
+   read that vault, so keep it like a password.
+3. In the **Controllers** tab, add or edit a controller and press **Choose from
+   1Password**. Pick the login; the username is filled in. The API token can come
+   from the same item or another one. The Site Manager key works the same way in the
+   **Site Manager** tab.
+
+With REST, give the address of a secret in place of the secret:
+
+```bash
+curl -s -X POST http://localhost:8080/v1/controllers \
+  -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "Example console", "base_url": "https://192.168.1.1",
+       "product_kinds": ["network"], "username": "api-service",
+       "password_ref": "op://UniFi/Console/password", "verify_tls": false}'
+```
+
+`password_ref` and `api_token_ref` work on `POST` and `PATCH /v1/controllers`, and
+`site_manager_api_key_ref` on `/v1/sitemanager/connection`. A value and an address
+replace each other, and an empty address removes the one that is there. The address
+is read once when you save it, so a wrong one is refused with `422`, and then stored
+by ID, so you can rename the item later.
+
+- **What is stored.** The address and the username, encrypted like any other login.
+  The password or key stays in 1Password.
+- **When it is read.** When the server connects to the controller, and again before the
+  next login after the controller refuses one, so a password you change in 1Password is picked up.
+- **When 1Password can't be read.** Nothing is sent to the controller. REST and actions
+  answer `503` with `detail.kind` `login_not_read`, and GraphQL the code
+  `LOGIN_NOT_READ`. The server tries again after 15 seconds, then after 1, 4 and 15
+  minutes. A controller probe tries at once.
+- **What to install.** The Docker image has 1Password support. With pip, install
+  `unifi-api-server[onepassword]`.
+- **Going back to an older version.** One from before 1Password support can't use these
+  controllers. Type their passwords first.
+
 ## Configuration
 
 Two layers — environment variables override `config.yaml`. Any
@@ -710,6 +755,7 @@ you need.
 | Variable | Default | Purpose |
 |---|---|---|
 | `UNIFI_API_DB_KEY` | _auto-generated on first boot_ | Encrypts controller credentials at rest. Auto-generated and persisted to `<state_dir>/.db_encryption_key` if unset. **Not a login credential** — set explicitly in production via secret manager so the key lives outside the volume. |
+| `UNIFI_ONEPASSWORD_TOKEN` | _none_ | Token of the 1Password service account that reads controller logins, also as `UNIFI_ONEPASSWORD_TOKEN_FILE`; see [Logins in 1Password](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#logins-in-1password) |
 | `UNIFI_API_DB_PATH` | `/var/lib/unifi-api/state.db` | The SQLite state DB. The auto-generated encryption key and the bootstrap admin key file are written in its directory |
 | `UNIFI_API_HTTP_HOST` | `0.0.0.0` | Bind address; `unifi-api-server serve --host` overrides it. Use `127.0.0.1` to accept local connections only |
 | `UNIFI_API_HTTP_PORT` | `8080` | Listen port; `serve --port` overrides it |
@@ -749,7 +795,8 @@ only, not to the MCP servers, which have their own
 (`UNIFI_<SERVER>_WRITE_HOLD_SECONDS` and so on).
 
 Per-controller credentials are stored encrypted in the state DB after the first
-`POST /v1/controllers` call — no controller credentials in env vars. The
+`POST /v1/controllers` call — no controller credentials in env vars. They can also
+[stay in 1Password](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#logins-in-1password). The
 optional Site Manager cloud key is stored the same way and is never read from
 the environment; see [Site Manager cloud connection](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#site-manager-cloud-connection).
 

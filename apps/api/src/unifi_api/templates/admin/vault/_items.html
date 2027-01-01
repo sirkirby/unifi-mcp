@@ -1,0 +1,18 @@
+{% if error %}
+<p class="error" role="alert">{{ error }}</p>
+{% elif not items %}
+<p class="error" role="alert">This service account sees no items. Add the login to the vault it may read.</p>
+{% else %}
+<label>{{ "Login" if purpose == "password_ref" else "API key" }} in 1Password
+  <select name="vault_item" required
+    hx-get="/admin/vault/_fields?purpose={{ purpose }}" hx-vals='js:{item: event.target.value}'
+    hx-params="item" hx-trigger="change" hx-target="next [data-vault-fields]" hx-swap="innerHTML">
+    <option value="">Choose…</option>
+    {% for item in items %}
+    <option value="{{ item.id }}">{{ item.name }}{% if several %} ({{ item.vault }}){% endif %}</option>
+    {% endfor %}
+  </select>
+</label>
+<div data-vault-fields></div>
+{% endif %}
+<button type="button" class="secondary outline" data-secret-from="typed">Type it instead</button>

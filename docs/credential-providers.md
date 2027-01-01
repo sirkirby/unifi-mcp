@@ -40,6 +40,9 @@ vault and you pick the login. In Claude Code the token goes in the plugin's opti
 (`/plugin`, the plugin, Configure options), which keeps it in the system keychain. The
 list shows item, field and user names to the AI model, never a password or key.
 
+**With the API server** you don't need addresses either: set the token and pick the login
+in its admin page. See [Logins in 1Password](../apps/api/README.md#logins-in-1password).
+
 An address is the names you see in 1Password: the vault, the item and the field, as
 in `op://UniFi/Console/password`. After you rename one of them, change the address
 too, or use IDs in place of names. To copy an address instead of typing it, turn on

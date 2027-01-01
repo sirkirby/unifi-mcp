@@ -39,6 +39,19 @@ class InvalidControllerCredentials(ValueError):
     """The merged product/credential configuration cannot authenticate."""
 
 
+def one_source_each(given: dict[str, str | None]) -> None:
+    """Refuse a secret that is given both as a value and as its address in a vault."""
+    for name in ("password", "api_token"):
+        if given.get(name) and given.get(f"{name}_ref"):
+            raise InvalidControllerCredentials(f"Provide either {name} or {name}_ref, not both.")
+
+
+def in_vault(creds: dict) -> dict[str, str]:
+    """The address of each secret of a stored login that is in a vault, by the name core gives the secret."""
+    found = {"password": creds.get("password_ref"), "api_key": creds.get("api_token_ref")}
+    return {name: address for name, address in found.items() if address}
+
+
 def validate_tls_fingerprint(value: str | None) -> str | None:
     """A SHA-256 certificate fingerprint as Core accepts it, or ``None`` for none. Never quotes the value."""
     if not value:
@@ -90,16 +103,15 @@ class CreateControllerPayload:
     verify_tls: bool
     is_default: bool
     tls_fingerprint: str | None = None
+    # Where a secret is in the vault, instead of the secret.
+    password_ref: str | None = None
+    api_token_ref: str | None = None
 
 
 def _serialize_creds(p: CreateControllerPayload) -> bytes:
-    return json.dumps(
-        {
-            "username": p.username,
-            "password": p.password,
-            "api_token": p.api_token,
-        }
-    ).encode("utf-8")
+    creds = {"username": p.username, "password": p.password, "api_token": p.api_token}
+    addresses = {"password_ref": p.password_ref, "api_token_ref": p.api_token_ref}
+    return json.dumps(creds | {name: address for name, address in addresses.items() if address}).encode("utf-8")
 
 
 async def _clear_default_flag(session: AsyncSession) -> None:
@@ -111,7 +123,13 @@ async def create_controller(
     cipher: ColumnCipher,
     payload: CreateControllerPayload,
 ) -> Controller:
-    validate_controller_credentials(payload.product_kinds, payload.username, payload.password, payload.api_token)
+    one_source_each(vars(payload))
+    validate_controller_credentials(
+        payload.product_kinds,
+        payload.username,
+        payload.password or payload.password_ref or "",
+        payload.api_token or payload.api_token_ref,
+    )
     if payload.is_default:
         await _clear_default_flag(session)
     now = datetime.now(timezone.utc)
@@ -157,6 +175,8 @@ async def update_controller(
     username: str | None = None,
     password: str | None = None,
     api_token: str | None = None,
+    password_ref: str | None = None,
+    api_token_ref: str | None = None,
     tls_fingerprint: str | None = None,
     reset_identity: bool = False,
 ) -> Controller:
@@ -165,22 +185,35 @@ async def update_controller(
     The console identity recorded for it is cleared, to be recorded again on the
     next connection, when its address changes or ``reset_identity`` asks for it;
     nothing else re-records it. An empty ``tls_fingerprint`` removes the pin.
+    A password or API token replaces its address in the vault, and the other way round.
     """
     row = await get_controller(session, controller_id)
-    creds_changed = any(v is not None for v in (username, password, api_token))
+    secrets = {
+        "password": password,
+        "api_token": api_token,
+        "password_ref": password_ref,
+        "api_token_ref": api_token_ref,
+    }
+    one_source_each(secrets)
+    creds_changed = username is not None or any(value is not None for value in secrets.values())
     if creds_changed or product_kinds is not None:
         existing = json.loads(cipher.decrypt(row.credentials_blob))
         if username is not None:
             existing["username"] = username
-        if password is not None:
-            existing["password"] = password
-        if api_token is not None:
-            existing["api_token"] = api_token
+        for secret in ("password", "api_token"):
+            value, address = secrets[secret], secrets[f"{secret}_ref"]
+            if value is not None or address is not None:
+                existing.pop(f"{secret}_ref", None)
+            if value is not None:
+                existing[secret] = value
+            if address:
+                existing[secret] = ""
+                existing[f"{secret}_ref"] = address
         validate_controller_credentials(
             product_kinds if product_kinds is not None else row.product_kinds.split(","),
             existing.get("username") or "",
-            existing.get("password") or "",
-            existing.get("api_token"),
+            existing.get("password") or existing.get("password_ref") or "",
+            existing.get("api_token") or existing.get("api_token_ref"),
             validate_product_kinds=product_kinds is not None,
         )
     if name is not None:

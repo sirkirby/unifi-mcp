@@ -2547,6 +2547,11 @@ dependencies = [
     { name = "uvicorn", extra = ["standard"] },
 ]
 
+[package.optional-dependencies]
+onepassword = [
+    { name = "unifi-core", extra = ["onepassword"] },
+]
+
 [package.dev-dependencies]
 dev = [
     { name = "httpx" },
@@ -2582,8 +2587,10 @@ requires-dist = [
     { name = "strawberry-graphql", extras = ["fastapi"], specifier = ">=0.327.7,<0.328.0" },
     { name = "typer", specifier = ">=0.26.8" },
     { name = "unifi-core", extras = ["access", "network", "protect"], editable = "packages/unifi-core" },
+    { name = "unifi-core", extras = ["onepassword"], marker = "extra == 'onepassword'", editable = "packages/unifi-core" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
+provides-extras = ["onepassword"]
 
 [package.metadata.requires-dev]
 dev = [

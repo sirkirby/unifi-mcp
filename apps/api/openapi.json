@@ -1030,6 +1030,18 @@
             ],
             "title": "Api Token"
           },
+          "api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value.",
+            "title": "Api Token Ref"
+          },
           "base_url": {
             "title": "Base Url",
             "type": "string"
@@ -1047,6 +1059,18 @@
             "default": "",
             "title": "Password",
             "type": "string"
+          },
+          "password_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value.",
+            "title": "Password Ref"
           },
           "product_kinds": {
             "items": {
@@ -1166,6 +1190,18 @@
             ],
             "title": "Api Token"
           },
+          "api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value.",
+            "title": "Api Token Ref"
+          },
           "base_url": {
             "anyOf": [
               {
@@ -1209,6 +1245,18 @@
               }
             ],
             "title": "Password"
+          },
+          "password_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value.",
+            "title": "Password Ref"
           },
           "product_kinds": {
             "anyOf": [
@@ -9083,11 +9131,15 @@
             "title": "Site Manager Api Key",
             "type": "string",
             "writeOnly": true
+          },
+          "site_manager_api_key_ref": {
+            "description": "Where the key is in 1Password (op://vault/item/field), instead of the key.",
+            "title": "Site Manager Api Key Ref",
+            "type": "string"
           }
         },
         "required": [
-          "name",
-          "site_manager_api_key"
+          "name"
         ],
         "title": "SiteManagerConnectionCreate",
         "type": "object"
@@ -9142,6 +9194,11 @@
             "title": "Site Manager Api Key",
             "type": "string",
             "writeOnly": true
+          },
+          "site_manager_api_key_ref": {
+            "description": "Where the key is in 1Password (op://vault/item/field), instead of the key.",
+            "title": "Site Manager Api Key Ref",
+            "type": "string"
           }
         },
         "title": "SiteManagerConnectionPatch",

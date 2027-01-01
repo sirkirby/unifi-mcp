@@ -5,8 +5,9 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from unifi_core.core_model import CoreModel
+from unifi_core.vault import VaultError, VaultRefusedError
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -20,12 +21,15 @@ from unifi_api.services.controllers import (
     delete_controller,
     get_controller,
     list_controllers,
+    one_source_each,
     update_controller,
     validate_controller_credentials,
     validate_tls_fingerprint,
 )
 
 router = APIRouter()
+
+_ADDRESS = "Where the {} is in 1Password (op://vault/item/field), instead of the value."
 
 
 class ControllerIn(CoreModel):
@@ -38,10 +42,18 @@ class ControllerIn(CoreModel):
     verify_tls: bool = True
     is_default: bool = False
     tls_fingerprint: str | None = None
+    password_ref: str | None = Field(default=None, description=_ADDRESS.format("password"))
+    api_token_ref: str | None = Field(default=None, description=_ADDRESS.format("API token"))
 
     @model_validator(mode="after")
     def validate_credentials(self) -> ControllerIn:
-        validate_controller_credentials(self.product_kinds, self.username, self.password, self.api_token)
+        one_source_each(vars(self))
+        validate_controller_credentials(
+            self.product_kinds,
+            self.username,
+            self.password or self.password_ref or "",
+            self.api_token or self.api_token_ref,
+        )
         validate_tls_fingerprint(self.tls_fingerprint)
         return self
 
@@ -55,6 +67,8 @@ class ControllerPatch(CoreModel):
     username: str | None = None
     password: str | None = None
     api_token: str | None = None
+    password_ref: str | None = Field(default=None, description=_ADDRESS.format("password"))
+    api_token_ref: str | None = Field(default=None, description=_ADDRESS.format("API token"))
     # An empty string removes the pin.
     tls_fingerprint: str | None = None
     # Forget the recorded console identity; the next connection records it again.
@@ -94,6 +108,19 @@ def _cipher() -> ColumnCipher:
     return ColumnCipher(derive_key(ApiConfig.read_db_key()))
 
 
+async def addresses_to_store(
+    request: Request, password_ref: str | None, api_token_ref: str | None
+) -> dict[str, str | None]:
+    """The given addresses, each read once. Called before the database is opened: a vault can take seconds."""
+    try:
+        found = await request.app.state.login_vault.lasting({"password": password_ref, "api_token": api_token_ref})
+    except VaultRefusedError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except VaultError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    return {f"{name}_ref": address for name, address in found.items()}
+
+
 @router.post(
     "/controllers",
     status_code=status.HTTP_201_CREATED,
@@ -101,10 +128,11 @@ def _cipher() -> ColumnCipher:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def post_controller(request: Request, body: ControllerIn) -> ControllerOut:
+    addresses = await addresses_to_store(request, body.password_ref, body.api_token_ref)
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     async with sm() as session:
-        row = await create_controller(session, cipher, CreateControllerPayload(**body.model_dump()))
+        row = await create_controller(session, cipher, CreateControllerPayload(**body.model_dump() | addresses))
         await session.commit()
         return _row_to_out(row)
 
@@ -141,6 +169,7 @@ async def get_endpoint(request: Request, cid: str) -> ControllerOut:
     dependencies=[Depends(require_scope(Scope.WRITE))],
 )
 async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> ControllerOut:
+    addresses = await addresses_to_store(request, body.password_ref, body.api_token_ref)
     # Before the change is written: no confirm previewed against the controller
     # as it was may run on what it reaches afterwards.
     request.app.state.preview_tokens.revoke_controller(cid)
@@ -148,7 +177,7 @@ async def patch_endpoint(request: Request, cid: str, body: ControllerPatch) -> C
     cipher = _cipher()
     async with sm() as session:
         try:
-            row = await update_controller(session, cipher, cid, **body.model_dump(exclude_unset=True))
+            row = await update_controller(session, cipher, cid, **body.model_dump(exclude_unset=True) | addresses)
             await session.commit()
             await request.app.state.manager_factory.invalidate_controller(cid)
             request.app.state.capability_cache.invalidate(cid)

@@ -23,6 +23,7 @@ from unifi_api.config import ApiConfig
 from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.db.models import Controller
 from unifi_api.routes.admin._common import render
+from unifi_api.routes.controllers import addresses_to_store
 from unifi_api.services.controllers import (
     CONTROLLER_PRODUCTS,
     ControllerNotFound,
@@ -61,11 +62,13 @@ def _creds_is_set(row: Controller, cipher: ColumnCipher) -> dict[str, bool]:
     try:
         creds = json.loads(cipher.decrypt(row.credentials_blob))
     except Exception:
-        return {"username": False, "password": False, "api_token": False}
+        return {}
     return {
         "username": bool(creds.get("username")),
-        "password": bool(creds.get("password")),
-        "api_token": bool(creds.get("api_token")),
+        "password": bool(creds.get("password") or creds.get("password_ref")),
+        "api_token": bool(creds.get("api_token") or creds.get("api_token_ref")),
+        "password_in_vault": bool(creds.get("password_ref")),
+        "api_token_in_vault": bool(creds.get("api_token_ref")),
     }
 
 
@@ -117,7 +120,9 @@ async def controllers_table(request: Request):
     dependencies=[Depends(require_scope(Scope.ADMIN))],
 )
 async def controllers_new_form(request: Request):
-    return render(request, "controllers/_form.html", {"mode": "new"})
+    return render(
+        request, "controllers/_form.html", {"mode": "new", "signed_in": request.app.state.login_vault.signed_in}
+    )
 
 
 @router.post(
@@ -132,10 +137,13 @@ async def controllers_create(
     username: str = Form(""),
     password: str = Form(""),
     api_token: str = Form(""),
+    password_ref: str = Form(""),
+    api_token_ref: str = Form(""),
     product_kinds: list[str] = Form([]),
     verify_tls: str = Form(""),
     is_default: str = Form(""),
 ):
+    addresses = await addresses_to_store(request, _blank_to_none(password_ref), _blank_to_none(api_token_ref))
     sm = request.app.state.sessionmaker
     cipher = _cipher()
     payload = CreateControllerPayload(
@@ -147,6 +155,7 @@ async def controllers_create(
         product_kinds=_parse_product_kinds(product_kinds),
         verify_tls=_coerce_checkbox(verify_tls),
         is_default=_coerce_checkbox(is_default),
+        **addresses,
     )
     async with sm() as session:
         try:
@@ -182,6 +191,7 @@ async def controllers_edit_form(request: Request, cid: str):
             "mode": "edit",
             "controller": _row_view(row),
             "creds_is_set": _creds_is_set(row, cipher),
+            "signed_in": request.app.state.login_vault.signed_in,
         },
     )
 
@@ -199,10 +209,13 @@ async def controllers_update(
     username: str = Form(""),
     password: str = Form(""),
     api_token: str = Form(""),
+    password_ref: str = Form(""),
+    api_token_ref: str = Form(""),
     product_kinds: list[str] = Form([]),
     verify_tls: str = Form(""),
     is_default: str = Form(""),
 ):
+    addresses = await addresses_to_store(request, _blank_to_none(password_ref), _blank_to_none(api_token_ref))
     # Before the change is written: no confirm previewed against the controller
     # as it was may run on what it reaches afterwards.
     request.app.state.preview_tokens.revoke_controller(cid)
@@ -222,6 +235,7 @@ async def controllers_update(
                 username=_blank_to_none(username),
                 password=_blank_to_none(password),
                 api_token=_blank_to_none(api_token),
+                **addresses,
             )
             await session.commit()
         except ControllerNotFound:
