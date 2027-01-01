@@ -96,6 +96,7 @@ async def plan_image_resource_enabled() -> bool:
 async def main_async():
     """Main asynchronous function to setup and run the server."""
     from unifi_core.policy_gate import check_deprecated_env_vars, check_unknown_policy_env_vars
+    from unifi_mcp_shared.bootstrap import connects_on_demand
     from unifi_mcp_shared.server_lifecycle import apply_log_level, install_asyncio_exception_handler
     from unifi_mcp_shared.setup_required import controller_host_configured, serve_setup_required
     from unifi_mcp_shared.tool_registration import register_tools_for_mode
@@ -125,7 +126,13 @@ async def main_async():
     try:
         # Answer initialize before reaching the console: clients enforce a
         # short startup timeout. One connection per console.
+        on_demand = connects_on_demand(config)
+        if on_demand:
+            logger.info("Deferring controller initialization until the first tool call")
         for handle in console_handles():
+            if on_demand:
+                _connection(handle).connect_on_demand()
+                continue
             startup_connects.append(
                 asyncio.create_task(
                     connect_at_startup(_connection(handle), handle),

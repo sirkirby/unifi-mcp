@@ -26,7 +26,7 @@ from unifi_api.services.dispatch_overrides import (
     DISPATCH_RESULT_ADAPTERS,
     UNSUPPORTED_ACTION_PARAMETERS,
 )
-from unifi_api.services.managers import ManagerFactory
+from unifi_api.services.managers import ControllerLoginRefused, ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry, ToolEntry
 from unifi_api.services.operation_gate import gate_for
 from unifi_api.services.preview_tokens import PreviewTokenStore, request_digest
@@ -476,7 +476,10 @@ async def dispatch_action(
         # Inside a held write the whole operation is bounded by what is left of
         # the write's hold budget; a no-op for reads.
         async with write_request_bound():
-            manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
+            try:
+                manager = await _manager_for(factory, session, session_factory, controller_id, entry, binding, site)
+            except ControllerLoginRefused as refused:
+                raise (explained(tool_name, refused) or refused) from None
             # The controller may have changed while this confirm waited for its turn;
             # a manager resolved after that change could reach another console.
             if bound is not None:

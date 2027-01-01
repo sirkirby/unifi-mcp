@@ -6,13 +6,14 @@ import sys
 from pathlib import Path
 
 import typer
-from unifi_core.sitemanager.models.connections import SiteManagerConnectionCreate, SiteManagerConnectionPatch
 
 from unifi_api.config import ApiConfig, ensure_db_encryption_key, load_config
 from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.db.engine import create_engine
 from unifi_api.db.session import get_sessionmaker
+from unifi_api.services.login_vault import LoginVault
 from unifi_api.services.sitemanager_errors import map_error
+from unifi_api.services.sitemanager_inputs import SiteManagerConnectionCreate, SiteManagerConnectionPatch
 from unifi_api.services.sitemanager_management import manage_connection
 from unifi_api.services.sitemanager_managers import SiteManagerFactory
 
@@ -33,7 +34,7 @@ def _run(config_path, operation, data=None):
         try:
             cipher = ColumnCipher(derive_key(ApiConfig.read_db_key()))
             sm = get_sessionmaker(engine)
-            factory = SiteManagerFactory(sm, cipher)
+            factory = SiteManagerFactory(sm, cipher, LoginVault.from_environment())
             payload = None
             if operation in ("create", "update"):
                 model = SiteManagerConnectionCreate if operation == "create" else SiteManagerConnectionPatch

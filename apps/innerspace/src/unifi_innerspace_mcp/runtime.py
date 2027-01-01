@@ -35,7 +35,13 @@ from unifi_core.tls import ssl_setting
 from unifi_core.write_verification import WriteVerificationResult, format_tool_payload
 from unifi_innerspace_mcp.bootstrap import load_config, logger
 from unifi_innerspace_mcp.tool_index import TOOL_REGISTRY
-from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
+from unifi_mcp_shared.bootstrap import (
+    connects_on_demand,
+    credential_cut_hint,
+    late_secrets,
+    parse_verify_ssl,
+    resolve_env,
+)
 from unifi_mcp_shared.console_settings import ConsoleSettings, ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.console_targeting import (
     ConsoleTargetMissing,
@@ -150,6 +156,7 @@ def get_connection_manager() -> InnerSpaceConnectionManager:
             auth_failure_hint=credential_cut_hint("INNERSPACE"),
             console_identity=_own_console_identity(),
             console_name=own_console_handle(),
+            late_secrets=late_secrets("INNERSPACE"),
         )
     except ValueError:
         # The manager's text is fixed and carries nothing from the settings.
@@ -229,7 +236,9 @@ _EXTRA_GRAPHS: dict[str, Callable[[str], Any]] = {}
 
 # Console-file keys InnerSpace has no use for: it logs in with a session only and
 # has no sites. A file that sets one is refused rather than half-applied.
-_UNUSED_CONSOLE_KEYS = frozenset({"UNIFI_SITE", *(f"UNIFI_API_KEY{suffix}" for suffix in ("", "_FILE", "_COMMAND"))})
+_UNUSED_CONSOLE_KEYS = frozenset(
+    {"UNIFI_SITE", *(f"UNIFI_API_KEY{suffix}" for suffix in ("", "_FILE", "_COMMAND", "_REF"))}
+)
 
 
 @lru_cache
@@ -313,7 +322,8 @@ def _extra_connection_manager(console: ConsoleSettings) -> InnerSpaceConnectionM
             where,
         )
     try:
-        password = console.secret("UNIFI_PASSWORD", logger) or ""
+        late = console.late_secrets(on_demand=connects_on_demand(get_config()))
+        password = console.secret("UNIFI_PASSWORD", logger, late) or ""
     except ConsoleSettingsError as error:
         # Read first: its text names the password setting at fault, never a value.
         logger.critical("[innerspace] %s", error)
@@ -328,6 +338,7 @@ def _extra_connection_manager(console: ConsoleSettings) -> InnerSpaceConnectionM
             ssl_fingerprint=fingerprint,
             console_identity=profile.identity,
             console_name=profile.console,
+            late_secrets=late,
         )
     except ValueError:
         logger.critical("[innerspace] Console %r (%s) has an invalid UNIFI_HOST or UNIFI_PORT.", profile.console, where)

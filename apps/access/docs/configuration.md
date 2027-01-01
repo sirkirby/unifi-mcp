@@ -23,7 +23,7 @@ The Access server supports server-specific environment variables with the `UNIFI
 
 **Resolution order:** `UNIFI_ACCESS_*` > `UNIFI_*` > YAML config > hardcoded default.
 
-† **Credentials follow the host.** The shared `UNIFI_USERNAME`, `UNIFI_PASSWORD` and `UNIFI_API_KEY` (and their `_FILE` / `_COMMAND` spellings) are used only when `UNIFI_ACCESS_HOST` is unset or names the same console as `UNIFI_HOST`: the same host as written apart from letter case, on the same port (`UNIFI_ACCESS_PORT`, else `UNIFI_PORT`, else 443). No scheme, slash or space is stripped, and an IP address and a hostname for the same console count as different, so write both hosts the same way. When `UNIFI_ACCESS_HOST` names another console, set `UNIFI_ACCESS_USERNAME` and `UNIFI_ACCESS_PASSWORD` (and `UNIFI_ACCESS_API_KEY` if you use one): the server ignores the shared ones, says so at startup with a line such as `UNIFI_PASSWORD is set but not used: the host comes from UNIFI_ACCESS_HOST, which differs from UNIFI_HOST; set UNIFI_ACCESS_PASSWORD (or its _FILE/_COMMAND form).`, and its first login fails until they are set. Newer server releases do this; older releases sent the shared credentials to the other host instead, so the same setting is right for both. The other rows always fall back. See [credential providers](../../../docs/credential-providers.md#credentials-follow-the-host).
+† **Credentials follow the host.** The shared `UNIFI_USERNAME`, `UNIFI_PASSWORD` and `UNIFI_API_KEY` (and their `_FILE`, `_COMMAND` and `_REF` spellings) are used only when `UNIFI_ACCESS_HOST` is unset or names the same console as `UNIFI_HOST`: the same host as written apart from letter case, on the same port (`UNIFI_ACCESS_PORT`, else `UNIFI_PORT`, else 443). No scheme, slash or space is stripped, and an IP address and a hostname for the same console count as different, so write both hosts the same way. When `UNIFI_ACCESS_HOST` names another console, set `UNIFI_ACCESS_USERNAME` and `UNIFI_ACCESS_PASSWORD` (and `UNIFI_ACCESS_API_KEY` if you use one): the server ignores the shared ones, says so at startup with a line such as `UNIFI_PASSWORD is set but not used: the host comes from UNIFI_ACCESS_HOST, which differs from UNIFI_HOST; set UNIFI_ACCESS_PASSWORD (or its _FILE/_COMMAND form).`, and its first login fails until they are set. Newer server releases do this; older releases sent the shared credentials to the other host instead, so the same setting is right for both. The other rows always fall back. See [credential providers](../../../docs/credential-providers.md#credentials-follow-the-host).
 
 ### Keeping the password out of the client environment
 
@@ -33,8 +33,9 @@ The Access server supports server-specific environment variables with the `UNIFI
 |----------|-------|
 | `UNIFI_ACCESS_PASSWORD_FILE` | Path to a file whose contents are the password (Docker and systemd secrets convention). Trailing newlines dropped. |
 | `UNIFI_ACCESS_PASSWORD_COMMAND` | An absolute argv whose stdout is the password, for example `/usr/bin/pass show unifi/admin`. Run without a shell, in a neutral working directory, with stdin closed and stderr discarded. |
+| `UNIFI_ACCESS_PASSWORD_REF` | The password's address in 1Password, for example `op://UniFi/Console/password`. Needs a service account's token in `UNIFI_ONEPASSWORD_TOKEN` and, outside the Docker image, the `onepassword` extra. See [1Password](../../../docs/credential-providers.md#1password). |
 
-`UNIFI_ACCESS_API_KEY_FILE` and `UNIFI_ACCESS_API_KEY_COMMAND` behave the same way. Set exactly one spelling per level; every failure refuses startup with exit code 6, naming the variable and logging nothing the file or helper produced.
+`UNIFI_ACCESS_API_KEY` takes the same three endings. Set exactly one spelling per level; every failure at startup refuses it with exit code 6, naming the variable and logging nothing the file or helper produced.
 
 The indirections are honoured only for variables present in the environment the server was started with. [docs/credential-providers.md](../../../docs/credential-providers.md) is the contract: the supported platforms, the executable-resolution rule, the timeout and the process lifecycle.
 
@@ -82,7 +83,7 @@ One server can reach several consoles. The console configured above stays as it 
 | `UNIFI_ACCESS_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
 | `UNIFI_ACCESS_CONSOLE_IDENTITY` | Identity recorded for that console |
 
-A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` and `UNIFI_API_KEY` (or their `_FILE`/`_COMMAND` provider), `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`, `UNIFI_API_SSL_FINGERPRINT` (the pin for that console's API key port) and `UNIFI_CONSOLE_IDENTITY`. The API key port, policy, permission and event settings apply to every console and stay in the server's own settings, so a file that sets anything else stops the server. The directory must be owned by you and not writable by others.
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` and `UNIFI_API_KEY` (or their `_FILE`, `_COMMAND` or `_REF` provider), `UNIFI_SITE`, `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT`, `UNIFI_API_SSL_FINGERPRINT` (the pin for that console's API key port) and `UNIFI_CONSOLE_IDENTITY`. The API key port, policy, permission and event settings apply to every console and stay in the server's own settings, so a file that sets anything else stops the server. The directory must be owned by you and not writable by others.
 
 Read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every connection, reconnection and proxy re-login the server checks that the console still reports the identity recorded for it, and sends no credentials if it does not.
 
@@ -100,6 +101,7 @@ Logs name a console by its handle, never by its address; the server also rewrite
 | `UNIFI_ENABLED_CATEGORIES` | -- | Comma-separated tool categories to load (eager mode only) |
 | `UNIFI_ENABLED_TOOLS` | -- | Comma-separated tool names to register (eager mode only) |
 | `CONFIG_PATH` | -- | Path to a custom config YAML file |
+| `UNIFI_DEFER_CONTROLLER_INIT` | `false` | By default the server connects in the background as soon as it starts. Set `true` to connect with the first tool call instead, and to run a `_COMMAND` program only then ([details](../../../docs/credential-providers.md#when-a-program-runs)). |
 | `UNIFI_SETTINGS_FILE` | -- | Absolute path to a per-user file of `UNIFI_*` settings, read at startup; the process environment wins ([details](../../../README.md#configuration)) |
 | `UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS` / `UNIFI_REDACT_SENSITIVE_FIELDS` | `true` | Redact credential `token` and `pin_code` values and other secret-bearing fields in responses; set `false` only for a trusted local process ([details](../README.md#secret-redaction)) |
 

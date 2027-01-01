@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from unifi_api.services.audit import write_audit
+from unifi_api.services.login_vault import LoginVault
 from unifi_api.services.sitemanager_connections import (
     create_connection,
     delete_connection,
@@ -24,7 +25,16 @@ class ManagementResult:
     status: int = 200
 
 
-async def manage_connection(sessionmaker, cipher, factory, operation, *, payload=None, actor):
+async def _with_lasting_address(login_vault, payload):
+    """*payload* with the address to store, read once before the database is opened: a vault can take seconds."""
+    address = getattr(payload, "site_manager_api_key_ref", None)
+    if address is None:
+        return payload
+    found = await login_vault.lasting({"api_key": address})
+    return payload.model_copy(update={"site_manager_api_key_ref": found["api_key"]})
+
+
+async def manage_connection(sessionmaker, cipher, factory, operation, *, payload=None, actor, login_vault=None):
     """Operation must be one of the fixed labels supplied by the adapters."""
     labels = {
         "create": "create Site Manager connection",
@@ -37,6 +47,7 @@ async def manage_connection(sessionmaker, cipher, factory, operation, *, payload
     connection_id = None
     started = time.monotonic()
     try:
+        payload = await _with_lasting_address(login_vault or LoginVault(), payload)
         async with sessionmaker() as session:
             if operation == "create":
                 row = await create_connection(session, cipher, payload)

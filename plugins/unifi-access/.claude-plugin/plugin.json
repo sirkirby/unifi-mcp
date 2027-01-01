@@ -1,6 +1,6 @@
 {
   "name": "unifi-access",
-  "version": "1.12.1",
+  "version": "1.14.0",
   "description": "UniFi Access MCP server \u2014 manage door locks, credentials, visitors, and access policies",
   "author": {
     "name": "sirkirby",
@@ -21,17 +21,21 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-access-mcp==0.16.1"
+        "unifi-access-mcp[onepassword]==0.17.0"
       ],
       "env": {
         "UNIFI_ACCESS_HOST": "${user_config.host}",
         "UNIFI_ACCESS_USERNAME": "${user_config.username}",
         "UNIFI_ACCESS_PASSWORD_FILE": "${user_config.password_file}",
         "UNIFI_ACCESS_PASSWORD_COMMAND": "${user_config.password_command}",
+        "UNIFI_ACCESS_PASSWORD_REF": "${user_config.password_ref}",
         "UNIFI_ACCESS_PASSWORD": "${user_config.password}",
         "UNIFI_ACCESS_API_KEY_FILE": "${user_config.api_key_file}",
         "UNIFI_ACCESS_API_KEY_COMMAND": "${user_config.api_key_command}",
+        "UNIFI_ACCESS_API_KEY_REF": "${user_config.api_key_ref}",
         "UNIFI_ACCESS_API_KEY": "${user_config.api_key}",
+        "UNIFI_ONEPASSWORD_TOKEN": "${user_config.onepassword_token}",
+        "UNIFI_DEFER_CONTROLLER_INIT": "${user_config.connect_on_first_use}",
         "UNIFI_ACCESS_PORT": "${user_config.port}",
         "UNIFI_ACCESS_VERIFY_SSL": "${user_config.verify_ssl}",
         "UNIFI_ACCESS_SSL_FINGERPRINT": "${user_config.ssl_fingerprint}",
@@ -67,6 +71,11 @@
       "title": "Password command",
       "description": "Absolute argv, run without a shell, that prints the password. Set one password source only"
     },
+    "password_ref": {
+      "type": "string",
+      "title": "Password in 1Password",
+      "description": "Where the password is in 1Password, op://vault/item/field. Setup lets you pick it from a list. Needs the 1Password token below. Set one password source only"
+    },
     "password": {
       "type": "string",
       "title": "Password",
@@ -83,11 +92,28 @@
       "title": "API key command",
       "description": "Absolute argv, run without a shell, that prints the API key. Set one API key source only"
     },
+    "api_key_ref": {
+      "type": "string",
+      "title": "API key in 1Password",
+      "description": "Where the API key is in 1Password, op://vault/item/field. Setup lets you pick it from a list. Needs the 1Password token below. Set one API key source only"
+    },
     "api_key": {
       "type": "string",
       "title": "API key",
       "description": "API key stored in the system keychain. Prefer an API key file or command. Set one API key source only",
       "sensitive": true
+    },
+    "onepassword_token": {
+      "type": "string",
+      "title": "1Password token",
+      "description": "Token of a 1Password service account that may only read the vault with your UniFi logins. Stored in the system keychain",
+      "sensitive": true
+    },
+    "connect_on_first_use": {
+      "type": "boolean",
+      "title": "Connect on first use",
+      "description": "Connect, and run a password or API key command, when a tool first needs it instead of when a session starts. Real-time events then start with that first call",
+      "default": false
     },
     "port": {
       "type": "number",

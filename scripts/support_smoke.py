@@ -158,14 +158,18 @@ def plugin_command(root: Path, product: str, env: dict[str, str]) -> tuple[str, 
     codex_mcp = json.loads((folder / ".mcp.codex.json").read_text())
     launcher = (claude or codex_mcp)["mcpServers"][name]
     args = launcher.get("args", [])
-    pin = re.fullmatch(rf"unifi-{product}-mcp==(.+)", args[-1]) if args and isinstance(args[-1], str) else None
+    pin = (
+        re.fullmatch(rf"unifi-{product}-mcp\[onepassword\]==(.+)", args[-1])
+        if args and isinstance(args[-1], str)
+        else None
+    )
     require(pin is not None, "plugin_package_pin")
     version = pin[1]
     try:
         Version.parse(version)
     except ValueError:
         raise SupportSmokeError("plugin_package_version") from None
-    expected_args = ["--python-preference", "system", f"unifi-{product}-mcp=={version}"]
+    expected_args = ["--python-preference", "system", f"unifi-{product}-mcp[onepassword]=={version}"]
     for config in (launcher, codex_mcp["mcpServers"][name]):
         require(config["command"] == "uvx" and config["args"] == expected_args, "plugin_launcher_alignment")
     # The repository artifacts are trusted, unlike --support-plugin-root. Allow

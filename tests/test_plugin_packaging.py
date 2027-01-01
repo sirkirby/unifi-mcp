@@ -41,7 +41,7 @@ PLUGIN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 KEBAB = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 # Package pins track server versions independently of plugin versions.
-PACKAGE_PIN = re.compile(r"^(unifi-[a-z]+-mcp)==(.+)$")
+PACKAGE_PIN = re.compile(r"^(unifi-[a-z]+-mcp)\[onepassword\]==(.+)$")
 # Advisory plugin-directory checks in `claude plugin validate`; the CLI states they don't change the result.
 DIRECTORY_CHECKS = re.compile(
     r"^Plugin directory checks for .*?^These plugin directory checks do not change the result below\.[^\n]*$",
@@ -50,9 +50,10 @@ DIRECTORY_CHECKS = re.compile(
 USER_CONFIG_REFERENCE = re.compile(r"^\$\{user_config\.([A-Za-z_][A-Za-z0-9_]*)\}$")
 # Variables the servers resolve with resolve_env, where an empty value counts as unset.
 EMPTY_IS_UNSET = re.compile(
-    r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_(?:HOST|USERNAME|CONSOLE_NAME|CONSOLE_IDENTITY|(?:API_)?SSL_FINGERPRINT|(?:PASSWORD|API_KEY)(?:_FILE|_COMMAND)?)$"
+    r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_(?:HOST|USERNAME|CONSOLE_NAME|CONSOLE_IDENTITY|(?:API_)?SSL_FINGERPRINT|(?:PASSWORD|API_KEY)(?:_FILE|_COMMAND|_REF)?)$|^UNIFI_ONEPASSWORD_TOKEN$"
 )
 RAW_SECRET = re.compile(r"^UNIFI_(?:NETWORK|PROTECT|ACCESS|SITEMANAGER|DRIVE|INNERSPACE)_(?:PASSWORD|API_KEY)$")
+VAULT_TOKEN = "UNIFI_ONEPASSWORD_TOKEN"
 # Claude option defaults must match today's closed, preview-first behaviour.
 SAFE_DEFAULTS = (
     (
@@ -269,7 +270,7 @@ def check_mcp_servers(
         matches = [PACKAGE_PIN.match(arg) for arg in server.get("args", [])]
         matches = [m for m in matches if m]
         if len(matches) != 1:
-            errors.append(f"{server_where}: expected exactly one unifi-*-mcp==<version> pin")
+            errors.append(f"{server_where}: expected exactly one unifi-*-mcp[onepassword]==<version> pin")
             continue
         package, version = matches[0].groups()
         if not SEMVER.match(version):
@@ -311,7 +312,7 @@ def check_claude_user_config(bundle: Path, manifest: dict, errors: list[str]) ->
                 errors.append(f"{label} is not declared")
                 continue
             sensitive = option.get("sensitive") is True
-            if sensitive != bool(RAW_SECRET.match(variable)):
+            if sensitive != bool(RAW_SECRET.match(variable) or variable == VAULT_TOKEN):
                 errors.append(f"{label} must be sensitive exactly when it holds a raw secret")
             if "default" not in option and not EMPTY_IS_UNSET.match(variable):
                 errors.append(f"{label} needs a default: the server does not treat an empty value as unset")
@@ -319,7 +320,7 @@ def check_claude_user_config(bundle: Path, manifest: dict, errors: list[str]) ->
                 if pattern.match(variable) and option.get("default") != safe:
                     errors.append(f"{label} must default to {safe!r}")
         for base in (v for v in env if RAW_SECRET.match(v)):
-            for suffix in ("_FILE", "_COMMAND"):
+            for suffix in ("_FILE", "_COMMAND", "_REF"):
                 if base + suffix not in env:
                     errors.append(f"{where}: {server_name} maps {base} but not {base + suffix}")
     for option in sorted(set(schema) - referenced):
@@ -557,7 +558,7 @@ def test_unknown_package_name_is_reported(tmp_path: Path) -> None:
 
     def rename(data: dict) -> None:
         server = next(iter(data["mcpServers"].values()))
-        server["args"] = [re.sub(r"^unifi-[a-z]+-mcp==", "unifi-bogus-mcp==", arg) for arg in server["args"]]
+        server["args"] = [re.sub(r"^unifi-[a-z]+-mcp", "unifi-bogus-mcp", arg) for arg in server["args"]]
 
     _edit_json(root / "plugins" / name / CLAUDE_MANIFEST, rename)
 
@@ -793,7 +794,7 @@ def test_codex_package_pin_drift_is_reported(tmp_path: Path) -> None:
     name = _advertised_bundles()[0]
     bundle = root / "plugins" / name
     path = mcp_config_path(bundle, check_codex_manifest(bundle, name, []))
-    _edit_json(path, lambda d: next(iter(d["mcpServers"].values())).update(args=[name + "-mcp==999.0.0"]))
+    _edit_json(path, lambda d: next(iter(d["mcpServers"].values())).update(args=[name + "-mcp[onepassword]==999.0.0"]))
 
     assert any("mismatched client pins" in error for error in packaging_errors(root))
 
@@ -988,7 +989,14 @@ def test_sitemanager_is_a_key_only_read_only_bundle() -> None:
     bundle = REPO_ROOT / "plugins/unifi-sitemanager"
     claude = _load(bundle / CLAUDE_MANIFEST)
     codex = _load(bundle / ".codex-plugin/plugin.json")
-    assert set(claude["userConfig"]) == {"api_key", "api_key_file", "api_key_command"}
+    assert set(claude["userConfig"]) == {
+        "api_key",
+        "api_key_file",
+        "api_key_command",
+        "api_key_ref",
+        "onepassword_token",
+        "connect_on_first_use",
+    }
     assert claude["userConfig"]["api_key"]["sensitive"] is True
     assert claude["version"] == codex["version"]
     assert re.fullmatch(r"\d+\.\d+\.\d+", claude["version"])
@@ -996,13 +1004,16 @@ def test_sitemanager_is_a_key_only_read_only_bundle() -> None:
         "UNIFI_SITEMANAGER_API_KEY",
         "UNIFI_SITEMANAGER_API_KEY_FILE",
         "UNIFI_SITEMANAGER_API_KEY_COMMAND",
+        "UNIFI_SITEMANAGER_API_KEY_REF",
+        "UNIFI_ONEPASSWORD_TOKEN",
+        "UNIFI_DEFER_CONTROLLER_INIT",
     }
     assert codex["interface"]["capabilities"] == ["Interactive", "Read"]
     pins = set()
     for filename in (".mcp.codex.json", ".claude-plugin/plugin.json"):
         server = _load(bundle / filename)["mcpServers"]["unifi-sitemanager"]
         assert server["args"][:2] == ["--python-preference", "system"] and len(server["args"]) == 3
-        assert re.fullmatch(r"unifi-sitemanager-mcp==\d+\.\d+\.\d+", server["args"][2])
+        assert re.fullmatch(r"unifi-sitemanager-mcp\[onepassword\]==\d+\.\d+\.\d+", server["args"][2])
         pins.add(server["args"][2])
         assert not server.get("env_vars")
     assert len(pins) == 1
@@ -1025,6 +1036,7 @@ def test_drive_bundle_connects_to_the_nas_with_its_own_settings_only() -> None:
         "UNIFI_DRIVE_PASSWORD",
         "UNIFI_DRIVE_PASSWORD_FILE",
         "UNIFI_DRIVE_PASSWORD_COMMAND",
+        "UNIFI_DRIVE_PASSWORD_REF",
         "UNIFI_DRIVE_PORT",
         "UNIFI_DRIVE_VERIFY_SSL",
         "UNIFI_DRIVE_SSL_FINGERPRINT",
@@ -1033,7 +1045,9 @@ def test_drive_bundle_connects_to_the_nas_with_its_own_settings_only() -> None:
         "UNIFI_DRIVE_TOOL_PERMISSION_MODE",
     }
     assert set(env) - {v for v in env if v.startswith(("UNIFI_DRIVE_", "UNIFI_POLICY_DRIVE_"))} == {
-        "UNIFI_TOOL_REGISTRATION_MODE"
+        "UNIFI_TOOL_REGISTRATION_MODE",
+        "UNIFI_ONEPASSWORD_TOKEN",
+        "UNIFI_DEFER_CONTROLLER_INIT",
     }
     assert claude["userConfig"]["password"]["sensitive"] is True
     assert claude["version"] == codex["version"]
@@ -1042,7 +1056,7 @@ def test_drive_bundle_connects_to_the_nas_with_its_own_settings_only() -> None:
     for filename in (".mcp.codex.json", ".claude-plugin/plugin.json"):
         server = _load(bundle / filename)["mcpServers"]["unifi-drive"]
         assert server["args"][:2] == ["--python-preference", "system"] and len(server["args"]) == 3
-        assert re.fullmatch(r"unifi-drive-mcp==\d+\.\d+\.\d+", server["args"][2])
+        assert re.fullmatch(r"unifi-drive-mcp\[onepassword\]==\d+\.\d+\.\d+", server["args"][2])
         pins.add(server["args"][2])
     assert len(pins) == 1
     # No support-bundle tool, so no support skill.
@@ -1100,6 +1114,7 @@ INNERSPACE_OPTIONS = {
         "username",
         "password_file",
         "password_command",
+        "password_ref",
         "password",
         "port",
         "verify_ssl",
@@ -1114,6 +1129,8 @@ INNERSPACE_OPTIONS = {
     "policy_delete": "UNIFI_POLICY_INNERSPACE_DELETE",
     "permission_mode": "UNIFI_INNERSPACE_TOOL_PERMISSION_MODE",
     "registration_mode": "UNIFI_TOOL_REGISTRATION_MODE",
+    "onepassword_token": "UNIFI_ONEPASSWORD_TOKEN",
+    "connect_on_first_use": "UNIFI_DEFER_CONTROLLER_INIT",
 }
 
 
@@ -1123,7 +1140,7 @@ def test_innerspace_is_a_session_only_bundle() -> None:
     codex = _load(bundle / ".codex-plugin/plugin.json")
     options = claude["userConfig"]
     assert set(options) == set(INNERSPACE_OPTIONS)
-    assert [name for name, option in options.items() if option.get("sensitive")] == ["password"]
+    assert [name for name, option in options.items() if option.get("sensitive")] == ["password", "onepassword_token"]
     # The console port, never the MCP server's own HTTP port.
     assert options["port"]["default"] == 443
     assert options["verify_ssl"]["default"] is False
@@ -1141,7 +1158,7 @@ def test_innerspace_is_a_session_only_bundle() -> None:
     for filename in (".mcp.codex.json", ".claude-plugin/plugin.json"):
         server = _load(bundle / filename)["mcpServers"]["unifi-innerspace"]
         assert server["args"][:2] == ["--python-preference", "system"] and len(server["args"]) == 3
-        assert re.fullmatch(r"unifi-innerspace-mcp==\d+\.\d+\.\d+", server["args"][2])
+        assert re.fullmatch(r"unifi-innerspace-mcp\[onepassword\]==\d+\.\d+\.\d+", server["args"][2])
         pins.add(server["args"][2])
     assert len(pins) == 1
     access = _load(REPO_ROOT / "plugins/unifi-access/.mcp.codex.json")["mcpServers"]["unifi-access"]

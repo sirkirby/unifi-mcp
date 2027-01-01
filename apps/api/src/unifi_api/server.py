@@ -23,6 +23,7 @@ from strawberry.fastapi import GraphQLRouter
 from strawberry.http import GraphQLHTTPResponse
 from strawberry.types import ExecutionResult
 from unifi_core.core_model import value_free_errors
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.operation_gate import BUSY_RETRY_AFTER_SECONDS, ControllerBusyError, GateSettings
 from unifi_core.request_paths import InvalidRequestPathError
 
@@ -51,6 +52,7 @@ from unifi_api.routes.admin import keys as admin_keys_routes
 from unifi_api.routes.admin import logs as admin_logs_routes
 from unifi_api.routes.admin import settings as admin_settings_routes
 from unifi_api.routes.admin import sitemanager as admin_sitemanager_routes
+from unifi_api.routes.admin import vault as admin_vault_routes
 from unifi_api.routes.resources.access import (
     credentials as access_credentials_routes,
 )
@@ -267,7 +269,8 @@ from unifi_api.services.capability_cache import CapabilityCache
 from unifi_api.services.console_product import ConsoleProductAPIError
 from unifi_api.services.controllers import list_controllers
 from unifi_api.services.log_reader import LogReader
-from unifi_api.services.managers import ControllerConsoleRefused, ManagerFactory
+from unifi_api.services.login_vault import LoginVault
+from unifi_api.services.managers import ControllerConsoleRefused, ControllerLoginNotRead, ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry
 from unifi_api.services.operation_gate import configure_gate_settings, hold_controller_read_slots
 from unifi_api.services.preview_tokens import PreviewTokenStore
@@ -523,6 +526,12 @@ def create_app(config: ApiConfig) -> FastAPI:
         """The controller's console is not the one recorded for it (or cannot be confirmed): nothing was sent."""
         return JSONResponse(status_code=409, content={"detail": {"kind": "console_not_confirmed", "message": str(exc)}})
 
+    @app.exception_handler(SecretNotReadError)
+    @app.exception_handler(ControllerLoginNotRead)
+    async def _login_not_read(request: Request, exc: ControllerLoginNotRead | SecretNotReadError):
+        """The controller's login could not be read from the vault: nothing was sent."""
+        return JSONResponse(status_code=503, content={"detail": {"kind": "login_not_read", "message": str(exc)}})
+
     @app.exception_handler(ServiceUnavailable)
     async def _controller_unavailable(request: Request, exc: ServiceUnavailable):
         """The controller's application answered 503 (restarting or busy): a retryable 503.
@@ -634,7 +643,8 @@ def create_app(config: ApiConfig) -> FastAPI:
     app.state.sessionmaker = get_sessionmaker(engine)
 
     cipher = ColumnCipher(derive_key(db_key))
-    app.state.sitemanager_factory = SiteManagerFactory(app.state.sessionmaker, cipher)
+    app.state.login_vault = LoginVault.from_environment()
+    app.state.sitemanager_factory = SiteManagerFactory(app.state.sessionmaker, cipher, app.state.login_vault)
     app.state.cipher = cipher
     app.state.subscriber_pool = SubscriberPool()
     configure_gate_settings(
@@ -645,7 +655,10 @@ def create_app(config: ApiConfig) -> FastAPI:
         )
     )
     app.state.manager_factory = ManagerFactory(
-        app.state.sessionmaker, cipher, on_manager_discard=app.state.subscriber_pool.disconnect_manager
+        app.state.sessionmaker,
+        cipher,
+        on_manager_discard=app.state.subscriber_pool.disconnect_manager,
+        login_vault=app.state.login_vault,
     )
     app.state.argon_cache = ArgonVerifyCache()
     app.state.capability_cache = CapabilityCache()
@@ -802,6 +815,7 @@ def create_app(config: ApiConfig) -> FastAPI:
     app.include_router(admin_dashboard_routes.router)
     app.include_router(admin_keys_routes.router)
     app.include_router(admin_controllers_routes.router)
+    app.include_router(admin_vault_routes.router)
     app.include_router(admin_audit_routes.router)
     app.include_router(admin_logs_routes.router)
     app.include_router(admin_settings_routes.router)

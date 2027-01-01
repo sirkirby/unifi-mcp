@@ -13,13 +13,16 @@ import functools
 import importlib.util
 import logging
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from typing import TypeVar
 
 from unifi_core.late_secrets import LateSecrets, SecretNotReadError
-from unifi_core.vault import Secret, Vault, VaultError, VaultRefusedError, read_secrets, scheme_of
+from unifi_core.vault import Item, ItemField, Secret, Vault, VaultError, VaultRefusedError, read_secrets, scheme_of
 
 logger = logging.getLogger(__name__)
+
+Answer = TypeVar("Answer")
 
 TOKEN = "UNIFI_ONEPASSWORD_TOKEN"
 REFERENCE = "_REF"
@@ -87,12 +90,17 @@ def check_reference(var: str, raw: str, token: Token) -> str | None:
         return f"{var} is not a complete address in 1Password. It looks like op://vault/item/field."
     if token is None:
         return f"{var} needs a 1Password service account. Set {TOKEN} to its token, or {TOKEN}_FILE or {TOKEN}_COMMAND."
-    if importlib.util.find_spec("onepassword") is None:
-        return (
-            f"{var} needs 1Password support, which is not installed. Our images have it; elsewhere install this server "
-            'with its "onepassword" extra, for example uvx "unifi-network-mcp[onepassword]".'
-        )
-    return None
+    return support_missing(var)
+
+
+def support_missing(var: str) -> str | None:
+    """Why *var* cannot work on this installation, or ``None``."""
+    if importlib.util.find_spec("onepassword") is not None:
+        return None
+    return (
+        f"{var} needs 1Password support, which is not installed. Our images have it; elsewhere install this server "
+        'with its "onepassword" extra, for example uvx "unifi-network-mcp[onepassword]".'
+    )
 
 
 def _onepassword(token: str) -> Vault:
@@ -117,19 +125,28 @@ class _ServiceAccount:
         self._vault: tuple[str, Vault] | None = None
 
     async def read(self, addresses: list[str]) -> dict[str, Secret]:
+        return await self._ask(lambda vault: read_secrets(addresses, [vault]))
+
+    async def items(self) -> list[Item]:
+        return await self._ask(lambda vault: vault.items())
+
+    async def fields(self, item_id: str) -> list[ItemField]:
+        return await self._ask(lambda vault: vault.fields(item_id))
+
+    async def _ask(self, question: Callable[[Vault], Awaitable[Answer]]) -> Answer:
         await self._late.settle("token")
         token = self._late.get("token") or self._typed
         if self._vault is None or self._vault[0] != token:
             self._vault = (token, _onepassword(token))
         try:
-            return await read_secrets(addresses, [self._vault[1]])
+            return await question(self._vault[1])
         except VaultRefusedError as error:
             if error.reference is None:
                 self._late.refused("token")
             raise
 
 
-_service_account = functools.lru_cache(maxsize=1)(_ServiceAccount)
+service_account = functools.lru_cache(maxsize=1)(_ServiceAccount)
 
 
 async def _in_thread(secret: PointedSecret) -> str:
@@ -151,7 +168,7 @@ async def _in_thread(secret: PointedSecret) -> str:
 
 async def _from_vault(addresses: Mapping[str, PointedSecret], token: Token) -> dict[str, str]:
     try:
-        found = await _service_account(token).read([one.raw for one in addresses.values()])
+        found = await service_account(token).read([one.raw for one in addresses.values()])
     except VaultError as error:
         at_fault = [one.var for one in addresses.values() if error.reference in (None, one.raw)]
         raise SecretNotReadError(f"{' and '.join(at_fault)}: {error}") from None

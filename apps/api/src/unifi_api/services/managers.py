@@ -31,15 +31,20 @@ from urllib.parse import urlparse
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from unifi_core import sign_ins
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.request_budget import create_uncharged_task
 
 from unifi_api.db.crypto import ColumnCipher
 from unifi_api.db.models import Controller
 from unifi_api.services.console_identity import ConsoleIdentityRefused, console_identity_for, controller_count
-from unifi_api.services.controllers import get_controller
+from unifi_api.services.controllers import get_controller, in_vault, token_for
+from unifi_api.services.login_vault import LoginVault, VaultLogin
 from unifi_api.services.operation_gate import gate_for, in_read_scope, take_read_slot
 
 logger = logging.getLogger(__name__)
+
+# By controller id: the stored login it was made for, and what is read for it.
+_VaultLogins = dict[str, tuple[bytes, VaultLogin]]
 
 
 class UnknownProduct(Exception):
@@ -76,6 +81,18 @@ class ControllerConsoleRefused(ControllerInitializationFailed):
     """The console at the controller's address could not be confirmed as the one recorded; nothing was sent to it.
 
     The message is fixed text naming at most the controller record's own name.
+    """
+
+
+class ControllerLoginRefused(ControllerInitializationFailed):
+    """The console refused the controller's stored login, its token included."""
+
+
+class ControllerLoginNotRead(ControllerInitializationFailed):
+    """The controller's login could not be read from the vault; nothing was sent to the console.
+
+    The message is fixed text naming the secret, never its address. A connection that exists already raises core's
+    ``SecretNotReadError`` for the same.
     """
 
 
@@ -283,9 +300,14 @@ class ManagerFactory:
         cipher: ColumnCipher,
         *,
         on_manager_discard: Callable[[Any], None] | None = None,
+        login_vault: LoginVault | None = None,
     ) -> None:
         self._sm = sessionmaker
         self._cipher = cipher
+        self._login_vault = login_vault or LoginVault()
+        # What a controller's connections read from the vault, with the stored login it was made for. It outlives a
+        # connection that failed, so that its waits between reads hold for the next one.
+        self._vault_logins: _VaultLogins = {}
         self._connection_cache: dict[tuple[str, str, str | None], Any] = {}
         # Controllers whose managers were built without a recorded identity (one
         # controller, identity unreadable). Once a second controller exists they
@@ -406,7 +428,9 @@ class ManagerFactory:
         await self._finish_cleanup_before_cancellation(_close_all())
 
     @classmethod
-    async def _require_initialized(cls, cm: Any, product: str, *, keep_on_failure: bool = False) -> Any:
+    async def _require_initialized(
+        cls, cm: Any, product: str, *, vault_login: VaultLogin | None = None, keep_on_failure: bool = False
+    ) -> Any:
         """Return ``cm`` once initialized. On an unsuccessful login, close it, or with
         ``keep_on_failure`` hand it back open on the raised error."""
         try:
@@ -429,10 +453,14 @@ class ManagerFactory:
         failure = getattr(cm, "initialization_failure", None)
         detail = getattr(cm, "last_connection_error", None)
         suffix = f": {detail}" if detail else ""
-        if keep_on_failure:
-            raise ControllerInitializationFailed(
-                f"Failed to initialize {product} controller connection{suffix}", connection_manager=cm
-            )
+        not_read = vault_login is not None and vault_login.failed
+        refused = getattr(cm, "reconnect_blocked", False) is True
+        failed = ControllerLoginRefused if refused else ControllerInitializationFailed
+        if not_read:
+            failed = ControllerLoginNotRead
+        # A login that was not read keeps its own pause, so there is nothing to keep the manager for.
+        if keep_on_failure and not not_read:
+            raise failed(f"Failed to initialize {product} controller connection{suffix}", connection_manager=cm)
         try:
             await cls._close_connection_manager(cm)
         except Exception as cleanup_error:
@@ -441,9 +469,9 @@ class ManagerFactory:
                 product,
                 type(cleanup_error).__name__,
             )
-        if isinstance(failure, ConnectionError):
+        if isinstance(failure, ConnectionError) and not not_read:
             raise failure
-        raise ControllerInitializationFailed(f"Failed to initialize {product} controller connection{suffix}")
+        raise failed(f"Failed to initialize {product} controller connection{suffix}")
 
     @staticmethod
     def gate_for(controller_id: str, product: str) -> Any:
@@ -486,6 +514,7 @@ class ManagerFactory:
         site_scope = self._site_scope(product, site)
         key = (controller_id, product, site_scope)
         await self._drop_if_unchecked(session, controller_id)
+        await self._read_login(controller_id, product)
         cm = self._connection_cache.get(key)
         if cm is not None:
             return cm
@@ -506,6 +535,31 @@ class ManagerFactory:
             self._connection_cache[key] = cm
             return cm
 
+    def _vault_login(self, controller: Controller, creds: dict, logins: _VaultLogins) -> VaultLogin | None:
+        """What to read from the vault for *controller*, or ``None`` when its login is stored here."""
+        addresses = in_vault(creds)
+        if not addresses:
+            return None
+        made_for, login = logins.get(controller.id, (b"", None))
+        if login is None or made_for != controller.credentials_blob:
+            login = self._login_vault.login(addresses)
+            logins[controller.id] = (controller.credentials_blob, login)
+        return login
+
+    async def _read_login(self, controller_id: str, product: str, logins: _VaultLogins | None = None) -> None:
+        """Have the login of a controller before anything is sent to it, also when it has to be read again.
+
+        Called for every request, so that a vault that cannot be read gives one answer for every product, whether or
+        not a connection exists already. It costs nothing while the console accepts what was read.
+        """
+        _, login = (self._vault_logins if logins is None else logins).get(controller_id, (b"", None))
+        if login is None:
+            return
+        try:
+            await login.settle()
+        except SecretNotReadError as error:
+            raise ControllerLoginNotRead(f"Failed to initialize {product} controller connection: {error}") from None
+
     async def _construct_connection_manager(
         self,
         session: AsyncSession,
@@ -514,12 +568,15 @@ class ManagerFactory:
         *,
         site: str | None = None,
         keep_failed: bool = False,
+        vault_logins: _VaultLogins | None = None,
     ) -> Any:
         """Build and initialize a product's connection manager.
 
         ``keep_failed`` keeps an InnerSpace manager whose login failed open and
         hands it back on :class:`ControllerInitializationFailed`; the probe leaves
-        it unset, so it never caches what it builds.
+        it unset, so it never caches what it builds. The probe also passes
+        ``vault_logins`` of its own, so it reads at once and leaves alone what
+        the cached connections read.
         """
         controller = await session.get(Controller, controller_id)
         if controller is None:
@@ -528,6 +585,13 @@ class ManagerFactory:
         if product not in products:
             raise UnknownProduct(f"controller {controller_id} does not support product '{product}'")
         creds = json.loads(self._cipher.decrypt(controller.credentials_blob))
+        # Read as one, so a connection that uses only the password still waits for an API token that cannot be read.
+        logins = self._vault_logins if vault_logins is None else vault_logins
+        vault_login = self._vault_login(controller, creds, logins)
+        token = token_for(product, creds)
+        late = {"late_secrets": vault_login.for_connection(token)} if vault_login else {}
+        # Before the identity: reading that asks the console already.
+        await self._read_login(controller_id, product, logins)
         host, port = _split_base_url(controller.base_url)
         # Which console this record is: recorded on first use, then checked by
         # the connection manager before every login (see services.console_identity).
@@ -570,11 +634,12 @@ class ManagerFactory:
                 port=port,
                 site=site or "default",
                 verify_ssl=controller.verify_tls,
-                auth=UniFiAuth(api_key=creds.get("api_token") or None),
+                auth=UniFiAuth(api_key=creds.get(token) or None, **late),
                 **console,
+                **late,
             )
             # Negotiate the same independent auth routes as the MCP runtime.
-            return await self._require_initialized(cm, product)
+            return await self._require_initialized(cm, product, vault_login=vault_login)
         if product == "protect":
             from unifi_core.protect.managers.connection_manager import (
                 ProtectConnectionManager as ProtectCM,
@@ -586,10 +651,11 @@ class ManagerFactory:
                 password=creds["password"],
                 port=port,
                 verify_ssl=controller.verify_tls,
-                api_key=creds.get("api_token"),
+                api_key=creds.get(token),
                 **console,
+                **late,
             )
-            return await self._require_initialized(cm, product)
+            return await self._require_initialized(cm, product, vault_login=vault_login)
         if product == "access":
             from unifi_core.access.managers.connection_manager import (
                 AccessConnectionManager as AccessCM,
@@ -601,10 +667,11 @@ class ManagerFactory:
                 password=creds["password"],
                 port=port,
                 verify_ssl=controller.verify_tls,
-                api_key=creds.get("api_token"),
+                api_key=creds.get(token),
                 **console,
+                **late,
             )
-            return await self._require_initialized(cm, product)
+            return await self._require_initialized(cm, product, vault_login=vault_login)
         if product == "innerspace":
             from unifi_core.innerspace.managers.connection_manager import InnerSpaceConnectionManager
 
@@ -619,6 +686,7 @@ class ManagerFactory:
                     port=port,
                     verify_ssl=controller.verify_tls,
                     **console,
+                    **late,
                 )
             except ValueError:
                 # The manager's text is fixed; it never carries the address.
@@ -626,7 +694,7 @@ class ManagerFactory:
                     "Failed to initialize innerspace controller connection: the controller address is not a valid "
                     "console host and port"
                 ) from None
-            return await self._require_initialized(cm, product, keep_on_failure=keep_failed)
+            return await self._require_initialized(cm, product, vault_login=vault_login, keep_on_failure=keep_failed)
         if product == "drive":
             from unifi_core.drive.managers.connection_manager import DriveConnectionManager
 
@@ -639,7 +707,7 @@ class ManagerFactory:
             # a cached client whose login is paused (reconnect_blocked) once it does.
             username = creds.get("username") or ""
             password = creds.get("password") or ""
-            if not (username and password):
+            if not (username and (password or creds.get("password_ref"))):
                 # Never core's unconfigured text, which names the MCP server's settings.
                 raise ControllerInitializationFailed(DRIVE_NO_LOGIN)
             return DriveConnectionManager(
@@ -649,6 +717,7 @@ class ManagerFactory:
                 port=port,
                 verify_ssl=controller.verify_tls,
                 **console,
+                **late,
             )
         raise UnknownProduct(f"unknown product '{product}'")
 
@@ -693,6 +762,7 @@ class ManagerFactory:
         site_scope = self._site_scope(product, site)
         key = (controller_id, product, attr_name, site_scope)
         await self._drop_if_unchecked(session, controller_id)
+        await self._read_login(controller_id, product)
         cached = self._domain_cache.get(key)
         if cached is not None:
             return cached
@@ -817,6 +887,9 @@ class ManagerFactory:
                 }
             products = [p for p in controller.product_kinds.split(",") if p]
 
+        # A probe is somebody asking to try now, so it does not wait out an earlier failed read.
+        probe_logins: _VaultLogins = {}
+
         # Probes construct isolated managers and must not disrupt cached
         # production request sessions.
         per_product: dict[str, dict] = {}
@@ -827,7 +900,9 @@ class ManagerFactory:
             cm = None
             try:
                 async with self._sm() as session:
-                    cm = await self._construct_connection_manager(session, controller_id, product)
+                    cm = await self._construct_connection_manager(
+                        session, controller_id, product, vault_logins=probe_logins
+                    )
                 await self._prove_login(cm, product)
                 latency = int((time.perf_counter() - start) * 1000)
                 per_product[product] = {"ok": True, "latency_ms": latency, "error": None}
@@ -851,7 +926,11 @@ class ManagerFactory:
                         }
                         all_ok = False
 
-        await self._heal_blocked_connections(controller_id, per_product)
+        if self._probe_read_a_better_login(controller_id, probe_logins):
+            # Every cached connection of this controller waits for the one it cannot use.
+            await self.invalidate_controller(controller_id)
+        else:
+            await self._heal_blocked_connections(controller_id, per_product)
 
         return {
             "ok": all_ok,
@@ -873,6 +952,18 @@ class ManagerFactory:
             from unifi_core.drive.managers.system_manager import DriveSystemManager
 
             await DriveSystemManager(cm).get_system_info()
+
+    def _probe_read_a_better_login(self, controller_id: str, probe_logins: _VaultLogins) -> bool:
+        """Whether the cached connections wait to read a login that the probe has read."""
+        _, cached = self._vault_logins.get(controller_id, (b"", None))
+        _, probed = probe_logins.get(controller_id, (b"", None))
+        if cached is None or probed is None or not probed.values:
+            return False
+        refused = any(
+            key[0] == controller_id and getattr(cm, "reconnect_blocked", False)
+            for key, cm in self._connection_cache.items()
+        )
+        return cached.failed or (refused and cached.values != probed.values)
 
     async def _heal_blocked_connections(self, controller_id: str, per_product: dict[str, dict]) -> None:
         """Drop cached connections whose auth circuit latched once a probe proves auth works.
@@ -921,6 +1012,7 @@ class ManagerFactory:
         """Drop all cached managers for a controller and dispose their sessions."""
         async with self._locks[controller_id]:
             self._unchecked.discard(controller_id)
+            self._vault_logins.pop(controller_id, None)
             # Sweep both caches synchronously (no awaits between the sweeps) so
             # the lock-free read paths can never observe a half-invalidated
             # state: a domain-cache miss followed by a connection-cache hit on

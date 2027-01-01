@@ -36,7 +36,7 @@ from unifi_core.targeting import ConsoleIdentity, ConsoleRegistry
 from unifi_core.tls import server_ssl_setting, ssl_setting
 from unifi_drive_mcp.bootstrap import load_config, logger
 from unifi_drive_mcp.tool_index import TOOL_REGISTRY
-from unifi_mcp_shared.bootstrap import parse_verify_ssl, resolve_env
+from unifi_mcp_shared.bootstrap import connects_on_demand, late_secrets, parse_verify_ssl, resolve_env
 from unifi_mcp_shared.console_settings import ConsoleSettings, ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.console_targeting import (
     ConsoleTargetMissing,
@@ -150,6 +150,7 @@ def get_connection_manager() -> DriveConnectionManager:
         timeout_seconds=_timeout_seconds(),
         console_identity=_own_console_identity(),
         console_name=own_console_handle(),
+        late_secrets=late_secrets("DRIVE"),
     )
 
 
@@ -220,7 +221,9 @@ _EXTRA_GRAPHS: dict[str, Callable[[str], Any]] = {}
 
 # Console-file keys Drive has no use for: it logs in with a session only and has
 # no sites. A file that sets one is refused rather than half-applied.
-_UNUSED_CONSOLE_KEYS = frozenset({"UNIFI_SITE", *(f"UNIFI_API_KEY{suffix}" for suffix in ("", "_FILE", "_COMMAND"))})
+_UNUSED_CONSOLE_KEYS = frozenset(
+    {"UNIFI_SITE", *(f"UNIFI_API_KEY{suffix}" for suffix in ("", "_FILE", "_COMMAND", "_REF"))}
+)
 
 
 @lru_cache
@@ -299,7 +302,8 @@ def _extra_connection_manager(console: ConsoleSettings) -> DriveConnectionManage
             where,
         )
     try:
-        password = console.secret("UNIFI_PASSWORD", logger) or ""
+        late = console.late_secrets(on_demand=connects_on_demand(get_config()))
+        password = console.secret("UNIFI_PASSWORD", logger, late) or ""
     except ConsoleSettingsError as error:
         # Read first: its text names the password setting at fault, never a value.
         logger.critical("[drive] %s", error)
@@ -314,6 +318,7 @@ def _extra_connection_manager(console: ConsoleSettings) -> DriveConnectionManage
         timeout_seconds=_timeout_seconds(),
         console_identity=profile.identity,
         console_name=profile.console,
+        late_secrets=late,
     )
 
 
