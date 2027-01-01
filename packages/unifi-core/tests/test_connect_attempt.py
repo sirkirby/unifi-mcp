@@ -86,3 +86,17 @@ async def test_cancel_stops_the_attempt_and_waiters_see_a_failure():
     assert await waiter is False
     assert await joiner is False
     assert not attempt.in_progress
+
+
+async def test_what_the_attempt_runs_does_not_wait_for_it():
+    # A listener started from inside the attempt uses managers that wait for a running attempt.
+    attempt = ConnectAttempt(wait_seconds=30)
+    seen: list[bool | None] = []
+
+    async def connect() -> bool:
+        seen.append(await attempt.wait())
+        return True
+
+    attempt.start(connect, name="t")
+    assert await asyncio.wait_for(attempt.wait(), 5) is True
+    assert seen == [None]

@@ -75,6 +75,7 @@ from unifi_core.exceptions import (
     UniFiValidationError,
 )
 from unifi_core.innerspace.models.status import app_status_from_api
+from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.support_bundle import failure_label
 from unifi_core.targeting.identity import confirm_console_identity
@@ -401,6 +402,8 @@ class InnerSpaceConnectionManager:
     console_name:
         The console's handle when a server reaches several; logs name the
         console by it and never by its address.
+    late_secrets:
+        A ``password`` that is read when a connection is made.
     """
 
     # How a write's read-back waits between reads; ``readback_sleep=`` replaces it per manager.
@@ -421,6 +424,7 @@ class InnerSpaceConnectionManager:
         readback_sleep: Callable[[float], Awaitable[Any]] | None = None,
         console_identity: ConsoleIdentity | None = None,
         console_name: str | None = None,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         host = host.strip() if isinstance(host, str) else host
         self.host = host
@@ -431,6 +435,7 @@ class InnerSpaceConnectionManager:
         self.console_name = console_name
         self._username = username
         self._password = password
+        self._late = late_secrets or LateSecrets()
         # A malformed pin or address fails here, not on the first request.
         self._tls = ssl_setting(verify_ssl, ssl_fingerprint)
         self._verify_ssl = verify_ssl
@@ -491,7 +496,8 @@ class InnerSpaceConnectionManager:
     def reconnect_due(self) -> bool:
         """Whether an automatic reconnect attempt would run now.
 
-        Only a manager whose owner has called :meth:`initialize` reconnects.
+        Only a manager whose owner has called :meth:`initialize` or
+        :meth:`connect_on_demand` connects.
         """
         if not self._initialize_attempted or self._closed or self.is_connected:
             return False
@@ -512,7 +518,7 @@ class InnerSpaceConnectionManager:
         return self._reconnect_block_count > 0
 
     def _credentials_configured(self) -> bool:
-        return self._origin is not None and bool(self._username and self._password)
+        return self._origin is not None and bool(self._username and (self._password or "password" in self._late))
 
     def _reconnect_block_remaining(self) -> float:
         return max(0.0, self._reconnect_block_until - self._clock())
@@ -539,6 +545,11 @@ class InnerSpaceConnectionManager:
         self._attempt.start(self._connect_attempt, name="innerspace-connect")
         return await self._attempt.join()
 
+    def connect_on_demand(self) -> None:
+        """Let the first operation make the connection, instead of :meth:`initialize`."""
+        self._closed = False
+        self._initialize_attempted = True
+
     async def reconnect(self) -> bool:
         """Make one automatic reconnect attempt when one is due; ``True`` when connected afterwards."""
         if not self._attempt.in_progress:
@@ -558,6 +569,14 @@ class InnerSpaceConnectionManager:
         if not self._credentials_configured():
             self._last_connection_error = self._with_auth_failure_hint(_NOT_CONFIGURED)
             return False
+        try:
+            await self._late.settle("password")
+        except SecretNotReadError as error:
+            self._last_connection_error = str(error)
+            self._last_attempt_at = self._clock()
+            logger.error("[innerspace-cm] Not logging in to %s: %s", self._console_label(), error)
+            return False
+        self._password = self._late.get("password", self._password)
 
         async def confirmed_connect() -> bool:
             if not await self._confirm_console_identity():
@@ -654,6 +673,7 @@ class InnerSpaceConnectionManager:
         return f"{message} {self.auth_failure_hint}" if self.auth_failure_hint else message
 
     def _block_automatic_reconnect(self) -> None:
+        self._late.refused("password")
         self._reconnect_block_count += 1
         cooldown = min(
             _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),
@@ -672,6 +692,8 @@ class InnerSpaceConnectionManager:
                 return InnerSpaceUnavailableError(
                     f"{operation}: {limit} This server then logs in by itself; try again."
                 )
+            if self._late.reading:
+                return InnerSpaceUnavailableError(f"{operation}: {STILL_READING}")
             return InnerSpaceUnavailableError(
                 f"{operation}: still connecting to the UniFi OS console. The attempt continues in the background "
                 "and a later call uses the connection once it succeeds."
