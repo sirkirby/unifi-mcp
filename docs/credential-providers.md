@@ -34,6 +34,12 @@ UNIFI_NETWORK_PASSWORD_REF=op://UniFi/Console/password
 UNIFI_ONEPASSWORD_TOKEN_FILE=/absolute/path/to/token
 ```
 
+**With a plugin** (Claude Code, Codex or OpenClaw) you don't need addresses: give the
+plugin the token and ask its setup skill to use 1Password. It lists what is in the
+vault and you pick the login. In Claude Code the token goes in the plugin's options
+(`/plugin`, the plugin, Configure options), which keeps it in the system keychain. The
+list shows item, field and user names to the AI model, never a password or key.
+
 An address is the names you see in 1Password: the vault, the item and the field, as
 in `op://UniFi/Console/password`. After you rename one of them, change the address
 too, or use IDs in place of names. To copy an address instead of typing it, turn on

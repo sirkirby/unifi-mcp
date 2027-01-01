@@ -562,6 +562,12 @@ nothing to rerun. A running Gateway applies the update at the next agent turn.
 To change a setting, run the setup skill again. To remove the settings, delete
 the file.
 
+### Moving a login to 1Password
+
+Ask the setup skill to use 1Password. It asks for a service account's token outside
+the chat, lists what is in the vault, and saves where the login you pick is. The
+saved password or key is then no longer needed.
+
 ### Moving a raw secret to a provider
 
 If you typed a password or API key into an earlier setup, or passed it as a

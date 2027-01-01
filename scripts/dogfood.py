@@ -101,8 +101,8 @@ def outdated_servers(processes: str) -> list[str]:
     """Name the servers that open sessions still run at a version the plugins no longer pin."""
     lines = []
     for config in sorted(ROOT.glob("plugins/*/.mcp.codex.json")):
-        for package, pinned in re.findall(r"(unifi-[a-z]+-mcp)==([\w.]+)", config.read_text(encoding="utf-8")):
-            running = set(re.findall(rf"{package}==([\w.]+)", processes)) - {pinned}
+        for package, pinned in re.findall(r"(unifi-[a-z]+-mcp)(?:\[[a-z]+\])?==([\w.]+)", config.read_text(encoding="utf-8")):
+            running = set(re.findall(rf"{package}(?:\[[a-z]+\])?==([\w.]+)", processes)) - {pinned}
             if running:
                 lines.append(
                     f"Restart open sessions: {package} {', '.join(sorted(running))} still running, {pinned} is current"

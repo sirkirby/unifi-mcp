@@ -422,7 +422,7 @@ def test_support_plugin_launcher_includes_skill_and_matching_pins(product):
 
     command, arguments, version = support_smoke.plugin_command(Path(__file__).resolve().parents[1], product, {})
     assert command == "uvx"
-    assert arguments[-1] == f"unifi-{product}-mcp=={version}"
+    assert arguments[-1] == f"unifi-{product}-mcp[onepassword]=={version}"
 
 
 @pytest.mark.parametrize(
@@ -1218,12 +1218,12 @@ def test_support_plugin_launches_server_pin_independently_of_plugin_version(tmp_
     for config in (".mcp.codex.json", ".claude-plugin/plugin.json"):
         path = target / config
         data = json.loads(path.read_text())
-        data["mcpServers"][name]["args"][-1] = f"{name}-mcp==0.30.7"
+        data["mcpServers"][name]["args"][-1] = f"{name}-mcp[onepassword]==0.30.7"
         path.write_text(json.dumps(data))
 
     command, arguments, version = support_smoke.plugin_command(tmp_path, product, {})
     assert command == "uvx"
-    assert arguments == ["--python-preference", "system", f"{name}-mcp==0.30.7"]
+    assert arguments == ["--python-preference", "system", f"{name}-mcp[onepassword]==0.30.7"]
     assert version == "0.30.7"
 
 
@@ -1238,7 +1238,7 @@ def test_support_plugin_validates_only_existing_manifests(tmp_path, removed):
     (target / removed).unlink()
     command, arguments, version = support_smoke.plugin_command(tmp_path, "network", {})
     assert command == "uvx"
-    assert arguments[-1] == f"unifi-network-mcp=={version}"
+    assert arguments[-1] == f"unifi-network-mcp[onepassword]=={version}"
     for manifest in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
         (target / manifest).unlink(missing_ok=True)
     with pytest.raises(support_smoke.SupportSmokeError, match="plugin_manifest_required"):
