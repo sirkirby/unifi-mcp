@@ -533,3 +533,29 @@ async def test_every_connection_says_that_its_login_was_refused(product, console
         assert console.logins and manager.reconnect_blocked
     finally:
         await manager.close()
+
+
+async def test_an_answer_that_repeats_the_key_it_was_sent_is_cleaned_of_that_key(monkeypatch):
+    kept = Kept(api_key="old-key")
+    manager = SiteManagerConnectionManager(None, late_secrets=kept.late)
+    sent, answer = asyncio.Event(), asyncio.Event()
+
+    async def send(_method, path, _url, headers, _body):
+        key = headers["X-API-Key"]
+        if path == "/slow":
+            sent.set()
+            await answer.wait()
+            return 400, None, {"message": f"no such thing for {key}", "traceId": key}
+        return (200, None, {"data": []}) if key == "new-key" else (401, None, None)
+
+    monkeypatch.setattr(manager, "_send", send)
+    slow = asyncio.create_task(manager.get("/slow"))
+    await asyncio.wait_for(sent.wait(), 5)
+    with pytest.raises(Exception, match="rejected the API key"):
+        await manager.get("/v1/sites")
+    kept.values["api_key"] = "new-key"
+    await manager.get("/v1/sites")
+    answer.set()
+    with pytest.raises(Exception, match="no such thing") as caught:
+        await slow
+    assert "old-key" not in str(caught.value)

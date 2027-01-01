@@ -168,20 +168,21 @@ class SiteManagerConnectionManager:
                 "unifi.ui.com > Settings > API Keys, with Site Manager ticked and UniFi Applications unticked."
             )
         await self._late.settle("api_key")
-        self._api_key = (self._late.get("api_key") or self._api_key).strip()
+        # What this request sends: another one can read a new key before it is answered.
+        key = self._api_key = (self._late.get("api_key") or self._api_key).strip()
         url = self._url(path)
         if params:
             url = url.with_query(params)
-        headers = {"X-API-Key": self._api_key, "Accept": "application/json"}
+        headers = {"X-API-Key": key, "Accept": "application/json"}
         deadline = time.monotonic() + self._rate_limit_wait_seconds
         attempt = 0
         while True:
             attempt += 1
             status, retry_after, payload = await self._send(method, path, url, headers, json_body)
-            if status == 401:
+            if status == 401 and key == self._api_key:
                 self._late.refused("api_key")
             if status != 429:
-                return _interpret(status, payload, resource, secret=self._api_key)
+                return _interpret(status, payload, resource, secret=key)
             wait = _retry_after_seconds(retry_after)
             can_retry = (
                 method == "GET"
