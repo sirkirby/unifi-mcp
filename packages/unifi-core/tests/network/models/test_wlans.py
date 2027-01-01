@@ -477,3 +477,26 @@ class TestSettingPreference:
                     "setting_preference": "manual",
                 }
             )
+
+
+class TestWpaMode:
+    @pytest.mark.parametrize(
+        "given",
+        [{}, {"wpa3_support": True, "wpa3_transition": False}, {"wpa3_support": True, "wpa3_transition": True}],
+    )
+    def test_wpapsk_create_defaults_to_wpa2_with_or_without_wpa3(self, given) -> None:
+        payload = validate_create({"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", **given})
+        assert payload["wpa_mode"] == "wpa2"
+        assert {field: payload[field] for field in given} == given
+
+    def test_explicit_wpa_mode_is_kept_on_create_and_update(self) -> None:
+        fields = {"name": "SSID", "security": "wpapsk", "x_passphrase": "password1", "wpa_mode": "auto"}
+        assert validate_create(fields)["wpa_mode"] == "auto"
+        assert validate_update({"wpa_mode": "auto"}) == {"wpa_mode": "auto"}
+
+    def test_no_default_on_an_open_network_or_an_update(self) -> None:
+        assert "wpa_mode" not in validate_create({"name": "SSID", "security": "open"})
+        assert "wpa_mode" not in validate_update({"security": "wpapsk"})
+
+    def test_from_controller_carries_wpa_mode(self) -> None:
+        assert from_controller({"_id": "w1", "wpa_mode": "wpa2"}).wpa_mode == "wpa2"

@@ -13006,6 +13006,17 @@
             ],
             "title": "Wpa3 Transition"
           },
+          "wpa_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wpa Mode"
+          },
           "x_passphrase": {
             "anyOf": [
               {
