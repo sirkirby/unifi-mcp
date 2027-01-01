@@ -9,10 +9,12 @@ websocket subscription, and graceful shutdown.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import functools
 import logging
 import re
 import time
+import weakref
 from typing import Any, Awaitable, Callable
 from uuid import UUID
 
@@ -106,6 +108,9 @@ _FORBIDDEN_HINT = (
 # quoting the absolute request URL.
 _SDK_REQUEST_METHODS = ("request", "_raise_for_status")
 
+# How long requests may still run on a client that is given up.
+_LAST_REQUESTS_SECONDS = 60.0
+
 # A blank login tells the console nothing, and some answer it with 403.
 _NO_CREDENTIALS = "no UniFi Protect credentials are configured; set a username and password, or an API key."
 
@@ -130,6 +135,39 @@ def _refuse_retargeted_requests(client: ProtectApiClient) -> None:
         return await send(method, url, *args, **kwargs)
 
     client.request = checked_request
+
+
+class _Requests:
+    """What runs on one SDK client, so that it can be given up without cutting a request off.
+
+    The console can have applied a write whose answer is still on its way, and a caller who gets an error repeats it.
+    """
+
+    def __init__(self, client: ProtectApiClient) -> None:
+        self.refused: Exception | None = None
+        """Set when the client is given up: what every later request on it gets."""
+        self._running = 0
+        # The SDK reads an answer's body after its request returned.
+        self._answers: weakref.WeakSet[Any] = weakref.WeakSet()
+        send = client.request
+
+        @functools.wraps(send)
+        async def request(*args: Any, **kwargs: Any) -> Any:
+            if self.refused is not None:
+                raise self.refused
+            self._running += 1
+            try:
+                answer = await send(*args, **kwargs)
+                self._answers.add(answer)
+                return answer
+            finally:
+                self._running -= 1
+
+        client.request = request
+
+    @property
+    def done(self) -> bool:
+        return not self._running and all(answer.closed for answer in self._answers)
 
 
 def protect_api_key_remediation(env_prefix: str | None) -> str:
@@ -617,7 +655,7 @@ class ProtectConnectionManager:
         login = client.authenticate
         # The SDK merges logins that overlap, but not those that wait for a turn, and each would use one.
         one_at_a_time, done = asyncio.Lock(), 0
-        refused: Exception | None = None
+        requests = _Requests(client)
 
         async def login_in_turn() -> None:
             await sign_ins.sign_in(self.host, self.port, login, is_limit=_is_rate_limited)
@@ -632,19 +670,19 @@ class ProtectConnectionManager:
             await login_in_turn()
 
         async def authenticate() -> None:
-            nonlocal done, refused
+            nonlocal done
             before = done
             async with one_at_a_time:
                 if done != before:
                     return
-                if refused is not None:
-                    raise refused
+                if requests.refused is not None:
+                    raise requests.refused
                 if self._client is client:
                     try:
                         await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
                     except NotAuthorized as error:
-                        refused = error
-                        self._drop_refused_client(client, error)
+                        requests.refused = error
+                        self._drop_refused_client(client, requests, error)
                         raise
                 else:
                     # The attempt that makes this connection waits for a turn before its own time starts.
@@ -653,7 +691,7 @@ class ProtectConnectionManager:
 
         client.authenticate = authenticate
 
-    def _drop_refused_client(self, client: ProtectApiClient, error: NotAuthorized) -> None:
+    def _drop_refused_client(self, client: ProtectApiClient, requests: _Requests, error: NotAuthorized) -> None:
         """Give up a client whose login the console no longer takes.
 
         It would send the same login with every request. The next connection starts with the pause that follows a
@@ -661,8 +699,16 @@ class ProtectConnectionManager:
         """
         self._client = None
         self._connection_failed(error)
-        # The call that found out still runs on it.
-        disposing = asyncio.get_running_loop().create_task(self._dispose_client(client))
+
+        async def dispose_when_done() -> None:
+            # The call that found out still runs on it, and others may.
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(_LAST_REQUESTS_SECONDS):
+                    while not requests.done and not self._closed:
+                        await asyncio.sleep(0.05)
+            await self._dispose_client(client)
+
+        disposing = asyncio.get_running_loop().create_task(dispose_when_done())
         self._disposing.add(disposing)
         disposing.add_done_callback(self._disposing.discard)
 
@@ -752,6 +798,11 @@ class ProtectConnectionManager:
     def reconnect_cooldown_active(self) -> bool:
         """True while the auth circuit holds automatic reconnects back."""
         return self._reconnect_block_active()
+
+    @property
+    def reconnect_blocked(self) -> bool:
+        """Whether the console refused the last login with no success since."""
+        return self._reconnect_block_class is not None
 
     def _not_connected_message(self) -> str:
         """Why no client is available: exception class and fixed guidance only."""
@@ -848,7 +899,7 @@ class ProtectConnectionManager:
             await asyncio.sleep(self._bootstrap_refresh_seconds)
             if self._client is not None:
                 await self.refresh_bootstrap()
-            elif not self._late.wait_for_a_call:
+            elif not self._late.waits_for_a_call("password", "api_key"):
                 # Events come through this connection, also when no tool is called.
                 await self.ensure_connected()
 
@@ -875,6 +926,8 @@ class ProtectConnectionManager:
 
         self._initialized = False
         self._closed = True
+        if self._disposing:
+            await asyncio.gather(*self._disposing, return_exceptions=True)
         self._last_connect_attempt_at = None
         self._last_failure_class = None
         self._last_failure_was_certificate = False

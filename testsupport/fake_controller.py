@@ -118,6 +118,7 @@ class FakeController:
     does after five in a minute; refused ones do not count. Clear ``release`` to
     hold logins open until it is set; ``login_started`` is set when one arrives.
     A login with another password than ``password`` is rejected, unless that is ``None``.
+    Protect takes a request for ``/slow`` at once (``slow_taken``) and answers it when ``slow_answer`` is set.
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
     that read returns instead of none.
     """
@@ -138,6 +139,8 @@ class FakeController:
         self.login_started = asyncio.Event()
         self.release = asyncio.Event()
         self.release.set()
+        self.slow_taken = asyncio.Event()
+        self.slow_answer = asyncio.Event()
         self.seen: list[str] = []
         # Protect session cookies this instance issued; any other cookie is refused,
         # as a real console refuses one from an earlier console on the same address.
@@ -159,6 +162,7 @@ class FakeController:
 
     async def close(self) -> None:
         self.release.set()
+        self.slow_answer.set()
         if self._server is not None:
             await self._server.close()
 
@@ -191,6 +195,10 @@ class FakeController:
                 return web.json_response({"error": "unauthorized"}, status=401)
             if path.endswith("/bootstrap"):
                 return web.json_response(_PROTECT_BOOTSTRAP)
+            if path.endswith("/slow"):
+                self.slow_taken.set()
+                await self.slow_answer.wait()
+                return web.json_response({"ok": 1})
             return web.json_response([])
         if self.product == "access":
             return web.json_response({"code": 1, "msg": "success", "data": {"locations": []}})

@@ -693,6 +693,11 @@ class AccessConnectionManager:
             cooldown,
         )
 
+    @property
+    def reconnect_blocked(self) -> bool:
+        """Whether the console refused the last login with no success since."""
+        return self._reconnect_block_count > 0
+
     def _reconnect_block_remaining(self) -> float:
         return max(0.0, self._reconnect_block_until - time.monotonic())
 

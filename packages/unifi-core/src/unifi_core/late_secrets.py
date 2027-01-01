@@ -76,13 +76,14 @@ class LateSecrets:
     def reading(self) -> bool:
         return self._task is not None
 
-    @property
-    def wait_for_a_call(self) -> bool:
-        """Whether the next read can ask a person, so that work nobody is waiting for should not start it."""
-        return self._asks and (self._values is None or bool(self._refused))
+    def waits_for_a_call(self, *names: str) -> bool:
+        """Whether :meth:`settle` for *names* can ask a person, so that work nobody waits for should not call it."""
+        return self._asks and (self._values is None or not self._refused.isdisjoint(names))
 
     def refused(self, *names: str) -> None:
         """The console refused the values of *names*, so they are read again before they are next sent."""
+        if self._clock() - self._again_at > PAUSES[-1]:
+            self._in_vain = 0  # They worked since then, or nobody tried: this is a new problem.
         self._refused |= self._names.intersection(names)
 
     async def settle(self, *names: str) -> None:

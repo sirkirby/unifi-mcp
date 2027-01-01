@@ -1358,7 +1358,7 @@ class ConnectionManager:
     @property
     def login_waits_for_a_call(self) -> bool:
         """Whether logging in could ask a person for the login, which only a tool call should do."""
-        return self._late.wait_for_a_call
+        return self._late.waits_for_a_call("password")
 
     async def _read_secrets(self) -> bool:
         """Read a login that is kept elsewhere. A failure is recorded as the connection error."""

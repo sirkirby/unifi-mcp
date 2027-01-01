@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 from fake_controller import FAKE_PASSWORD, FAKE_USERNAME, FakeController, closed_port
+from uiprotect.exceptions import NotAuthorized
 from unifi_core.access.managers import connection_manager as access_module
 from unifi_core.access.managers.connection_manager import AccessConnectionManager
 from unifi_core.auth import UniFiAuth
@@ -127,13 +128,38 @@ async def test_only_what_was_refused_is_read_again_and_only_when_it_is_sent():
     assert kept.reads == 2
 
 
+async def test_an_old_problem_does_not_slow_down_the_next_password_change():
+    kept = Kept()
+    await kept.late.settle("password")
+    for _ in range(6):
+        kept.late.refused("password")
+        await kept.late.settle("password")
+        kept.now += 900
+    # It worked again, and a month later the password changes, in the vault a little after the console.
+    kept.now += 30 * 24 * 3600
+    kept.late.refused("password")
+    await kept.late.settle("password")
+    kept.values["password"] = "new-password"
+    kept.now += 15
+    kept.late.refused("password")
+    await kept.late.settle("password")
+    assert kept.late.get("password") == "new-password"
+
+
+async def test_a_refused_api_key_does_not_hold_back_a_login_that_works():
+    kept = Kept(asks=True, password="a", api_key="b")
+    await kept.late.settle("password")
+    kept.late.refused("api_key")
+    assert kept.late.waits_for_a_call("api_key") and not kept.late.waits_for_a_call("password")
+
+
 async def test_a_read_that_can_ask_a_person_waits_for_a_call():
     kept, silent = Kept(asks=True), Kept()
-    assert kept.late.wait_for_a_call and not silent.late.wait_for_a_call
+    assert kept.late.waits_for_a_call("password") and not silent.late.waits_for_a_call("password")
     await kept.late.settle("password")
-    assert not kept.late.wait_for_a_call
+    assert not kept.late.waits_for_a_call("password")
     kept.late.refused("password")
-    assert kept.late.wait_for_a_call
+    assert kept.late.waits_for_a_call("password")
 
 
 async def test_an_api_key_is_read_when_it_is_first_used():
@@ -441,3 +467,69 @@ async def test_site_manager_does_not_read_with_every_call_while_its_key_is_wrong
         with pytest.raises(Exception, match="rejected the API key"):
             await manager.get("/v1/sites")
     assert kept.reads == 2
+
+
+@pytest.fixture
+async def protect(tmp_path):
+    one = FakeController("protect")
+    one.password = FAKE_PASSWORD
+    one.port = closed_port()
+    await one.start(one.port, tmp_path)
+    yield one
+    await one.close()
+
+
+async def _give_up_while_a_write_runs(console, manager):
+    """A write the console has taken but not answered, on a client whose login is refused meanwhile."""
+    assert await manager.initialize()
+    client = manager.client
+    write = asyncio.create_task(client.api_request("slow", method="patch"))
+    await asyncio.wait_for(console.slow_taken.wait(), 5)
+    console.password = "new-password"
+    console._issued_tokens.clear()
+    with pytest.raises(NotAuthorized):
+        await client.api_request("nvr")
+    assert manager._client is None
+    return client, write
+
+
+async def test_giving_up_a_protect_connection_lets_its_running_requests_finish(protect):
+    manager = PRODUCTS["protect"](protect.port, Kept().late)
+    try:
+        client, write = await _give_up_while_a_write_runs(protect, manager)
+        await asyncio.sleep(0.2)
+        requests = len(protect.seen)
+        with pytest.raises(NotAuthorized):
+            await client.api_request("nvr")
+        assert len(protect.seen) == requests, "nothing new is sent on it"
+        protect.slow_answer.set()
+        assert await asyncio.wait_for(write, 5) == {"ok": 1}
+        await asyncio.wait_for(asyncio.gather(*manager._disposing), 5)
+        assert client._session is None
+    finally:
+        await manager.close()
+
+
+async def test_closing_does_not_wait_for_what_runs_on_a_connection_given_up(protect):
+    manager = PRODUCTS["protect"](protect.port, Kept().late)
+    client, write = await _give_up_while_a_write_runs(protect, manager)
+    await asyncio.wait_for(manager.close(), 5)
+    assert client._session is None and not manager._disposing
+    with pytest.raises(Exception):
+        await asyncio.wait_for(write, 5)
+
+
+@pytest.mark.parametrize("product", ["network", "protect", "access", "innerspace", "drive"], indirect=True)
+async def test_every_connection_says_that_its_login_was_refused(product, console):
+    """The API server replaces such a connection as soon as a connection test succeeds."""
+    console.password = "new-password"
+    manager = PRODUCTS[product](console.port, Kept().late)
+    try:
+        assert not manager.reconnect_blocked
+        try:
+            await connect(product, manager)
+        except Exception:
+            pass
+        assert console.logins and manager.reconnect_blocked
+    finally:
+        await manager.close()
