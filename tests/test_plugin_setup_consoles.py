@@ -372,6 +372,20 @@ class TestEveryConsoleProduct:
         saved = (tmp_path / f"{name.lower()}.d" / "lake.env").read_text(encoding="utf-8")
         assert 'UNIFI_PASSWORD_REF="op://v/lake/password"' in saved and "ops_t" not in saved
 
+    def test_the_token_stays_while_another_console_needs_it(self, product, monkeypatch):
+        name, module = product
+        token = {"UNIFI_ONEPASSWORD_TOKEN": "ops_t"}
+        own = {**_own(name), f"UNIFI_{name}_PASSWORD": "typed", **token}
+        reference = {"UNIFI_PASSWORD_REF": "op://v/lake/password"}
+        _add_to(name, module, monkeypatch, "lake", {"UNIFI_HOST": "192.0.2.12", **reference}, token)
+        with pytest.raises(module.SetupError, match="login of lake is read from 1Password"):
+            module.merge_env(own, {"UNIFI_ONEPASSWORD_TOKEN": None}, name, inherited={})
+        # Another way to give the token is fine, and so is removing it once the console has a password.
+        command = {"UNIFI_ONEPASSWORD_TOKEN_COMMAND": sys.executable}
+        assert module.merge_env(own, command, name, inherited={}).items() >= command.items()
+        _add_to(name, module, monkeypatch, "lake", {"UNIFI_PASSWORD": "typed"}, token)
+        assert not token.keys() & module.merge_env(own, {"UNIFI_ONEPASSWORD_TOKEN": None}, name, inherited={}).keys()
+
     def test_a_malformed_certificate_pin_is_refused_without_quoting_it(self, product, monkeypatch):
         name, module = product
         settings = {"UNIFI_HOST": "192.0.2.12", "UNIFI_PASSWORD": "x", "UNIFI_SSL_FINGERPRINT": "FAKE-SENTINEL"}

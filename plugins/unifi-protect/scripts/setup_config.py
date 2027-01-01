@@ -342,6 +342,18 @@ def merge_env(existing, patch, product, inherited=None):
                 break
     if sum(bool(effective.get(key)) for key in VAULT_TOKEN_KEYS) > 1:
         refuse("Keep exactly one spelling of " + VAULT_TOKEN + ".")
+    if product in CONSOLE_PRODUCTS and any(key in patch for key in VAULT_TOKEN_KEYS):
+        if not any(effective.get(key) for key in VAULT_TOKEN_KEYS):
+            left = [
+                handle
+                for handle, settings in console_files(product).items()
+                if any(key.endswith("_REF") and value for key, value in settings.items())
+            ]
+            if left:
+                refuse(
+                    "The login of " + ", ".join(left) + " is read from 1Password with this token. Give each of these "
+                    "consoles another password, or remove it, before the token; no settings were changed."
+                )
     return merged
 
 

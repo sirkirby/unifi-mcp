@@ -672,6 +672,16 @@ class Fixtures:
                 "cloud refuses two forms",
             )
             self.check(state() == before, "cloud ambiguity changes nothing")
+        # As arguments, the way the setup skill passes them: where the token and the key are, never the token.
+        token, address = "UNIFI_ONEPASSWORD_TOKEN", "op://vaultid/itemid/key"
+        before = state()
+        refused = run("set-env", extra=(f"{token}=FAKE-cloud-only-token",))
+        self.check(refused.returncode != 0 and state() == before, "cloud refuses the vault token as an argument")
+        if target != "claude":
+            picked = run("set-env", extra=(f"{token}_FILE={provider_file}", f"{base}_REF={address}"))
+            self.check(picked.returncode == 0, "cloud takes the places of token and key as arguments")
+            saved = {f"{token}_FILE": str(provider_file), f"{base}_REF": address}
+            self.check(module.read_settings(settings) == saved, "cloud saves the address instead of the provider")
         for rejected in (
             "UNIFI_SITEMANAGER_HOST",
             "UNIFI_SITEMANAGER_USERNAME",
@@ -1564,7 +1574,7 @@ class Fixtures:
         refused = invoke({base + "_REF": address}, 1).stderr.decode("utf-8", "replace")
         self.check("needs a 1Password service account" in refused and state() == before, "an address needs the token")
         invoke({token: "FAKE-ops-token"})
-        invoke({f"UNIFI_{upper}_USERNAME": "fixture-user", base + "_REF": address})
+        run(wrapper("set-env", f"UNIFI_{upper}_USERNAME=fixture-user", f"{base}_REF={address}"))
         saved = options()
         self.check(
             saved["password_ref"] == address
