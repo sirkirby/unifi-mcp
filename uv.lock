@@ -2465,6 +2465,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+onepassword = [
+    { name = "unifi-core", extra = ["onepassword"] },
+]
 otel = [
     { name = "unifi-mcp-shared", extra = ["otel"] },
 ]
@@ -2497,10 +2500,11 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.7.0" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
     { name = "unifi-core", extras = ["access"], editable = "packages/unifi-core" },
+    { name = "unifi-core", extras = ["onepassword"], marker = "extra == 'onepassword'", editable = "packages/unifi-core" },
     { name = "unifi-mcp-shared", editable = "packages/unifi-mcp-shared" },
     { name = "unifi-mcp-shared", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/unifi-mcp-shared" },
 ]
-provides-extras = ["otel"]
+provides-extras = ["onepassword", "otel"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2675,6 +2679,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+onepassword = [
+    { name = "unifi-core", extra = ["onepassword"] },
+]
 otel = [
     { name = "unifi-mcp-shared", extra = ["otel"] },
 ]
@@ -2706,10 +2713,11 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.7.0" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
     { name = "unifi-core", editable = "packages/unifi-core" },
+    { name = "unifi-core", extras = ["onepassword"], marker = "extra == 'onepassword'", editable = "packages/unifi-core" },
     { name = "unifi-mcp-shared", editable = "packages/unifi-mcp-shared" },
     { name = "unifi-mcp-shared", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/unifi-mcp-shared" },
 ]
-provides-extras = ["otel"]
+provides-extras = ["onepassword", "otel"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2744,6 +2752,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+onepassword = [
+    { name = "unifi-core", extra = ["onepassword"] },
+]
 otel = [
     { name = "unifi-mcp-shared", extra = ["otel"] },
 ]
@@ -2775,10 +2786,11 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.7.0" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
     { name = "unifi-core", editable = "packages/unifi-core" },
+    { name = "unifi-core", extras = ["onepassword"], marker = "extra == 'onepassword'", editable = "packages/unifi-core" },
     { name = "unifi-mcp-shared", editable = "packages/unifi-mcp-shared" },
     { name = "unifi-mcp-shared", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/unifi-mcp-shared" },
 ]
-provides-extras = ["otel"]
+provides-extras = ["onepassword", "otel"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -2983,6 +2995,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+onepassword = [
+    { name = "unifi-core", extra = ["onepassword"] },
+]
 otel = [
     { name = "unifi-mcp-shared", extra = ["otel"] },
 ]
@@ -3016,10 +3031,11 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.7.0" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
     { name = "unifi-core", extras = ["network"], editable = "packages/unifi-core" },
+    { name = "unifi-core", extras = ["onepassword"], marker = "extra == 'onepassword'", editable = "packages/unifi-core" },
     { name = "unifi-mcp-shared", editable = "packages/unifi-mcp-shared" },
     { name = "unifi-mcp-shared", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/unifi-mcp-shared" },
 ]
-provides-extras = ["otel"]
+provides-extras = ["onepassword", "otel"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3055,6 +3071,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+onepassword = [
+    { name = "unifi-core", extra = ["onepassword"] },
+]
 otel = [
     { name = "unifi-mcp-shared", extra = ["otel"] },
 ]
@@ -3086,11 +3105,12 @@ requires-dist = [
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "starlette", specifier = ">=1.7.0" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
+    { name = "unifi-core", extras = ["onepassword"], marker = "extra == 'onepassword'", editable = "packages/unifi-core" },
     { name = "unifi-core", extras = ["protect"], editable = "packages/unifi-core" },
     { name = "unifi-mcp-shared", editable = "packages/unifi-mcp-shared" },
     { name = "unifi-mcp-shared", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/unifi-mcp-shared" },
 ]
-provides-extras = ["otel"]
+provides-extras = ["onepassword", "otel"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -3126,6 +3146,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+onepassword = [
+    { name = "unifi-core", extra = ["onepassword"] },
+]
 otel = [
     { name = "unifi-mcp-shared", extra = ["otel"] },
 ]
@@ -3157,10 +3180,11 @@ requires-dist = [
     { name = "starlette", specifier = ">=1.7.0" },
     { name = "typing-extensions", specifier = ">=4.16.0" },
     { name = "unifi-core", editable = "packages/unifi-core" },
+    { name = "unifi-core", extras = ["onepassword"], marker = "extra == 'onepassword'", editable = "packages/unifi-core" },
     { name = "unifi-mcp-shared", editable = "packages/unifi-mcp-shared" },
     { name = "unifi-mcp-shared", extras = ["otel"], marker = "extra == 'otel'", editable = "packages/unifi-mcp-shared" },
 ]
-provides-extras = ["otel"]
+provides-extras = ["onepassword", "otel"]
 
 [package.metadata.requires-dev]
 dev = [

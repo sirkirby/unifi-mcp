@@ -54,7 +54,13 @@ from unifi_core.access.managers.visitor_manager import VisitorManager
 from unifi_core.auth import UniFiAuth
 from unifi_core.targeting import ConsoleIdentity, ConsoleRegistry
 from unifi_core.tls import parse_fingerprint, server_ssl_setting, ssl_setting
-from unifi_mcp_shared.bootstrap import credential_cut_hint, parse_verify_ssl, resolve_env
+from unifi_mcp_shared.bootstrap import (
+    connects_on_demand,
+    credential_cut_hint,
+    late_secrets,
+    parse_verify_ssl,
+    resolve_env,
+)
 from unifi_mcp_shared.console_settings import ConsoleSettings, ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.console_targeting import (
     ConsoleTargetMissing,
@@ -80,7 +86,7 @@ def get_auth() -> UniFiAuth:
     """Create and cache the dual-auth instance."""
     settings = get_config().unifi
     api_key = getattr(settings, "api_key", None)
-    return UniFiAuth(api_key=api_key if api_key else None)
+    return UniFiAuth(api_key=api_key if api_key else None, late_secrets=late_secrets("ACCESS"))
 
 
 @lru_cache
@@ -238,6 +244,7 @@ def get_connection_manager() -> AccessConnectionManager:
         auth_failure_hint=credential_cut_hint("ACCESS"),
         console_identity=_own_console_identity(),
         console_name=own_console_handle(),
+        late_secrets=late_secrets("ACCESS"),
     )
 
 
@@ -329,8 +336,9 @@ def _extra_connection_manager(console: ConsoleSettings) -> AccessConnectionManag
             where,
         )
     try:
-        api_key = console.secret("UNIFI_API_KEY", logger)
-        password = console.secret("UNIFI_PASSWORD", logger) or ""
+        late = console.late_secrets(on_demand=connects_on_demand(get_config()))
+        api_key = console.secret("UNIFI_API_KEY", logger, late)
+        password = console.secret("UNIFI_PASSWORD", logger, late) or ""
     except ConsoleSettingsError as error:
         # Read first: its text names the credential setting at fault, never a value.
         logger.critical("[access] %s", error)
@@ -347,6 +355,7 @@ def _extra_connection_manager(console: ConsoleSettings) -> AccessConnectionManag
         api_ssl_fingerprint=api_fingerprint,
         console_identity=profile.identity,
         console_name=profile.console,
+        late_secrets=late,
     )
 
 

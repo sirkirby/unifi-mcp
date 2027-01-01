@@ -92,6 +92,7 @@ def load_config(path_override: str | Path | None = None):
         env_prefix="NETWORK",
         keys=("host", "username", "password", "port", "site", "verify_ssl", "controller_type", "api_key"),
         logger=logger,
+        reads_late=True,
     )
 
 
