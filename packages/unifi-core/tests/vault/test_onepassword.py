@@ -190,20 +190,22 @@ async def test_everything_the_token_may_read_can_be_listed(native, monkeypatch):
     ]
 
 
+def holding(*fields):
+    about = {"id": ITEM_ID, "title": "Gateway", "category": "Login", "vaultId": VAULT_ID, "sections": [], "notes": ""}
+    rest = {"tags": [], "websites": [], "version": 1, "files": [], "createdAt": DAY, "updatedAt": DAY}
+    return {**about, **rest, "fields": list(fields)}
+
+
 async def test_an_items_fields_come_with_addresses_that_stay(native):
-    native.answers["ItemsGet"] = {
-        **{"id": ITEM_ID, "title": "Gateway", "category": "Login", "vaultId": VAULT_ID, "sections": [], "notes": ""},
-        **{"tags": [], "websites": [], "version": 1, "files": [], "createdAt": DAY, "updatedAt": DAY},
-        "fields": [
-            field("username", "Benutzername", "Text", "bot"),
-            field("password", "Passwort", "Concealed"),
-            field("abc123", "What I use in Protect", "Concealed", section="add more"),
-            field("def456", "Not hidden", "Text"),
-            field("ghi789", "Empty", "Concealed", ""),
-            field("TOTP_1", "one-time password", "Totp"),
-            field("a/b", "Cannot stand in an address", "Concealed"),
-        ],
-    }
+    native.answers["ItemsGet"] = holding(
+        field("username", "Benutzername", "Text", "bot"),
+        field("password", "Passwort", "Concealed"),
+        field("abc123", "What I use in Protect", "Concealed", section="add more"),
+        field("def456", "Not hidden", "Text"),
+        field("ghi789", "Empty", "Concealed", ""),
+        field("TOTP_1", "one-time password", "Totp"),
+        field("a/b", "Cannot stand in an address", "Concealed"),
+    )
     found = await OnePasswordVault(TOKEN).fields(ITEM)
     assert [(one.kind, one.address.removeprefix(ITEM)) for one in found] == [
         ("username", "/username"),
@@ -212,6 +214,23 @@ async def test_an_items_fields_come_with_addresses_that_stay(native):
         ("text", "/def456"),
     ]
     assert found[0].value == "bot" and "SENTINEL" not in repr(found) and ITEM not in repr(found)
+
+
+@pytest.mark.parametrize(
+    ("found", "kind"),
+    [
+        (field("password", "username", "Concealed"), "password"),
+        (field("password", "username", "Text"), "password"),
+        (field("username", "username", "Concealed"), "secret"),
+        (field("abc123", " Username ", "Concealed", section="add more"), "secret"),
+        (field("TOTP_1", "username", "Totp"), None),
+        (field("abc123", "username", "SshKey"), None),
+        (field("abc123", "Username", "Email"), "username"),
+    ],
+)
+async def test_what_1password_hides_is_never_called_a_username(native, found, kind):
+    native.answers["ItemsGet"] = holding(found)
+    assert [one.kind for one in await OnePasswordVault(TOKEN).fields(ITEM)] == ([kind] if kind else [])
 
 
 @pytest.mark.parametrize("other", ["", "SENTINEL", f"{ITEM}/password", f"op://{VAULT_ID}/../{ITEM_ID}"])

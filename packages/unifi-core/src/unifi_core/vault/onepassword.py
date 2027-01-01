@@ -128,12 +128,16 @@ class OnePasswordVault:
 
 
 def _kind(found: FoundField) -> str:
+    """What the field is for. A username may be shown to people, so nothing 1Password hides is ever called one."""
     # 1Password gives the two fields of a login these IDs. In other items a person may have named them so.
-    for name in ("username", "password"):
-        if found.section_id is None and found.id == name or found.title.strip().lower() == name:
-            return name
+    names = {found.title.strip().lower(), found.id if found.section_id is None else ""}
+    form = found.field_type.value
+    if "password" in names and form in ("Concealed", "Text"):
+        return "password"
+    if "username" in names and form in ("Text", "Email", "Phone"):
+        return "username"
     # Nothing else can be a login or a key, such as a one-time code or a date.
-    return {"Concealed": "secret", "Text": "text"}.get(found.field_type.value, "")
+    return {"Concealed": "secret", "Text": "text"}.get(form, "")
 
 
 def _address(item_id: str, found: FoundField) -> str:
