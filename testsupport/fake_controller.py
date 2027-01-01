@@ -272,9 +272,11 @@ _STDIO_PROBE = """\
 import sys
 
 import {module}.main as m
+from unifi_mcp_shared.console_targeting import multi_console
 
-# Shorten the waits so the test runs in seconds; the behaviour is unchanged.
-manager = getattr(m, "connection_manager", None)
+# Shorten the waits so the test runs in seconds; the behaviour is unchanged. With several consoles there is no one
+# connection to shorten.
+manager = None if multi_console() else getattr(m, "connection_manager", None)
 if hasattr(manager, "_attempt"):
     manager._attempt.wait_seconds = {wait_seconds!r}
 for name in ("unifi_core.network.managers.connection_manager",

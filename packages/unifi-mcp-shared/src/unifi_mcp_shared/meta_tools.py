@@ -35,6 +35,7 @@ from unifi_mcp_shared.console_targeting import (
 from unifi_mcp_shared.response_serialization import normalize_call_tool_result
 from unifi_mcp_shared.tool_effect import EFFECT_MEANING, EFFECTS, ToolEffect
 from unifi_mcp_shared.tool_index import TOOL_REGISTRY, normalize_tool_annotations, registered_tool_effect
+from unifi_mcp_shared.vault_list import vault_list_name
 
 if TYPE_CHECKING:
     from unifi_mcp_shared.lazy_tools import LazyToolLoader
@@ -550,6 +551,8 @@ def register_meta_tools(
     def deprecated(result: dict, replacement: str) -> dict:
         return {**result, "deprecated": replacement} if isinstance(result, dict) else result
 
+    direct_only = vault_list_name(prefix)
+    direct_only_refusal = f"{direct_only} runs only when it is called directly."
     execute_replacement = (
         f"{exec_name} is deprecated: use {' or '.join(run_names[effect] for effect in effects)}. "
         f"{idx_name} says which runs each tool."
@@ -580,6 +583,8 @@ def register_meta_tools(
         """Execute a tool synchronously."""
         if arguments is None:
             arguments = {}
+        if tool == direct_only:
+            return deprecated({"error": direct_only_refusal}, execute_replacement)
 
         try:
             result = await server.call_tool(tool, arguments, context=ctx)
@@ -631,6 +636,9 @@ def register_meta_tools(
             # the per-operation handling and abort jobs already started.
             if not isinstance(tool, str):
                 errors.append({"index": i, "error": "'tool' must be a tool name string"})
+                continue
+            if tool == direct_only:
+                errors.append({"index": i, "tool": tool, "error": direct_only_refusal})
                 continue
             risk = forced_preview_risk(tool)
             if risk is not None:
