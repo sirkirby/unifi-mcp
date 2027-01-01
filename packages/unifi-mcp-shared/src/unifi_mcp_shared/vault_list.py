@@ -32,7 +32,7 @@ def vault_list_name(tool_prefix: str) -> str:
 
 
 def register_vault_list(tool_decorator: Callable[..., Any], tool_prefix: str) -> None:
-    """Add the tool. It stays out of the tool index, so no other tool can run it."""
+    """Add the tool. No other tool can run it, so a client asks its user about it by its own name."""
 
     @tool_decorator(
         name=vault_list_name(tool_prefix),

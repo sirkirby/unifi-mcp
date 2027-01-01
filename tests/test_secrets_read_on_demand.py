@@ -146,3 +146,53 @@ def test_with_a_1password_token_setup_can_list_the_vault(product, configured, tm
     assert "not a 1Password service account token" in tool_payload(result["call"])["error"]
     assert "SENTINEL" not in json.dumps(result["call"]) + result["stderr"]
     assert (name in result["stderr"]) is not configured, "only setup mode points at it"
+
+
+@pytest.mark.parametrize("product", SERVERS)
+def test_setup_can_list_the_vault_with_two_consoles_too(product, tmp_path):
+    prefix = product.upper()
+    consoles = tmp_path / "consoles.d"
+    consoles.mkdir()
+    lake = consoles / "lake.env"
+    lake.write_text(
+        "UNIFI_HOST=192.0.2.12\nUNIFI_USERNAME=u\nUNIFI_PASSWORD=p\nUNIFI_CONSOLE_IDENTITY=mac:02:00:00:00:00:0b\n",
+        encoding="utf-8",
+    )
+    lake.chmod(0o600)
+    result = run_stdio_server(
+        tmp_path,
+        module=f"unifi_{product}_mcp",
+        env_prefix=prefix,
+        port=closed_port(),
+        tool=f"{'unifi' if product == 'network' else product}_setup_list_vault",
+        arguments={},
+        wait_seconds=1,
+        ready_marker="Starting FastMCP stdio server",
+        settings={
+            "UNIFI_ONEPASSWORD_TOKEN": "not-a-token",
+            "UNIFI_DEFER_CONTROLLER_INIT": "true",
+            f"UNIFI_{prefix}_CONSOLES_DIR": str(consoles),
+            f"UNIFI_{prefix}_CONSOLE_NAME": "home",
+            f"UNIFI_{prefix}_CONSOLE_IDENTITY": "mac:02:00:00:00:00:0a",
+        },
+    )
+    assert "not a 1Password service account token" in tool_payload(result["call"]).get("error", ""), result["call"]
+
+
+@pytest.mark.parametrize("runner", ["execute", "batch", "read"])
+def test_no_other_tool_runs_the_vault_list(runner, tmp_path):
+    name = "unifi_setup_list_vault"
+    result = run_stdio_server(
+        tmp_path,
+        module="unifi_network_mcp",
+        env_prefix="NETWORK",
+        port=closed_port(),
+        tool=f"unifi_{runner}",
+        arguments={"operations": [{"tool": name}]} if runner == "batch" else {"tool": name},
+        wait_seconds=1,
+        ready_marker="Starting FastMCP stdio server",
+        settings={"UNIFI_ONEPASSWORD_TOKEN": "not-a-token", "UNIFI_DEFER_CONTROLLER_INIT": "true"},
+    )
+    said = json.dumps(tool_payload(result["call"]))
+    assert "service account token" not in said and "jobId" not in said, said
+    assert name in said and "error" in said, said
