@@ -119,3 +119,30 @@ def test_site_manager_runs_its_program_with_the_first_call_too(tmp_path):
     said = json.dumps(tool_payload(result["call"]))
     assert "API_KEY_COMMAND" in said and "exited with status 3" in said, said
     assert [float(at) >= result["called_at"] for at in ran.read_text().split()] == [True]
+
+
+@pytest.mark.parametrize("configured", [True, False])
+@pytest.mark.parametrize("product", [*SERVERS, "sitemanager"])
+def test_with_a_1password_token_setup_can_list_the_vault(product, configured, tmp_path):
+    prefix, name = product.upper(), f"{'unifi' if product == 'network' else product}_setup_list_vault"
+    login = {"UNIFI_SITEMANAGER_API_KEY": "key"} if product == "sitemanager" else {}
+    unset = {} if product == "sitemanager" else {f"UNIFI_{prefix}_HOST": ""}
+    result = run_stdio_server(
+        tmp_path,
+        module=f"unifi_{product}_mcp",
+        env_prefix=prefix,
+        port=closed_port(),
+        tool=name,
+        arguments={},
+        wait_seconds=1,
+        ready_marker="Starting FastMCP stdio server",
+        settings={
+            "UNIFI_ONEPASSWORD_TOKEN": "SENTINEL-token",
+            "UNIFI_DEFER_CONTROLLER_INIT": "true",
+            **(login if configured else unset),
+        },
+    )
+    assert name in result["tools"]
+    assert "not a 1Password service account token" in tool_payload(result["call"])["error"]
+    assert "SENTINEL" not in json.dumps(result["call"]) + result["stderr"]
+    assert (name in result["stderr"]) is not configured, "only setup mode points at it"

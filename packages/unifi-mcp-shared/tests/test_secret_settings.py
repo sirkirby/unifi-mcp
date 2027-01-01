@@ -53,7 +53,7 @@ def vault(monkeypatch):
         return fake
 
     monkeypatch.setattr(secret_settings, "_onepassword", signed_in)
-    secret_settings._service_account.cache_clear()
+    secret_settings.service_account.cache_clear()
     find = importlib.util.find_spec
     monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: name == "onepassword" or find(name, *a))
     return fake
