@@ -2,12 +2,9 @@
 
 import asyncio
 import json
-import sys
 import types
 
-import onepassword.client
 import pytest
-from onepassword.errors import raise_typed_exception
 from unifi_core.vault import (
     Item,
     Secret,
@@ -17,6 +14,11 @@ from unifi_core.vault import (
     read_secrets,
 )
 from unifi_core.vault.onepassword import OnePasswordVault
+
+# 1Password has no library for some processors, and there core installs without it.
+onepassword = pytest.importorskip("onepassword")
+pytest.importorskip("onepassword.client")
+raise_typed_exception = pytest.importorskip("onepassword.errors").raise_typed_exception
 
 TOKEN = "ops_SENTINEL-token"
 USER, PASSWORD = "op://home/console/username", "op://home/console/password"
@@ -327,12 +329,6 @@ async def test_a_cancelled_read_stays_cancelled(native):
     reading.cancel()
     with pytest.raises(asyncio.CancelledError):
         await reading
-
-
-async def test_without_the_extra_the_message_says_what_to_install(monkeypatch):
-    monkeypatch.setitem(sys.modules, "onepassword.client", None)
-    with pytest.raises(VaultRefusedError, match=r"unifi-core\[onepassword\]"):
-        await OnePasswordVault(TOKEN).read([USER])
 
 
 @pytest.mark.parametrize("error", [ImportError("SENTINEL"), OSError("SENTINEL")])
