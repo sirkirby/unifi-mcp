@@ -460,6 +460,8 @@ treating that list as complete.
 - `unifi_get_client_dpi_traffic` -- Get traffic by application or category for one client (requires Traffic Identification)
 - `unifi_get_alerts` — Recent alerts
 
+On Network 11 controllers the historical and time-series statistics tools (`unifi_get_network_stats`, `unifi_get_gateway_stats`, `unifi_get_client_stats`, `unifi_get_device_stats`, `unifi_get_top_clients`, and `unifi_get_port_stats`) read `/v2/api/stats`, which needs a local Network account with the **Full Admin** role; a **Network: Read Only** account gets HTTP 403. The DPI configuration and traffic tools, `unifi_get_alerts`, and `unifi_get_dashboard` use other endpoints. `unifi_list_clients` and other inventory reads still work read-only.
+
 ## Gateway Speed Tests (3 tools)
 
 - `unifi_trigger_speedtest` -- Start a gateway speed test and return immediately (confirm required)
