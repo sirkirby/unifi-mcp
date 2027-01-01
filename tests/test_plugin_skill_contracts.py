@@ -49,6 +49,9 @@ def catalog(*, pinned: bool = True) -> dict[str, tuple[str, dict, str | None]]:
             if tool["name"] in manifest["module_map"]:
                 effect = tool_effect(tool.get("annotations"), tool.get("permission_action"), tool.get("risk"))
             result[tool["name"]] = (product, tool["schema"]["input"], effect)
+        # Registered by the shared package with a 1Password token only, so no manifest lists it.
+        prefix = "unifi" if product == "network" else product
+        result[f"{prefix}_{refs.VAULT_LIST}"] = (product, {"properties": {"item": {"type": "string"}}}, "read")
     # The cloud worker serves this definition; skills reach it through a connected relay.
     timeline = json.loads((ROOT / TIMELINE_TOOL).read_text(encoding="utf-8"))
     result[timeline["name"]] = ("worker", timeline["inputSchema"], "read")

@@ -191,7 +191,8 @@ try {
             }
             # UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN is a true or false switch, not a credential.
             if ($key -match '(^|_)(PASSWORD|PASS|API_KEY|TOKEN|SECRET|PRIVATE_KEY|CREDENTIAL|AUTH)(_|$)' -and
-                $key -notmatch '(^|_)(PASSWORD|API_KEY)_(FILE|COMMAND)$' -and
+                $key -notmatch '(^|_)(PASSWORD|API_KEY)_(FILE|COMMAND|REF)$' -and
+                $key -notmatch '^UNIFI_ONEPASSWORD_TOKEN_(FILE|COMMAND)$' -and
                 $key -cne 'UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN') {
                 throw 'Credentials must be supplied through -InputJson on stdin.'
             }

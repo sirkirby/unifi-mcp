@@ -247,7 +247,7 @@ class TestIdentityCommand:
 # takes in a console file besides the shared connection settings. Drive and
 # InnerSpace log in with a password only and have no sites.
 CONSOLE_PRODUCTS = ("NETWORK", "PROTECT", "ACCESS", "DRIVE", "INNERSPACE")
-_API_KEYS = {"UNIFI_API_KEY" + suffix for suffix in ("", "_FILE", "_COMMAND")}
+_API_KEYS = {"UNIFI_API_KEY" + suffix for suffix in ("", "_FILE", "_COMMAND", "_REF")}
 _BASE_KEYS = CONSOLE_FILE_KEYS - {"UNIFI_CONSOLE_IDENTITY"}
 SERVER_KEYS = {
     "NETWORK": _BASE_KEYS | {"UNIFI_CONTROLLER_TYPE"},
@@ -300,12 +300,12 @@ def product(request, tmp_path, monkeypatch):
     return name, _console_setup(name, tmp_path / f"{name.lower()}.d", monkeypatch)
 
 
-def _add_to(product, module, monkeypatch, handle, settings):
+def _add_to(product, module, monkeypatch, handle, settings, own=()):
     import json
 
     monkeypatch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(json.dumps(settings).encode())))
     plugin = "unifi-" + product.lower()
-    module.console_main(_args(console_add=handle), PLUGINS / plugin, plugin, product, _own(product))
+    module.console_main(_args(console_add=handle), PLUGINS / plugin, plugin, product, {**_own(product), **dict(own)})
 
 
 class TestEveryConsoleProduct:
@@ -329,9 +329,7 @@ class TestEveryConsoleProduct:
 
     def test_console_file_keys_match_the_server(self, product):
         name, module = product
-        # Setup learns to write an address in a vault with the plugin release that pins servers reading one.
-        in_a_vault = {key for key in SERVER_KEYS[name] if key.endswith("_REF")}
-        assert module.console_file_keys(name) == SERVER_KEYS[name] - in_a_vault
+        assert module.console_file_keys(name) == SERVER_KEYS[name]
 
     def test_every_key_the_server_takes_is_read_back_by_it(self, product, monkeypatch, tmp_path):
         name, module = product
@@ -364,6 +362,29 @@ class TestEveryConsoleProduct:
         reason = "password or an API key" if "UNIFI_API_KEY" in SERVER_KEYS[name] else "password .*no API key"
         with pytest.raises(module.SetupError, match=reason):
             _add_to(name, module, monkeypatch, "lake", {"UNIFI_HOST": "192.0.2.12", "UNIFI_USERNAME": "admin"})
+
+    def test_a_consoles_password_can_be_in_the_vault_the_server_signs_in_to(self, product, monkeypatch, tmp_path):
+        name, module = product
+        settings = {"UNIFI_HOST": "192.0.2.12", "UNIFI_USERNAME": "admin", "UNIFI_PASSWORD_REF": "op://v/lake/password"}
+        with pytest.raises(module.SetupError, match="needs a 1Password service account"):
+            _add_to(name, module, monkeypatch, "lake", settings)
+        _add_to(name, module, monkeypatch, "lake", settings, {"UNIFI_ONEPASSWORD_TOKEN": "ops_t"})
+        saved = (tmp_path / f"{name.lower()}.d" / "lake.env").read_text(encoding="utf-8")
+        assert 'UNIFI_PASSWORD_REF="op://v/lake/password"' in saved and "ops_t" not in saved
+
+    def test_the_token_stays_while_another_console_needs_it(self, product, monkeypatch):
+        name, module = product
+        token = {"UNIFI_ONEPASSWORD_TOKEN": "ops_t"}
+        own = {**_own(name), f"UNIFI_{name}_PASSWORD": "typed", **token}
+        reference = {"UNIFI_PASSWORD_REF": "op://v/lake/password"}
+        _add_to(name, module, monkeypatch, "lake", {"UNIFI_HOST": "192.0.2.12", **reference}, token)
+        with pytest.raises(module.SetupError, match="login of lake is read from 1Password"):
+            module.merge_env(own, {"UNIFI_ONEPASSWORD_TOKEN": None}, name, inherited={})
+        # Another way to give the token is fine, and so is removing it once the console has a password.
+        command = {"UNIFI_ONEPASSWORD_TOKEN_COMMAND": sys.executable}
+        assert module.merge_env(own, command, name, inherited={}).items() >= command.items()
+        _add_to(name, module, monkeypatch, "lake", {"UNIFI_PASSWORD": "typed"}, token)
+        assert not token.keys() & module.merge_env(own, {"UNIFI_ONEPASSWORD_TOKEN": None}, name, inherited={}).keys()
 
     def test_a_malformed_certificate_pin_is_refused_without_quoting_it(self, product, monkeypatch):
         name, module = product

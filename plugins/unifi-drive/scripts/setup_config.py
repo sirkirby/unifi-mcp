@@ -59,7 +59,22 @@ def env_map(value):
     return dict(value)
 
 
+# A secret itself, or what points to it: a file, a program, or its address in the person's vault.
+SPELLINGS = ("", "_FILE", "_COMMAND", "_REF")
+# Signs in to 1Password for every address, so it cannot be one.
+VAULT_TOKEN = "UNIFI_ONEPASSWORD_TOKEN"
+VAULT_TOKEN_KEYS = tuple(VAULT_TOKEN + suffix for suffix in SPELLINGS if suffix != "_REF")
+# Connects, and so reads the secrets, when a tool first needs the console.
+CONNECT_ON_FIRST_USE = "UNIFI_DEFER_CONTROLLER_INIT"
+
+
+def spellings(base):
+    return VAULT_TOKEN_KEYS if base == VAULT_TOKEN else tuple(base + suffix for suffix in SPELLINGS)
+
+
 def secret_base(key, product):
+    if key.startswith(VAULT_TOKEN):
+        return re.fullmatch(rf"({VAULT_TOKEN})(.*)", key)
     if product == "SITEMANAGER":
         return re.fullmatch(r"(UNIFI_SITEMANAGER_API_KEY)(.*)", key)
     if product == "DRIVE":
@@ -77,15 +92,15 @@ def raw_credential_key(key):
     """Whether a KEY=VALUE argument names a raw credential, which must come through --input-json."""
     if key in NOT_CREDENTIAL_KEYS:
         return False
-    return bool(re.search(r"(?:PASSWORD|API_KEY|TOKEN|SECRET)", key)) and not key.endswith(("_FILE", "_COMMAND"))
+    return bool(re.search(r"(?:PASSWORD|API_KEY|TOKEN|SECRET)", key)) and not key.endswith(SPELLINGS[1:])
 
 
 def validate_key(key, product):
     if not re.fullmatch(r"UNIFI_[A-Z][A-Z0-9_]*", key):
         refuse("Use uppercase UNIFI_ environment variable names; no settings were changed.")
     match = secret_base(key, product)
-    if match and match[2] not in ("", "_FILE", "_COMMAND"):
-        refuse("Unknown credential provider. Use the plain, _FILE or _COMMAND spelling.")
+    if match and key not in spellings(match[1]):
+        refuse("Unknown credential provider. Use the plain, _FILE, _COMMAND or _REF spelling; the token takes no _REF.")
 
 
 def validate_provider(key, value, product):
@@ -103,15 +118,23 @@ def validate_provider(key, value, product):
             refuse("Credential command providers need an absolute executable or a bare command name.")
         if not shutil.which(argv[0]):
             refuse("Credential provider executable is unavailable; install it or correct PATH and rerun.")
+    if key.endswith("_REF"):
+        # As the servers check it. Never quoted: someone may have put the password itself here.
+        parts = value.removeprefix("op://").split("/")
+        if not value.startswith("op://") or len(parts) not in (3, 4) or not all(part.strip() for part in parts):
+            refuse(key + " takes the address of a field in 1Password, op://vault/item/field; no settings were changed.")
 
 
 CLOUD_MIGRATION_ERROR = "Site Manager has no legacy console settings to migrate; configure its cloud API key instead."
-SITEMANAGER_KEYS = frozenset("UNIFI_SITEMANAGER_API_KEY" + suffix for suffix in ("", "_FILE", "_COMMAND"))
+SITEMANAGER_KEYS = frozenset((*spellings("UNIFI_SITEMANAGER_API_KEY"), *VAULT_TOKEN_KEYS, CONNECT_ON_FIRST_USE))
 
 
 def validate_cloud_keys(settings):
     if set(settings) - SITEMANAGER_KEYS:
-        refuse("Site Manager accepts only its cloud API key or one _FILE / _COMMAND provider; settings unchanged.")
+        refuse(
+            "Site Manager accepts only its cloud API key or one _FILE / _COMMAND / _REF provider, the 1Password token "
+            "and " + CONNECT_ON_FIRST_USE + "; settings unchanged."
+        )
 
 
 # The NAS is its own console: the Drive server reads its connection from UNIFI_DRIVE_* only and has no API key.
@@ -169,7 +192,7 @@ INNERSPACE_SECONDS = {
 INNERSPACE_READ_CONCURRENCY = "UNIFI_INNERSPACE_READ_CONCURRENCY"
 INNERSPACE_CONTENT_MODE = "UNIFI_INNERSPACE_MCP_CONTENT_MODE"
 INNERSPACE_KEYS = frozenset(
-    ["UNIFI_INNERSPACE_PASSWORD" + suffix for suffix in ("", "_FILE", "_COMMAND")]
+    [*spellings("UNIFI_INNERSPACE_PASSWORD"), *VAULT_TOKEN_KEYS, CONNECT_ON_FIRST_USE]
     + ["UNIFI_INNERSPACE_" + name for name in ("HOST", "USERNAME", "PORT", "VERIFY_SSL", "SSL_FINGERPRINT")]
     + ["UNIFI_TOOL_REGISTRATION_MODE", INNERSPACE_PERMISSION_MODE, *INNERSPACE_SWITCHES, *INNERSPACE_SECONDS]
     + [INNERSPACE_READ_CONCURRENCY, INNERSPACE_CONTENT_MODE]
@@ -270,11 +293,11 @@ def merge_env(existing, patch, product, inherited=None):
             validate_provider(key, value, product)
     bases = {secret_base(key, product)[1] for key in patch if secret_base(key, product)}
     for base in bases:
-        selected = [k for k in (base, base + "_FILE", base + "_COMMAND") if patch.get(k)]
+        selected = [k for k in spellings(base) if patch.get(k)]
         if len(selected) > 1:
             refuse("Select exactly one spelling of each credential at each precedence level.")
         if selected:
-            for key in (base, base + "_FILE", base + "_COMMAND"):
+            for key in spellings(base):
                 merged.pop(key, None)
     for key, value in patch.items():
         if value is None:
@@ -309,13 +332,37 @@ def merge_env(existing, patch, product, inherited=None):
             else (f"UNIFI_{product}_{credential}", f"UNIFI_{credential}")
         )
         for base in levels:
-            selected = [key for key in (base, base + "_FILE", base + "_COMMAND") if effective.get(key)]
+            selected = [key for key in spellings(base) if effective.get(key)]
             if len(selected) > 1:
                 refuse("Credential providers conflict in the effective environment; keep one spelling per level.")
             if selected:
                 validate_provider(selected[0], effective[selected[0]], product)
+                if selected[0].endswith("_REF"):
+                    require_vault_token(selected[0], effective)
                 break
+    if sum(bool(effective.get(key)) for key in VAULT_TOKEN_KEYS) > 1:
+        refuse("Keep exactly one spelling of " + VAULT_TOKEN + ".")
+    if product in CONSOLE_PRODUCTS and any(key in patch for key in VAULT_TOKEN_KEYS):
+        if not any(effective.get(key) for key in VAULT_TOKEN_KEYS):
+            left = [
+                handle
+                for handle, settings in console_files(product).items()
+                if any(key.endswith("_REF") and value for key, value in settings.items())
+            ]
+            if left:
+                refuse(
+                    "The login of " + ", ".join(left) + " is read from 1Password with this token. Give each of these "
+                    "consoles another password, or remove it, before the token; no settings were changed."
+                )
     return merged
+
+
+def require_vault_token(key, settings):
+    if not any(settings.get(name) for name in VAULT_TOKEN_KEYS):
+        refuse(
+            key + " needs a 1Password service account. Save its token first: " + VAULT_TOKEN + ", or its _FILE or "
+            "_COMMAND spelling; no settings were changed."
+        )
 
 
 def client(command, environment, data=None):
@@ -482,7 +529,7 @@ def console_secrets(product):
 
 def console_file_keys(product):
     """What a console file of *product* may hold; its server refuses any other key in one."""
-    secrets = {base + suffix for base in console_secrets(product) for suffix in ("", "_FILE", "_COMMAND")}
+    secrets = {key for base in console_secrets(product) for key in spellings(base)}
     return frozenset(CONSOLE_CONNECTION_KEYS + CONSOLE_EXTRA_KEYS.get(product, ())) | secrets
 
 
@@ -671,18 +718,22 @@ def console_main(args, root, name, product, own):
             settings[key] = value
     secrets = console_secrets(product)
     for base in secrets:
-        given = [k for k in (base, base + "_FILE", base + "_COMMAND") if patch.get(k)]
+        given = [k for k in spellings(base) if patch.get(k)]
         if len(given) > 1:
             refuse("Select exactly one spelling of each credential.")
         if given:
-            for key in (base, base + "_FILE", base + "_COMMAND"):
+            for key in spellings(base):
                 if key != given[0]:
                     settings.pop(key, None)
             validate_provider(given[0].replace("UNIFI_", "UNIFI_" + product + "_", 1), patch[given[0]], product)
-    if not any(settings.get(base + suffix) for base in secrets for suffix in ("", "_FILE", "_COMMAND")):
+            if given[0].endswith("_REF"):
+                require_vault_token(given[0], own)
+    if not any(settings.get(key) for base in secrets for key in spellings(base)):
         if "UNIFI_API_KEY" in secrets:
-            refuse("The console needs a password or an API key (or a _FILE / _COMMAND provider for one).")
-        refuse("The console needs a password (or a _FILE / _COMMAND provider for it); this server takes no API key.")
+            refuse("The console needs a password or an API key (or a _FILE / _COMMAND / _REF provider for one).")
+        refuse(
+            "The console needs a password (or a _FILE / _COMMAND / _REF provider for it); this server takes no API key."
+        )
     host, port = settings.get("UNIFI_HOST", ""), settings.get("UNIFI_PORT", "") or "443"
     if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
         refuse("UNIFI_PORT must be a port number.")
@@ -807,7 +858,7 @@ def package_pin(root, name, *, bundled=False):
     for filename in files:
         if filename.exists():
             match = re.search(
-                r"unifi-(?:network|protect|access|sitemanager|drive|innerspace)-mcp==[0-9][A-Za-z0-9.+-]*",
+                r"unifi-(?:network|protect|access|sitemanager|drive|innerspace)-mcp(?:\[[a-z]+\])?==[0-9][A-Za-z0-9.+-]*",
                 filename.read_text(encoding="utf-8"),
             )
             if match:
@@ -1066,7 +1117,7 @@ def unmigrated_shared_credentials(owned, shared, product, saved=None):
         return []
     names = []
     for credential in ("USERNAME", "PASSWORD", "API_KEY"):
-        suffixes = ("",) if credential == "USERNAME" else ("", "_FILE", "_COMMAND")
+        suffixes = ("",) if credential == "USERNAME" else SPELLINGS
         if not any(legacy.get(f"UNIFI_{product}_{credential}{suffix}") for suffix in suffixes):
             names += [f"UNIFI_{credential}{suffix}" for suffix in suffixes if legacy.get(f"UNIFI_{credential}{suffix}")]
     return names
@@ -1082,9 +1133,8 @@ def legacy_patch(owned, shared, mapping, product, saved=None):
     for credential in ("PASSWORD", "API_KEY"):
         product_base = f"UNIFI_{product}_{credential}"
         for base in (product_base, f"UNIFI_{credential}") if reuse else (product_base,):
-            spellings = [base + suffix for suffix in ("", "_FILE", "_COMMAND")]
-            if any(legacy.get(key) for key in spellings):
-                for key in spellings:
+            if any(legacy.get(key) for key in spellings(base)):
+                for key in spellings(base):
                     if legacy.get(key):
                         patch[product_base + key[len(base) :]] = legacy[key]
                 break
@@ -1401,7 +1451,7 @@ def claude_main(args, root, name, product):
             if current[mapping[variable]] == KEYCHAIN:
                 # Claude Code kept the secret, so a provider beside it, saved now or by an
                 # interrupted earlier run, would stop the server: leave only the secret.
-                spellings = {
+                leftovers = {
                     o: ""
                     for o in mapping.values()
                     if credential_of(o) == variable and o != mapping[variable] and current[o] != ""
@@ -1410,16 +1460,16 @@ def claude_main(args, root, name, product):
                     [variable],
                     "Removing its provider was not confirmed; rerun setup with the provider set to null to remove it.",
                 )
-                if spellings:
+                if leftovers:
                     try:
-                        configure(spellings)
+                        configure(leftovers)
                         current = claude_values(claude_saved(plugin_id, environment, mapping, schema), mapping, schema)
                     except SetupError:
                         refuse(unconfirmed)
-                    if any(current[o] != "" for o in spellings):
+                    if any(current[o] != "" for o in leftovers):
                         refuse(unconfirmed)
-                removed = set(spellings) | {o for o in staged if staged[o] == "" and before[o] not in ("", KEYCHAIN)}
-                if not spellings and not staged:
+                removed = set(leftovers) | {o for o in staged if staged[o] == "" and before[o] not in ("", KEYCHAIN)}
+                if not leftovers and not staged:
                     outcome = "No settings were changed."
                 elif any(before[o] not in ("", KEYCHAIN) for o in removed):
                     outcome = (
