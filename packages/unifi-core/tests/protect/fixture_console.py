@@ -86,9 +86,9 @@ async def fixture_connection(document: dict[str, Any]) -> SimpleNamespace:
     )
 
 
-def announce_event(client: ConsoleClient, event: dict[str, Any], action: str = "add") -> None:
-    """Deliver ``event`` the way the console announces it on its websocket."""
-    header = {"action": action, "newUpdateId": "fixture-update-2", "modelKey": "event", "id": event["id"]}
+def announce_event(client: ConsoleClient, event: dict[str, Any], action: str = "add", model: str = "event") -> None:
+    """Deliver ``event``, or a change to another ``model``, the way the console announces it on its websocket."""
+    header = {"action": action, "newUpdateId": "fixture-update-2", "modelKey": model, "id": event["id"]}
     frames = [json.dumps(part).encode() for part in (header, event)]
     packet = b"".join(
         struct.pack("!bbbbi", kind, 1, 0, 0, len(frame)) + frame for kind, frame in enumerate(frames, start=1)

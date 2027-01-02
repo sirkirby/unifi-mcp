@@ -14,6 +14,20 @@ logger = logging.getLogger(__name__)
 _KEPT_EVENTS = 500
 
 
+def _merged(known: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    """``known`` with the changes applied; an object keeps the fields the change does not mention.
+
+    Lists are replaced, and so are objects keyed by zone or line number: a zone
+    that is no longer sent is no longer active.
+    """
+    merged = known | changes
+    for key, change in changes.items():
+        before = known.get(key)
+        if isinstance(change, dict) and isinstance(before, dict) and not any(name.isdigit() for name in before):
+            merged[key] = _merged(before, change)
+    return merged
+
+
 class LiveEvents:
     """Puts the console's websocket frames about events together.
 
@@ -36,10 +50,7 @@ class LiveEvents:
         changes = packet.data_frame.data
         if not changes:
             return None
-        known = self._events.get(event_id, {})
-        event = known | changes | {"id": event_id}
-        if known.get("metadata") and changes.get("metadata"):
-            event["metadata"] = known["metadata"] | changes["metadata"]
+        event = _merged(self._events.get(event_id, {}), changes) | {"id": event_id}
         if not event.get("type"):
             return None  # it began before we listened
         self._events[event_id] = event

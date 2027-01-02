@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Any
 
 import pytest
@@ -45,6 +46,52 @@ async def test_an_update_completes_the_event_it_belongs_to(listening) -> None:
         "end": 1767225630000,
         "metadata": {"weather": "rain", "detectedThumbnails": thumbnails},
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({}, {"weather": "rain", "nfc": {"nfcId": "card-1", "ulpId": "person-1"}}),
+        ({"nfc": {"ulpId": "person-2"}}, {"weather": "rain", "nfc": {"nfcId": "card-1", "ulpId": "person-2"}}),
+        ({"nfc": None}, {"weather": "rain", "nfc": None}),
+    ],
+    ids=["nothing", "one-nested-value", "cleared"],
+)
+async def test_an_update_keeps_the_metadata_it_does_not_mention(listening, change, expected) -> None:
+    client, received = listening
+    metadata = {"weather": "rain", "nfc": {"nfcId": "card-1", "ulpId": "person-1"}}
+    announce_event(client, STARTED | {"metadata": metadata})
+    announce_event(client, {"id": "evt-1", "metadata": change}, "update")
+    assert [event["metadata"] for event in received] == [metadata, expected]
+
+
+@pytest.mark.asyncio
+async def test_a_zone_that_is_no_longer_sent_is_gone(listening) -> None:
+    client, received = listening
+    zones = {"1": {"level": 90, "status": "enter"}, "2": {"level": 40, "status": "enter"}}
+    announce_event(client, STARTED | {"metadata": {"zonesStatus": zones}})
+    announce_event(
+        client, {"id": "evt-1", "metadata": {"zonesStatus": {"2": {"level": 60, "status": "moving"}}}}, "update"
+    )
+    assert received[-1]["metadata"] == {"zonesStatus": {"2": {"level": 60, "status": "moving"}}}
+
+
+@pytest.mark.asyncio
+async def test_a_removed_event_is_forgotten(listening) -> None:
+    client, received = listening
+    announce_event(client, STARTED)
+    with suppress(AttributeError):  # uiprotect 16 itself stumbles over a removed event, after Core has seen it
+        announce_event(client, {"id": "evt-1"}, "remove")
+    announce_event(client, {"id": "evt-1", "end": 1767225630000}, "update")
+    assert received == [STARTED]
+
+
+@pytest.mark.asyncio
+async def test_a_change_to_a_device_is_not_an_event(listening) -> None:
+    client, received = listening
+    announce_event(client, {"id": STARTED["camera"], "type": "UVC G4 Pro"}, "update", model="camera")
+    assert received == []
 
 
 @pytest.mark.asyncio
