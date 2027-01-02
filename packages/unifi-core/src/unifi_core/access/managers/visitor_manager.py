@@ -120,7 +120,7 @@ class VisitorManager:
         for key, value in (
             ("email", email),
             ("mobile_phone", phone),
-            ("company", company),
+            ("visitor_company", company),
             ("visit_reason", visit_reason),
             ("remarks", remarks),
         ):

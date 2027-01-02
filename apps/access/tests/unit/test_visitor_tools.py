@@ -28,7 +28,7 @@ async def test_list_visitors_normalizes_developer_api_fields() -> None:
                     "end_time": 1773766800,
                     "status": 6,
                     "mobile_phone": "+15551234567",
-                    "company": "Example Co",
+                    "visitor_company": "Example Co",
                     "nfc_cards": [],
                     "license_plates": [],
                 }

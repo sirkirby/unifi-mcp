@@ -1376,7 +1376,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Returns detailed information for a single access policy including assigned doors, schedule, user groups, and configuration.",
+      "description": "Returns one access policy: what it opens, for whom, on which schedule, and whether it is active.",
       "name": "access_get_policy",
       "permission_action": "read",
       "permission_category": "policy",
@@ -2289,7 +2289,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Lists all access policies configured on the Access controller. Shows policy name, assigned doors, schedules, and user groups.",
+      "description": "Lists all access policies: what each opens (single doors, whole floors or buildings), for whom (all users, user groups, single users), on which schedule, and whether it is active.",
       "name": "access_list_policies",
       "permission_action": "read",
       "permission_category": "policy",
@@ -2390,7 +2390,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Lists all access schedules configured on the Access controller.",
+      "description": "Lists all access schedules with their ID, name and weekly time blocks.",
       "name": "access_list_schedules",
       "permission_action": "read",
       "permission_category": "schedule",
@@ -3680,7 +3680,7 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Update an access policy's configuration. Supported fields include name, door_ids, schedule_id, user_group_ids, and enabled. Requires confirm=true to apply. Only available via local proxy session.",
+      "description": "Update an access policy: its name, schedule, doors, user groups or whether it is active. Lists replace what the policy has. Requires confirm=true to apply. Only available via local proxy session.",
       "name": "access_update_policy",
       "permission_action": "update",
       "permission_category": "policy",
@@ -3689,7 +3689,7 @@
         "input": {
           "properties": {
             "changes": {
-              "description": "Dictionary of fields to update. Supported keys: name (string - policy display name), door_ids (list[str] - door UUIDs to assign), schedule_id (string - schedule UUID to assign), user_group_ids (list[str] - user group UUIDs), enabled (bool - whether the policy is active).",
+              "description": "Dictionary of fields to update. Supported keys: name (string), schedule_id (string, from access_list_schedules), door_ids (list[str] from access_list_doors; the policy then opens only these doors, also where it opened a whole floor or building before), user_group_ids (list[str]; single users stay), all_users (bool; false together with user_group_ids limits a policy for everyone to those groups), enabled (bool).",
               "type": "object"
             },
             "confirm": {

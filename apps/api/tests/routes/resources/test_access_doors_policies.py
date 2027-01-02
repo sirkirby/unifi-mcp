@@ -191,7 +191,7 @@ async def test_list_policies_happy_path(tmp_path, monkeypatch) -> None:
     app, key, cid = await _bootstrap(tmp_path)
     _stub_connection(app, cid)
 
-    policies = [{"id": f"pol-{i}", "name": f"Policy {i}", "resource_type": "door"} for i in range(4)]
+    policies = [{"unique_id": f"pol-{i}", "name": f"Policy {i}", "resource_type": "door"} for i in range(4)]
 
     async def fake_list(self):
         return policies
@@ -209,6 +209,13 @@ async def test_list_policies_happy_path(tmp_path, monkeypatch) -> None:
     body = r.json()
     assert len(body["items"]) == 2
     assert body["next_cursor"] is not None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get(
+            f"/v1/sites/default/policies?controller={cid}&limit=2&cursor={body['next_cursor']}",
+            headers={"Authorization": f"Bearer {key}"},
+        )
+    seen = [item["id"] for item in [*body["items"], *r.json()["items"]]]
+    assert None not in seen and len(seen) == len(set(seen)) == 4, "the next page goes on where the first stopped"
     assert body["render_hint"]["kind"] == "list"
 
 
@@ -232,7 +239,7 @@ async def test_get_policy_happy_path(tmp_path, monkeypatch) -> None:
     app, key, cid = await _bootstrap(tmp_path)
     _stub_connection(app, cid)
 
-    target = {"id": "pol-1", "name": "Front Door", "resource_type": "door"}
+    target = {"unique_id": "pol-1", "name": "Front Door"}
 
     async def fake_get(self, policy_id):
         if policy_id == "pol-1":

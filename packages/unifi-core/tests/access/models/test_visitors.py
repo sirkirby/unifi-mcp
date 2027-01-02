@@ -78,11 +78,12 @@ class TestFromController:
             "id": "dev-vis-1",
             "first_name": "Jane",
             "last_name": "Doe",
+            "inviter_id": "user-42",
             "start_time": 1773738000,
             "end_time": 1773766800,
             "status": 6,
             "mobile_phone": "+15551234567",
-            "company": "Example Co",
+            "visitor_company": "Example Co",
             "visit_reason": "Business",
             "remarks": "Front desk",
             "access_policy_ids": ["policy-uuid"],
@@ -97,6 +98,7 @@ class TestFromController:
         assert visitor.name == "Jane Doe"
         assert visitor.first_name == "Jane"
         assert visitor.last_name == "Doe"
+        assert visitor.host_user_id == "user-42"
         assert visitor.valid_from == "2026-03-17T09:00:00Z"
         assert visitor.valid_until == "2026-03-17T17:00:00Z"
         assert visitor.status == "active"
@@ -106,6 +108,18 @@ class TestFromController:
         assert visitor.remarks == "Front desk"
         assert visitor.access_policy_ids == ["policy-uuid"]
         assert visitor.credential_count == 2
+
+    def test_the_controller_names_are_the_ones_read(self) -> None:
+        """The Developer API sends inviter_id and visitor_company; the model's own names are not a controller shape."""
+        raw = {
+            "first_name": "Jane",
+            "last_name": "Doe",
+            "inviter_id": "user-42",
+            "visitor_company": "Example Co",
+        }
+        visitor = from_controller(raw)
+        assert visitor.host_user_id == "user-42"
+        assert visitor.company == "Example Co"
 
     @pytest.mark.parametrize(
         ("raw_key", "field", "value"),

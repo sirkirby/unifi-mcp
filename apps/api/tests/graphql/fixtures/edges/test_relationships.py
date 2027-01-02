@@ -363,6 +363,12 @@ async def test_edge_recording_camera_detail(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def _floor(floor: str, *doors: str) -> dict:
+    """A policy's entry for some doors of a floor, or for the whole floor without any."""
+    area = {"resource_type": "floor", "resource_value": floor}
+    return {**area, "sub_resources": [{"resource_type": "door", "resource_value": door} for door in doors]}
+
+
 @pytest.mark.asyncio
 async def test_edge_door_policy_assignments(tmp_path, monkeypatch):
     """Door.policyAssignments — door resolves to policies that include its id."""
@@ -375,11 +381,19 @@ async def test_edge_door_policy_assignments(tmp_path, monkeypatch):
                 {"id": "door-1", "name": "Main Entrance", "is_locked": False},
             ],
             ("access", "policy_manager", "list_policies"): [
-                {"id": "pol-1", "name": "Staff Access", "door_ids": ["door-1"]},
-                {"id": "pol-2", "name": "Admin Access", "door_ids": ["door-1", "door-2"]},
-                # policy for a different door only — should NOT appear
-                {"id": "pol-3", "name": "Server Room", "door_ids": ["door-2"]},
+                {"unique_id": "pol-1", "name": "Staff Access", "resources": [_floor("f-1", "door-1")]},
+                {"unique_id": "pol-2", "name": "Admin Access", "resources": [_floor("f-1", "door-1", "door-2")]},
+                {"unique_id": "pol-4", "name": "Whole floor", "resources": [_floor("f-1")]},
+                {
+                    "unique_id": "pol-5",
+                    "name": "Whole building",
+                    "resources": [{"resource_type": "doors_in_building", "resource_value": "b-1"}],
+                },
+                # These open other doors only and should NOT appear
+                {"unique_id": "pol-3", "name": "Server Room", "resources": [_floor("f-1", "door-2")]},
+                {"unique_id": "pol-6", "name": "Another floor", "resources": [_floor("f-2")]},
             ],
+            ("access", "policy_manager", "door_places"): {"door-1": ("f-1", "b-1"), "door-2": ("f-1", "b-1")},
         },
     )
     body = await graphql_query(
@@ -395,8 +409,7 @@ async def test_edge_door_policy_assignments(tmp_path, monkeypatch):
     door = body["data"]["access"]["door"]
     assert door["name"] == "Main Entrance"
     policy_ids = {p["id"] for p in door["policyAssignments"]}
-    assert policy_ids == {"pol-1", "pol-2"}
-    assert "pol-3" not in policy_ids
+    assert policy_ids == {"pol-1", "pol-2", "pol-4", "pol-5"}
 
 
 # ---------------------------------------------------------------------------

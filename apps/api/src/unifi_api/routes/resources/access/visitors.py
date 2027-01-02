@@ -28,7 +28,7 @@ router = APIRouter()
 def _visitor_key(obj) -> tuple:
     """Sort by (created_at, id) — visitor lists are time-oriented."""
     raw = obj if isinstance(obj, dict) else getattr(obj, "raw", {}) or {}
-    return (raw.get("created_at") or 0, raw.get("id") or raw.get("_id") or "")
+    return (raw.get("created_at") or 0, raw.get("id") or raw.get("unique_id") or raw.get("_id") or "")
 
 
 def _decode_cursor(cursor: str | None) -> Cursor | None:

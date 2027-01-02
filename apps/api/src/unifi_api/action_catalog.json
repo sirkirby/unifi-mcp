@@ -715,7 +715,7 @@
       "input_schema": {
         "properties": {
           "changes": {
-            "description": "Dictionary of fields to update. Supported keys: name (string - policy display name), door_ids (list[str] - door UUIDs to assign), schedule_id (string - schedule UUID to assign), user_group_ids (list[str] - user group UUIDs), enabled (bool - whether the policy is active).",
+            "description": "Dictionary of fields to update. Supported keys: name (string), schedule_id (string, from access_list_schedules), door_ids (list[str] from access_list_doors; the policy then opens only these doors, also where it opened a whole floor or building before), user_group_ids (list[str]; single users stay), all_users (bool; false together with user_group_ids limits a policy for everyone to those groups), enabled (bool).",
             "type": "object"
           },
           "policy_id": {
