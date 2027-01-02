@@ -29,6 +29,8 @@ from unifi_core.protect.managers.system_manager import SystemManager
 from .fixture_console import event_message, fixture_connection, load_fixture
 
 START, END = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 3, tzinfo=UTC)
+NOT_RECORDING_CAMERA = "000000000000000000000005"
+ONGOING_EVENT, PLATE_EVENT = "000000000000000000000318", "000000000000000000000317"
 
 
 async def _each_camera(cm: Any, read: Callable[[str], Awaitable[Any]]) -> list[Any]:
@@ -68,6 +70,9 @@ READS: dict[str, Callable[[SimpleNamespace], Awaitable[Any]]] = {
     "get_camera_analytics": lambda cm: _each_camera(cm, CameraManager(cm).get_camera_analytics),
     "camera_previews": camera_previews,
     "get_recording_status": lambda cm: RecordingManager(cm).get_recording_status(),
+    "get_recording_status_of_one_camera": lambda cm: RecordingManager(cm).get_recording_status(
+        camera_id=NOT_RECORDING_CAMERA
+    ),
     "list_recordings": lambda cm: _each_camera(
         cm, lambda camera_id: RecordingManager(cm).list_recordings(camera_id, START, END)
     ),
@@ -85,7 +90,8 @@ READS: dict[str, Callable[[SimpleNamespace], Awaitable[Any]]] = {
         start=START, end=END, event_type="motion", limit=20
     ),
     "list_smart_detections": lambda cm: EventManager(cm, {}).list_smart_detections(start=START, end=END, limit=20),
-    "get_event": lambda cm: EventManager(cm, {}).get_event(load_fixture("console.json")["events"][0]["id"]),
+    "get_event": lambda cm: EventManager(cm, {}).get_event(PLATE_EVENT),
+    "get_event_still_going_on": lambda cm: EventManager(cm, {}).get_event(ONGOING_EVENT),
 }
 
 
@@ -102,13 +108,6 @@ READS["live_events"] = live_events
 
 CAPPED_SDK_MAJOR = 16
 NEEDS_CAPPED_SDK = {
-    "list_cameras",
-    "get_camera",
-    "get_camera_streams",
-    "get_camera_analytics",
-    "camera_previews",
-    "get_recording_status",
-    "list_recordings",
     "list_lights",
     "list_sensors",
     "list_chimes",
@@ -121,6 +120,7 @@ NEEDS_CAPPED_SDK = {
     "list_events_of_one_type",
     "list_smart_detections",
     "get_event",
+    "get_event_still_going_on",
     "live_events",
 }
 

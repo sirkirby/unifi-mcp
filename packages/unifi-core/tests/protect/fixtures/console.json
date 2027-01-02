@@ -963,6 +963,28 @@
   },
   "events": [
     {
+      "id": "000000000000000000000318",
+      "type": "smartDetectZone",
+      "start": 1767261600000,
+      "end": null,
+      "score": 93,
+      "smartDetectTypes": [
+        "person"
+      ],
+      "camera": "000000000000000000000002",
+      "partition": null,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": []
+      },
+      "timestamp": 1767232800000,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "smart",
+      "modelKey": "event"
+    },
+    {
       "id": "000000000000000000000317",
       "type": "smartDetectZone",
       "start": 1767254400000,

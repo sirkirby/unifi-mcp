@@ -2,7 +2,6 @@
 
 import base64
 from datetime import datetime, timedelta, timezone
-from enum import Enum
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -14,38 +13,6 @@ from unifi_core.redaction import REDACTED
 # ---------------------------------------------------------------------------
 # Fixtures: mock pyunifiprotect Camera model data
 # ---------------------------------------------------------------------------
-
-
-class _FakeStateType(Enum):
-    CONNECTED = "CONNECTED"
-    DISCONNECTED = "DISCONNECTED"
-
-
-class _FakeRecordingMode(Enum):
-    ALWAYS = "always"
-    NEVER = "never"
-    DETECTIONS = "detections"
-
-
-class _FakeIRLEDMode(Enum):
-    AUTO = "auto"
-    ON = "on"
-    OFF = "off"
-
-
-class _FakeHDRMode(Enum):
-    NORMAL = "normal"
-    NONE = "none"
-    ALWAYS_ON = "superHdr"
-
-
-class _FakeVideoMode(Enum):
-    DEFAULT = "default"
-
-
-class _FakeSmartDetectObjectType(Enum):
-    PERSON = "person"
-    VEHICLE = "vehicle"
 
 
 def _make_channel(
@@ -77,56 +44,6 @@ def _make_camera(**overrides):
     cam = MagicMock()
     cam.id = overrides.get("id", "cam-001")
     cam.name = overrides.get("name", "Front Door")
-    cam.type = overrides.get("type", "UVC G4 Bullet")
-    cam.market_name = overrides.get("market_name", "G4 Bullet")
-    cam.state = overrides.get("state", _FakeStateType.CONNECTED)
-    cam.is_connected = overrides.get("is_connected", True)
-    cam.last_seen = overrides.get("last_seen", datetime(2026, 3, 16, 12, 0, tzinfo=timezone.utc))
-    cam.is_recording = overrides.get("is_recording", True)
-    cam.firmware_version = overrides.get("firmware_version", "4.69.55")
-    cam.host = overrides.get("host", "192.0.2.100")
-    cam.mac = overrides.get("mac", "AA:BB:CC:DD:EE:01")
-    cam.up_since = overrides.get("up_since", datetime(2026, 3, 15, tzinfo=timezone.utc))
-    cam.uptime = overrides.get("uptime", timedelta(hours=36))
-    cam.is_mic_enabled = overrides.get("is_mic_enabled", True)
-    cam.mic_volume = overrides.get("mic_volume", 100)
-    cam.is_dark = overrides.get("is_dark", False)
-    cam.is_motion_detected = overrides.get("is_motion_detected", False)
-    cam.is_smart_detected = overrides.get("is_smart_detected", False)
-    cam.last_motion = overrides.get("last_motion", datetime(2026, 3, 16, 11, 30, tzinfo=timezone.utc))
-    cam.has_speaker = overrides.get("has_speaker", True)
-    cam.has_wifi = overrides.get("has_wifi", False)
-
-    # Recording settings
-    rec = MagicMock()
-    rec.mode = overrides.get("recording_mode", _FakeRecordingMode.ALWAYS)
-    cam.recording_settings = rec
-
-    # ISP settings
-    isp = MagicMock()
-    isp.ir_led_mode = overrides.get("ir_led_mode", _FakeIRLEDMode.AUTO)
-    isp.hdr_mode = overrides.get("hdr_mode", _FakeHDRMode.NORMAL)
-    cam.isp_settings = isp
-
-    # LED settings
-    led = MagicMock()
-    led.is_enabled = overrides.get("status_light_enabled", True)
-    cam.led_settings = led
-
-    # Speaker settings
-    speaker = MagicMock()
-    speaker.volume = overrides.get("speaker_volume", 80)
-    cam.speaker_settings = speaker
-
-    # Video mode
-    cam.video_mode = overrides.get("video_mode", _FakeVideoMode.DEFAULT)
-
-    # Smart detect settings
-    smart = MagicMock()
-    smart.object_types = overrides.get(
-        "smart_detect_types", [_FakeSmartDetectObjectType.PERSON, _FakeSmartDetectObjectType.VEHICLE]
-    )
-    cam.smart_detect_settings = smart
 
     # Feature flags
     ff = MagicMock()
@@ -145,31 +62,8 @@ def _make_camera(**overrides):
         ],
     )
 
-    # Smart detection timestamps
-    cam.last_smart_detects = overrides.get("last_smart_detects", {})
-    cam.last_smart_audio_detects = overrides.get("last_smart_audio_detects", {})
-
-    # Current detection flags
-    cam.is_person_currently_detected = overrides.get("is_person_currently_detected", False)
-    cam.is_vehicle_currently_detected = overrides.get("is_vehicle_currently_detected", False)
-    cam.is_animal_currently_detected = overrides.get("is_animal_currently_detected", False)
-    cam.is_package_currently_detected = overrides.get("is_package_currently_detected", False)
-    cam.is_face_currently_detected = overrides.get("is_face_currently_detected", False)
-    cam.is_license_plate_currently_detected = overrides.get("is_license_plate_currently_detected", False)
-
-    # Motion detection
-    cam.is_motion_detection_on = overrides.get("is_motion_detection_on", True)
-
-    # Motion/smart zones
-    cam.motion_zones = overrides.get("motion_zones", [MagicMock()])
-    cam.smart_detect_zones = overrides.get("smart_detect_zones", [MagicMock()])
-
-    # Stats
-    cam.stats = overrides.get("stats", MagicMock())
-
     # Async methods
     cam.get_snapshot = AsyncMock(return_value=overrides.get("snapshot_bytes", b"\xff\xd8\xff\xe0JPEG"))
-    cam.get_rtsps_streams = AsyncMock(return_value=overrides.get("rtsps_streams", None))
     cam.get_ptz_presets = AsyncMock(return_value=overrides.get("ptz_presets", []))
     cam.set_ir_led_model = AsyncMock()
     cam.set_hdr_mode_public = AsyncMock()
@@ -209,21 +103,9 @@ def mock_cm():
     cm.validate_public_id_portability = AsyncMock()
     cam = _make_camera()
     cm.client.bootstrap = _make_bootstrap(cameras={"cam-001": cam})
-    cm.client.api_request = AsyncMock(return_value={"success": True})
-    return cm
-
-
-@pytest.fixture
-def mock_cm_multiple_cameras():
-    """CM with multiple cameras."""
-    cm = MagicMock()
-    cm.host = "192.0.2.1"
-    cm.validate_public_id_portability = AsyncMock()
-    cam1 = _make_camera(id="cam-001", name="Front Door")
-    cam2 = _make_camera(id="cam-002", name="Back Yard", is_recording=False, recording_mode=_FakeRecordingMode.NEVER)
-    cam3 = _make_camera(id="cam-003", name="Garage", is_connected=False, state=_FakeStateType.DISCONNECTED)
-    cm.client.bootstrap = _make_bootstrap(cameras={"cam-001": cam1, "cam-002": cam2, "cam-003": cam3})
-    cm.client.api_request = AsyncMock(return_value={"success": True})
+    cm.client.api_request = AsyncMock(
+        return_value={"id": "cam-001", "featureFlags": {"hasHdr": True, "hasMic": True}, "channels": [{"name": "High"}]}
+    )
     return cm
 
 
@@ -232,85 +114,7 @@ def mock_cm_multiple_cameras():
 # ===========================================================================
 
 
-class TestCameraManagerListCameras:
-    @pytest.mark.asyncio
-    async def test_empty_cameras(self):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        cm = MagicMock()
-        cm.client.bootstrap = _make_bootstrap(cameras={})
-        mgr = CameraManager(cm)
-        cameras = await mgr.list_cameras()
-        assert cameras == []
-
-    @pytest.mark.asyncio
-    async def test_single_camera(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        cameras = await mgr.list_cameras()
-        assert len(cameras) == 1
-        cam = cameras[0]
-        assert cam["id"] == "cam-001"
-        assert cam["name"] == "Front Door"
-        assert cam["is_connected"] is True
-        assert cam["is_recording"] is True
-        assert cam["recording_mode"] == "always"
-        assert cam["is_ptz"] is False
-
-    @pytest.mark.asyncio
-    async def test_multiple_cameras(self, mock_cm_multiple_cameras):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm_multiple_cameras)
-        cameras = await mgr.list_cameras()
-        assert len(cameras) == 3
-        names = [c["name"] for c in cameras]
-        assert "Front Door" in names
-        assert "Back Yard" in names
-        assert "Garage" in names
-
-
 class TestCameraManagerGetCamera:
-    @pytest.mark.asyncio
-    async def test_basic_fields(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        detail = await mgr.get_camera("cam-001")
-        assert detail["id"] == "cam-001"
-        assert detail["name"] == "Front Door"
-        assert detail["firmware_version"] == "4.69.55"
-        assert detail["ip_address"] == "192.0.2.100"
-        assert detail["mac"] == "AA:BB:CC:DD:EE:01"
-        assert detail["mic_enabled"] is True
-        assert detail["mic_volume"] == 100
-        assert detail["status_light_enabled"] is True
-        assert detail["ir_led_mode"] == "auto"
-        assert detail["hdr_mode"] == "normal"
-        assert detail["has_speaker"] is True
-
-    @pytest.mark.asyncio
-    async def test_channels(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        detail = await mgr.get_camera("cam-001")
-        assert len(detail["channels"]) == 3
-        high = detail["channels"][0]
-        assert high["name"] == "High"
-        assert high["width"] == 1920
-        assert high["height"] == 1080
-
-    @pytest.mark.asyncio
-    async def test_smart_detect_types(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        detail = await mgr.get_camera("cam-001")
-        assert "person" in detail["smart_detect_types"]
-        assert "vehicle" in detail["smart_detect_types"]
-
     @pytest.mark.asyncio
     async def test_not_found(self, mock_cm):
         from unifi_core.protect.managers.camera_manager import CameraManager
@@ -360,88 +164,12 @@ class TestCameraManagerGetSnapshot:
 
 class TestCameraManagerGetCameraStreams:
     @pytest.mark.asyncio
-    async def test_channels_with_rtsp(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        streams = await mgr.get_camera_streams("cam-001")
-        assert streams["camera_id"] == "cam-001"
-        assert "High" in streams["channels"]
-        assert "Medium" in streams["channels"]
-        # Low channel has is_rtsp_enabled=False
-        assert "Low" not in streams["channels"]
-
-        high = streams["channels"]["High"]
-        assert "rtsps_url" in high
-        assert "rtsp_url" in high
-        assert high["width"] == 1920
-
-    @pytest.mark.asyncio
     async def test_not_found(self, mock_cm):
         from unifi_core.protect.managers.camera_manager import CameraManager
 
         mgr = CameraManager(mock_cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.get_camera_streams("nonexistent")
-
-
-class TestCameraManagerGetCameraAnalytics:
-    @pytest.mark.asyncio
-    async def test_basic_analytics(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        analytics = await mgr.get_camera_analytics("cam-001")
-        assert analytics["camera_id"] == "cam-001"
-        assert analytics["detections"]["is_motion_detected"] is False
-        assert analytics["currently_detected"]["person"] is False
-        assert analytics["motion_zone_count"] == 1
-        assert analytics["smart_detect_zone_count"] == 1
-
-    @pytest.mark.asyncio
-    async def test_with_smart_detects(self):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        ts = datetime(2026, 3, 16, 11, 45, tzinfo=timezone.utc)
-        cam = _make_camera(
-            last_smart_detects={_FakeSmartDetectObjectType.PERSON: ts},
-            is_person_currently_detected=True,
-        )
-        cm = MagicMock()
-        cm.client.bootstrap = _make_bootstrap(cameras={"cam-001": cam})
-        mgr = CameraManager(cm)
-        analytics = await mgr.get_camera_analytics("cam-001")
-        assert analytics["smart_detects"]["person"] == ts.isoformat()
-        assert analytics["currently_detected"]["person"] is True
-
-
-class TestCameraManagerUpdateCameraSettings:
-    @pytest.mark.asyncio
-    async def test_preview(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        result = await mgr.update_camera_settings("cam-001", {"status_light_on": False})
-        assert result["camera_id"] == "cam-001"
-        assert result["current_state"]["status_light_on"] is True
-        assert result["proposed_changes"]["status_light_on"] is False
-
-    @pytest.mark.asyncio
-    async def test_multiple_settings(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        result = await mgr.update_camera_settings(
-            "cam-001",
-            {
-                "ir_led_mode": "on",
-                "mic_volume": 50,
-            },
-        )
-        assert "ir_led_mode" in result["current_state"]
-        assert "mic_volume" in result["current_state"]
-        assert result["proposed_changes"]["ir_led_mode"] == "on"
-        assert result["proposed_changes"]["mic_volume"] == 50
 
 
 class TestCameraManagerApplyCameraSettings:
@@ -537,23 +265,6 @@ class TestNormalizeHdrMode:
 
 class TestCameraManagerToggleRecording:
     @pytest.mark.asyncio
-    async def test_preview_enable(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        result = await mgr.toggle_recording("cam-001", True)
-        assert result["current_recording_mode"] == "always"
-        assert result["proposed_recording_mode"] == "always"
-
-    @pytest.mark.asyncio
-    async def test_preview_disable(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        result = await mgr.toggle_recording("cam-001", False)
-        assert result["proposed_recording_mode"] == "never"
-
-    @pytest.mark.asyncio
     async def test_apply(self, mock_cm):
         from unifi_core.protect.managers.camera_manager import CameraManager
 
@@ -565,17 +276,6 @@ class TestCameraManagerToggleRecording:
 
 
 class TestCameraManagerToggleRtsp:
-    @pytest.mark.asyncio
-    async def test_preview_enable_low(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        # Low channel starts with is_rtsp_enabled=False in the fixture
-        result = await mgr.toggle_rtsp("cam-001", True, "low")
-        assert result["channel_name"] == "Low"
-        assert result["current_rtsp_enabled"] is False
-        assert result["proposed_rtsp_enabled"] is True
-
     @pytest.mark.asyncio
     async def test_apply_enable_low(self, mock_cm):
         from unifi_core.protect.managers.camera_manager import CameraManager
@@ -729,16 +429,6 @@ class TestCameraManagerPTZ:
 
 
 class TestCameraManagerReboot:
-    @pytest.mark.asyncio
-    async def test_preview(self, mock_cm):
-        from unifi_core.protect.managers.camera_manager import CameraManager
-
-        mgr = CameraManager(mock_cm)
-        result = await mgr.reboot_camera("cam-001")
-        assert result["camera_id"] == "cam-001"
-        assert result["state"] == "CONNECTED"
-        assert result["is_connected"] is True
-
     @pytest.mark.asyncio
     async def test_apply(self, mock_cm):
         from unifi_core.protect.managers.camera_manager import CameraManager

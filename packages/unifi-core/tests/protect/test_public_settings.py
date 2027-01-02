@@ -41,6 +41,14 @@ def devices():
     )
     camera._api = light._api = api
     api.bootstrap = SimpleNamespace(cameras={camera.id: camera}, lights={light.id: light})
+    api.camera_json = {
+        "id": "camera",
+        "name": "Camera",
+        "hdrMode": True,
+        "featureFlags": {"hasHdr": True, "hasMic": True},
+        "ispSettings": {"hdrMode": "normal"},
+    }
+    api.api_request = AsyncMock(return_value=api.camera_json)
     api.get_cameras_public = AsyncMock(return_value=[SimpleNamespace(id="camera")])
     api.get_lights_public = AsyncMock(return_value=[SimpleNamespace(id="light")])
     cm = ProtectConnectionManager(host="controller.invalid", username="test", password="test", api_key="test")
@@ -157,10 +165,10 @@ async def test_partial_controller_failure_reports_applied_fields(devices):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("key,feature,value", [("hdr_mode", "has_hdr", "auto"), ("mic_volume", "has_mic", 51)])
+@pytest.mark.parametrize("key,feature,value", [("hdr_mode", "hasHdr", "auto"), ("mic_volume", "hasMic", 51)])
 async def test_unsupported_camera_feature_fails_before_writes(devices, key, feature, value):
     cm, api, camera, _ = devices
-    setattr(camera.feature_flags, feature, False)
+    api.camera_json["featureFlags"][feature] = False
     with pytest.raises(ValueError, match="Cannot update"):
         await CameraManager(cm).apply_camera_settings(camera.id, {"name": "new", key: value})
     api.update_camera_public.assert_not_awaited()
@@ -180,7 +188,7 @@ async def test_preview_uses_force_setting_not_transient_light_state(devices):
 @pytest.mark.asyncio
 async def test_hdr_off_preview_does_not_report_normal_isp_mode(devices):
     cm, api, camera, _ = devices
-    camera.hdr_mode = False
+    api.camera_json["hdrMode"] = False
     result = await CameraManager(cm).update_camera_settings(camera.id, {"hdr_mode": True})
     assert result["current_state"]["hdr_mode"] == "off"
     assert result["proposed_changes"]["hdr_mode"] == "auto"
@@ -207,3 +215,31 @@ async def test_concurrent_light_updates_preserve_both_settings(devices):
     assert writes[-1]["pir_sensitivity"] == 51
     assert light.light_device_settings.led_level == 4
     assert light.light_device_settings.pir_sensitivity == 51
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode,enabled,expected", [("always", True, True), ("always", False, False), ("never", True, False)]
+)
+async def test_motion_detection_preview_follows_console_wide_settings(devices, mode, enabled, expected):
+    cm, api, camera, _ = devices
+    api.camera_json |= {
+        "useGlobal": True,
+        "recordingSettings": {"mode": "always", "enableMotionDetection": not enabled},
+    }
+    recording = {"mode": mode, "enableMotionDetection": enabled}
+    api.api_request_obj = AsyncMock(return_value={"globalCameraSettings": {"recordingSettings": recording}})
+    result = await CameraManager(cm).update_camera_settings(camera.id, {"motion_detection": True})
+    assert result["current_state"] == {"motion_detection": expected}
+
+
+@pytest.mark.asyncio
+async def test_streams_ask_the_public_api_only_with_a_key(devices):
+    cm, api, camera, _ = devices
+    api.bootstrap.nvr = SimpleNamespace(host="192.0.2.1")
+    api.get_camera_rtsps_streams = AsyncMock(return_value=None)
+    await CameraManager(cm).get_camera_streams(camera.id)
+    api.get_camera_rtsps_streams.assert_awaited_once_with(camera.id)
+    cm._api_key = None
+    await CameraManager(cm).get_camera_streams(camera.id)
+    api.get_camera_rtsps_streams.assert_awaited_once()

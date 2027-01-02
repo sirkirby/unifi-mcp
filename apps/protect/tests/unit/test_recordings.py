@@ -1,7 +1,6 @@
 """Tests for RecordingManager and recording tools."""
 
 from datetime import datetime, timezone
-from enum import Enum
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -13,39 +12,11 @@ from unifi_core.exceptions import UniFiNotFoundError
 # ---------------------------------------------------------------------------
 
 
-class _FakeRecordingMode(Enum):
-    ALWAYS = "always"
-    NEVER = "never"
-    DETECTIONS = "detections"
-
-
-def _make_video_stats(**overrides):
-    """Build a mock video stats object."""
-    stats = MagicMock()
-    stats.recording_start = overrides.get("recording_start", datetime(2026, 3, 10, tzinfo=timezone.utc))
-    stats.recording_end = overrides.get("recording_end", datetime(2026, 3, 16, 12, 0, tzinfo=timezone.utc))
-    stats.timelapse_start = overrides.get("timelapse_start", None)
-    stats.timelapse_end = overrides.get("timelapse_end", None)
-    return stats
-
-
 def _make_camera(**overrides):
     """Build a mock Camera object with recording-relevant defaults."""
     cam = MagicMock()
     cam.id = overrides.get("id", "cam-001")
     cam.name = overrides.get("name", "Front Door")
-    cam.is_recording = overrides.get("is_recording", True)
-    cam.has_recordings = overrides.get("has_recordings", True)
-
-    # Recording settings
-    rec = MagicMock()
-    rec.mode = overrides.get("recording_mode", _FakeRecordingMode.ALWAYS)
-    cam.recording_settings = rec
-
-    # Stats with video
-    video_stats = overrides.get("video_stats", _make_video_stats())
-    cam.stats = MagicMock()
-    cam.stats.video = video_stats
 
     # Async methods
     cam.get_video = AsyncMock(return_value=overrides.get("video_bytes", b"\x00\x00\x01\xb3FAKEMP4"))
@@ -66,22 +37,7 @@ def mock_cm():
     cm.host = "192.0.2.1"
     cam = _make_camera()
     cm.client.bootstrap = _make_bootstrap(cameras={"cam-001": cam})
-    return cm
-
-
-@pytest.fixture
-def mock_cm_multi():
-    """CM with multiple cameras."""
-    cm = MagicMock()
-    cm.host = "192.0.2.1"
-    cam1 = _make_camera(id="cam-001", name="Front Door")
-    cam2 = _make_camera(
-        id="cam-002",
-        name="Back Yard",
-        is_recording=False,
-        recording_mode=_FakeRecordingMode.NEVER,
-    )
-    cm.client.bootstrap = _make_bootstrap(cameras={"cam-001": cam1, "cam-002": cam2})
+    cm.client.api_request = AsyncMock(return_value={"id": "cam-001", "name": "Front Door"})
     return cm
 
 
@@ -92,29 +48,6 @@ def mock_cm_multi():
 
 class TestRecordingManagerGetRecordingStatus:
     @pytest.mark.asyncio
-    async def test_single_camera(self, mock_cm):
-        from unifi_core.protect.managers.recording_manager import RecordingManager
-
-        mgr = RecordingManager(mock_cm)
-        result = await mgr.get_recording_status(camera_id="cam-001")
-        assert result["count"] == 1
-        cam = result["cameras"][0]
-        assert cam["camera_id"] == "cam-001"
-        assert cam["recording_mode"] == "always"
-        assert cam["is_recording"] is True
-
-    @pytest.mark.asyncio
-    async def test_all_cameras(self, mock_cm_multi):
-        from unifi_core.protect.managers.recording_manager import RecordingManager
-
-        mgr = RecordingManager(mock_cm_multi)
-        result = await mgr.get_recording_status()
-        assert result["count"] == 2
-        ids = [c["camera_id"] for c in result["cameras"]]
-        assert "cam-001" in ids
-        assert "cam-002" in ids
-
-    @pytest.mark.asyncio
     async def test_camera_not_found(self, mock_cm):
         from unifi_core.protect.managers.recording_manager import RecordingManager
 
@@ -122,31 +55,8 @@ class TestRecordingManagerGetRecordingStatus:
         with pytest.raises(UniFiNotFoundError):
             await mgr.get_recording_status(camera_id="nonexistent")
 
-    @pytest.mark.asyncio
-    async def test_video_stats_included(self, mock_cm):
-        from unifi_core.protect.managers.recording_manager import RecordingManager
-
-        mgr = RecordingManager(mock_cm)
-        result = await mgr.get_recording_status(camera_id="cam-001")
-        cam = result["cameras"][0]
-        assert cam["video_stats"]["recording_start"] is not None
-        assert cam["video_stats"]["recording_end"] is not None
-
 
 class TestRecordingManagerListRecordings:
-    @pytest.mark.asyncio
-    async def test_with_time_range(self, mock_cm):
-        from unifi_core.protect.managers.recording_manager import RecordingManager
-
-        mgr = RecordingManager(mock_cm)
-        start = datetime(2026, 3, 16, 10, 0, tzinfo=timezone.utc)
-        end = datetime(2026, 3, 16, 12, 0, tzinfo=timezone.utc)
-        result = await mgr.list_recordings("cam-001", start=start, end=end)
-        assert result["camera_id"] == "cam-001"
-        assert result["requested_start"] == start.isoformat()
-        assert result["requested_end"] == end.isoformat()
-        assert result["is_recording"] is True
-
     @pytest.mark.asyncio
     async def test_default_time_range(self, mock_cm):
         from unifi_core.protect.managers.recording_manager import RecordingManager
@@ -164,15 +74,6 @@ class TestRecordingManagerListRecordings:
         mgr = RecordingManager(mock_cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.list_recordings("nonexistent")
-
-    @pytest.mark.asyncio
-    async def test_includes_note(self, mock_cm):
-        from unifi_core.protect.managers.recording_manager import RecordingManager
-
-        mgr = RecordingManager(mock_cm)
-        result = await mgr.list_recordings("cam-001")
-        assert "note" in result
-        assert "continuous streams" in result["note"]
 
 
 class TestRecordingManagerExportClip:

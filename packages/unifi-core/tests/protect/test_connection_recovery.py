@@ -70,7 +70,7 @@ async def test_rejected_login_is_classified_and_later_success_decodes_bootstrap(
             return response
         if request.path.endswith("/bootstrap"):
             return web.json_response(BOOTSTRAP)
-        if request.path.endswith("/events"):
+        if request.path.endswith(("/events", "/cameras")):
             return web.json_response([])
         return web.Response(status=404)
 
