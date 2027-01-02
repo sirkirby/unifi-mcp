@@ -14,6 +14,7 @@ Factory helpers:
 - ``to_controller_update``         — filter a partial Device dict to mutable keys
 - ``radio_to_controller_update``   — filter a partial radio dict to mutable keys
 - ``antenna_change``               — check an antenna_id against the device's antenna_table
+- ``management_network_change``    — check and describe a management-network change
 - ``ip_settings_change``           — check a device IP settings change and build its config_network
 
 Per-class MUTABLE_FIELDS constants drive the cross-layer symmetry test.
@@ -439,13 +440,85 @@ def antenna_change(device_raw: Dict[str, Any], antenna_id: int) -> Dict[str, Any
     }
 
 
+_GATEWAY_TYPE_PREFIXES: tuple[str, ...] = ("ugw", "udm", "uxg")
+
+# ---------------------------------------------------------------------------
+# Device management network (mgmt_network_id)
+# ---------------------------------------------------------------------------
+
+
+def management_network_change(
+    device_raw: Dict[str, Any],
+    networks: list[Dict[str, Any]],
+    network_id: str,
+    *,
+    external_dhcp_ack: bool = False,
+) -> Dict[str, Any]:
+    """Validate and describe a management-network change without performing I/O."""
+    if str(device_raw.get("type") or "")[:3] in _GATEWAY_TYPE_PREFIXES:
+        raise ValueError("A gateway's network addresses come from its network settings, not its management network.")
+    if str(device_raw.get("type") or "")[:3] not in {"uap", "usw", "usk"}:
+        raise ValueError(
+            "Only access points and switches are supported; other device types need separate verification."
+        )
+    if device_raw.get("adopted") is not True:
+        raise ValueError("The device must be adopted before its management network can be changed.")
+
+    targets = [network for network in networks if network.get("_id") == network_id]
+    if len(targets) != 1:
+        raise ValueError("The target management network was not found or is ambiguous.")
+    target = targets[0]
+    current_id = device_raw.get("mgmt_network_id")
+    current_network = next((network for network in networks if network.get("_id") == current_id), None)
+    if current_id in (None, ""):
+        # UniFi omits or empties mgmt_network_id when the built-in Default network is in use.
+        current_network = next((network for network in networks if network.get("attr_hidden_id") == "LAN"), None)
+        if current_network is not None:
+            current_id = current_network.get("_id")
+
+    def view(identifier: Any, network: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        result = {"mgmt_network_id": identifier}
+        if network and network.get("name"):
+            result["name"] = network["name"]
+        return result
+
+    change = {
+        "current": view(current_id, current_network),
+        "requested": view(network_id, target),
+        "unchanged": current_id == network_id,
+    }
+    if change["unchanged"]:
+        return change
+
+    config = device_raw.get("config_network")
+    if not isinstance(config, dict) or config.get("type") != "dhcp":
+        raise ValueError(
+            "Only devices using DHCP are supported; switch the device to DHCP in a separate verified operation first."
+        )
+    if target.get("enabled") is False:
+        raise ValueError("The target management network is disabled.")
+    if target.get("purpose") not in {"corporate", "vlan-only"}:
+        raise ValueError("The target must be a corporate or VLAN-only network, not a WAN, VPN, or guest network.")
+    if target.get("purpose") == "corporate" and target.get("dhcpd_enabled") is not True:
+        if target.get("dhcp_relay_enabled") is True:
+            raise ValueError(
+                "Corporate targets using DHCP relay are not supported; choose a network with controller DHCP enabled."
+            )
+        raise ValueError("The target corporate network must report DHCP enabled.")
+    if target.get("purpose") == "vlan-only" and not external_dhcp_ack:
+        raise ValueError(
+            "A VLAN-only target requires explicit acknowledgment that external DHCP is available on the device's "
+            "uplink and that the route back to the controller is verified; Core can verify neither."
+        )
+    return change
+
+
 # ---------------------------------------------------------------------------
 # Device IP settings (config_network)
 # ---------------------------------------------------------------------------
 
 IP_SETTINGS_MODES: tuple[str, ...] = ("dhcp", "static")
 _STATIC_KEYS: tuple[str, ...] = ("ip", "netmask", "gateway", "dns1", "dns2", "dnssuffix")
-_GATEWAY_TYPE_PREFIXES: tuple[str, ...] = ("ugw", "udm", "uxg")
 
 
 def ip_settings_view(config: Dict[str, Any]) -> Dict[str, Any]:
