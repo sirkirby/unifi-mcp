@@ -283,6 +283,14 @@ def setup_permissioned_tool(
     return pt
 
 
+def _deprecation(description: str) -> dict[str, str]:
+    """What a refusal of a deprecated tool adds, so nobody turns on a permission for a tool on its way out."""
+    marker = "Deprecated: "
+    if not description.startswith(marker):
+        return {}
+    return {"deprecated": " ".join(description.removeprefix(marker).split())}
+
+
 def create_permissioned_tool(
     *,
     original_tool_decorator: Callable,
@@ -511,6 +519,7 @@ def create_permissioned_tool(
             if erases_data or gated_inputs:
                 risk_metadata["destructive_gate"] = policy_gate_checker.destructive_env_var_names(category)
 
+            deprecation = _deprecation(description)
             effect = tool_effect(annotations, action, risk)
             over_limit = not within_limit(effect, limit)
 
@@ -542,13 +551,22 @@ def create_permissioned_tool(
                         "success": False,
                         "refused": OVER_LIMIT,
                         "error": limit_denial(str(tool_name), effect, limit),
+                        **deprecation,
                         **({} if effect == "read" else {"mutation_applied": False}),
                     }
                 if not policy_gate_checker.check(category, action):
-                    return {"success": False, "error": policy_gate_checker.denial_message(category, action)}
+                    return {
+                        "success": False,
+                        "error": policy_gate_checker.denial_message(category, action),
+                        **deprecation,
+                    }
                 # A data-erasing tool also needs the destructive gate, before its preview.
                 if erases_data and not policy_gate_checker.check_destructive(category):
-                    return {"success": False, "error": policy_gate_checker.destructive_denial_message(category)}
+                    return {
+                        "success": False,
+                        "error": policy_gate_checker.destructive_denial_message(category),
+                        **deprecation,
+                    }
                 # A batch job cannot carry a token from the tool's own preview.
                 if forced_preview and current_job_id() is not None:
                     return {
