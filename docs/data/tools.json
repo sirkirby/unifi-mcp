@@ -1868,7 +1868,7 @@
       "name": "access_revoke_credential",
       "title": "Revoke Credential",
       "action": "delete",
-      "summary": "Not available: always answers with an error, and the credential keeps working. Take a card or wallet pass away from a user in UniFi Access."
+      "summary": "Not available: always answers with an error and changes nothing. Take a card or wallet pass away from a user in UniFi Access."
     },
     {
       "name": "access_subscribe_events",

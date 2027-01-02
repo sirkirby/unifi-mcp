@@ -149,7 +149,10 @@ class PolicyManager:
         """Every door's ID with the IDs of what it is part of: its floor, its building and its door groups."""
         places: Dict[str, Tuple[str, ...]] = dict(await self._floors_and_buildings())
         groups = await self._cm.proxy_request("GET", "access_groups/resources?show_door=true&show_access_group=true")
-        for group in self._cm.extract_data(groups) or []:
+        groups = self._cm.extract_data(groups)
+        if not isinstance(groups, list):
+            raise UniFiOperationError("The console did not answer with its door groups.")
+        for group in groups:
             for door_id in set(_doors_in(group.get("group_resources"))):
                 if group.get("group_id"):
                     places[door_id] = (*places.get(door_id, ()), group["group_id"])

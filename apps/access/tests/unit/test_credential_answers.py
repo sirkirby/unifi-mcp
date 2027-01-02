@@ -54,7 +54,7 @@ async def test_one_card_is_shown_without_its_token(tmp_path):
 @pytest.mark.parametrize(
     "tool, arguments, said",
     [
-        ("access_revoke_credential", {"credential_id": "card-1"}, "The credential still works"),
+        ("access_revoke_credential", {"credential_id": "card-1"}, "Nothing was changed"),
         (
             "access_create_credential",
             {"credential_type": "pin", "credential_data": {"user_id": office.ALEX, "pin_code": "4711"}},

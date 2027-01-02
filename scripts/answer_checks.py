@@ -24,6 +24,7 @@ class Check:
     """One list tool and the console read that holds the same records."""
 
     tool: str
+    #: With ``{page}`` in it, all pages are read.
     path: str
     #: Further addresses whose records belong to the same list.
     also: tuple[str, ...] = ()
@@ -127,8 +128,8 @@ CHECKS: dict[str, tuple[Check, ...]] = {
         Check("access_list_door_groups", "access_groups"),
         Check(
             "access_list_credentials",
-            "nfcs/by_page?page_num=1&page_size=1000",
-            also=("wallet_nfc?page_num=1&page_size=1000",),
+            "nfcs/by_page?page_size=100&page_num={page}",
+            also=("wallet_nfc?page_size=100&page_num={page}",),
             nested=_credential,
         ),
     ),
@@ -147,7 +148,14 @@ async def read_console(server: str, connection: Any, check: Check) -> list[dict[
     else:
         reply = []
         for path in (check.path, *check.also):
-            reply += connection.extract_data(await connection.proxy_request("GET", path))
+            read, page = [], 1
+            while True:
+                answer = await connection.proxy_request("GET", path.format(page=page))
+                rows = connection.extract_data(answer)
+                read, page = read + rows, page + 1
+                if "{page}" not in path or not rows or len(read) >= answer["total"]:
+                    break
+            reply += read
     if not isinstance(reply, list):
         raise TypeError(f"the console did not answer with a list of records, but with {type(reply).__name__}")
     return [record for record in reply if isinstance(record, dict) and check.lists(record)]

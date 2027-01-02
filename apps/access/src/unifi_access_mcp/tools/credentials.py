@@ -14,7 +14,7 @@ from unifi_access_mcp.runtime import credential_manager, server, should_redact_s
 from unifi_core.access.models.credentials import (
     from_controller as credential_from_controller,
 )
-from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiValidationError
 from unifi_core.redaction import redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ async def access_create_credential(
         return redact_sensitive_fields(
             {"success": True, "data": result}, redact_sensitive=should_redact_sensitive_fields()
         )
-    except (UniFiOperationError, ValueError) as e:
+    except (UniFiValidationError, ValueError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error creating credential: %s", e, exc_info=True)
@@ -133,7 +133,7 @@ async def access_create_credential(
 @server.tool(
     name="access_revoke_credential",
     description=(
-        "Not available: always answers with an error, and the credential keeps working. "
+        "Not available: always answers with an error and changes nothing. "
         "Take a card or wallet pass away from a user in UniFi Access."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
@@ -157,7 +157,7 @@ async def access_revoke_credential(
         return redact_sensitive_fields(
             {"success": True, "data": result}, redact_sensitive=should_redact_sensitive_fields()
         )
-    except (UniFiOperationError, ValueError) as e:
+    except (UniFiValidationError, ValueError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error revoking credential %s: %s", credential_id, e, exc_info=True)

@@ -335,7 +335,8 @@ class TestCredentialManagerPathValidation:
     async def test_accepts_valid_credential_id_across_operations(self, credential_id: str) -> None:
         cm = _mock_cm(has_proxy=True)
         cm.proxy_request.side_effect = lambda _method, path: {
-            "data": [{"unique_id": credential_id}] if path.startswith("wallet_nfc") else []
+            "data": [{"unique_id": credential_id}] if path.startswith("wallet_nfc") else [],
+            "total": 1 if path.startswith("wallet_nfc") else 0,
         }
         mgr = CredentialManager(cm)
 

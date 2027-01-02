@@ -114,6 +114,9 @@ def tls_context(directory: Path) -> ssl.SSLContext:
 class Paged(list):
     """All records of an Access list that the console only gives in pages."""
 
+    #: After a full last page some lists answer with every record again instead of none.
+    starts_over = False
+
 
 class FakeController:
     """An aiohttp app that answers one product's login and empty inventory reads.
@@ -262,8 +265,9 @@ class FakeController:
                 paging = {}
                 if isinstance(data, Paged):
                     page, size, total = int(request.query["page_num"]), int(request.query["page_size"]), len(data)
-                    data = data[(page - 1) * size : page * size]
-                    paging = {"page": page, "num": len(data), "total": total}
+                    past, starts_over = (page - 1) * size, data.starts_over
+                    data = data[past : page * size] if past != total or not starts_over else list(data)
+                    paging = {"page": page, "num": abs(total - past), "total": total}
                 return web.json_response({"code": 1, "msg": "success", "data": data, **paging})
             return web.json_response({"code": 1, "msg": "success", "data": {"locations": []}})
         # Network, as a standalone (non-UniFi OS) controller.

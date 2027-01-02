@@ -51,6 +51,7 @@ class AccessCredentials:
     def __init__(self, cards: list[dict[str, Any]], passes: list[dict[str, Any]]) -> None:
         self.changes: list[tuple[str, str]] = []
         self.lists = {"nfcs/by_page": Paged(cards), "wallet_nfc": Paged(passes)}
+        self.lists["wallet_nfc"].starts_over = True
 
     def reply(self, method: str, path: str, body: Any) -> Any:
         if method != "GET":

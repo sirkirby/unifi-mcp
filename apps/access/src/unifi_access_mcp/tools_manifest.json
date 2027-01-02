@@ -3157,7 +3157,7 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Not available: always answers with an error, and the credential keeps working. Take a card or wallet pass away from a user in UniFi Access.",
+      "description": "Not available: always answers with an error and changes nothing. Take a card or wallet pass away from a user in UniFi Access.",
       "name": "access_revoke_credential",
       "permission_action": "delete",
       "permission_category": "credential",

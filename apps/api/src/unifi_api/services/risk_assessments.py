@@ -137,6 +137,13 @@ async def _ai_policy(manager: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
     return {"current_state": {"enabled": current.enabled}}
 
 
+async def _refused_credential_change(manager: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    # Core refuses both, also as a preview: without this the API would offer to confirm them.
+    if "credential_id" in kwargs:
+        return {"current_state": await manager.revoke_credential(**kwargs)}
+    return {"current_state": await manager.create_credential(kwargs["credential_type"], kwargs["data"])}
+
+
 RISK_ASSESSORS: dict[str, Assessor] = {
     # reachability
     "unifi_set_device_ip_settings": _device_ip_settings,
@@ -152,4 +159,7 @@ RISK_ASSESSORS: dict[str, Assessor] = {
     # inputs that need the destructive gate
     "unifi_update_autobackup_settings": _autobackup_retention,
     "protect_update_ai_policy": _ai_policy,
+    # always refused
+    "access_create_credential": _refused_credential_change,
+    "access_revoke_credential": _refused_credential_change,
 }

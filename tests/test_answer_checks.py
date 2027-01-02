@@ -202,3 +202,18 @@ def test_a_record_that_changed_between_the_two_reads_is_asked_for_again():
     asked = answer_checks.compare("network", Console(), check("unifi_list_clients"), call)
     assert asyncio.run(asked) == []
     assert answers == []
+
+
+def test_every_page_of_the_console_is_read_also_where_a_page_too_many_starts_over():
+    cards = [{"display_id": f"card-{n}"} for n in range(150)]
+    passes = [{"card_id": f"pass-{n}"} for n in range(200)]
+
+    class Console:
+        async def proxy_request(self, _method, path):
+            rows, page = (cards if path.startswith("nfcs") else passes), int(path.rpartition("=")[2])
+            return {"data": rows[(page - 1) * 100 : page * 100] or list(rows), "total": len(rows)}
+
+        extract_data = staticmethod(lambda answer: answer["data"])
+
+    read = asyncio.run(answer_checks.read_console("access", Console(), check("access_list_credentials")))
+    assert read == [*cards, *passes]

@@ -5,7 +5,7 @@ import pytest
 from fake_controller import FAKE_PASSWORD, FAKE_USERNAME, FakeController, closed_port
 from unifi_core.access.managers.connection_manager import AccessConnectionManager
 from unifi_core.access.managers.credential_manager import CredentialManager
-from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError
+from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError, UniFiOperationError
 
 CARDS = [office.card(1, office.ALEX, "Alex"), office.card(2, office.SAM, "Sam"), office.card(3)]
 PASSES = [office.wallet_pass(1, office.ALEX, "Alex"), office.wallet_pass(2)]
@@ -63,9 +63,37 @@ async def test_an_address_the_console_does_not_have_is_an_error_and_not_an_empty
         await manager.list_credentials()
 
 
+@pytest.mark.parametrize("answer", [None, {}, [office.card(1)]], ids=["nothing", "no list", "no total"])
+async def test_an_answer_that_is_not_the_list_is_an_error(credentials, answer):
+    store, manager = await credentials()
+    store.lists["nfcs/by_page"] = answer
+    with pytest.raises(UniFiOperationError, match="did not answer nfcs/by_page with a list"):
+        await manager.list_credentials()
+
+
+async def test_nothing_is_read_or_refused_as_a_change_without_a_login():
+    manager = CredentialManager(AccessConnectionManager("192.0.2.1", "", ""))
+    for read in (manager.list_credentials(), manager.get_credential("card-1")):
+        with pytest.raises(UniFiConnectionError, match="No proxy session"):
+            await read
+
+
+@pytest.mark.parametrize("step", ["create_credential", "apply_create_credential"])
+@pytest.mark.parametrize(
+    "arguments, said",
+    [(("", {"user_id": "u"}), "credential_type is required"), (("nfc", {}), "credential data must not be empty")],
+)
+async def test_an_incomplete_request_names_what_is_missing(credentials, step, arguments, said):
+    _, manager = await credentials()
+    with pytest.raises(ValueError, match=said):
+        await getattr(manager, step)(*arguments)
+
+
 async def test_one_credential_is_found_by_the_id_from_the_list(credentials):
     _, manager = await credentials()
-    for listed in await manager.list_credentials():
+    everything = await manager.list_credentials()
+    assert len(everything) == len(CARDS) + len(PASSES)
+    for listed in everything:
         assert await manager.get_credential(listed["id"]) == listed
     with pytest.raises(UniFiNotFoundError):
         await manager.get_credential("gone")

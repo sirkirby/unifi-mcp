@@ -21,7 +21,7 @@ from typing import Any, Dict, List
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
 from unifi_core.access.models.credentials import from_card, from_wallet_pass
-from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError, UniFiOperationError
+from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError, UniFiOperationError, UniFiValidationError
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
@@ -55,14 +55,24 @@ class CredentialManager:
         return [credential.model_dump() for credential in (*cards, *passes)]
 
     async def _all_pages(self, path: str) -> List[Dict[str, Any]]:
+        """Read as many records as the console says there are.
+
+        Its total decides, not an empty page: after a full last page ``wallet_nfc`` answers with every record again.
+        """
         records: List[Dict[str, Any]] = []
         for page in itertools.count(1):
             reply = await self._cm.proxy_request("GET", f"{path}?page_num={page}&page_size={_PAGE_SIZE}")
-            rows = self._cm.extract_data(reply) or []
+            rows, total = self._cm.extract_data(reply), reply.get("total") if isinstance(reply, dict) else None
+            if not isinstance(rows, list) or not isinstance(total, int):
+                raise UniFiOperationError(f"The console did not answer {path} with a list of records and their total.")
             records += rows
-            if len(rows) < _PAGE_SIZE:
-                break
-        return records
+            if len(records) >= total:
+                return records
+            if not rows:
+                raise UniFiOperationError(
+                    f"The console says {path} has {total} records, but gave {len(records)}. Ask again."
+                )
+        raise AssertionError("unreachable")
 
     async def get_credential(self, credential_id: str) -> Dict[str, Any]:
         """Return one NFC card or wallet pass."""
@@ -84,7 +94,7 @@ class CredentialManager:
             raise ValueError("credential_type is required")
         if not data:
             raise ValueError("credential data must not be empty")
-        raise UniFiOperationError(
+        raise UniFiValidationError(
             "This server cannot add credentials. Nothing was changed. Add the card, PIN or pass in UniFi Access."
         )
 
@@ -97,8 +107,8 @@ class CredentialManager:
         if not credential_id:
             raise ValueError("credential_id is required")
         object_id(credential_id, "credential")
-        raise UniFiOperationError(
-            "This server cannot revoke credentials. The credential still works. Take it away from the user in "
+        raise UniFiValidationError(
+            "This server cannot revoke credentials. Nothing was changed. Take the card or pass away from the user in "
             "UniFi Access."
         )
 
