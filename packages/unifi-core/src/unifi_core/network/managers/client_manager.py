@@ -22,6 +22,7 @@ from unifi_core.network.managers.connection_manager import (
     controller_error_code,
     response_status,
 )
+from unifi_core.network.models._actions import CLIENT_NOTE_MAX_LENGTH
 from unifi_core.network.operator_path import connection_source_address, parse_address
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import settle_readback, verify_write
@@ -29,7 +30,6 @@ from unifi_core.write_verification import settle_readback, verify_write
 logger = logging.getLogger("unifi-network-mcp")
 
 CACHE_PREFIX_CLIENTS = "clients"
-CLIENT_NOTE_MAX_LENGTH = 1000  # The controller refuses a longer one (api.err.ClientNoteTooLong).
 
 # V2 active-client list as the Network UI requests it to include Thread end devices.
 MATTER_THREAD_ACTIVE_CLIENTS_PATH = "/clients/active?includeMatterThreadClients=true"
@@ -481,17 +481,22 @@ class ClientManager:
 
     async def rename_client(self, client_mac: str, name: str) -> bool:
         """Set a client's display name. See :meth:`update_client`."""
-        return await self.update_client(client_mac, name=name)
+        await self.update_client(client_mac, name=name)
+        return True
 
-    async def update_client(self, client_mac: str, name: Optional[str] = None, note: Optional[str] = None) -> bool:
+    async def update_client(
+        self, client_mac: str, name: Optional[str] = None, note: Optional[str] = None
+    ) -> dict[str, str]:
         """Set a client's display name, its note or both, creating its user record when it has none.
 
-        ``None`` leaves a field as it is and an empty string clears it.
+        ``None`` leaves a field as it is and an empty string clears it. Returns the
+        values the given fields held, read from the controller just before the write.
 
         Raises:
             ValueError: Neither field is given, or the note is too long.
             UniFiNotFoundError: If the client does not exist.
-            UniFiOperationError: The saved record does not hold the change.
+            UniFiOperationError: The record could not be read, so nothing was written, or
+                it does not hold the change afterwards.
         """
         changes = {field: value for field, value in {"name": name, "note": note}.items() if value is not None}
         if not changes:
@@ -500,22 +505,21 @@ class ClientManager:
             raise ValueError(f"A client's note can have at most {CLIENT_NOTE_MAX_LENGTH} characters.")
         client_mac = normalize_mac(client_mac) or client_mac
         try:
-            client = await self.get_client_details(client_mac)  # raises on miss
-            if await self.lacks_user_record(client_mac):
+            await self.get_client_details(client_mac, existence_only=True)  # raises on miss
+            record = await self._user_record(client_mac)
+            previous = {field: (record or {}).get(field) or "" for field in changes}
+            if record is None:
                 # Without a record there is nothing to clear.
                 changes = {field: value for field, value in changes.items() if value}
                 if not changes:
-                    return True
+                    return previous
                 await self._create_user_record(client_mac, changes.get("name"))
                 record = await self._confirm_user_record(client_mac, {k: v for k, v in changes.items() if k == "name"})
                 if "note" not in changes:
-                    return True
-                client_id = record.get("_id")
-            else:
-                client_id = client.raw.get("_id")
+                    return previous
+            client_id = record.get("_id")
             if not client_id:
-                logger.error("Cannot update client [redacted]: missing _id in raw payload.")
-                return False
+                raise UniFiOperationError("the client's saved record has no _id, so nothing was written")
 
             # Only the changed fields: the controller merges them into the record, and a full
             # record could undo a change made since it was read.
@@ -535,7 +539,7 @@ class ClientManager:
             logger.info("Update sent for client [redacted]: %s", ", ".join(changes))
             self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
             await self._confirm_user_record(client_mac, changes)
-            return True
+            return previous
         except Exception as e:
             logger.error("Error updating client [redacted]: %s", type(e).__name__)
             raise
