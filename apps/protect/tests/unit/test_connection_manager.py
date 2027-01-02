@@ -99,7 +99,7 @@ class TestInitialize:
         mock_client.update = AsyncMock()
 
         with patch(
-            "unifi_core.protect.managers.connection_manager.ProtectApiClient",
+            "unifi_core.protect.managers.connection_manager.ConsoleClient",
             return_value=mock_client,
         ) as protect_client:
             result = await cm.initialize()
@@ -134,7 +134,7 @@ class TestInitialize:
 
         with (
             patch(
-                "unifi_core.protect.managers.connection_manager.ProtectApiClient",
+                "unifi_core.protect.managers.connection_manager.ConsoleClient",
                 return_value=mock_client,
             ),
             patch(

@@ -63,7 +63,11 @@ EVENT_SUMMARY_RESOURCE_META = {
 async def event_stream() -> str:
     """Return recent events from the websocket ring buffer as JSON."""
     try:
-        events = event_manager.get_recent_from_buffer()
+        # Detection metadata is long; protect_recent_events returns it on request.
+        events = [
+            {key: value for key, value in event.items() if key != "metadata"}
+            for event in event_manager.get_recent_from_buffer()
+        ]
         return json.dumps(events, default=str)
     except Exception as exc:
         logger.error("[event-resource] Error reading event buffer: %s", exc, exc_info=True)

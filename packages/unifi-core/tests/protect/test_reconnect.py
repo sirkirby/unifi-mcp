@@ -53,7 +53,7 @@ def make_manager(monkeypatch, clock):
 
     def _make(clients, **kwargs):
         factory = MagicMock(side_effect=clients)
-        monkeypatch.setattr(module, "ProtectApiClient", factory)
+        monkeypatch.setattr(module, "ConsoleClient", factory)
         monkeypatch.setattr(module, "retry_with_backoff", _single_attempt)
         manager = module.ProtectConnectionManager(
             host="controller.invalid", username="fake-user", password=FAKE_PASSWORD, **kwargs
@@ -191,7 +191,7 @@ async def test_an_attempt_that_hangs_is_cut_off_and_released(make_manager, clock
 @pytest.mark.asyncio
 async def test_a_rejected_login_at_start_is_not_retried_and_opens_the_circuit(monkeypatch, clock):
     factory = MagicMock(side_effect=lambda **_: _client(_rejected_login()))
-    monkeypatch.setattr(module, "ProtectApiClient", factory)
+    monkeypatch.setattr(module, "ConsoleClient", factory)
     sleeps = AsyncMock()
     monkeypatch.setattr("unifi_core.retry.asyncio.sleep", sleeps)
     manager = module.ProtectConnectionManager(host="controller.invalid", username="fake-user", password=FAKE_PASSWORD)

@@ -9,19 +9,8 @@ def _make_manager() -> EventManager:
     return EventManager(MagicMock())
 
 
-def _dispatch(mgr: EventManager, event_dict: dict) -> None:
-    """Mirror the fan-out block inside ``_on_ws_message``.
-
-    The full websocket parse path requires a ``WSSubscriptionMessage`` from
-    uiprotect; for these tests we drive the subscriber list directly, which
-    is the same code path executed after ``self._buffer.add(event_dict)``.
-    """
-    mgr._buffer.add(event_dict)
-    for cb in list(mgr._subscribers):
-        try:
-            cb(event_dict)
-        except Exception:
-            pass
+def _dispatch(mgr: EventManager, event: dict) -> None:
+    mgr._on_live_event(event)
 
 
 def test_add_subscriber_returns_unsub() -> None:

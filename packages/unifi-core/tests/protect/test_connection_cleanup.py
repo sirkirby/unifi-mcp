@@ -14,7 +14,7 @@ async def test_failed_retries_close_every_client(monkeypatch):
         client.update = AsyncMock(side_effect=RuntimeError("bootstrap failed"))
         client.async_disconnect_ws = AsyncMock()
         client.close_session = AsyncMock()
-    monkeypatch.setattr(module, "ProtectApiClient", MagicMock(side_effect=clients))
+    monkeypatch.setattr(module, "ConsoleClient", MagicMock(side_effect=clients))
 
     async def retry(call, **kwargs):
         for _ in range(3):
@@ -41,7 +41,7 @@ async def test_cancelled_bootstrap_closes_client_and_fails_the_attempt(monkeypat
     client.update = AsyncMock(side_effect=asyncio.CancelledError())
     client.async_disconnect_ws = AsyncMock()
     client.close_session = AsyncMock()
-    monkeypatch.setattr(module, "ProtectApiClient", MagicMock(return_value=client))
+    monkeypatch.setattr(module, "ConsoleClient", MagicMock(return_value=client))
     manager = module.ProtectConnectionManager(host="controller.invalid", username="test", password="test")
     assert await manager.initialize() is False
     client.async_disconnect_ws.assert_awaited_once()

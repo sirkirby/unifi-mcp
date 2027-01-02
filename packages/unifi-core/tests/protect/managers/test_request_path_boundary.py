@@ -42,9 +42,9 @@ async def connected():
 
     manager = ProtectConnectionManager("192.0.2.1", "admin", "synthetic", api_key="synthetic-key")
     with (
-        patch.object(module.ProtectApiClient, "update", AsyncMock()),
-        patch.object(module.ProtectApiClient, "ensure_authenticated", AsyncMock()),
-        patch.object(module.ProtectApiClient, "_paced_request", staticmethod(send)),
+        patch.object(module.ConsoleClient, "update", AsyncMock()),
+        patch.object(module.ConsoleClient, "ensure_authenticated", AsyncMock()),
+        patch.object(module.ConsoleClient, "_paced_request", staticmethod(send)),
     ):
         await manager._connect_once()
         manager._initialized = True

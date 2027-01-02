@@ -693,7 +693,7 @@ async def test_a_refused_cold_protect_connection_is_permission_denied_without_nv
     async def once(operation, **_):
         return await operation()
 
-    monkeypatch.setattr(pcm, "ProtectApiClient", RefusingClient)
+    monkeypatch.setattr(pcm, "ConsoleClient", RefusingClient)
     monkeypatch.setattr(pcm, "retry_with_backoff", once)
     harness = await make_harness(tmp_path, monkeypatch)
     factory = harness.app.state.manager_factory

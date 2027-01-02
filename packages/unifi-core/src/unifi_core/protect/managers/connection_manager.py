@@ -2,7 +2,7 @@
 
 Handles authentication and communication with the UniFi Protect controller
 via the ``uiprotect`` (pyunifiprotect) library.  This is a thin wrapper that
-owns the :class:`ProtectApiClient` lifecycle: creation, initial data fetch,
+owns the :class:`ConsoleClient` lifecycle: creation, initial data fetch,
 websocket subscription, and graceful shutdown.
 """
 
@@ -19,7 +19,6 @@ from typing import Any, Awaitable, Callable
 from uuid import UUID
 
 import aiohttp
-from uiprotect import ProtectApiClient
 from uiprotect.data import WSSubscriptionMessage
 from uiprotect.exceptions import NotAuthorized, NvrError
 
@@ -29,6 +28,7 @@ from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.connection_failure import ControllerAuthFailed, ControllerConnectionFailed, connection_failure
 from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError
 from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
+from unifi_core.protect.console_client import ConsoleClient
 from unifi_core.protect.errors import nvr_status
 from unifi_core.protect.managers.id_portability import IdPortabilityReport, compare_id_portability
 from unifi_core.redaction import append_exception_hint, strip_origins_from_methods
@@ -120,7 +120,7 @@ _STARTUP_IDENTITY_ATTEMPTS = 4
 _STARTUP_IDENTITY_RETRY_DELAY_SECONDS = 2.0
 
 
-def _refuse_retargeted_requests(client: ProtectApiClient) -> None:
+def _refuse_retargeted_requests(client: ConsoleClient) -> None:
     """Check every path the SDK sends, whichever manager built it.
 
     The SDK joins the path to the console's address, which resolves dot segments,
@@ -143,7 +143,7 @@ class _Requests:
     The console can have applied a write whose answer is still on its way, and a caller who gets an error repeats it.
     """
 
-    def __init__(self, client: ProtectApiClient) -> None:
+    def __init__(self, client: ConsoleClient) -> None:
         self.refused: Exception | None = None
         """Set when the client is given up: what every later request on it gets."""
         self._running = 0
@@ -194,7 +194,7 @@ def _is_uuid(value: Any) -> bool:
     return True
 
 
-def _drop_malformed_anonymous_device_ids(client: ProtectApiClient) -> None:
+def _drop_malformed_anonymous_device_ids(client: ConsoleClient) -> None:
     """Drop each bootstrap device's ``anonymousDeviceId`` that is not a UUID before the SDK parses it.
 
     uiprotect types the field as a UUID and parses the bootstrap in one piece,
@@ -312,7 +312,7 @@ class ProtectConnectionManager:
         # A password or key kept elsewhere, read when a connection is made.
         self._late = late_secrets or LateSecrets()
 
-        self._client: ProtectApiClient | None = None
+        self._client: ConsoleClient | None = None
         self._ws_unsub: Callable[[], None] | None = None
         self._initialized = False
         self._initialization_failure: ControllerConnectionFailed | None = None
@@ -344,7 +344,7 @@ class ProtectConnectionManager:
     # ------------------------------------------------------------------
 
     async def initialize(self) -> bool:
-        """Create the :class:`ProtectApiClient`, authenticate, and fetch bootstrap data.
+        """Create the :class:`ConsoleClient`, authenticate, and fetch bootstrap data.
 
         Uses ``retry_with_backoff`` from :mod:`unifi_core.retry` so transient
         network errors during startup are retried with exponential back-off.
@@ -501,7 +501,7 @@ class ProtectConnectionManager:
         return ssl_setting(self.verify_ssl, self.ssl_fingerprint)
 
     def _client_tls_options(self) -> dict[str, Any]:
-        """ProtectApiClient arguments for the configured TLS settings.
+        """ConsoleClient arguments for the configured TLS settings.
 
         uiprotect only takes a ``verify_ssl`` flag, so a pin is applied through
         the sessions it is handed: their connector carries the fingerprint, and
@@ -548,7 +548,7 @@ class ProtectConnectionManager:
     async def _connect_once(self) -> None:
         tls_options = self._client_tls_options()
         try:
-            client = ProtectApiClient(
+            client = ConsoleClient(
                 host=self.host,
                 port=self.port,
                 username=self.username,
@@ -642,7 +642,7 @@ class ProtectConnectionManager:
         self._support_attempt = connection_attempt_failed(self._initialization_failure)
         self._last_connect_attempt_at = self._clock()
 
-    def _sign_in_in_turn(self, client: ProtectApiClient) -> None:
+    def _sign_in_in_turn(self, client: ConsoleClient) -> None:
         """Make every login the SDK sends take a turn, and confirm the console first on a live connection.
 
         uiprotect logs in again on its own (an expired session, a refused
@@ -691,7 +691,7 @@ class ProtectConnectionManager:
 
         client.authenticate = authenticate
 
-    def _drop_refused_client(self, client: ProtectApiClient, requests: _Requests, error: NotAuthorized) -> None:
+    def _drop_refused_client(self, client: ConsoleClient, requests: _Requests, error: NotAuthorized) -> None:
         """Give up a client whose login the console no longer takes.
 
         It would send the same login with every request. The next connection starts with the pause that follows a
@@ -864,7 +864,7 @@ class ProtectConnectionManager:
         return self._initialization_failure
 
     @staticmethod
-    async def _dispose_client(client: ProtectApiClient) -> None:
+    async def _dispose_client(client: ConsoleClient) -> None:
         for operation in ("async_disconnect_ws", "close_session"):
             try:
                 await getattr(client, operation)()
@@ -1044,8 +1044,8 @@ class ProtectConnectionManager:
         )
 
     @property
-    def client(self) -> ProtectApiClient:
-        """Return the underlying :class:`ProtectApiClient`.
+    def client(self) -> ConsoleClient:
+        """Return the underlying :class:`ConsoleClient`.
 
         Raises :class:`UniFiConnectionError` if not yet initialized.
         """

@@ -1049,7 +1049,7 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": null
+      "is_favorite": false
     },
     {
       "id": "000000000000000000000317",
@@ -1069,7 +1069,7 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": null
+      "is_favorite": false
     },
     {
       "id": "0000000000000000000002c1",
@@ -1083,7 +1083,7 @@
       "thumbnail_id": "fixture",
       "category": "admin",
       "sub_category": "Accessed",
-      "is_favorite": null
+      "is_favorite": false
     },
     {
       "id": "0000000000000000000002c0",
@@ -1097,7 +1097,7 @@
       "thumbnail_id": "fixture",
       "category": "iot",
       "sub_category": null,
-      "is_favorite": null
+      "is_favorite": false
     },
     {
       "id": "0000000000000000000002bf",
@@ -1113,7 +1113,7 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": null
+      "is_favorite": false
     },
     {
       "id": "0000000000000000000002be",
@@ -1134,7 +1134,7 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": null
+      "is_favorite": false
     },
     {
       "id": "0000000000000000000002bd",
@@ -1150,7 +1150,7 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": null
+      "is_favorite": false
     },
     {
       "id": "0000000000000000000002bc",
@@ -1164,7 +1164,7 @@
       "thumbnail_id": "fixture",
       "category": "motion",
       "sub_category": null,
-      "is_favorite": null
+      "is_favorite": false
     }
   ],
   "list_recent_events": [
@@ -1201,6 +1201,34 @@
       "recognized_plate_confidence": 93,
       "thumbnail_id": "fixture",
       "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002c1",
+      "type": "access",
+      "camera_id": null,
+      "camera_name": null,
+      "start": "2026-01-01T06:00:00+00:00",
+      "end": "2026-01-01T06:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "admin",
+      "sub_category": "Accessed",
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002c0",
+      "type": "sensorMotion",
+      "camera_id": null,
+      "camera_name": null,
+      "start": "2026-01-01T05:00:00+00:00",
+      "end": "2026-01-01T05:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "iot",
       "sub_category": null,
       "is_favorite": false
     },
@@ -1414,7 +1442,11 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": false
+      "is_favorite": false,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": []
+      }
     },
     {
       "id": "000000000000000000000317",
@@ -1434,7 +1466,24 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": false
+      "is_favorite": false,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": [
+          {
+            "type": "vehicle",
+            "clockBestWall": 1767225600000,
+            "croppedId": "fixture-crop-2",
+            "confidence": 88,
+            "group": {
+              "id": "000000000000000000000259",
+              "matchedName": "FIX 123",
+              "name": "FIX 123",
+              "confidence": 93
+            }
+          }
+        ]
+      }
     },
     {
       "id": "0000000000000000000002c1",
@@ -1462,7 +1511,12 @@
       "thumbnail_id": "fixture",
       "category": "iot",
       "sub_category": null,
-      "is_favorite": false
+      "is_favorite": false,
+      "metadata": {
+        "type": {},
+        "sensorId": {},
+        "sensorName": {}
+      }
     },
     {
       "id": "0000000000000000000002bf",
@@ -1478,7 +1532,16 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": false
+      "is_favorite": false,
+      "metadata": {
+        "detectedThumbnails": [
+          {
+            "type": "alrmSpeak",
+            "croppedId": "fixture",
+            "clockBestWall": 1767234900000
+          }
+        ]
+      }
     },
     {
       "id": "0000000000000000000002be",
@@ -1499,7 +1562,58 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": false
+      "is_favorite": false,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": [
+          {
+            "type": "person",
+            "labels": [
+              "fixture",
+              "fixture"
+            ],
+            "objectId": "00000000-0000-4000-8000-000000000001",
+            "croppedId": "fixture",
+            "confidence": 95,
+            "clockBestWall": 1767234300000
+          },
+          {
+            "type": "person",
+            "labels": [
+              "fixture",
+              "fixture"
+            ],
+            "objectId": "00000000-0000-4000-8000-000000000001",
+            "croppedId": "fixture",
+            "confidence": 95,
+            "clockBestWall": 1767234360000
+          },
+          {
+            "type": "face",
+            "objectId": "000000000000000000000020",
+            "croppedId": "fixture",
+            "confidence": 84,
+            "clockBestWall": 1767234420000,
+            "group": {
+              "id": "000000000000000000000021"
+            }
+          },
+          {
+            "type": "face",
+            "objectId": "000000000000000000000022",
+            "croppedId": "fixture",
+            "confidence": 85,
+            "clockBestWall": 1767234480000,
+            "name": "Alex Example",
+            "group": {
+              "id": "000000000000000000000258",
+              "name": "Alex Example",
+              "matchedName": "Alex Example",
+              "confidence": 82
+            }
+          }
+        ]
+      }
     },
     {
       "id": "0000000000000000000002bd",
@@ -1515,7 +1629,23 @@
       "thumbnail_id": "fixture",
       "category": "smart",
       "sub_category": null,
-      "is_favorite": false
+      "is_favorite": false,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": [
+          {
+            "type": "person",
+            "labels": [
+              "fixture",
+              "fixture"
+            ],
+            "objectId": "00000000-0000-4000-8000-000000000001",
+            "croppedId": "fixture",
+            "confidence": 96,
+            "clockBestWall": 1767232860000
+          }
+        ]
+      }
     },
     {
       "id": "0000000000000000000002bc",

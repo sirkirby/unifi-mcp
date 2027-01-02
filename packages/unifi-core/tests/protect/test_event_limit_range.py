@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
-from uiprotect.api import ProtectApiClient
 from unifi_core.protect.managers.event_manager import EventManager
 
 EARLIER = datetime(2026, 3, 15, tzinfo=timezone.utc)
@@ -16,11 +15,7 @@ def _ms(value: datetime) -> int:
 
 
 class _Nvr:
-    """Answers event requests by the NVR's own rule, behind uiprotect's real request code."""
-
-    _minimum_score = 0
-    get_events = ProtectApiClient.get_events
-    get_events_raw = ProtectApiClient.get_events_raw
+    """Answers event requests by the NVR's own rule."""
 
     def __init__(self) -> None:
         self.requests: list[dict] = []

@@ -121,7 +121,7 @@ async def test_core_builds_the_client_without_stored_sessions_and_writes_nothing
     app.router.add_route("*", "/{tail:.*}", console.serve)
     async with TestServer(app) as nvr:
         built: list[dict] = []
-        monkeypatch.setattr(pcm, "ProtectApiClient", _local_client(nvr, built))
+        monkeypatch.setattr(pcm, "ConsoleClient", _local_client(nvr, built))
         connection = pcm.ProtectConnectionManager(nvr.host, "fixture-user", "fixture-password")
         try:
             assert await connection.initialize()
@@ -171,7 +171,7 @@ async def test_a_saved_session_is_never_consulted(monkeypatch, config_dirs, forc
         saved_cookie = orjson.loads(saved)["sessions"]
         console.issued.add(next(iter(saved_cookie.values()))["value"])
         built: list[dict] = []
-        monkeypatch.setattr(pcm, "ProtectApiClient", _local_client(nvr, built, force_store=force_store))
+        monkeypatch.setattr(pcm, "ConsoleClient", _local_client(nvr, built, force_store=force_store))
         connection = pcm.ProtectConnectionManager(nvr.host, "fixture-user", "fixture-password")
         try:
             assert await connection.initialize()
@@ -192,7 +192,7 @@ async def test_an_expired_or_rejected_session_logs_in_again_without_touching_dis
     app.router.add_route("*", "/{tail:.*}", console.serve)
     async with TestServer(app) as nvr:
         built: list[dict] = []
-        monkeypatch.setattr(pcm, "ProtectApiClient", _local_client(nvr, built))
+        monkeypatch.setattr(pcm, "ConsoleClient", _local_client(nvr, built))
         connection = pcm.ProtectConnectionManager(nvr.host, "fixture-user", "fixture-password")
         try:
             # A token inside the SDK's 60-second safety margin counts as expired.

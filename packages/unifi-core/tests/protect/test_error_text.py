@@ -56,7 +56,7 @@ def _response(status: int, reason: str = "Forbidden") -> MagicMock:
 
 @pytest.fixture
 async def manager(monkeypatch):
-    monkeypatch.setattr(module, "ProtectApiClient", _Client)
+    monkeypatch.setattr(module, "ConsoleClient", _Client)
     cm = module.ProtectConnectionManager(host=HOST, username="u", password="p", verify_ssl=False)
     assert await cm.initialize()
     yield cm
@@ -141,7 +141,7 @@ async def test_mock_clients_are_left_alone(monkeypatch):
     client.update = AsyncMock()
     client.close_session = AsyncMock()
     client.async_disconnect_ws = AsyncMock()
-    monkeypatch.setattr(module, "ProtectApiClient", MagicMock(return_value=client))
+    monkeypatch.setattr(module, "ConsoleClient", MagicMock(return_value=client))
     cm = module.ProtectConnectionManager(host=HOST, username="u", password="p", verify_ssl=False)
 
     assert await cm.initialize()

@@ -13,7 +13,7 @@ async def test_connection_manager_builds_the_sdk_client_without_retries(monkeypa
     client = MagicMock()
     client.update = AsyncMock()
     factory = MagicMock(return_value=client)
-    monkeypatch.setattr(module, "ProtectApiClient", factory)
+    monkeypatch.setattr(module, "ConsoleClient", factory)
 
     manager = module.ProtectConnectionManager(host="controller.invalid", username="test", password="test")
     await manager._connect_once()

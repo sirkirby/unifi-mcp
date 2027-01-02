@@ -3,16 +3,13 @@
 ``fixtures/expected_reads.json`` holds the answers. A change to how Core reads a
 device, or to what uiprotect still parses, must leave them as they are.
 
-CI also runs this file on a uiprotect release above Core's cap. Reads that still
-depend on members removed there are in ``NEEDS_CAPPED_SDK``; one that no longer
-does fails until it is taken off the list.
+CI also runs this file on a uiprotect release above Core's cap.
 """
 
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from importlib.metadata import version
 from types import SimpleNamespace
 from typing import Any
 
@@ -27,7 +24,7 @@ from unifi_core.protect.managers.recording_manager import RecordingManager
 from unifi_core.protect.managers.sensor_manager import SensorManager
 from unifi_core.protect.managers.system_manager import SystemManager
 
-from .fixture_console import event_message, fixture_connection, load_fixture
+from .fixture_console import announce_event, fixture_connection, load_fixture
 
 START, END = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 3, tzinfo=UTC)
 NOT_RECORDING_CAMERA = "000000000000000000000005"
@@ -120,22 +117,14 @@ async def live_events(cm: SimpleNamespace) -> list[dict[str, Any]]:
     """What a subscriber receives for each fixture event announced on the websocket."""
     manager, received = EventManager(cm, {}), []
     manager.add_subscriber(received.append)
+    cm.client.subscribe_websocket = lambda _callback: lambda: None  # no socket to open
+    await manager.start_listening()
     for event in load_fixture("console.json")["events"]:
-        manager._on_ws_message(event_message(cm.client, event))
+        announce_event(cm.client, event)
     return [{key: value for key, value in event.items() if key != "_buffered_at"} for event in received]
 
 
 READS["live_events"] = live_events
-
-CAPPED_SDK_MAJOR = 16
-NEEDS_CAPPED_SDK = {
-    "list_recent_events",
-    "list_events_of_one_type",
-    "list_smart_detections",
-    "get_event",
-    "get_event_still_going_on",
-    "live_events",
-}
 
 
 @pytest.fixture(autouse=True)
@@ -147,9 +136,7 @@ def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read", READS)
-async def test_read_returns_the_recorded_answer(read: str, request: pytest.FixtureRequest) -> None:
-    if int(version("uiprotect").split(".")[0]) > CAPPED_SDK_MAJOR and read in NEEDS_CAPPED_SDK:
-        request.node.add_marker(pytest.mark.xfail(strict=True, reason="reads members removed above the cap"))
+async def test_read_returns_the_recorded_answer(read: str) -> None:
     answer = await READS[read](await fixture_connection(load_fixture("console.json")))
     assert answer == load_fixture("expected_reads.json")[read]
 
