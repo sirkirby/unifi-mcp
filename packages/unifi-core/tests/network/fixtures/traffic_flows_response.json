@@ -54,6 +54,12 @@
       "in": {"network_id": "net-trusted", "network_name": "Trusted"},
       "out": {"network_id": "net-wan", "network_name": "WAN"},
       "policies": [{"type": "FIREWALL", "internal_type": "DEFAULT"}],
+      "ips": {
+        "signature": "GPL WEB_SERVER 403 Forbidden",
+        "signature_id": 2101201,
+        "category_name": "emerging-webserver",
+        "advanced_information": "IPS Alert 2: Attempted Information Leak."
+      },
       "next_ai": [],
       "traffic_data": {
         "bytes_rx": 8421, "bytes_tx": 2310, "bytes_total": 10731,

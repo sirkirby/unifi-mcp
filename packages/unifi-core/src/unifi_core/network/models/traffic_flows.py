@@ -134,6 +134,23 @@ class TrafficFlowEndpoint(CoreModel):
     )
 
 
+class TrafficFlowIps(CoreModel):
+    """IPS signature details for a flow matched by intrusion prevention."""
+
+    signature: Optional[str] = Field(
+        default=None, description="Matched IPS signature", json_schema_extra={"mutable": False}
+    )
+    signature_id: Optional[int] = Field(
+        default=None, description="IPS signature ID", json_schema_extra={"mutable": False}
+    )
+    category_name: Optional[str] = Field(
+        default=None, description="IPS category name", json_schema_extra={"mutable": False}
+    )
+    advanced_information: Optional[str] = Field(
+        default=None, description="IPS alert details", json_schema_extra={"mutable": False}
+    )
+
+
 class TrafficFlow(CoreModel):
     """A single completed traffic flow."""
 
@@ -174,6 +191,11 @@ class TrafficFlow(CoreModel):
         description="Matched policies (raw controller dicts; schema may vary by firmware)",
         json_schema_extra={"mutable": False},
     )
+    ips: Optional[TrafficFlowIps] = Field(
+        default=None,
+        description="IPS signature details when the flow matched an IPS policy; null otherwise",
+        json_schema_extra={"mutable": False},
+    )
 
 
 def _port(value: Any) -> Optional[int]:
@@ -203,6 +225,24 @@ def _endpoint_from_controller(raw: Any) -> TrafficFlowEndpoint:
     )
 
 
+def _ips_from_controller(raw: Any) -> Optional[TrafficFlowIps]:
+    if not isinstance(raw, dict):
+        return None
+
+    def text(key: str) -> Optional[str]:
+        value = raw.get(key)
+        return value if isinstance(value, str) and value else None
+
+    signature_id = raw.get("signature_id")
+    ips = TrafficFlowIps(
+        signature=text("signature"),
+        signature_id=signature_id if type(signature_id) is int else None,
+        category_name=text("category_name"),
+        advanced_information=text("advanced_information"),
+    )
+    return ips if any(value is not None for value in ips.model_dump().values()) else None
+
+
 def traffic_flow_from_controller(obj: Any) -> TrafficFlow:
     """Normalise a raw flow record into a TrafficFlow."""
     td = _get(obj, "traffic_data", {}) or {}
@@ -224,6 +264,7 @@ def traffic_flow_from_controller(obj: Any) -> TrafficFlow:
         source=_endpoint_from_controller(_get(obj, "source", {}) or {}),
         destination=_endpoint_from_controller(_get(obj, "destination", {}) or {}),
         policies=_items(_get(obj, "policies"), dict),
+        ips=_ips_from_controller(_get(obj, "ips")),
     )
 
 

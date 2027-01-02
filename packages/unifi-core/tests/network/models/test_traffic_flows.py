@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 from unifi_core.network.models.traffic_flows import (
+    TrafficFlowIps,
     TrafficFlowQuery,
     traffic_flow_from_controller,
 )
@@ -48,6 +49,11 @@ def test_serializer_maps_core_and_traffic_data():
     assert flow.time == 1779742801200
     # This recorded record has no region; the manager's dump must not invent one.
     assert "region" not in flow.destination.model_dump(exclude_none=True)
+    assert flow.ips is not None
+    assert flow.ips.signature == "GPL WEB_SERVER 403 Forbidden"
+    assert flow.ips.signature_id == 2101201
+    assert flow.ips.category_name == "emerging-webserver"
+    assert flow.ips.advanced_information == "IPS Alert 2: Attempted Information Leak."
 
 
 def test_query_accepts_port_filters_and_rejects_out_of_range():
@@ -84,12 +90,51 @@ def test_endpoint_name_falls_back_to_host_name():
 
 
 def test_trafficflow_fields_marked_immutable():
-    from unifi_core.network.models.traffic_flows import TrafficFlow, TrafficFlowEndpoint
+    from unifi_core.network.models.traffic_flows import TrafficFlow, TrafficFlowEndpoint, TrafficFlowIps
 
-    for model in (TrafficFlow, TrafficFlowEndpoint):
+    for model in (TrafficFlow, TrafficFlowEndpoint, TrafficFlowIps):
         for name, field in model.model_fields.items():
             extra = field.json_schema_extra or {}
             assert extra.get("mutable") is False, f"{model.__name__}.{name} missing mutable:False"
+
+
+def test_serializer_maps_ips_details():
+    raw = {
+        "id": "flow-ips",
+        "ips": {
+            "signature": "GPL WEB_SERVER 403 Forbidden",
+            "signature_id": 2101201,
+            "category_name": "emerging-webserver",
+            "advanced_information": "IPS Alert 2: Attempted Information Leak.",
+        },
+    }
+    flow = traffic_flow_from_controller(raw)
+    assert flow.ips is not None
+    assert flow.ips.signature == "GPL WEB_SERVER 403 Forbidden"
+    assert flow.ips.signature_id == 2101201
+    assert flow.ips.category_name == "emerging-webserver"
+    assert flow.ips.advanced_information == "IPS Alert 2: Attempted Information Leak."
+    dumped = flow.model_dump(exclude_none=True)
+    assert dumped["ips"] == raw["ips"]
+
+
+@pytest.mark.parametrize(
+    "raw_ips", [None, {}, "bad", [], {"signature_id": True, "signature": 7, "category_name": None}]
+)
+def test_without_a_usable_ips_match_the_field_is_absent_or_null(raw_ips):
+    flow = traffic_flow_from_controller({"id": "flow-plain", "ips": raw_ips})
+    assert flow.ips is None
+    assert "ips" not in flow.model_dump(exclude_none=True)
+
+
+def test_ips_malformed_fields_do_not_fail_the_page():
+    flow = traffic_flow_from_controller(
+        {
+            "id": "flow-partial-ips",
+            "ips": {"signature": "", "signature_id": 2101201, "category_name": 5, "advanced_information": None},
+        }
+    )
+    assert flow.ips == TrafficFlowIps(signature_id=2101201)
 
 
 # ---------------------------------------------------------------------------

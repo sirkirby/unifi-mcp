@@ -205,7 +205,7 @@ Rule order is each rule's `acl_index`: lower numbers are evaluated first. To reo
 
 ## Traffic Flows (2 tools)
 
-- `unifi_get_traffic_flows` — Query historical UniFi Traffic Flows from Insights > Flows, with pagination and filters for time range, client, host, port, protocol, application, and direction
+- `unifi_get_traffic_flows` — Query historical UniFi Traffic Flows from Insights > Flows, with pagination and filters for time range, client, host, port, protocol, application, and direction; each flow includes IPS signature details when an IPS policy matched
 - `unifi_get_traffic_flow_statistics` -- Get risk and region counts plus the top clients, destinations, applications and blocking policies
 
 ## Port Forwarding (7 tools)

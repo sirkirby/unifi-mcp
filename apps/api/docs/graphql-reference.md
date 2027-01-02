@@ -4517,6 +4517,11 @@ type TrafficFlow {
   source: TrafficFlowEndpoint!
   destination: TrafficFlowEndpoint!
   policies: [TrafficFlowPolicy!]!
+
+  """
+  IPS signature details when the flow matched an IPS policy; null otherwise.
+  """
+  ips: TrafficFlowIps
 }
 
 """One side (source or destination) of a traffic flow."""
@@ -4533,6 +4538,23 @@ type TrafficFlowEndpoint {
   """
   region: String
   domains: [String!]!
+}
+
+"""
+IPS signature details for a traffic flow matched by intrusion prevention.
+"""
+type TrafficFlowIps {
+  """Matched IPS signature; null if none."""
+  signature: String
+
+  """IPS signature ID; null if none."""
+  signatureId: BigInt
+
+  """IPS category name; null if none."""
+  categoryName: String
+
+  """IPS alert details; null if none."""
+  advancedInformation: String
 }
 
 """Paginated page of UniFi traffic flows."""

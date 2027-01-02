@@ -658,7 +658,7 @@
       "name": "unifi_get_traffic_flows",
       "title": "Get Traffic Flows",
       "action": "read",
-      "summary": "Query historical UniFi Traffic Flows (Insights > Flows). Returns completed flow records — source/destination (incl. ports and resolved destination domains), service, risk, action, bytes, and timestamps — for a time window, with server-side filtering…"
+      "summary": "Query historical UniFi Traffic Flows (Insights > Flows). Returns completed flow records — source/destination (incl. ports and resolved destination domains), service, risk, action, bytes, timestamps, and the IPS signature it matched, if any — for a…"
     },
     {
       "name": "unifi_get_traffic_route_details",

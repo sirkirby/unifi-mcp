@@ -66,6 +66,21 @@ def test_endpoint_handles_missing_fields() -> None:
     assert none_ep.domains == []
 
 
+def test_ips_details_are_projected_and_null_when_absent() -> None:
+    raw = {
+        "id": "f4",
+        "ips": {
+            "signature": "GPL WEB_SERVER 403 Forbidden",
+            "signature_id": 2101201,
+            "category_name": "emerging-webserver",
+            "advanced_information": "IPS Alert 2: Attempted Information Leak.",
+        },
+    }
+    tf = TrafficFlow.from_manager_output(raw)
+    assert tf.to_dict()["ips"] == raw["ips"]
+    assert TrafficFlow.from_manager_output({"id": "f5"}).to_dict()["ips"] is None
+
+
 def test_render_hint() -> None:
     hint = TrafficFlow.render_hint("list")
     assert hint == {
