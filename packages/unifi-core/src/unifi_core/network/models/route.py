@@ -82,7 +82,17 @@ class Route(CoreModel):
     )
     gateway: Optional[str] = Field(
         default=None,
-        description="Next-hop gateway IP address",
+        description="Next-hop gateway IP address; empty for a route of another type",
+        json_schema_extra={"mutable": False},
+    )
+    route_type: Optional[str] = Field(
+        default=None,
+        description="nexthop-route (to gateway), interface-route (to interface) or blackhole (dropped)",
+        json_schema_extra={"mutable": False},
+    )
+    interface: Optional[str] = Field(
+        default=None,
+        description="Network ID of the interface an interface-route sends traffic to",
         json_schema_extra={"mutable": False},
     )
     distance: Optional[int] = Field(
@@ -106,16 +116,28 @@ def route_from_controller(raw: Any) -> Route:
 
     The controller stores destination as ``static-route_network``,
     gateway as ``static-route_nexthop``, and metric as
-    ``static-route_distance``.
+    ``static-route_distance``. A route to an interface has no next hop
+    but names a network in ``static-route_interface``.
     """
     return Route(
         id=_get(raw, "_id", "id"),
         name=_get(raw, "name"),
         target_subnet=_get(raw, "static-route_network", "target_subnet", "network"),
         gateway=_get(raw, "static-route_nexthop", "gateway", "nexthop"),
+        route_type=_get(raw, "static-route_type", "route_type"),
+        interface=_get(raw, "static-route_interface", "interface"),
         distance=_get(raw, "static-route_distance", "distance"),
         enabled=bool(_get(raw, "enabled", default=True)),
     )
+
+
+def next_hop_refusal(route: dict[str, Any]) -> Optional[str]:
+    """Why a next hop cannot be set on this stored route, or None when it can: only a nexthop-route uses one."""
+    kind = route.get("static-route_type")
+    if not kind or kind == "nexthop-route":
+        return None
+    goes = "sends traffic to an interface" if kind == "interface-route" else "drops traffic"
+    return f"This route ({kind}) {goes} and uses no next hop. Create a new route to send the traffic to an address."
 
 
 def validate_static_route_fields(fields: dict[str, Any], *, require_complete: bool) -> dict[str, Any]:

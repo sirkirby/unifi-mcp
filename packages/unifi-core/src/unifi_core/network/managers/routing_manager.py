@@ -11,6 +11,7 @@ from aiounifi.models.api import ApiRequest, ApiRequestV2
 from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.event_manager import _legacy_rows
+from unifi_core.network.models.route import next_hop_refusal
 from unifi_core.network.operator_path import local_subnets, parse_network, route_path_refusal
 from unifi_core.request_paths import object_id
 
@@ -249,6 +250,8 @@ class RoutingManager:
         try:
             # Existence check; raises UniFiNotFoundError on miss.
             current = await self.get_route_details(route_id)
+            if static_route_nexthop is not None and (refusal := next_hop_refusal(current)):
+                raise UniFiValidationError(refusal)
 
             # Start with the full existing route and apply updates
             payload: Dict[str, Any] = current.copy()

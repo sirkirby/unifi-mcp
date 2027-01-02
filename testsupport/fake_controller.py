@@ -122,7 +122,7 @@ class FakeController:
     empties the cookie, as UniFi OS does. ``slow_refusals`` are path endings whose first 401 waits for the next login.
     Protect takes a request for ``/slow`` at once (``slow_taken``) and answers it when ``slow_answer`` is set.
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
-    that read returns instead of none.
+    that read returns instead of none. ``writes`` holds the method, path and body of every Network write it received.
     """
 
     def __init__(
@@ -147,6 +147,7 @@ class FakeController:
         self.slow_refusals: set[str] = set()
         self._logged_in_again = asyncio.Event()
         self.seen: list[str] = []
+        self.writes: list[tuple[str, str, Any]] = []
         # Protect session cookies this instance issued; any other cookie is refused,
         # as a real console refuses one from an earlier console on the same address.
         self._issued_tokens: set[str] = set()
@@ -221,6 +222,8 @@ class FakeController:
         # Network, as a standalone (non-UniFi OS) controller.
         if path == "/":
             return web.Response(status=302, headers={"Location": "/manage"})
+        if request.method in ("POST", "PUT", "DELETE"):
+            self.writes.append((request.method, path, await request.json() if request.can_read_body else None))
         rows = next((rows for suffix, rows in self.network_rows.items() if path.endswith(suffix)), [])
         return web.json_response({"meta": {"rc": "ok"}, "data": rows})
 
