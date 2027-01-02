@@ -101,7 +101,28 @@ async def live_events(cm: SimpleNamespace) -> list[dict[str, Any]]:
 READS["live_events"] = live_events
 
 CAPPED_SDK_MAJOR = 16
-NEEDS_CAPPED_SDK = READS.keys() - {"list_events"}
+NEEDS_CAPPED_SDK = {
+    "list_cameras",
+    "get_camera",
+    "get_camera_streams",
+    "get_camera_analytics",
+    "camera_previews",
+    "get_recording_status",
+    "list_recordings",
+    "list_lights",
+    "list_sensors",
+    "list_chimes",
+    "list_liveviews",
+    "list_viewers",
+    "get_system_info",
+    "get_health",
+    "get_firmware_status",
+    "list_recent_events",
+    "list_events_of_one_type",
+    "list_smart_detections",
+    "get_event",
+    "live_events",
+}
 
 
 @pytest.mark.asyncio
