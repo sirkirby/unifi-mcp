@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from unifi_core.redaction import REDACTED
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "answer_checks.py"
 _spec = importlib.util.spec_from_file_location("answer_checks", _SCRIPT)
@@ -57,6 +58,25 @@ def test_a_page_that_lacks_records_is_named_though_the_total_is_right(answer):
 
 
 DOOR, FLOOR, GROUP, TIMES = "door-1", "floor-1", "group-1", [{"id": "b", "start_time": "08:00", "end_time": "18:00"}]
+CARDS = [
+    {
+        "token": "secret",
+        "display_id": "0A1B2C",
+        "status": 1,
+        "card_status": "assigned",
+        "user_id": "u1",
+        "user": {"name": "Sam"},
+    }
+]
+CARD = {
+    "id": "own-id",
+    "display_id": "0A1B2C",
+    "type": "nfc",
+    "status": "assigned",
+    "user_id": "u1",
+    "user_name": "Sam",
+    "token": REDACTED,
+}
 POLICIES = [
     {
         "unique_id": "p1",
@@ -100,6 +120,10 @@ SCHEDULES = [{"unique_id": "s1", "name": "Weekdays", "week_schedule": {"week_sch
                 ("user_group_ids", []),
                 ("schedule_id", None),
             ]
+        ),
+        *(
+            ("access_list_credentials", CARDS, CARD, field, value)
+            for field, value in [("user_id", None), ("user_name", "Alex"), ("status", "1"), ("token", "secret")]
         ),
         (
             "access_list_schedules",
@@ -178,3 +202,18 @@ def test_a_record_that_changed_between_the_two_reads_is_asked_for_again():
     asked = answer_checks.compare("network", Console(), check("unifi_list_clients"), call)
     assert asyncio.run(asked) == []
     assert answers == []
+
+
+def test_every_page_of_the_console_is_read_also_where_a_page_too_many_starts_over():
+    cards = [{"display_id": f"card-{n}"} for n in range(150)]
+    passes = [{"card_id": f"pass-{n}"} for n in range(200)]
+
+    class Console:
+        async def proxy_request(self, _method, path):
+            rows, page = (cards if path.startswith("nfcs") else passes), int(path.rpartition("=")[2])
+            return {"data": rows[(page - 1) * 100 : page * 100] or list(rows), "total": len(rows)}
+
+        extract_data = staticmethod(lambda answer: answer["data"])
+
+    read = asyncio.run(answer_checks.read_console("access", Console(), check("access_list_credentials")))
+    assert read == [*cards, *passes]

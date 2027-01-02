@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
-IDENTIFIERS = ("_id", "id", "unique_id", "mac")
+IDENTIFIERS = ("_id", "id", "unique_id", "mac", "display_id", "card_id")
 # Live measurements move between two reads.
 MOVING = frozenset(
     "last_seen first_seen uptime signal rssi noise satisfaction channel tx_rate rx_rate tx_bytes rx_bytes state "
@@ -24,7 +24,10 @@ class Check:
     """One list tool and the console read that holds the same records."""
 
     tool: str
+    #: With ``{page}`` in it, all pages are read.
     path: str
+    #: Further addresses whose records belong to the same list.
+    also: tuple[str, ...] = ()
     v2: bool = False
     #: Which of the console's records the tool means to list with its default arguments.
     lists: Callable[[dict[str, Any]], bool] = lambda record: True
@@ -64,6 +67,19 @@ def _schedule(record: dict[str, Any]) -> dict[str, Any]:
             day: [{"start_time": block["start_time"], "end_time": block["end_time"]} for block in blocks or []]
             for day, blocks in week.items()
         }
+    }
+
+
+def _credential(record: dict[str, Any]) -> dict[str, Any]:
+    from unifi_core.redaction import REDACTED
+
+    card = "card_status" in record
+    return {
+        "type": "nfc" if card else "mobile",
+        "status": record["card_status"] if card else record["status"],
+        "user_id": record["user_id"],
+        "user_name": (record["user"] or {}).get("name") if card else record["user_name"],
+        "token": REDACTED if card else None,
     }
 
 
@@ -110,6 +126,12 @@ CHECKS: dict[str, tuple[Check, ...]] = {
         Check("access_list_policies", "access_policies?expand[]=schedule", nested=_policy),
         Check("access_list_schedules", "schedules?expand[]=week_schedule", nested=_schedule),
         Check("access_list_door_groups", "access_groups"),
+        Check(
+            "access_list_credentials",
+            "nfcs/by_page?page_size=100&page_num={page}",
+            also=("wallet_nfc?page_size=100&page_num={page}",),
+            nested=_credential,
+        ),
     ),
 }
 
@@ -124,7 +146,16 @@ async def read_console(server: str, connection: Any, check: Check) -> list[dict[
     elif server == "protect":
         reply = await connection.client.api_request(check.path)
     else:
-        reply = connection.extract_data(await connection.proxy_request("GET", check.path))
+        reply = []
+        for path in (check.path, *check.also):
+            read, page = [], 1
+            while True:
+                answer = await connection.proxy_request("GET", path.format(page=page))
+                rows = connection.extract_data(answer)
+                read, page = read + rows, page + 1
+                if "{page}" not in path or not rows or len(read) >= answer["total"]:
+                    break
+            reply += read
     if not isinstance(reply, list):
         raise TypeError(f"the console did not answer with a list of records, but with {type(reply).__name__}")
     return [record for record in reply if isinstance(record, dict) and check.lists(record)]

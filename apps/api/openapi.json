@@ -1372,6 +1372,17 @@
       "CredentialModel": {
         "additionalProperties": true,
         "properties": {
+          "display_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Id"
+          },
           "expiry": {
             "anyOf": [
               {
@@ -1404,6 +1415,17 @@
               }
             ],
             "title": "Last Used"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "pin_code": {
             "anyOf": [
@@ -1459,6 +1481,17 @@
               }
             ],
             "title": "User Id"
+          },
+          "user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Name"
           }
         },
         "title": "CredentialModel",

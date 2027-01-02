@@ -29,12 +29,15 @@ def _get(obj: Any, key: str, default: Any = None) -> Any:
     return getattr(obj, key, default)
 
 
-@strawberry.type(description="A UniFi Access credential (NFC, PIN, etc.).")
+@strawberry.type(description="A UniFi Access credential: an NFC card or a mobile wallet pass.")
 class Credential:
     """Mirrors ``CredentialSerializer.serialize`` projection byte-for-byte."""
 
     id: strawberry.ID | None
     user_id: str | None
+    user_name: str | None
+    name: str | None
+    display_id: str | None
     type: str | None
     status: str | None
     expiry: str | None
@@ -50,7 +53,7 @@ class Credential:
         return {
             "kind": kind,
             "primary_key": "id",
-            "display_columns": ["user_id", "type", "status", "expiry"],
+            "display_columns": ["user_name", "type", "status", "last_used"],
         }
 
     @classmethod
@@ -58,6 +61,9 @@ class Credential:
         return cls(
             id=_get(obj, "id"),
             user_id=_get(obj, "user_id"),
+            user_name=_get(obj, "user_name"),
+            name=_get(obj, "name"),
+            display_id=_get(obj, "display_id"),
             type=_get(obj, "type"),
             status=_get(obj, "status"),
             expiry=_get(obj, "expiry"),

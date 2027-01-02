@@ -3060,12 +3060,6 @@ async def test_dispatch_update_firewall_policy_rejects_contradictory_selector_be
             {"device_mac": "aa:bb:cc:dd:ee:ff"},
         ),
         (
-            "access_create_credential",
-            {"credential_type": "pin", "credential_data": {"pin_code": "1234"}},
-            "apply_create_credential",
-            {"credential_type": "pin", "data": {"pin_code": "1234"}},
-        ),
-        (
             "protect_alarm_create_rule",
             {"body": {"name": "Front door", "actions": [{"type": "webhook"}]}},
             "create_rule",
@@ -3102,7 +3096,6 @@ async def test_dispatch_update_firewall_policy_rejects_contradictory_selector_be
     ],
     ids=[
         "network-identifier-alias",
-        "access-payload-alias",
         "protect-payload-alias",
         "outlet-mutation-binding",
         "port-forward-mutation-binding",

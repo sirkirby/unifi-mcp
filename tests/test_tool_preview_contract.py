@@ -37,6 +37,9 @@ NO_PREVIEW_TOOLS = {
     "protect_delete_liveview",
     # uiprotect cannot delete individual recordings; the tool always returns success=False.
     "protect_delete_recording",
+    # An Access console has no address for either that we know to work; both managers refuse.
+    "access_create_credential",
+    "access_revoke_credential",
 }
 
 

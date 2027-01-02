@@ -315,9 +315,10 @@ async def test_get_credential_happy_and_404(tmp_path, monkeypatch) -> None:
     async def fake_get(self, credential_id):
         if credential_id == "cred-1":
             return target
-        raise ValueError(f"Credential not found: {credential_id}")
+        raise UniFiNotFoundError("credential", credential_id)
 
     from unifi_core.access.managers.credential_manager import CredentialManager
+    from unifi_core.exceptions import UniFiNotFoundError
 
     monkeypatch.setattr(CredentialManager, "get_credential", fake_get)
 

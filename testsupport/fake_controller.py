@@ -111,6 +111,13 @@ def tls_context(directory: Path) -> ssl.SSLContext:
     return context
 
 
+class Paged(list):
+    """All records of an Access list that the console only gives in pages."""
+
+    #: After a full last page some lists answer with every record again instead of none.
+    starts_over = False
+
+
 class FakeController:
     """An aiohttp app that answers one product's login and empty inventory reads.
 
@@ -126,6 +133,7 @@ class FakeController:
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
     that read returns instead of none. ``writes`` holds the method, path and body of every Network write it received.
     ``access_reply`` answers the Access requests: it gets the method, the path after ``/api/v2/`` and the body.
+    A ``Paged`` answer is cut into the pages that are asked for; a ``LookupError`` is an address Access does not have.
     """
 
     def __init__(
@@ -250,8 +258,17 @@ class FakeController:
         if self.product == "access":
             if self.access_reply is not None:
                 body = await request.json() if request.can_read_body else None
-                data = self.access_reply(request.method, path.partition("/api/v2/")[2], body)
-                return web.json_response({"code": 1, "msg": "success", "data": data})
+                try:
+                    data = self.access_reply(request.method, path.partition("/api/v2/")[2], body)
+                except LookupError:
+                    return web.json_response({"code": 404, "codeS": "CODE_NOT_FOUND"}, status=404)
+                paging = {}
+                if isinstance(data, Paged):
+                    page, size, total = int(request.query["page_num"]), int(request.query["page_size"]), len(data)
+                    past, starts_over = (page - 1) * size, data.starts_over
+                    data = data[past : page * size] if past != total or not starts_over else list(data)
+                    paging = {"page": page, "num": abs(total - past), "total": total}
+                return web.json_response({"code": 1, "msg": "success", "data": data, **paging})
             return web.json_response({"code": 1, "msg": "success", "data": {"locations": []}})
         # Network, as a standalone (non-UniFi OS) controller.
         if path == "/":

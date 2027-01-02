@@ -81,7 +81,7 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Create a new access credential (NFC card, PIN, or mobile credential) and assign it to a user. Requires confirm=true to execute. Only available via local proxy session.",
+      "description": "Not available: always answers with an error and changes nothing. Cards, PINs and wallet passes are added in UniFi Access.",
       "name": "access_create_credential",
       "permission_action": "create",
       "permission_category": "credential",
@@ -621,7 +621,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Returns detailed information for a single access credential including type, status, assigned user, and creation date.",
+      "description": "Returns one NFC card or mobile wallet pass: its type, status, last use, expiry and assigned user.",
       "name": "access_get_credential",
       "permission_action": "read",
       "permission_category": "credential",
@@ -629,7 +629,7 @@
         "input": {
           "properties": {
             "credential_id": {
-              "description": "Credential UUID (from access_list_credentials)",
+              "description": "Credential ID (from access_list_credentials)",
               "type": "string"
             }
           },
@@ -1747,7 +1747,7 @@
         "readOnlyHint": true
       },
       "auth_method": "local_only",
-      "description": "Lists all access credentials (NFC cards, PINs, mobile credentials) with their type, status, and assigned user.",
+      "description": "Lists all NFC cards and mobile wallet passes with their type, status, last use and assigned user. PINs, faces and license plates are not included.",
       "name": "access_list_credentials",
       "permission_action": "read",
       "permission_category": "credential",
@@ -3157,7 +3157,7 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Revoke (delete) an access credential. This permanently removes the credential from the system. Requires confirm=true to execute. Only available via local proxy session.",
+      "description": "Not available: always answers with an error and changes nothing. Take a card or wallet pass away from a user in UniFi Access.",
       "name": "access_revoke_credential",
       "permission_action": "delete",
       "permission_category": "credential",
