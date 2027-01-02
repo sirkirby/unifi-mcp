@@ -396,6 +396,144 @@
       "note": "For historical event data, use the events API tools."
     }
   ],
+  "camera_previews": [
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "current_state": {
+        "ir_led_mode": "auto",
+        "mic_enabled": true,
+        "mic_volume": 70,
+        "status_light_on": false,
+        "speaker_volume": 100,
+        "name": "Front Door",
+        "motion_detection": true,
+        "hdr_mode": "auto"
+      },
+      "proposed_changes": {
+        "ir_led_mode": "on",
+        "mic_enabled": false,
+        "mic_volume": 10,
+        "status_light_on": true,
+        "speaker_volume": 10,
+        "name": "Renamed",
+        "motion_detection": false,
+        "hdr_mode": "off"
+      }
+    },
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "current_recording_mode": "always",
+      "proposed_recording_mode": "never",
+      "is_recording": true
+    },
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "quality": "medium",
+      "channel_name": "Medium",
+      "current_rtsp_enabled": false,
+      "proposed_rtsp_enabled": true
+    },
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "5.0.1"
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "current_state": {
+        "ir_led_mode": "auto",
+        "mic_enabled": true,
+        "mic_volume": 69,
+        "status_light_on": true,
+        "speaker_volume": 100,
+        "name": "Doorbell",
+        "motion_detection": false,
+        "hdr_mode": "auto"
+      },
+      "proposed_changes": {
+        "ir_led_mode": "on",
+        "mic_enabled": false,
+        "mic_volume": 10,
+        "status_light_on": true,
+        "speaker_volume": 10,
+        "name": "Renamed",
+        "motion_detection": false,
+        "hdr_mode": "off"
+      }
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "current_recording_mode": "always",
+      "proposed_recording_mode": "never",
+      "is_recording": true
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "quality": "medium",
+      "channel_name": "Medium",
+      "current_rtsp_enabled": false,
+      "proposed_rtsp_enabled": true
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "5.0.1"
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "current_state": {
+        "ir_led_mode": "auto",
+        "mic_enabled": false,
+        "mic_volume": 68,
+        "status_light_on": true,
+        "speaker_volume": 100,
+        "name": "Garden",
+        "motion_detection": false
+      },
+      "proposed_changes": {
+        "ir_led_mode": "on",
+        "mic_enabled": false,
+        "mic_volume": 10,
+        "status_light_on": true,
+        "speaker_volume": 10,
+        "name": "Renamed",
+        "motion_detection": false
+      }
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "current_recording_mode": "never",
+      "proposed_recording_mode": "never",
+      "is_recording": true
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "quality": "medium",
+      "channel_name": "Medium",
+      "current_rtsp_enabled": false,
+      "proposed_rtsp_enabled": true
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "state": "DISCONNECTED",
+      "is_connected": false,
+      "firmware_version": "5.0.1"
+    }
+  ],
   "get_recording_status": {
     "cameras": [
       {
@@ -1029,79 +1167,6 @@
     }
   ],
   "list_events_of_one_type": [
-    {
-      "id": "000000000000000000000317",
-      "type": "smartDetectZone",
-      "camera_id": "000000000000000000000005",
-      "camera_name": "Garden",
-      "start": "2026-01-01T08:00:00+00:00",
-      "end": "2026-01-01T08:00:05+00:00",
-      "score": 93,
-      "smart_detect_types": [
-        "vehicle",
-        "licensePlate"
-      ],
-      "recognized_plate_text": "FIX 123",
-      "recognized_plate_group_id": "000000000000000000000259",
-      "recognized_plate_confidence": 93,
-      "thumbnail_id": "fixture",
-      "category": "smart",
-      "sub_category": null,
-      "is_favorite": false
-    },
-    {
-      "id": "0000000000000000000002bf",
-      "type": "smartAudioDetect",
-      "camera_id": "000000000000000000000002",
-      "camera_name": "Front Door",
-      "start": "2026-01-01T04:00:00+00:00",
-      "end": "2026-01-01T04:00:30+00:00",
-      "score": 0,
-      "smart_detect_types": [
-        "alrmSpeak"
-      ],
-      "thumbnail_id": "fixture",
-      "category": "smart",
-      "sub_category": null,
-      "is_favorite": false
-    },
-    {
-      "id": "0000000000000000000002be",
-      "type": "smartDetectZone",
-      "camera_id": "000000000000000000000005",
-      "camera_name": "Garden",
-      "start": "2026-01-01T03:00:00+00:00",
-      "end": "2026-01-01T03:00:30+00:00",
-      "score": 91,
-      "smart_detect_types": [
-        "person",
-        "face"
-      ],
-      "recognized_person_id": "000000000000000000000258",
-      "recognized_person_name": "Alex Example",
-      "recognized_person_confidence": 82,
-      "detected_thumbnail_id": "fixture",
-      "thumbnail_id": "fixture",
-      "category": "smart",
-      "sub_category": null,
-      "is_favorite": false
-    },
-    {
-      "id": "0000000000000000000002bd",
-      "type": "smartDetectZone",
-      "camera_id": "000000000000000000000004",
-      "camera_name": "Doorbell",
-      "start": "2026-01-01T02:00:00+00:00",
-      "end": "2026-01-01T02:00:30+00:00",
-      "score": 93,
-      "smart_detect_types": [
-        "person"
-      ],
-      "thumbnail_id": "fixture",
-      "category": "smart",
-      "sub_category": null,
-      "is_favorite": false
-    },
     {
       "id": "0000000000000000000002bc",
       "type": "motion",

@@ -32,7 +32,23 @@ class FixtureConsole:
         self.bootstrap = copy.deepcopy(document["bootstrap"])
         self.events = copy.deepcopy(document["events"])
 
-    def _answer(self, url: str) -> Any:
+    def _events(self, params: dict[str, Any]) -> list[dict[str, Any]]:
+        """Apply the filters the console applies; ``params`` is the query Core sent."""
+        rows = [
+            event
+            for event in self.events
+            if event["start"] >= int(params.get("start", 0))
+            and event["start"] <= int(params.get("end", event["start"]))
+            and event["type"] in params.get("types", [event["type"]])
+            and event.get("camera") in params.get("cameras", [event.get("camera")])
+            and ("smartDetectTypes" not in params or {*params["smartDetectTypes"]} & {*event["smartDetectTypes"]})
+        ]
+        rows.sort(key=lambda event: event["start"], reverse=params.get("orderDirection") == "DESC")
+        return rows[: int(params["limit"])] if "limit" in params else rows
+
+    def _answer(self, url: str, params: dict[str, Any]) -> Any:
+        if url == "events":
+            return self._events(params)
         if url == "bootstrap":
             return self.bootstrap
         name, _, item_id = url.partition("/")
@@ -44,7 +60,9 @@ class FixtureConsole:
         return rows
 
     async def api_request_raw(self, url: str, method: str = "get", **kwargs: Any) -> bytes:
-        answer = self._answer(url) if method == "get" and not kwargs.get("api_path") else None
+        answer = (
+            self._answer(url, kwargs.get("params") or {}) if method == "get" and not kwargs.get("api_path") else None
+        )
         if answer is None:
             raise BadRequest(f"Request failed: {url} - Status: 404 - Reason: not in the fixture")
         return json.dumps(answer).encode()
@@ -55,7 +73,16 @@ async def fixture_connection(document: dict[str, Any]) -> SimpleNamespace:
     client = ProtectApiClient("192.0.2.1", 443, "fixture-user", "fixture-password", store_sessions=False)
     client.api_request_raw = FixtureConsole(document).api_request_raw  # type: ignore[method-assign]
     await client.update()
-    return SimpleNamespace(client=client, host="192.0.2.1")
+
+    async def accept_ids(**_: Any) -> None:
+        return None
+
+    return SimpleNamespace(
+        client=client,
+        host="192.0.2.1",
+        require_public_api_key=lambda _action: None,
+        validate_public_id_portability=accept_ids,
+    )
 
 
 def event_message(client: ProtectApiClient, event: dict[str, Any]) -> WSSubscriptionMessage | None:

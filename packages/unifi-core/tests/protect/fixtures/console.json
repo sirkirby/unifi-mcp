@@ -234,7 +234,8 @@
           "speakerVolume": 100
         },
         "recordingSettings": {
-          "mode": "always"
+          "mode": "always",
+          "enableMotionDetection": false
         },
         "smartDetectSettings": {
           "objectTypes": [
@@ -461,6 +462,153 @@
         "hasSpeaker": false,
         "hasWifi": false,
         "marketName": "IPC-BO"
+      },
+      {
+        "mac": "020000000009",
+        "host": "192.0.2.11",
+        "type": "UVC G4 Instant",
+        "name": "Not Adopted",
+        "upSince": 1767225660000,
+        "uptime": 3600000,
+        "lastSeen": 1767225720000,
+        "state": "CONNECTED",
+        "firmwareVersion": "5.0.1",
+        "latestFirmwareVersion": "5.0.2",
+        "isUpdating": false,
+        "lastMotion": 1767225900000,
+        "micVolume": 70,
+        "isMicEnabled": true,
+        "isRecording": true,
+        "isMotionDetected": true,
+        "isSmartDetected": true,
+        "hdrMode": true,
+        "videoMode": "default",
+        "isDark": false,
+        "lastRing": null,
+        "hasRecordings": true,
+        "channels": [
+          {
+            "id": 0,
+            "name": "High",
+            "enabled": true,
+            "isRtspEnabled": true,
+            "rtspAlias": "fixtureAlias00",
+            "width": 2688,
+            "height": 1512,
+            "fps": 30,
+            "bitrate": 10000000
+          },
+          {
+            "id": 1,
+            "name": "Medium",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": "fixtureAlias01",
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "bitrate": 1500000
+          },
+          {
+            "id": 2,
+            "name": "Low",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": null,
+            "width": 640,
+            "height": 360,
+            "fps": 15,
+            "bitrate": 300000
+          }
+        ],
+        "ispSettings": {
+          "irLedMode": "auto",
+          "hdrMode": "normal"
+        },
+        "ledSettings": {
+          "isEnabled": false
+        },
+        "speakerSettings": {
+          "isEnabled": true,
+          "volume": 100,
+          "ringtoneId": null,
+          "repeatTimes": 1,
+          "speakerVolume": 100
+        },
+        "recordingSettings": {
+          "mode": "always"
+        },
+        "smartDetectSettings": {
+          "objectTypes": [
+            "person",
+            "animal",
+            "face"
+          ]
+        },
+        "motionZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50
+          }
+        ],
+        "smartDetectZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          },
+          {
+            "id": 2,
+            "name": "Zone 2",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          }
+        ],
+        "stats": {
+          "video": {
+            "recordingStart": 1767226020000,
+            "recordingEnd": 1767226080000,
+            "timelapseStart": 1767226260000,
+            "timelapseEnd": 1767226320000
+          },
+          "storage": {
+            "used": 570000000000
+          }
+        },
+        "featureFlags": {
+          "hasMic": true,
+          "hasSpeaker": true,
+          "hasWifi": true,
+          "hasHdr": true,
+          "smartDetectTypes": [
+            "person",
+            "vehicle",
+            "animal"
+          ],
+          "isPtz": false,
+          "supportFullHdSnapshot": false,
+          "storage": {},
+          "pan": {},
+          "tilt": {}
+        },
+        "alarms": {},
+        "id": "0000000000000000000003b6",
+        "isConnected": true,
+        "hasSpeaker": true,
+        "hasWifi": true,
+        "marketName": "G4 Instant",
+        "isAdopted": false
       }
     ],
     "cameraGroups": [],

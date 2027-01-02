@@ -35,11 +35,38 @@ async def _each_camera(cm: Any, read: Callable[[str], Awaitable[Any]]) -> list[A
     return [await read(camera_id) for camera_id in cm.client.bootstrap.cameras]
 
 
+# One value for every camera setting; previews answer with the current ones.
+CAMERA_SETTINGS = {
+    "ir_led_mode": "on",
+    "mic_enabled": False,
+    "mic_volume": 10,
+    "status_light_on": True,
+    "speaker_volume": 10,
+    "name": "Renamed",
+    "motion_detection": False,
+}
+
+
+async def camera_previews(cm: SimpleNamespace) -> list[Any]:
+    """The current and proposed state each camera preview shows."""
+    manager, answers = CameraManager(cm), []
+    for camera_id, camera in cm.client.bootstrap.cameras.items():
+        hdr = {"hdr_mode": "off"} if camera.feature_flags.has_hdr else {}
+        answers += [
+            await manager.update_camera_settings(camera_id, CAMERA_SETTINGS | hdr),
+            await manager.toggle_recording(camera_id, False),
+            await manager.toggle_rtsp(camera_id, True, "medium"),
+            await manager.reboot_camera(camera_id),
+        ]
+    return answers
+
+
 READS: dict[str, Callable[[SimpleNamespace], Awaitable[Any]]] = {
     "list_cameras": lambda cm: CameraManager(cm).list_cameras(),
     "get_camera": lambda cm: _each_camera(cm, CameraManager(cm).get_camera),
     "get_camera_streams": lambda cm: _each_camera(cm, CameraManager(cm).get_camera_streams),
     "get_camera_analytics": lambda cm: _each_camera(cm, CameraManager(cm).get_camera_analytics),
+    "camera_previews": camera_previews,
     "get_recording_status": lambda cm: RecordingManager(cm).get_recording_status(),
     "list_recordings": lambda cm: _each_camera(
         cm, lambda camera_id: RecordingManager(cm).list_recordings(camera_id, START, END)
