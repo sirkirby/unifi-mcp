@@ -167,6 +167,21 @@ def test_route_list_serializer_shape() -> None:
     assert Route.render_hint("list")["kind"] == "list"
 
 
+def test_a_route_to_an_interface_names_it() -> None:
+    from unifi_api.graphql.types.network.route import Route
+
+    stored = {
+        "_id": "r3",
+        "name": "Out of the second WAN",
+        "static-route_network": "198.51.100.0/24",
+        "static-route_type": "interface-route",
+        "static-route_interface": "wan2-network-id",
+        "enabled": True,
+    }
+    out = Route.from_manager_output(stored).to_dict()
+    assert (out["route_type"], out["interface"], out["gateway"]) == ("interface-route", "wan2-network-id", None)
+
+
 def test_route_detail_serializer_shape() -> None:
     from unifi_api.graphql.types.network.route import Route
 

@@ -3660,6 +3660,8 @@ type Route {
   name: String
   targetSubnet: String
   gateway: String
+  routeType: String
+  interface: String
   distance: Int
   enabled: Boolean!
 }

@@ -52,6 +52,8 @@ class Route:
     name: str | None
     target_subnet: str | None
     gateway: str | None
+    route_type: str | None
+    interface: str | None
     distance: int | None
     enabled: bool
 
@@ -60,7 +62,7 @@ class Route:
         return {
             "kind": kind,
             "primary_key": "id",
-            "display_columns": ["name", "target_subnet", "gateway", "distance", "enabled"],
+            "display_columns": ["name", "target_subnet", "gateway", "interface", "distance", "enabled"],
             "sort_default": "name:asc",
         }
 
@@ -71,6 +73,8 @@ class Route:
             name=_get(obj, "name"),
             target_subnet=_get(obj, "static-route_network") or _get(obj, "target_subnet") or _get(obj, "network"),
             gateway=_get(obj, "static-route_nexthop") or _get(obj, "gateway") or _get(obj, "nexthop"),
+            route_type=_get(obj, "static-route_type") or _get(obj, "route_type"),
+            interface=_get(obj, "static-route_interface") or _get(obj, "interface"),
             distance=_get(obj, "static-route_distance") or _get(obj, "distance"),
             enabled=bool(_get(obj, "enabled", True)),
         )

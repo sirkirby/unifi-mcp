@@ -9113,6 +9113,17 @@
             ],
             "title": "Id"
           },
+          "interface": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interface"
+          },
           "name": {
             "anyOf": [
               {
@@ -9123,6 +9134,17 @@
               }
             ],
             "title": "Name"
+          },
+          "route_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Type"
           },
           "target_subnet": {
             "anyOf": [
