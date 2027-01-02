@@ -98,6 +98,31 @@ async def test_handles_empty_and_nondict_response():
         assert result["total_element_count"] == 0, f"Expected 0 for response {raw!r}"
 
 
+@pytest.mark.asyncio
+async def test_flow_page_carries_ips_details_when_matched():
+    ips = {
+        "signature": "GPL WEB_SERVER 403 Forbidden",
+        "signature_id": 2101201,
+        "category_name": "emerging-webserver",
+        "advanced_information": "IPS Alert 2: Attempted Information Leak.",
+    }
+    envelope = {
+        **_EMPTY_RESPONSE,
+        "data": [
+            {"id": "flow-ips", "ips": ips},
+            {"id": "flow-plain"},
+        ],
+        "total_element_count": 2,
+    }
+    mgr = TrafficFlowManager(_make_connection(envelope))
+
+    result = await mgr.get_traffic_flows(TrafficFlowQuery(time_from=1, time_to=2, page_number=0, page_size=100))
+
+    assert [flow["id"] for flow in result["flows"]] == ["flow-ips", "flow-plain"]
+    assert result["flows"][0]["ips"] == ips
+    assert "ips" not in result["flows"][1]
+
+
 # ---------------------------------------------------------------------------
 # D. get_traffic_flow_statistics (latest-statistics)
 # ---------------------------------------------------------------------------

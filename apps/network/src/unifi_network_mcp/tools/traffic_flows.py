@@ -32,7 +32,9 @@ def _as_port_list(value: Optional[int]) -> Optional[List[int]]:
     description=(
         "Query historical UniFi Traffic Flows (Insights > Flows). Returns completed flow "
         "records — source/destination (incl. ports and resolved destination domains), service, risk, "
-        "action, bytes, and timestamps — for a time window, with server-side filtering and "
+        "action, bytes, timestamps, and an optional ips object (signature, signature_id, "
+        "category_name, advanced_information) when the flow matched an IPS signature — for a time "
+        "window, with server-side filtering and "
         "pagination. Supply both time_from and time_to (epoch ms) for an explicit window, or "
         "use within_hours. Read-only; one page per call (use page/total_page_count to paginate). "
         "truncated=true means the pages end before the window's last flow, so narrow the window. "

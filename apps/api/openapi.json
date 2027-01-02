@@ -11465,6 +11465,61 @@
         "title": "TrafficFlowEndpointModel",
         "type": "object"
       },
+      "TrafficFlowIpsModel": {
+        "additionalProperties": true,
+        "properties": {
+          "advanced_information": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IPS alert details; null if none.",
+            "title": "Advanced Information"
+          },
+          "category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IPS category name; null if none.",
+            "title": "Category Name"
+          },
+          "signature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Matched IPS signature; null if none.",
+            "title": "Signature"
+          },
+          "signature_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IPS signature ID; null if none.",
+            "title": "Signature Id"
+          }
+        },
+        "title": "TrafficFlowIpsModel",
+        "type": "object"
+      },
       "TrafficFlowModel": {
         "additionalProperties": true,
         "properties": {
@@ -11580,6 +11635,17 @@
               }
             ],
             "title": "Id"
+          },
+          "ips": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrafficFlowIpsModel"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "IPS signature details when the flow matched an IPS policy; null otherwise."
           },
           "policies": {
             "items": {

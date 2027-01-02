@@ -91,6 +91,29 @@ class TrafficFlowPolicy:
         )
 
 
+@strawberry.type(description="IPS signature details for a traffic flow matched by intrusion prevention.")
+class TrafficFlowIps:
+    signature: str | None = strawberry.field(description="Matched IPS signature; null if none.")
+    signature_id: BigInt | None = strawberry.field(description="IPS signature ID; null if none.")
+    category_name: str | None = strawberry.field(description="IPS category name; null if none.")
+    advanced_information: str | None = strawberry.field(description="IPS alert details; null if none.")
+
+    @classmethod
+    def from_manager_output(cls, obj: Any) -> "TrafficFlowIps | None":
+        def text(key: str) -> str | None:
+            value = _get(obj, key)
+            return value if isinstance(value, str) else None
+
+        signature_id = _get(obj, "signature_id")
+        ips = cls(
+            signature=text("signature"),
+            signature_id=signature_id if type(signature_id) is int else None,
+            category_name=text("category_name"),
+            advanced_information=text("advanced_information"),
+        )
+        return ips if any(value is not None for value in asdict(ips).values()) else None
+
+
 @strawberry.type(description="A single UniFi traffic-flow record.")
 class TrafficFlow:
     id: str | None
@@ -110,6 +133,9 @@ class TrafficFlow:
     source: TrafficFlowEndpoint
     destination: TrafficFlowEndpoint
     policies: list[TrafficFlowPolicy]
+    ips: TrafficFlowIps | None = strawberry.field(
+        description="IPS signature details when the flow matched an IPS policy; null otherwise."
+    )
 
     @classmethod
     def render_hint(cls, kind: str) -> dict:
@@ -147,6 +173,7 @@ class TrafficFlow:
             source=TrafficFlowEndpoint.from_manager_output(_get(record, "source")),
             destination=TrafficFlowEndpoint.from_manager_output(_get(record, "destination")),
             policies=[TrafficFlowPolicy.from_manager_output(p) for p in _get(record, "policies", default=[])],
+            ips=TrafficFlowIps.from_manager_output(_get(record, "ips")),
         )
 
     def to_dict(self) -> dict:
