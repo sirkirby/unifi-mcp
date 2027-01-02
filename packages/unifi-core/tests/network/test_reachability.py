@@ -847,7 +847,7 @@ def _management_topology(device=None, port=None, profiles=None, clients=None, so
     parent = {
         "mac": MGMT_PARENT,
         "name": "Core Switch",
-        "type": "usw",
+        "type": "udm",
         "ip": "192.0.2.1",
         "port_table": [port] if port is not None else [],
     }
@@ -859,7 +859,7 @@ def _management_topology(device=None, port=None, profiles=None, clients=None, so
     }
     return Topology(
         devices=[parent, device, child],
-        networks=MGMT_NETWORKS,
+        networks=[dict(network) for network in MGMT_NETWORKS],
         clients=clients if clients is not None else [],
         source=source,
         controller=controller,
@@ -873,6 +873,10 @@ def _management_assessment(port, **topology_overrides):
         _management_device(),
         _management_change(),
     )
+
+
+def _delivery(result):
+    return result["uplink"]["delivery"]
 
 
 def test_verified_management_delivery_has_complete_context_and_recovery():
@@ -899,13 +903,12 @@ def test_verified_management_delivery_has_complete_context_and_recovery():
             "dependents": ["Mesh AP"],
             "delivery": {
                 "target_network_id": "management",
-                "source": "switch_port",
-                "port_idx": 1,
                 "status": "verified",
-                "detail": "The upstream switch port forwards all networks.",
+                "detail": "Every port up to the gateway carries the target network.",
+                "ports": [{"device": "Core Switch", "port": 1, "target_network": "tagged"}],
             },
         },
-        "checks_passed": ["The upstream switch port forwards all networks."],
+        "checks_passed": ["Every port up to the gateway carries the target network."],
         "warning": (
             "If Hall AP cannot obtain an address and reach the controller on 'Management', it and every device "
             "behind it lose contact with the controller."
@@ -917,119 +920,129 @@ def test_verified_management_delivery_has_complete_context_and_recovery():
     }
 
 
+CUSTOM = {"forward": "customize", "tagged_vlan_mgmt": "custom", "native_networkconf_id": "default"}
+
+
+@pytest.mark.parametrize(
+    "port",
+    [
+        {"forward": "all"},
+        {"forward": "all", "tagged_vlan_mgmt": "auto", "native_networkconf_id": "default"},
+        {"tagged_vlan_mgmt": "auto"},
+        {"forward": "customize", "tagged_vlan_mgmt": "auto", "native_networkconf_id": "guest"},
+        {**CUSTOM, "excluded_networkconf_ids": []},
+        {**CUSTOM, "excluded_networkconf_ids": ["guest"], "tagged_networkconf_ids": None},
+        {**CUSTOM, "tagged_networkconf_ids": ["management"]},
+    ],
+)
+def test_a_port_that_tags_the_target_is_verified(port):
+    result = _management_assessment({"port_idx": 1, **port})
+    assert _delivery(result)["status"] == "verified"
+    assert result["checks_passed"] == ["Every port up to the gateway carries the target network."]
+
+
 @pytest.mark.parametrize(
     ("port", "detail"),
     [
-        ({"port_idx": 1, "disabled": True, "forward": "all", "portconf_id": "profile"}, "disabled"),
-        (
-            {"port_idx": 1, "forward": "native", "native_networkconf_id": "default"},
-            "does not carry",
-        ),
-        (
-            {
-                "port_idx": 1,
-                "tagged_vlan_mgmt": "custom",
-                "native_networkconf_id": "default",
-                "excluded_networkconf_ids": ["management"],
-                "tagged_networkconf_ids": ["management"],
-            },
-            "excludes",
-        ),
-        (
-            {
-                "port_idx": 1,
-                "forward": "customize",
-                "native_networkconf_id": "default",
-                "tagged_networkconf_ids": [],
-            },
-            "does not include",
-        ),
+        ({"disabled": True, "forward": "all", "portconf_id": "profile"}, "is disabled"),
+        ({"forward": "disabled", "tagged_vlan_mgmt": "block_all"}, "is disabled"),
+        ({"forward": "native", "native_networkconf_id": "default"}, "only carries another network"),
+        ({"forward": "customize", "tagged_vlan_mgmt": "block_all", "native_networkconf_id": "default"}, "only carries"),
+        ({**CUSTOM, "excluded_networkconf_ids": ["management"], "tagged_networkconf_ids": ["management"]}, "excludes"),
+        ({**CUSTOM, "tagged_networkconf_ids": []}, "does not include"),
     ],
 )
-def test_blocked_management_uplinks_are_refused(port, detail):
+def test_a_port_that_does_not_carry_the_target_is_refused(port, detail):
     with pytest.raises(ReachabilityRefusal, match=detail):
-        _management_assessment(port)
+        _management_assessment({"port_idx": 1, **port}, profiles=[{"_id": "profile", "forward": "all"}])
 
 
 @pytest.mark.parametrize(
-    ("profile", "status", "detail"),
+    "port",
     [
-        ({"_id": "profile", "name": "All", "forward": "all"}, "verified", "forwards all"),
-        (
-            {"_id": "profile", "forward": "native", "native_networkconf_id": "default"},
-            "blocked",
-            "does not carry",
-        ),
+        {"forward": "native", "tagged_vlan_mgmt": "block_all"},
+        {"forward": "all", "tagged_vlan_mgmt": "auto"},
+        {"forward": "customize", "tagged_vlan_mgmt": "auto"},
+        {"forward": "customize", "tagged_vlan_mgmt": "custom", "excluded_networkconf_ids": []},
     ],
 )
-def test_profile_bound_management_ports_use_profile_forwarding(profile, status, detail):
-    port = {
-        "port_idx": 1,
-        "portconf_id": "profile",
-        "forward": "customize",
-        "tagged_networkconf_ids": [],
-    }
-    topology = _management_topology(port=port, profiles=[profile])
+def test_the_target_as_native_network_of_the_devices_own_port_is_refused(port):
+    with pytest.raises(ReachabilityRefusal, match="expects that network untagged"):
+        _management_assessment({"port_idx": 1, **port, "native_networkconf_id": "management"})
+
+
+@pytest.mark.parametrize(
+    ("port", "detail"),
+    [
+        ({"forward": "all", "tagged_vlan_mgmt": "block_all"}, "contradict"),
+        ({"forward": "all", "tagged_vlan_mgmt": "custom"}, "contradict"),
+        ({"forward": "native", "tagged_vlan_mgmt": "auto"}, "contradict"),
+        ({"forward": "all", "excluded_networkconf_ids": ["management"]}, "contradict"),
+        ({"forward": "native"}, "does not report which one"),
+        ({"forward": "something-new"}, "no forwarding mode"),
+        ({}, "no forwarding mode"),
+        ({**CUSTOM, "excluded_networkconf_ids": None, "tagged_networkconf_ids": ["management"]}, "could not be read"),
+        ({**CUSTOM, "tagged_networkconf_ids": None}, "does not report which networks"),
+        ({"portconf_id": "missing", "forward": "all"}, "profile that could not be read"),
+    ],
+)
+def test_a_port_that_cannot_be_read_stays_confirmable_with_a_warning(port, detail):
+    result = _management_assessment({"port_idx": 1, **port}, profiles=[])
+    assert _delivery(result)["status"] == UNKNOWN
+    assert detail in result["warning"]
+    assert result["checks_passed"] == []
+
+
+@pytest.mark.parametrize(
+    ("profile", "status"),
+    [
+        ({"forward": "all", "tagged_vlan_mgmt": "auto", "native_networkconf_id": "default"}, "verified"),
+        ({"forward": "native", "tagged_vlan_mgmt": "block_all", "native_networkconf_id": "default"}, "blocked"),
+        ({**CUSTOM, "excluded_networkconf_ids": ["management"]}, "blocked"),
+    ],
+)
+def test_a_port_that_follows_a_profile_is_judged_by_the_profile(profile, status):
+    """The live row of such a port says ``forward: all`` whatever the profile says."""
+    topology = _management_topology(
+        port={"port_idx": 1, "portconf_id": "profile", "forward": "all"}, profiles=[{"_id": "profile", **profile}]
+    )
     if status == "blocked":
-        with pytest.raises(ReachabilityRefusal, match=detail):
+        with pytest.raises(ReachabilityRefusal):
             assess_management_network(topology, _management_device(), _management_change())
         return
     result = assess_management_network(topology, _management_device(), _management_change())
-    assert result["uplink"]["delivery"] == {
-        "target_network_id": "management",
-        "status": "verified",
-        "detail": "The upstream switch port forwards all networks.",
-        "source": "switch_port",
-        "port_idx": 1,
-        "port_profile_id": "profile",
-        "port_profile_name": "All",
-    }
-    assert detail in result["checks_passed"][0]
+    assert _delivery(result)["status"] == status
+
+
+def test_an_override_on_top_of_a_profile_counts():
+    topology = _management_topology(
+        port={"port_idx": 1, "portconf_id": "profile", "forward": "all"},
+        profiles=[{"_id": "profile", "forward": "all", "native_networkconf_id": "default"}],
+    )
+    topology.devices[0]["port_overrides"] = [
+        {"port_idx": 1, "portconf_id": "profile", "native_networkconf_id": "management"}
+    ]
+    with pytest.raises(ReachabilityRefusal, match="expects that network untagged"):
+        assess_management_network(topology, _management_device(), _management_change())
 
 
 @pytest.mark.parametrize(
-    ("profiles", "warning"),
+    ("uplink", "port", "warning"),
     [
-        (None, "could not be read"),
-        ([], "was not found"),
+        (None, {"port_idx": 1, "forward": "all"}, "does not report its uplink"),
+        ({"type": "wireless", "uplink_mac": MGMT_PARENT}, {"port_idx": 1, "forward": "all"}, "is not wired"),
         (
-            [{"_id": "profile", "forward": "customize", "excluded_networkconf_ids": None}],
-            "excluded-network list is unreadable",
+            {"type": "wire", "uplink_mac": "aa:bb:cc:10:00:ff", "uplink_remote_port": 1},
+            {"port_idx": 1, "forward": "all"},
+            "could not be read",
         ),
+        ({"type": "wire", "uplink_mac": MGMT_PARENT, "uplink_remote_port": 1}, None, "was not found"),
     ],
 )
-def test_missing_unreadable_and_malformed_profiles_remain_unknown(profiles, warning):
-    result = _management_assessment({"port_idx": 1, "portconf_id": "profile"}, profiles=profiles)
-    assert result["uplink"]["delivery"]["status"] == UNKNOWN
-    assert result["checks_passed"] == []
-    assert warning in result["warning"]
-
-
-@pytest.mark.parametrize(
-    ("device", "port", "warning"),
-    [
-        (_management_device(uplink=None), {"port_idx": 1, "forward": "all"}, "no uplink"),
-        (
-            _management_device(uplink={"type": "wireless", "uplink_mac": MGMT_PARENT}),
-            {"port_idx": 1, "forward": "all"},
-            "mesh or non-wired",
-        ),
-        (
-            _management_device(uplink={"type": "wire", "uplink_mac": "aa:bb:cc:10:00:ff", "uplink_remote_port": 1}),
-            {"port_idx": 1, "forward": "all"},
-            "upstream switch could not be read",
-        ),
-        (_management_device(), None, "port was not found"),
-        (
-            _management_device(),
-            {"port_idx": 1, "forward": "customize", "tagged_networkconf_ids": None},
-            "tagged networks",
-        ),
-    ],
-)
-def test_unresolved_management_delivery_warns_without_crashing(device, port, warning):
+def test_a_path_that_cannot_be_followed_stays_confirmable_with_a_warning(uplink, port, warning):
+    device = _management_device(uplink=uplink)
     result = assess_management_network(_management_topology(device=device, port=port), device, _management_change())
-    assert result["uplink"]["delivery"]["status"] == UNKNOWN
+    assert _delivery(result)["status"] == UNKNOWN
     assert warning in result["warning"]
     assert result["checks_passed"] == []
 
@@ -1040,20 +1053,16 @@ def test_current_uplink_without_parent_mac_falls_back_to_last_uplink():
         last_uplink={"type": "wire", "uplink_mac": MGMT_PARENT, "uplink_remote_port": 1},
     )
     result = assess_management_network(
-        _management_topology(device=device, port={"port_idx": 1, "forward": "all"}),
-        device,
-        _management_change(),
+        _management_topology(device=device, port={"port_idx": 1, "forward": "all"}), device, _management_change()
     )
     assert result["uplink"]["parent"] == "Core Switch"
-    assert result["uplink"]["delivery"]["status"] == "verified"
-    assert result["uplink"]["delivery"]["port_idx"] == 1
+    assert _delivery(result)["status"] == "verified"
 
 
 def test_current_uplink_wins_over_last_uplink():
-    other_parent = "aa:bb:cc:10:00:04"
     device = _management_device(
         uplink={"type": "wire", "uplink_mac": MGMT_PARENT, "uplink_remote_port": 2},
-        last_uplink={"type": "wire", "uplink_mac": other_parent, "uplink_remote_port": 1},
+        last_uplink={"type": "wire", "uplink_mac": "aa:bb:cc:10:00:04", "uplink_remote_port": 1},
     )
     topology = _management_topology(device=device)
     topology.devices[0]["port_table"] = [
@@ -1061,103 +1070,126 @@ def test_current_uplink_wins_over_last_uplink():
         {"port_idx": 2, "forward": "all"},
     ]
     result = assess_management_network(topology, device, _management_change())
-    assert result["uplink"]["delivery"]["status"] == "verified"
-    assert result["uplink"]["delivery"]["port_idx"] == 2
+    assert _delivery(result)["ports"] == [{"device": "Core Switch", "port": 2, "target_network": "tagged"}]
 
 
 @pytest.mark.parametrize(
-    "port",
+    ("port", "status"),
     [
-        {"port_idx": 1, "forward": "all"},
-        {"port_idx": 1, "tagged_vlan_mgmt": "auto"},
+        ({"forward": "all"}, "verified"),
+        ({"forward": "native", "native_networkconf_id": "default"}, "verified"),
+        ({**CUSTOM, "tagged_networkconf_ids": ["management"]}, "verified"),
+        ({"forward": "all", "native_networkconf_id": "management"}, UNKNOWN),
+        ({"forward": "customize", "tagged_networkconf_ids": ["default"]}, UNKNOWN),
     ],
 )
-def test_all_network_forwarding_modes_verify_management_delivery(port):
-    result = _management_assessment(port)
-    assert result["uplink"]["delivery"]["status"] == "verified"
-    assert result["checks_passed"] == ["The upstream switch port forwards all networks."]
-
-
-def test_custom_native_default_target_verifies_even_with_other_tagged_networks():
-    port = {
-        "port_idx": 1,
-        "tagged_vlan_mgmt": "custom",
-        "native_networkconf_id": "default",
-        "tagged_networkconf_ids": ["management"],
-    }
+def test_moving_back_to_the_default_network_needs_it_untagged(port, status):
+    device = _management_device(mgmt_network_id="management")
     result = assess_management_network(
-        _management_topology(port=port), _management_device(), _management_change("default")
+        _management_topology(device=device, port={"port_idx": 1, **port}), device, _management_change("default")
     )
-    assert result["uplink"]["delivery"]["status"] == "verified"
-    assert "native" in result["checks_passed"][0]
+    assert _delivery(result)["status"] == status
 
 
-@pytest.mark.parametrize(
-    "custom_fields",
-    [
-        {"excluded_networkconf_ids": None, "tagged_networkconf_ids": None},
-        {"excluded_networkconf_ids": ["management"], "tagged_networkconf_ids": []},
-    ],
-)
-def test_custom_native_target_precedes_malformed_or_conflicting_fields(custom_fields):
-    port = {
-        "port_idx": 1,
-        "tagged_vlan_mgmt": "custom",
-        "native_networkconf_id": "management",
-        **custom_fields,
-    }
-    result = _management_assessment(port)
-    assert result["uplink"]["delivery"]["status"] == "verified"
-    assert "native" in result["checks_passed"][0]
+MGMT_MIDDLE = "aa:bb:cc:10:00:05"
 
 
-@pytest.mark.parametrize(
-    ("excluded", "tagged"),
-    [([], []), (["default"], None)],
-)
-def test_present_excluded_lists_override_tagged_membership(excluded, tagged):
-    port = {
-        "port_idx": 1,
-        "forward": "customize",
-        "native_networkconf_id": "default",
-        "excluded_networkconf_ids": excluded,
-        "tagged_networkconf_ids": tagged,
-    }
-    result = _management_assessment(port)
-    assert result["uplink"]["delivery"]["status"] == "verified"
-    assert "not excluded" in result["checks_passed"][0]
-
-
-def test_present_malformed_excluded_list_is_unknown_despite_tagged_membership():
-    result = _management_assessment(
+def _two_hops(gateway_port, middle_uplink_port, device_port=None, *, device_type="uap", own_port=None):
+    """Hall device -> middle switch -> gateway."""
+    device = _management_device(
+        type=device_type,
+        uplink={"type": "wire", "uplink_mac": MGMT_MIDDLE, "uplink_remote_port": 1, "port_idx": 5},
+        port_table=[{"port_idx": 5, **own_port}] if own_port is not None else [],
+    )
+    topology = _management_topology(device=device, port={"port_idx": 8, **gateway_port})
+    topology.devices.append(
         {
-            "port_idx": 1,
-            "forward": "customize",
-            "excluded_networkconf_ids": None,
-            "tagged_networkconf_ids": ["management"],
+            "mac": MGMT_MIDDLE,
+            "name": "Middle Switch",
+            "type": "usw",
+            "uplink": {"type": "wire", "uplink_mac": MGMT_PARENT, "uplink_remote_port": 8, "port_idx": 2},
+            "port_table": [
+                {"port_idx": 1, **(device_port or {"forward": "all"})},
+                {"port_idx": 2, **middle_uplink_port},
+            ],
         }
     )
-    assert result["uplink"]["delivery"]["status"] == UNKNOWN
-    assert "excluded-network list" in result["warning"]
+    return assess_management_network(topology, device, _management_change())
+
+
+ALL = {"forward": "all"}
+NATIVE_DEFAULT = {"forward": "native", "native_networkconf_id": "default"}
+NATIVE_TARGET = {"forward": "native", "native_networkconf_id": "management"}
+
+
+def test_every_port_up_to_the_gateway_is_checked():
+    assert _delivery(_two_hops(ALL, ALL))["ports"] == [
+        {"device": "Middle Switch", "port": 1, "target_network": "tagged"},
+        {"device": "Core Switch", "port": 8, "target_network": "tagged"},
+        {"device": "Middle Switch", "port": 2, "target_network": "tagged"},
+    ]
 
 
 @pytest.mark.parametrize(
-    ("tagged_networkconf_ids", "expected"),
-    [([], "blocked"), (None, UNKNOWN), (["management"], "verified")],
+    ("gateway_port", "middle_port", "refused"),
+    [(NATIVE_DEFAULT, ALL, "Port 8 of Core Switch"), (ALL, NATIVE_DEFAULT, "Port 2 of Middle Switch")],
 )
-def test_absent_excluded_list_requires_explicit_tagged_membership(tagged_networkconf_ids, expected):
-    port = {
-        "port_idx": 1,
-        "tagged_vlan_mgmt": "custom",
-        "native_networkconf_id": "default",
-        "tagged_networkconf_ids": tagged_networkconf_ids,
-    }
-    if expected == "blocked":
-        with pytest.raises(ReachabilityRefusal, match="does not include"):
-            _management_assessment(port)
-        return
-    result = _management_assessment(port)
-    assert result["uplink"]["delivery"]["status"] == expected
+def test_a_port_further_up_that_blocks_the_target_is_refused(gateway_port, middle_port, refused):
+    with pytest.raises(ReachabilityRefusal, match=refused):
+        _two_hops(gateway_port, middle_port)
+
+
+def test_the_target_as_native_network_further_up_is_fine_when_both_ends_agree():
+    assert _delivery(_two_hops(NATIVE_TARGET, NATIVE_TARGET))["status"] == "verified"
+
+
+def test_two_ends_with_different_native_networks_are_unknown():
+    result = _two_hops(NATIVE_TARGET, ALL)
+    assert _delivery(result)["status"] == UNKNOWN
+    assert "different native networks" in result["warning"]
+
+
+def test_a_port_further_up_that_cannot_be_read_is_unknown():
+    assert _delivery(_two_hops({}, ALL))["status"] == UNKNOWN
+
+
+def test_a_block_wins_over_an_unreadable_port():
+    with pytest.raises(ReachabilityRefusal, match="Port 2 of Middle Switch"):
+        _two_hops({}, NATIVE_DEFAULT)
+
+
+def test_a_switchs_own_uplink_port_is_checked():
+    assert _delivery(_two_hops(ALL, ALL, device_type="usw", own_port=ALL))["status"] == "verified"
+    with pytest.raises(ReachabilityRefusal, match="Port 5 of Hall AP"):
+        _two_hops(ALL, ALL, device_type="usw", own_port=NATIVE_DEFAULT)
+    assert "uplink port of Hall AP was not found" in _two_hops(ALL, ALL, device_type="usw")["warning"]
+
+
+def test_a_mesh_parent_adds_no_warning_about_a_switch_port_it_does_not_have():
+    parent = _management_device(mgmt_network_id="default")
+    device = {"mac": MGMT_CHILD, "name": "Mesh AP", "type": "uap"}
+    topology = _management_topology(device=parent, port={"port_idx": 1, "forward": "all"})
+    result = assess_management_network(
+        topology, {**device, "uplink": {"type": "wireless", "uplink_mac": MGMT_DEVICE}}, _management_change()
+    )
+    assert _delivery(result)["status"] == UNKNOWN
+    assert _delivery(result)["detail"] == ("The uplink of Mesh AP is not wired, so what it carries cannot be checked.")
+
+
+def test_a_site_without_a_gateway_is_unknown():
+    topology = _management_topology(port={"port_idx": 1, "forward": "all"})
+    topology.devices[0]["type"] = "usw"
+    result = assess_management_network(topology, _management_device(), _management_change())
+    assert _delivery(result)["status"] == UNKNOWN
+    assert "Core Switch does not report its uplink" in result["warning"]
+
+
+@pytest.mark.parametrize("isolated", [True, False, None])
+def test_an_isolated_target_network_is_warned_about(isolated):
+    topology = _management_topology(port={"port_idx": 1, "forward": "all"})
+    topology.networks[:] = [{**n, "network_isolation_enabled": isolated} for n in topology.networks]
+    result = assess_management_network(topology, _management_device(), _management_change())
+    assert ("isolated from other networks" in result["warning"]) is (isolated is True)
 
 
 @pytest.mark.parametrize("current_id", [None, ""])
@@ -1186,8 +1218,8 @@ async def test_topology_profile_reads_are_opt_in_and_normalized():
 
     connection.request.reset_mock()
     topology = await read_topology(connection, port_profiles=True)
-    assert topology.port_profiles == [{"_id": "pp-ap", "name": "AP"}]
-    assert topology.port_profile("pp-ap") == {"_id": "pp-ap", "name": "AP"}
+    assert topology.port_profiles == PROFILES
+    assert topology.port_profile("pp-ap") == PROFILES[0]
     assert connection.request.await_args_list[-1].args[0].path == "/rest/portconf"
     assert writes == []
 

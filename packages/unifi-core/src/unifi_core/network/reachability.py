@@ -421,98 +421,159 @@ def assess_device_ip(topology: Topology, device: Dict[str, Any], change: Dict[st
 # ---------------------------------------------------------------------------
 
 
-def _forwarding_delivery(port: Dict[str, Any], target_id: Any) -> tuple[str, str]:
-    """Whether one port or resolved port profile carries the target network."""
-    if port.get("forward") == "disabled":
-        return "blocked", "The upstream switch port is disabled."
-    if port.get("forward") == "all" or port.get("tagged_vlan_mgmt") == "auto":
-        return "verified", "The upstream switch port forwards all networks."
-    if port.get("forward") == "native" or port.get("tagged_vlan_mgmt") == "block_all":
-        native_id = port.get("native_networkconf_id")
+# How a port passes a network to the device on its other end.
+_TAGGED, _NATIVE, _BLOCKED = "tagged", "native", "blocked"
+
+
+def _forwarded_port(topology: Topology, device: Dict[str, Any], row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What one of ``device``'s live port rows runs; ``None`` when its profile is not known.
+
+    A row that follows a profile shows ``forward: all`` whatever the profile says,
+    so only the profile and the port's override count there.
+    """
+    overrides = device.get("port_overrides")
+    override = next(
+        (
+            entry
+            for entry in (overrides if isinstance(overrides, list) else [])
+            if isinstance(entry, dict) and entry.get("port_idx") == row.get("port_idx")
+        ),
+        {},
+    )
+    profile_id = override.get("portconf_id") or row.get("portconf_id")
+    if not profile_id or row.get("disabled") is True:
+        return row
+    return effective_port(topology, {**override, "portconf_id": profile_id})
+
+
+def _carries(port: Dict[str, Any], target_id: str, default_id: Any) -> tuple[str, str]:
+    """``(how the port passes the target network, why)``: tagged, native, blocked or unknown."""
+    forward, tagging = port.get("forward"), port.get("tagged_vlan_mgmt")
+    if port.get("disabled") is True or forward == "disabled":
+        return _BLOCKED, "is disabled"
+    if (forward == "all" and tagging in ("block_all", "custom")) or (
+        forward == "native" and tagging in ("auto", "custom")
+    ):
+        return UNKNOWN, "reports settings that contradict each other"
+    allows_all = forward == "all" or tagging == "auto"
+    native_only = forward == "native" or tagging == "block_all"
+    if not (allows_all or native_only or forward == "customize" or tagging == "custom"):
+        return UNKNOWN, "reports no forwarding mode this check knows"
+
+    # A port that forwards everything leaves its native network out when it is the default one.
+    native_id = port.get("native_networkconf_id") or (default_id if allows_all else None)
+    if native_id == target_id:
+        return _NATIVE, "has the target network as its native network"
+    if native_only:
         if not native_id:
-            return UNKNOWN, "The native-only uplink does not report its native network."
-        if native_id == target_id:
-            return "verified", "The target network is the upstream port's native network."
-        return "blocked", "The native-only upstream switch port does not carry the target network."
-    if port.get("forward") == "customize" or port.get("tagged_vlan_mgmt") == "custom":
-        native_id = port.get("native_networkconf_id")
-        if native_id == target_id:
-            return "verified", "The target network is the custom upstream port's native network."
-        if "excluded_networkconf_ids" in port:
-            excluded = port["excluded_networkconf_ids"]
-            if not isinstance(excluded, list):
-                return UNKNOWN, "The custom upstream switch port's excluded-network list is unreadable."
-            if target_id in excluded:
-                return "blocked", "The custom upstream switch port excludes the target network."
-            return "verified", "The target network is not excluded on the custom upstream switch port."
-        included = port.get("tagged_networkconf_ids")
-        if not isinstance(included, list):
-            return UNKNOWN, "The custom upstream switch port does not report its tagged networks."
-        if target_id not in included:
-            return "blocked", "The custom upstream switch port does not include the target network."
-        return "verified", "The target network is tagged on the custom upstream switch port."
-    return UNKNOWN, "The upstream switch port's forwarding mode is unrecognized; verify VLAN delivery."
+            return UNKNOWN, "only carries its native network and does not report which one that is"
+        return _BLOCKED, "only carries another network"
+    if not native_id and target_id == default_id:
+        return UNKNOWN, "does not report its native network"
+
+    excluded = port.get("excluded_networkconf_ids")
+    if allows_all:
+        if isinstance(excluded, list) and target_id in excluded:
+            return UNKNOWN, "reports settings that contradict each other"
+        return _TAGGED, "carries the target network"
+    if "excluded_networkconf_ids" in port:
+        if not isinstance(excluded, list):
+            return UNKNOWN, "has a list of excluded networks that could not be read"
+        return (_BLOCKED, "excludes the target network") if target_id in excluded else (_TAGGED, "carries it")
+    included = port.get("tagged_networkconf_ids")
+    if not isinstance(included, list):
+        return UNKNOWN, "does not report which networks it carries"
+    return (_TAGGED, "carries it") if target_id in included else (_BLOCKED, "does not include the target network")
 
 
-def _management_uplink_delivery(
-    topology: Topology, device: Dict[str, Any], target_network: Optional[Dict[str, Any]]
-) -> Dict[str, Any]:
-    """Best-effort delivery check using only the topology's resolved uplink and parent."""
-    target_id = target_network.get("_id") if target_network else None
-    result: Dict[str, Any] = {"target_network_id": target_id}
+def _management_delivery(topology: Topology, device: Dict[str, Any], target_id: Any) -> Dict[str, Any]:
+    """Whether every link from ``device`` up to the gateway carries the target network.
 
-    def finish(status: str, detail: str, **context: Any) -> Dict[str, Any]:
-        return {**result, "status": status, "detail": detail, **context}
+    A device tags its management traffic unless it is on the default network, so
+    on its own link the target has to arrive tagged, or for the default network
+    untagged. Further up, both ends of a link only have to agree.
+    """
+    default_id = (topology.default_lan() or {}).get("_id")
+    ports: List[Dict[str, Any]] = []
+    blocked: List[str] = []
+    unknown: List[str] = []
 
-    if not isinstance(target_id, str) or not target_id:
-        return finish(UNKNOWN, "The target network has no usable ID; target network delivery cannot be verified.")
-    uplink = topology.uplink(device)
-    if not uplink:
-        return finish(UNKNOWN, "The device reports no uplink; target network delivery cannot be verified.")
-    if uplink.get("type") != "wire":
-        return finish(
-            UNKNOWN,
-            "The device's mesh or non-wired uplink cannot be checked for target network delivery.",
+    def read_end(owner: Dict[str, Any], row: Optional[Dict[str, Any]], missing: str) -> str:
+        if row is None:
+            unknown.append(missing)
+            return UNKNOWN
+        name = f"Port {row.get('port_idx')} of {Topology.label(owner)}"
+        port = _forwarded_port(topology, owner, row)
+        carries, why = (
+            _carries(port, target_id, default_id)
+            if port is not None
+            else (UNKNOWN, "follows a port profile that could not be read")
         )
-    parent = topology.parent(device)
-    if parent is None:
-        return finish(UNKNOWN, "The upstream switch could not be read; target network delivery is unverified.")
-    port_idx = uplink.get("uplink_remote_port")
-    ports = parent.get("port_table")
-    port = None
-    if port_idx is not None and isinstance(ports, list):
-        port = next(
-            (item for item in ports if isinstance(item, dict) and str(item.get("port_idx")) == str(port_idx)),
+        ports.append({"device": Topology.label(owner), "port": row.get("port_idx"), "target_network": carries})
+        if carries in (_BLOCKED, UNKNOWN):
+            (blocked if carries == _BLOCKED else unknown).append(f"{name} {why}.")
+        return carries
+
+    def port_row(owner: Dict[str, Any], wanted: Any) -> Optional[Dict[str, Any]]:
+        rows = owner.get("port_table")
+        return next(
+            (
+                row
+                for row in (rows if isinstance(rows, list) else [])
+                if isinstance(row, dict) and wanted is not None and str(row.get("port_idx")) == str(wanted)
+            ),
             None,
         )
-    if port is None:
-        return finish(UNKNOWN, "The upstream switch port was not found; target network delivery is unverified.")
-    context = {"source": "switch_port", "port_idx": port.get("port_idx")}
-    if port.get("disabled") is True or port.get("forward") == "disabled":
-        return finish("blocked", "The upstream switch port is disabled.", **context)
-    profile_id = port.get("portconf_id")
-    if profile_id:
-        context["port_profile_id"] = profile_id
-        profile = topology.port_profile(profile_id)
-        if profile is None:
-            reason = "could not be read" if topology.port_profiles is None else "was not found"
-            return finish(
-                UNKNOWN,
-                f"The upstream switch port's profile {reason}; target network delivery is unverified.",
-                **context,
+
+    if not isinstance(target_id, str) or not target_id:
+        unknown.append("The target network has no usable ID.")
+    chain = [device, *topology.ancestors(device)] if not unknown else []
+    for child, parent in zip(chain, [*chain[1:], None]):
+        name, uplink, own_link = Topology.label(child), topology.uplink(child), child is device
+        if topology.is_gateway(child):
+            break
+        if parent is None:
+            unknown.append(
+                f"The device above {name} could not be read." if uplink else f"{name} does not report its uplink."
             )
-        context["port_profile_name"] = profile.get("name") or UNKNOWN
-        status, detail = _forwarding_delivery(profile, target_id)
-        return finish(status, detail, **context)
-    status, detail = _forwarding_delivery(port, target_id)
-    return finish(status, detail, **context)
+            break
+        if uplink.get("type") != "wire":
+            unknown.append(f"The uplink of {name} is not wired, so what it carries cannot be checked.")
+            continue
+        arrives = uplink.get("uplink_remote_port")
+        above = read_end(
+            parent,
+            port_row(parent, arrives),
+            f"The port of {Topology.label(parent)} that leads to {name} was not found.",
+        )
+        if own_link and above == _NATIVE and target_id != default_id:
+            blocked.append(
+                f"Port {arrives} of {Topology.label(parent)} has the target network as its native network. "
+                f"{name} would send its management traffic tagged, and the port expects that network untagged."
+            )
+        elif own_link and above == _TAGGED and target_id == default_id:
+            unknown.append(
+                f"Port {arrives} of {Topology.label(parent)} has another native network, so {name} could end up on "
+                "that one instead of the default network."
+            )
+        if not str(child.get("type") or "").startswith("us"):
+            continue  # An access point has no switch port of its own on this link.
+        below = read_end(child, port_row(child, uplink.get("port_idx")), f"The uplink port of {name} was not found.")
+        if {above, below} == {_TAGGED, _NATIVE}:
+            unknown.append(
+                f"The two ends of the link between {name} and {Topology.label(parent)} have different native networks."
+            )
+
+    status = _BLOCKED if blocked else UNKNOWN if unknown else "verified"
+    details = blocked or unknown or ["Every port up to the gateway carries the target network."]
+    return {"target_network_id": target_id, "status": status, "detail": " ".join(details), "ports": ports}
 
 
 def assess_management_network(topology: Topology, device: Dict[str, Any], change: Dict[str, Any]) -> Dict[str, Any]:
-    """Assess target-network delivery over a device's current wired uplink.
+    """Refuse a management network that a port on the way to the gateway does not carry; describe the rest.
 
-    ``change`` is :func:`management_network_change`'s result. Unknown delivery
-    remains confirmable with a warning; an explicitly blocked uplink is refused.
+    ``change`` is :func:`management_network_change`'s result. A path that could
+    not be read all the way stays confirmable, with a warning.
     """
     name = Topology.label(device)
     requested = change.get("requested") or {}
@@ -521,8 +582,8 @@ def assess_management_network(topology: Topology, device: Dict[str, Any], change
     target_network = topology.network(requested.get("mgmt_network_id"))
     current_name = (current_network or {}).get("name") or current_view.get("name") or UNKNOWN
     target_name = (target_network or {}).get("name") or requested.get("name") or UNKNOWN
-    delivery = _management_uplink_delivery(topology, device, target_network)
-    if delivery["status"] == "blocked":
+    delivery = _management_delivery(topology, device, (target_network or {}).get("_id"))
+    if delivery["status"] == _BLOCKED:
         raise ReachabilityRefusal(
             f"Refusing to move {name} to management network '{target_name}': {delivery['detail']}"
         )
@@ -533,7 +594,11 @@ def assess_management_network(topology: Topology, device: Dict[str, Any], change
         "behind it lose contact with the controller."
     ]
     if delivery["status"] == UNKNOWN:
-        warnings.append(delivery["detail"])
+        warnings.append(f"Not every port on the way was confirmed to carry it. {delivery['detail']}")
+    if target_network and target_network.get("network_isolation_enabled") is True:
+        warnings.append(
+            f"'{target_name}' is isolated from other networks, so {name} may not reach the controller from it."
+        )
     if target_network and target_network.get("purpose") == "vlan-only":
         warnings.extend(
             [

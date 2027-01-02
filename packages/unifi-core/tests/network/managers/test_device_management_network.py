@@ -177,7 +177,7 @@ async def test_preview_is_exact_shared_assessment_and_does_not_write():
         "reachability": expected,
     }
     assert preview["reachability"]["uplink"]["delivery"]["status"] == "unknown"
-    assert "no uplink" in preview["reachability"]["warning"]
+    assert "does not report its uplink" in preview["reachability"]["warning"]
     assert not {"can_confirm", "uplink_check", "warnings"} & preview.keys()
     assert [request.path for request in requests(connection, "get")] == CHANGE_READ_PATHS
     assert requests(connection, "put") == []
@@ -515,7 +515,7 @@ async def test_preview_returns_a_verified_switch_uplink_without_legacy_fields():
     parent = {
         "mac": PARENT_MAC,
         "name": "Core Switch",
-        "type": "usw",
+        "type": "udm",
         "port_table": [{"port_idx": 1, "forward": "all"}],
     }
     manager, connection = manager_with(raw, devices=[raw, parent])
@@ -524,8 +524,7 @@ async def test_preview_returns_a_verified_switch_uplink_without_legacy_fields():
 
     delivery = preview["reachability"]["uplink"]["delivery"]
     assert delivery["status"] == "verified"
-    assert delivery["port_idx"] == 1
-    assert preview["reachability"]["checks_passed"] == ["The upstream switch port forwards all networks."]
+    assert delivery["ports"] == [{"device": "Core Switch", "port": 1, "target_network": "tagged"}]
     assert not {"can_confirm", "uplink_check", "warnings"} & preview.keys()
     assert requests(connection, "put") == []
 
@@ -535,7 +534,7 @@ async def test_blocked_uplink_is_reported_and_never_written():
     parent = {
         "mac": PARENT_MAC,
         "name": "Core Switch",
-        "type": "usw",
+        "type": "udm",
         "port_table": [{"port_idx": 1, "forward": "native", "native_networkconf_id": "default"}],
     }
     manager, connection = manager_with(raw, devices=[raw, parent])
@@ -544,7 +543,7 @@ async def test_blocked_uplink_is_reported_and_never_written():
 
     assert result.success is False
     assert result.mutation_applied is False
-    assert "does not carry" in result.error
+    assert "only carries another network" in result.error
     assert requests(connection, "put") == []
     connection._invalidate_cache.assert_not_called()
 
@@ -557,7 +556,7 @@ async def test_fresh_blocked_uplink_wins_over_cached_verified_uplink(monkeypatch
     parent = {
         "mac": PARENT_MAC,
         "name": "Core Switch",
-        "type": "usw",
+        "type": "udm",
         "port_table": [
             {"port_idx": 1, "forward": "all"},
             {"port_idx": 2, "forward": "native", "native_networkconf_id": "default"},
@@ -565,13 +564,13 @@ async def test_fresh_blocked_uplink_wins_over_cached_verified_uplink(monkeypatch
     }
     manager, connection = manager_with(cached, devices=[fresh, parent])
 
-    with pytest.raises(ReachabilityRefusal, match="does not carry"):
+    with pytest.raises(ReachabilityRefusal, match="only carries another network"):
         await manager.preview_device_management_network(MAC, "management")
     result = await manager.set_device_management_network(MAC, "management")
 
     assert result.success is False
     assert result.mutation_applied is False
-    assert "does not carry" in result.error
+    assert "only carries another network" in result.error
     assert len(assessment.call_args_list) == 2
     for call in assessment.call_args_list:
         topology, assessed_device, _ = call.args
@@ -586,7 +585,7 @@ async def test_unknown_uplink_is_confirmable_and_carries_a_warning():
     preview_manager, _ = manager_with(raw_device())
     preview = await preview_manager.preview_device_management_network(MAC, "management")
     assert preview["reachability"]["uplink"]["delivery"]["status"] == "unknown"
-    assert "no uplink" in preview["reachability"]["warning"]
+    assert "does not report its uplink" in preview["reachability"]["warning"]
 
     manager, connection = manager_with(raw_device(), readback_raw=raw_device(mgmt_network_id="management"))
     result = await manager.set_device_management_network(MAC, "management")
