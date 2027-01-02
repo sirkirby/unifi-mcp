@@ -5,7 +5,7 @@
   <img src="https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/assets/hero-network.svg" alt="UniFi Network MCP Server" width="720">
 </p>
 
-MCP server exposing 224 UniFi Network Controller tools for AI assistants and
+MCP server exposing 225 UniFi Network Controller tools for AI assistants and
 other MCP-capable clients. Query clients, devices, firewall rules, VLANs, VPNs,
 Traffic Flows, stats, and more with safe-by-default permissions and
 preview-before-confirm for all mutations.
@@ -320,7 +320,7 @@ Each device record now includes additional fields alongside the existing MAC, na
 
 - [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) — Full env var reference, YAML config, controller type detection
 - [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/permissions.md) — Permission system, category defaults, how to enable high-risk tools
-- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) — All 224 tools, including meta-tools, organized by category
+- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) — All 225 tools, including meta-tools, organized by category
 - [Transports](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/transports.md) — stdio, Streamable HTTP, and SSE setup
 - [Troubleshooting and support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/troubleshooting.md) — Reviewed support evidence, connection issues, SSL, missing tools
 

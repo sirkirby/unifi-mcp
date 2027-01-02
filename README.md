@@ -110,7 +110,7 @@ UniFi MCP is a set of [Model Context Protocol](https://modelcontextprotocol.io/)
 
 | Server | Status | Operations | Package | What it covers |
 |--------|--------|-------|---------|----------------|
-| [Network](apps/network/) | Stable | 218 | [`unifi-network-mcp`](https://pypi.org/project/unifi-network-mcp/) | Devices, clients, Wi-Fi, routing, firewall, VPN and traffic |
+| [Network](apps/network/) | Stable | 219 | [`unifi-network-mcp`](https://pypi.org/project/unifi-network-mcp/) | Devices, clients, Wi-Fi, routing, firewall, VPN and traffic |
 | [Protect](apps/protect/) | Stable | 65 | [`unifi-protect-mcp`](https://pypi.org/project/unifi-protect-mcp/) | Cameras, events, detections and recordings |
 | [Access](apps/access/) | Stable | 31 | [`unifi-access-mcp`](https://pypi.org/project/unifi-access-mcp/) | Doors, credentials, visitors and policies |
 | [Site Manager](apps/sitemanager/) | Beta | 9 | [`unifi-sitemanager-mcp`](https://pypi.org/project/unifi-sitemanager-mcp/) | Every console and site on a UI account, read-only |

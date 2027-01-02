@@ -92,6 +92,7 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     # internally per PR1.
     "unifi_block_client": ("client_manager", "block_client"),
     "unifi_unblock_client": ("client_manager", "unblock_client"),
+    "unifi_update_client": ("client_manager", "update_client"),
     "unifi_rename_client": ("client_manager", "rename_client"),
     "unifi_force_reconnect_client": ("client_manager", "force_reconnect_client"),
     "unifi_authorize_guest": ("client_manager", "authorize_guest"),
@@ -778,7 +779,7 @@ def _translate_chime_update(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict
 def _rename_mac_address_to_client_mac(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Rename ``mac_address`` → ``client_mac`` for client manager methods.
 
-    Shared by all eight client mutation tools whose LLM-facing parameter is
+    Shared by the client mutation tools whose LLM-facing parameter is
     ``mac_address`` but whose manager method parameter is ``client_mac``.
     All other kwargs are passed through unchanged.
     """
@@ -2130,6 +2131,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     # Network — client mutations: tool uses mac_address, manager uses client_mac
     "unifi_block_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_unblock_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
+    "unifi_update_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name", "note"),
     "unifi_rename_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name"),
     "unifi_force_reconnect_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_authorize_guest": _spec(

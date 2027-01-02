@@ -2362,6 +2362,17 @@ async def test_dispatch_acl_update_netmask_none_is_noop_field() -> None:
             id="translates_rename_client_mac_address_to_client_mac",
         ),
         pytest.param(
+            "unifi_update_client",
+            "clients",
+            "client_manager",
+            "update_client",
+            {"mac_address": "aa:bb:cc:dd:ee:ff", "note": "On the wall mount"},
+            {"client_mac": "aa:bb:cc:dd:ee:ff", "note": "On the wall mount"},
+            True,
+            True,
+            id="translates_update_client_mac_address_to_client_mac",
+        ),
+        pytest.param(
             "unifi_set_client_ip_settings",
             "clients",
             "client_manager",

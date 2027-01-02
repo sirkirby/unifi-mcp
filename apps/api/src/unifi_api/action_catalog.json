@@ -9674,6 +9674,39 @@
       ]
     },
     {
+      "name": "unifi_update_client",
+      "product": "network",
+      "category": "clients",
+      "permission_action": "update",
+      "read_only_hint": false,
+      "auth_method": "local_only",
+      "manager_attr": "client_manager",
+      "manager_method": "update_client",
+      "input_schema": {
+        "properties": {
+          "mac_address": {
+            "description": "MAC address of the client, in format AA:BB:CC:DD:EE:FF (from unifi_list_clients)",
+            "type": "string"
+          },
+          "name": {
+            "description": "New display name (e.g., 'Living Room TV'). An empty string clears it",
+            "type": "string"
+          },
+          "note": {
+            "description": "New note, at most 1000 characters (e.g., 'On the wall mount'). Replaces the old note; an empty string clears it",
+            "maxLength": 1000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mac_address"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "risk": "none"
+    },
+    {
       "name": "unifi_update_client_group",
       "product": "network",
       "category": "client_group",

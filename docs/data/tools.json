@@ -952,7 +952,7 @@
       "name": "unifi_rename_client",
       "title": "Rename Client",
       "action": "update",
-      "summary": "Rename a client/device in the Unifi Network controller by MAC address"
+      "summary": "Deprecated: use unifi_update_client, which sets a client's name and note."
     },
     {
       "name": "unifi_rename_device",
@@ -1139,6 +1139,12 @@
       "title": "Update Autobackup Settings",
       "action": "update",
       "summary": "Update auto-backup settings. Pass only the fields you want to change — current values are automatically preserved. Fields: autobackup_enabled (bool), autobackup_cron_expr (str, cron format), autobackup_days (int, retention days),…"
+    },
+    {
+      "name": "unifi_update_client",
+      "title": "Update Client",
+      "action": "update",
+      "summary": "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. Pass only the fields you want to change — current values are automatically preserved. For a fixed IP or local DNS name, use…"
     },
     {
       "name": "unifi_update_client_group",

@@ -19,15 +19,16 @@ from unifi_core.network.managers.client_manager import (
     FixedApValidationError,
 )
 from unifi_core.network.models._actions import (
+    CLIENT_NOTE_MAX_LENGTH,
     AuthorizeGuestInput,
     BlockClientInput,
     ForceReconnectClientInput,
     ForgetClientInput,
-    RenameClientInput,
     SetClientFixedApInput,
     SetClientIpSettingsInput,
     UnauthorizeGuestInput,
     UnblockClientInput,
+    UpdateClientInput,
 )
 from unifi_core.network.models.clients import blocked_client_from_controller, client_lookup_from_controller
 from unifi_core.network.read_views import shape_client_details, shape_client_inventory
@@ -88,7 +89,7 @@ async def lookup_by_ip(
         "object, use unifi_get_client_details. For IP-to-client lookup, use "
         "unifi_lookup_by_ip. Pass an entry's mac to the client tools as "
         "mac_address (unifi_get_client_details, unifi_block_client, "
-        "unifi_rename_client, unifi_get_client_sessions, "
+        "unifi_update_client, unifi_get_client_sessions, "
         "unifi_get_client_dpi_traffic, unifi_get_client_wifi_details, "
         "unifi_recent_events)."
         " filter_type='thread' lists connected Matter-over-Thread end devices (session credentials; "
@@ -384,9 +385,87 @@ _NO_RECORD_NO_FIXED_IP_WARNING = (
 )
 
 
+async def _update_client(
+    mac_address: str, *, name: Optional[str], note: Optional[str], confirm: bool
+) -> Dict[str, Any]:
+    """Set a client's name, note or both. Shared, because a tool cannot call another: each takes the write turn."""
+    updates = {field: value for field, value in {"name": name, "note": note}.items() if value is not None}
+    try:
+        UpdateClientInput(mac_address=mac_address, **updates)
+    except ValidationError as e:
+        return {"success": False, "error": f"Invalid input: {e.errors()[0]['msg']}"}
+    if not updates:
+        return {"success": False, "error": "Give a name, a note or both."}
+
+    try:
+        client_obj = await client_manager.get_client_details(mac_address)
+        if not client_obj:
+            return {"success": False, "error": f"Client not found with MAC address: {mac_address}"}
+        client = client_obj.raw if hasattr(client_obj, "raw") else client_obj
+
+        if not confirm:
+            return update_preview(
+                resource_type="client",
+                resource_id=mac_address,
+                resource_name=client.get("name") or client.get("hostname", "Unknown"),
+                current_state={field: client.get(field) or "" for field in updates},
+                updates=updates,
+                # Without a record there is nothing to clear, so only a value being set creates one.
+                warnings=[_NEW_RECORD_WARNING]
+                if any(updates.values()) and await client_manager.lacks_user_record(mac_address)
+                else None,
+            )
+
+        return {
+            "success": True,
+            "message": f"Updated {' and '.join(updates)} of client {mac_address}.",
+            "previous": await client_manager.update_client(mac_address, **updates),
+        }
+    except Exception as e:
+        logger.error("Error updating client [redacted]: %s", type(e).__name__)
+        return {"success": False, "error": f"Failed to update client {mac_address}: {e}"}
+
+
+@server.tool(
+    name="unifi_update_client",
+    description=(
+        "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. "
+        "Pass only the fields you want to change — current values are automatically preserved. For a fixed IP or local DNS name, use unifi_set_client_ip_settings."
+    ),
+    permission_category="clients",
+    permission_action="update",
+    risk="none",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+)
+async def update_client(
+    mac_address: Annotated[
+        str,
+        Field(description="MAC address of the client, in format AA:BB:CC:DD:EE:FF (from unifi_list_clients)"),
+    ],
+    name: Annotated[
+        Optional[str],
+        Field(description="New display name (e.g., 'Living Room TV'). An empty string clears it"),
+    ] = None,
+    note: Annotated[
+        Optional[str],
+        Field(
+            max_length=CLIENT_NOTE_MAX_LENGTH,
+            description="New note, at most 1000 characters (e.g., 'On the wall mount'). Replaces the old note; "
+            "an empty string clears it",
+        ),
+    ] = None,
+    confirm: Annotated[
+        bool,
+        Field(description="When true, applies the update. When false (default), returns a preview of the changes"),
+    ] = False,
+) -> Dict[str, Any]:
+    """Set a client's name, note or both."""
+    return await _update_client(mac_address, name=name, note=note, confirm=confirm)
+
+
 @server.tool(
     name="unifi_rename_client",
-    description="Rename a client/device in the Unifi Network controller by MAC address",
+    description="Deprecated: use unifi_update_client, which sets a client's name and note.",
     permission_category="clients",
     permission_action="update",
     risk="none",
@@ -403,48 +482,9 @@ async def rename_client(
         Field(description="When true, executes the rename. When false (default), returns a preview of the changes"),
     ] = False,
 ) -> Dict[str, Any]:
-    """Implementation for renaming a client."""
-    try:
-        RenameClientInput(mac_address=mac_address, name=name)
-    except ValidationError as e:
-        return {"success": False, "error": f"Invalid input: {e.errors()[0]['msg']}"}
-
-    try:
-        # Fetch client details first
-        client_obj = await client_manager.get_client_details(mac_address)
-        if not client_obj:
-            return {
-                "success": False,
-                "error": f"Client not found with MAC address: {mac_address}",
-            }
-
-        client = client_obj.raw if hasattr(client_obj, "raw") else client_obj
-        current_name = client.get("name") or client.get("hostname", "Unknown")
-
-        # Return preview when confirm=false
-        if not confirm:
-            return update_preview(
-                resource_type="client",
-                resource_id=mac_address,
-                resource_name=current_name,
-                current_state={"name": current_name},
-                updates={"name": name},
-                # Without a record there is no name to clear, so only a name being set creates one.
-                warnings=[_NEW_RECORD_WARNING]
-                if name and await client_manager.lacks_user_record(mac_address)
-                else None,
-            )
-
-        success = await client_manager.rename_client(mac_address, name)
-        if success:
-            return {
-                "success": True,
-                "message": f"Client {mac_address} renamed to '{name}' successfully.",
-            }
-        return {"success": False, "error": f"Failed to rename client {mac_address}."}
-    except Exception as e:
-        logger.error("Error renaming client [redacted]: %s", type(e).__name__)
-        return {"success": False, "error": f"Failed to rename client {mac_address}: {e}"}
+    """Set a client's name. Kept for callers that know this tool by name."""
+    result = await _update_client(mac_address, name=name, note=None, confirm=confirm)
+    return {**result, "deprecated": "Use unifi_update_client. This tool will be removed."}
 
 
 @server.tool(
