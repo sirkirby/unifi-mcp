@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2027-01-02 — unifi-network 1.36.0, unifi-protect 1.24.0
+
+- Pins `unifi-network-mcp` [0.67.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.67.0) and `unifi-protect-mcp` [0.27.0](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.27.0).
+
+
 ## 2027-01-02 — unifi-network 1.35.2
 
 - The Network skill no longer says that most applications are missing from the traffic
