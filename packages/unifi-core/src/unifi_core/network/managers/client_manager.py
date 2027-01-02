@@ -493,8 +493,7 @@ class ClientManager:
             UniFiNotFoundError: If the client does not exist.
             UniFiOperationError: The saved record does not hold the change.
         """
-        fields = {"name": name, "note": note}
-        changes = {field: value.strip() for field, value in fields.items() if value is not None}
+        changes = {field: value for field, value in {"name": name, "note": note}.items() if value is not None}
         if not changes:
             raise ValueError("Give a name, a note or both.")
         if len(changes.get("note", "")) > CLIENT_NOTE_MAX_LENGTH:
@@ -518,7 +517,8 @@ class ClientManager:
                 logger.error("Cannot update client [redacted]: missing _id in raw payload.")
                 return False
 
-            # Use REST endpoint (consistent with set_client_ip_settings).
+            # Only the changed fields: the controller merges them into the record, and a full
+            # record could undo a change made since it was read.
             # Fall back to legacy /upd/user/ for older standalone controllers.
             try:
                 await self._connection.request(

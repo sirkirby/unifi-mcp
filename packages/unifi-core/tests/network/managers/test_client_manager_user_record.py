@@ -301,7 +301,7 @@ async def test_a_listed_client_costs_no_extra_request():
 @pytest.mark.parametrize(
     ("changes", "sent"),
     [
-        ({"note": " On the wall mount "}, {"note": "On the wall mount"}),
+        ({"name": " tv ", "note": " On the wall mount\n"}, {"name": " tv ", "note": " On the wall mount\n"}),
         ({"note": ""}, {"note": ""}),
         ({"name": "tv", "note": "On the wall mount"}, {"name": "tv", "note": "On the wall mount"}),
         ({"note": "x" * 1000}, {"note": "x" * 1000}),
