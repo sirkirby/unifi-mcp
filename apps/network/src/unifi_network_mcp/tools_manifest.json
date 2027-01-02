@@ -15420,7 +15420,7 @@
         "readOnlyHint": true
       },
       "auth_method": "api_key_only",
-      "description": "List DPI applications available for use in firewall rules and OON policies. Returns application names and their compound IDs. Supports name-based search. NOTE: The official API currently only returns categories 0-1 (IM, P2P). Streaming, social media, and other categories are not yet populated by Ubiquiti. For apps not found here, add via the UniFi UI and read back the IDs from the policy. Requires UNIFI_NETWORK_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console).",
+      "description": "List DPI applications available for use in firewall rules and OON policies. Returns application names and their compound IDs. Prefer search by name: the catalogue has over 2,000 entries. Requires UNIFI_NETWORK_API_KEY (or UNIFI_API_KEY on the UNIFI_HOST console).",
       "name": "unifi_list_dpi_applications",
       "permission_action": "read",
       "schema": {
