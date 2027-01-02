@@ -9694,6 +9694,7 @@
           },
           "note": {
             "description": "New note, at most 1000 characters (e.g., 'On the wall mount'). Replaces the old note; an empty string clears it",
+            "maxLength": 1000,
             "type": "string"
           }
         },

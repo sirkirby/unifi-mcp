@@ -123,8 +123,8 @@ def test_scan_finds_confirm_tools_on_every_server():
 @pytest.mark.parametrize("tool_name", sorted(TOOLS.keys() - NO_PREVIEW_TOOLS))
 def test_preview_path_sets_requires_confirmation(tool_name):
     path, fn = TOOLS[tool_name]
-    # A deprecated tool can leave the preview to the tool that replaces it.
-    functions = {tool.name: tool for other, tool in TOOLS.values() if other == path}
+    # Two tools can share a function that previews and writes.
+    functions = {node.name: node for node in ast.parse(path.read_text()).body if isinstance(node, ast.AsyncFunctionDef)}
     handed_to = next((functions[name] for name in _calls_passing_confirm(fn) if name in functions), fn)
     previews = _preview_paths(handed_to)
 
@@ -134,6 +134,16 @@ def test_preview_path_sets_requires_confirmation(tool_name):
         f"{tool_name} ({path.relative_to(ROOT)}) builds a preview without requires_confirmation at lines {missing}; "
         "use a unifi_core.confirmation helper"
     )
+
+
+@pytest.mark.parametrize("tool_name", sorted(TOOLS))
+def test_a_tool_that_writes_never_calls_another(tool_name):
+    """Each tool takes the write turn and picks the console itself, so a nested one is refused."""
+    path, fn = TOOLS[tool_name]
+    tools = {other.name for other_path, other in TOOLS.values() if other_path == path}
+
+    called = {node.func.id for node in ast.walk(fn) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    assert called & tools == set()
 
 
 @pytest.mark.parametrize("tool_name", sorted(NO_PREVIEW_TOOLS))

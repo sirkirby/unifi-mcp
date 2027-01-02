@@ -19,6 +19,7 @@ from unifi_core.network.managers.client_manager import (
     FixedApValidationError,
 )
 from unifi_core.network.models._actions import (
+    CLIENT_NOTE_MAX_LENGTH,
     AuthorizeGuestInput,
     BlockClientInput,
     ForceReconnectClientInput,
@@ -384,39 +385,10 @@ _NO_RECORD_NO_FIXED_IP_WARNING = (
 )
 
 
-@server.tool(
-    name="unifi_update_client",
-    description=(
-        "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. "
-        "Pass only the fields you want to change — current values are automatically preserved. For a fixed IP or local DNS name, use unifi_set_client_ip_settings."
-    ),
-    permission_category="clients",
-    permission_action="update",
-    risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
-)
-async def update_client(
-    mac_address: Annotated[
-        str,
-        Field(description="MAC address of the client, in format AA:BB:CC:DD:EE:FF (from unifi_list_clients)"),
-    ],
-    name: Annotated[
-        Optional[str],
-        Field(description="New display name (e.g., 'Living Room TV'). An empty string clears it"),
-    ] = None,
-    note: Annotated[
-        Optional[str],
-        Field(
-            description="New note, at most 1000 characters (e.g., 'On the wall mount'). Replaces the old note; "
-            "an empty string clears it"
-        ),
-    ] = None,
-    confirm: Annotated[
-        bool,
-        Field(description="When true, applies the update. When false (default), returns a preview of the changes"),
-    ] = False,
+async def _update_client(
+    mac_address: str, *, name: Optional[str], note: Optional[str], confirm: bool
 ) -> Dict[str, Any]:
-    """Set a client's name, note or both."""
+    """Set a client's name, note or both. Shared, because a tool cannot call another: each takes the write turn."""
     updates = {field: value for field, value in {"name": name, "note": note}.items() if value is not None}
     try:
         UpdateClientInput(mac_address=mac_address, **updates)
@@ -444,16 +416,51 @@ async def update_client(
                 else None,
             )
 
-        if await client_manager.update_client(mac_address, **updates):
-            return {
-                "success": True,
-                "message": f"Updated {' and '.join(updates)} of client {mac_address}.",
-                "previous": {field: client.get(field) or "" for field in updates},
-            }
-        return {"success": False, "error": f"Failed to update client {mac_address}."}
+        return {
+            "success": True,
+            "message": f"Updated {' and '.join(updates)} of client {mac_address}.",
+            "previous": await client_manager.update_client(mac_address, **updates),
+        }
     except Exception as e:
         logger.error("Error updating client [redacted]: %s", type(e).__name__)
         return {"success": False, "error": f"Failed to update client {mac_address}: {e}"}
+
+
+@server.tool(
+    name="unifi_update_client",
+    description=(
+        "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. "
+        "Pass only the fields you want to change — current values are automatically preserved. For a fixed IP or local DNS name, use unifi_set_client_ip_settings."
+    ),
+    permission_category="clients",
+    permission_action="update",
+    risk="none",
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+)
+async def update_client(
+    mac_address: Annotated[
+        str,
+        Field(description="MAC address of the client, in format AA:BB:CC:DD:EE:FF (from unifi_list_clients)"),
+    ],
+    name: Annotated[
+        Optional[str],
+        Field(description="New display name (e.g., 'Living Room TV'). An empty string clears it"),
+    ] = None,
+    note: Annotated[
+        Optional[str],
+        Field(
+            max_length=CLIENT_NOTE_MAX_LENGTH,
+            description="New note, at most 1000 characters (e.g., 'On the wall mount'). Replaces the old note; "
+            "an empty string clears it",
+        ),
+    ] = None,
+    confirm: Annotated[
+        bool,
+        Field(description="When true, applies the update. When false (default), returns a preview of the changes"),
+    ] = False,
+) -> Dict[str, Any]:
+    """Set a client's name, note or both."""
+    return await _update_client(mac_address, name=name, note=note, confirm=confirm)
 
 
 @server.tool(
@@ -476,7 +483,7 @@ async def rename_client(
     ] = False,
 ) -> Dict[str, Any]:
     """Set a client's name. Kept for callers that know this tool by name."""
-    result = await update_client(mac_address, name=name, confirm=confirm)
+    result = await _update_client(mac_address, name=name, note=None, confirm=confirm)
     return {**result, "deprecated": "Use unifi_update_client. This tool will be removed."}
 
 

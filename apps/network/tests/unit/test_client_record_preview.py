@@ -71,7 +71,7 @@ def _manager(**record):
     manager = MagicMock()
     manager.get_client_details = AsyncMock(return_value=SimpleNamespace(raw={"_id": "u1", "mac": MAC, **record}))
     manager.lacks_user_record = AsyncMock(return_value=False)
-    manager.update_client = AsyncMock(return_value=True)
+    manager.update_client = AsyncMock(return_value={"note": "changed since the preview"})
     return manager
 
 
@@ -85,11 +85,13 @@ async def test_an_update_shows_and_returns_the_old_values_of_the_given_fields():
         manager.update_client.assert_not_awaited()
         done = await clients.update_client(mac_address=MAC, note="new", confirm=True)
         nothing = await clients.update_client(mac_address=MAC, confirm=True)
+        too_long = await clients.update_client(mac_address=MAC, note="x" * 1001)
 
     assert preview["preview"] == {"current": {"note": "old"}, "proposed": {"note": "new"}}
-    assert done["success"] is True and done["previous"] == {"note": "old"}
+    assert done["success"] is True and done["previous"] == {"note": "changed since the preview"}
     manager.update_client.assert_awaited_once_with(MAC, note="new")
     assert nothing["success"] is False
+    assert too_long["success"] is False and "at most 1000" in too_long["error"]
 
 
 @pytest.mark.asyncio

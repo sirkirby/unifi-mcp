@@ -154,7 +154,6 @@ def test_client_mutation_ack_dispatches_for_all_mutations() -> None:
         "unifi_block_client",
         "unifi_unblock_client",
         "unifi_forget_client",
-        "unifi_update_client",
         "unifi_rename_client",
         "unifi_force_reconnect_client",
         "unifi_set_client_ip_settings",
@@ -164,3 +163,10 @@ def test_client_mutation_ack_dispatches_for_all_mutations() -> None:
         s = reg.serializer_for_tool(tool)
         out = s.serialize_action(True, tool_name=tool)
         assert out["render_hint"]["kind"] == "detail"
+
+
+def test_a_client_update_answers_with_the_values_it_replaced() -> None:
+    tool = "unifi_update_client"
+    out = _registry().serializer_for_tool(tool).serialize_action({"note": "old"}, tool_name=tool)
+    assert out["success"] is True
+    assert out["data"] == {"success": True, "previous": {"note": "old"}}

@@ -18,7 +18,6 @@ from unifi_api.serializers._base import RenderKind, Serializer, register_seriali
         "unifi_block_client": {"kind": RenderKind.DETAIL},
         "unifi_unblock_client": {"kind": RenderKind.DETAIL},
         "unifi_forget_client": {"kind": RenderKind.DETAIL},
-        "unifi_update_client": {"kind": RenderKind.DETAIL},
         "unifi_rename_client": {"kind": RenderKind.DETAIL},
         "unifi_force_reconnect_client": {"kind": RenderKind.DETAIL},
         "unifi_set_client_ip_settings": {"kind": RenderKind.DETAIL},
@@ -43,3 +42,12 @@ class ClientMutationAckSerializer(Serializer):
         if hasattr(obj, "model_dump"):
             return obj.model_dump()
         return {"result": str(obj)}
+
+
+@register_serializer(tools={"unifi_update_client": {"kind": RenderKind.DETAIL}})
+class ClientUpdateSerializer(Serializer):
+    """The manager returns the values it replaced, so a caller can put them back."""
+
+    @staticmethod
+    def serialize(previous: dict[str, str]) -> dict:
+        return {"success": True, "previous": previous}
