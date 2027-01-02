@@ -1,0 +1,156 @@
+"""Compares what list tools answer with the console's own records. Part of ``live_smoke.py --phase readonly``.
+
+A tool that answers without an error can still be wrong: a missing ID, an old address, a list that stops early.
+Each check reads the same records straight from the console and compares them by ID. It reports names of fields and
+numbers of records, never their values.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+IDENTIFIERS = ("_id", "id", "unique_id", "mac")
+# Live measurements move between two reads.
+MOVING = frozenset(
+    "last_seen first_seen uptime signal rssi noise satisfaction channel tx_rate rx_rate tx_bytes rx_bytes state "
+    "is_motion_detected is_pir_motion_detected battery stats lastSeen".split()
+)
+
+
+@dataclass(frozen=True)
+class Check:
+    """One list tool and the console read that holds the same records."""
+
+    tool: str
+    path: str
+    v2: bool = False
+    #: Which of the console's records the tool means to list with its default arguments.
+    lists: Callable[[dict[str, Any]], bool] = lambda record: True
+    #: The console's name for a field of the answer, where the two differ.
+    named: tuple[tuple[str, str], ...] = ()
+
+
+CHECKS: dict[str, tuple[Check, ...]] = {
+    "network": (
+        Check("unifi_list_clients", "/stat/sta"),
+        Check("unifi_list_devices", "/stat/device"),
+        Check("unifi_list_networks", "/rest/networkconf"),
+        Check("unifi_list_wlans", "/rest/wlanconf"),
+        Check("unifi_list_port_forwards", "/rest/portforward"),
+        Check("unifi_list_port_profiles", "/rest/portconf"),
+        Check("unifi_list_usergroups", "/rest/usergroup"),
+        Check("unifi_list_firewall_groups", "/rest/firewallgroup"),
+        Check("unifi_list_blocked_clients", "/rest/user", lists=lambda record: record.get("blocked") is True),
+        Check(
+            "unifi_list_routes",
+            "/rest/routing",
+            named=(
+                ("target_subnet", "static-route_network"),
+                ("gateway", "static-route_nexthop"),
+                ("interface", "static-route_interface"),
+                ("route_type", "static-route_type"),
+                ("distance", "static-route_distance"),
+            ),
+        ),
+        Check(
+            "unifi_list_firewall_policies",
+            "/firewall-policies",
+            v2=True,
+            lists=lambda record: not record.get("predefined"),
+        ),
+        Check("unifi_list_firewall_zones", "/firewall/zone", v2=True),
+        Check("unifi_list_ap_groups", "/apgroups", v2=True),
+        Check("unifi_list_dns_records", "/static-dns", v2=True),
+        Check("unifi_list_nat_rules", "/nat", v2=True),
+        Check("unifi_list_content_filters", "/content-filtering", v2=True),
+        Check("unifi_list_qos_rules", "/qos-rules", v2=True),
+        Check("unifi_list_traffic_routes", "/trafficroutes", v2=True),
+    ),
+    "protect": tuple(
+        Check(f"protect_list_{kind}", kind) for kind in ("cameras", "lights", "sensors", "chimes", "liveviews")
+    ),
+    "access": (
+        Check("access_list_policies", "access_policies?expand[]=schedule"),
+        Check("access_list_schedules", "schedules?expand[]=week_schedule"),
+        Check("access_list_door_groups", "access_groups"),
+    ),
+}
+
+
+async def read_console(server: str, connection: Any, check: Check) -> list[dict[str, Any]]:
+    """The console's own records, past every model of ours."""
+    if server == "network":
+        from aiounifi.models.api import ApiRequest, ApiRequestV2
+
+        reply = await connection.request((ApiRequestV2 if check.v2 else ApiRequest)(method="get", path=check.path))
+        reply = reply.get("data", reply) if isinstance(reply, dict) else reply
+    elif server == "protect":
+        reply = await connection.client.api_request(check.path)
+    else:
+        reply = connection.extract_data(await connection.proxy_request("GET", check.path))
+    if not isinstance(reply, list):
+        raise TypeError(f"the console did not answer with a list of records, but with {type(reply).__name__}")
+    return [record for record in reply if isinstance(record, dict) and check.lists(record)]
+
+
+def records_of(answer: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The longest list of records in a tool's answer; an empty one when it has only empty lists, None without any."""
+    found: list[dict[str, Any]] | None = None
+    for value in answer.values():
+        inner = records_of(value) if isinstance(value, dict) else value
+        if isinstance(inner, list) and all(isinstance(item, dict) for item in inner):
+            if found is None or len(inner) > len(found):
+                found = inner
+    return found
+
+
+def _total(answer: dict[str, Any], listed: int) -> int:
+    """How many records the answer says there are in all."""
+    body = answer["data"] if isinstance(answer.get("data"), dict) else answer
+    total = body.get("total_count", body.get("total"))
+    return total if isinstance(total, int) else listed
+
+
+def differences(check: Check, answer: dict[str, Any], console: list[dict[str, Any]]) -> list[str]:
+    """What the answer gets wrong about the console's records, without naming any of them."""
+    listed = records_of(answer)
+    if listed is None:
+        return ["the answer has no list of records"]
+    wrong = []
+    if (total := _total(answer, len(listed))) != len(console):
+        wrong.append(f"the answer speaks of {total} records, the console has {len(console)}")
+    by_id = {str(record[key]).lower(): record for record in console for key in IDENTIFIERS if record.get(key)}
+    unknown, differing = 0, {}
+    for entry in listed:
+        ids = [str(entry[key]).lower() for key in IDENTIFIERS if entry.get(key)]
+        record = next((by_id[one] for one in ids if one in by_id), None)
+        if record is None:
+            unknown += 1
+            continue
+        named = dict(check.named)
+        for field, value in entry.items():
+            source = named.get(field, field)
+            if field in MOVING or field in IDENTIFIERS or isinstance(value, (dict, list)):
+                continue
+            held = record.get(source)
+            if isinstance(held, (dict, list)) or (field not in named and source not in record):
+                continue  # A summary of a nested value, or a field of our own.
+            if value != held and str(value) != str(held) and not (value in (None, "") and held in (None, "")):
+                differing[field] = differing.get(field, 0) + 1
+    if unknown:
+        wrong.append(f"{unknown} of {len(listed)} entries carry no ID that the console knows")
+    wrong += [f"{field} differs in {count} of {len(listed)} entries" for field, count in sorted(differing.items())]
+    return wrong
+
+
+async def compare(
+    server: str, connection: Any, check: Check, call: Callable[[str], Awaitable[dict[str, Any]]]
+) -> list[str]:
+    """Ask the tool and the console, and ask both once more when they differ: records may change in between."""
+    wrong: list[str] = []
+    for _ in range(2):
+        wrong = differences(check, await call(check.tool), await read_console(server, connection, check))
+        if not wrong:
+            break
+    return wrong

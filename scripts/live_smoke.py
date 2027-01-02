@@ -28,6 +28,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import answer_checks
 from dotenv import load_dotenv
 from mcp.types import CallToolResult
 from unifi_mcp_shared.meta_tools import is_meta_tool
@@ -1091,6 +1092,29 @@ class LiveSmokeRunner:
                 self.skip(name, "readonly", reason)
                 continue
             await self.call(name, args, "readonly")
+        await self.check_answers({tool["name"] for tool in tools})
+
+    async def check_answers(self, selected: set[str]) -> None:
+        """Compare what the list tools answer with the console's own records."""
+
+        async def ask(tool: str) -> dict[str, Any]:
+            return self.unwrap_result(await self.server.call_tool(tool, {}))
+
+        for check in answer_checks.CHECKS.get(self.server_key, ()):
+            if check.tool not in selected:
+                continue
+            record = SmokeRecord(tool=check.tool, phase="answers", status="ok", success=True)
+            started = time.perf_counter()
+            try:
+                wrong = await answer_checks.compare(self.server_key, self.connection_manager, check, ask)
+                if wrong:
+                    record.status, record.success, record.error = "failed", False, "; ".join(wrong)
+            except Exception as exc:
+                record.status, record.success, record.error = "exception", False, str(exc)
+            record.duration_ms = int((time.perf_counter() - started) * 1000)
+            self.report.records.append(record)
+            detail = f": {record.error}" if record.error else ""
+            print(f"{self.server_key} answers {record.status}: {check.tool}{detail}", flush=True)
 
     async def run_sitemanager_reads(self) -> None:
         """Run the nine Site Manager reads, each once, as bounded single pages."""
