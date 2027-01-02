@@ -293,7 +293,65 @@ async def test_a_listed_client_costs_no_extra_request():
 
     await manager.rename_client(MAC, "printer")
 
-    assert [call.args[0].path for call in manager._connection.request.await_args_list] == ["/rest/user/u1"]
+    # The write comes first: a listed client has a record, so nothing looks for one.
+    assert manager._connection.request.await_args_list[0].args[0].method == "put"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("changes", "sent"),
+    [
+        ({"name": " tv ", "note": " On the wall mount\n"}, {"name": " tv ", "note": " On the wall mount\n"}),
+        ({"note": ""}, {"note": ""}),
+        ({"name": "tv", "note": "On the wall mount"}, {"name": "tv", "note": "On the wall mount"}),
+        ({"note": "x" * 1000}, {"note": "x" * 1000}),
+    ],
+)
+async def test_an_update_sends_only_the_given_fields(changes, sent):
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "name": "printer", "note": "old"})
+
+    assert await controller.manager().update_client(MAC, **changes) is True
+    assert controller.writes == [("put", "/rest/user/u1", sent)]
+    assert controller.record == {"_id": "u1", "mac": MAC, "name": "printer", "note": "old", **sent}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changes", [{}, {"note": "x" * 1001}])
+async def test_an_update_that_cannot_work_is_refused_before_any_request(changes):
+    controller = FakeController(record={"_id": "u1", "mac": MAC})
+    manager = controller.manager()
+
+    with pytest.raises(ValueError, match="a note or both|at most 1000"):
+        await manager.update_client(MAC, **changes)
+    manager._connection.request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", [None, "tv"])
+async def test_a_note_creates_the_missing_record(name):
+    controller = FakeController()
+
+    assert await controller.manager().update_client(MAC, name=name, note="On the wall mount") is True
+    assert [method for method, _, _ in controller.writes] == ["post", "put"]
+    assert (controller.record.get("name"), controller.record["note"]) == (name, "On the wall mount")
+
+
+@pytest.mark.asyncio
+async def test_clearing_fields_of_a_client_without_a_record_creates_nothing():
+    controller = FakeController()
+
+    assert await controller.manager().update_client(MAC, name="", note="") is True
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_a_cleared_note_may_be_left_out_of_the_record_but_a_lost_one_is_an_error():
+    record = {"_id": "u1", "mac": MAC}
+    controller = FakeController(record=record, store=lambda body: {k: v for k, v in body.items() if k != "note"})
+
+    assert await controller.manager().update_client(MAC, note="") is True
+    with pytest.raises(UniFiOperationError, match="note"):
+        await controller.manager().update_client(MAC, note="On the wall mount")
 
 
 @pytest.mark.asyncio

@@ -155,7 +155,9 @@ async def test_rename_client_works_for_client_only_reachable_via_stat_user(mock_
     mac = MAC
     seen = _route_stat_user(mock_connection, record={"mac": mac, "_id": "u-3001"})
 
-    assert await ClientManager(mock_connection).rename_client(mac, "printer") is True
+    manager = ClientManager(mock_connection)
+    manager._confirm_user_record = AsyncMock()
+    assert await manager.rename_client(mac, "printer") is True
 
     assert seen.puts == [("/rest/user/u-3001", {"name": "printer"})]
 
