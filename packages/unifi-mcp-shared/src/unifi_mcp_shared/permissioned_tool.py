@@ -284,7 +284,7 @@ def setup_permissioned_tool(
 
 
 def _deprecation(description: str) -> dict[str, str]:
-    """What a refusal of a deprecated tool adds, so nobody turns on a permission for a tool on its way out."""
+    """What every answer of a deprecated tool carries, so nobody works around a refusal of a tool on its way out."""
     marker = "Deprecated: "
     if not description.startswith(marker):
         return {}
@@ -545,27 +545,28 @@ def create_permissioned_tool(
             # Wrap function with policy gate + bypass injection
             @wraps(func)
             async def gated_func(*args, **kwargs):
+                answer = await checked_call(*args, **kwargs)
+                return {**deprecation, **answer} if deprecation and isinstance(answer, dict) else answer
+
+            async def checked_call(*args, **kwargs):
                 # 1. The server's limit, then the policy gates, at call time
                 if over_limit:
                     return {
                         "success": False,
                         "refused": OVER_LIMIT,
                         "error": limit_denial(str(tool_name), effect, limit),
-                        **deprecation,
                         **({} if effect == "read" else {"mutation_applied": False}),
                     }
                 if not policy_gate_checker.check(category, action):
                     return {
                         "success": False,
                         "error": policy_gate_checker.denial_message(category, action),
-                        **deprecation,
                     }
                 # A data-erasing tool also needs the destructive gate, before its preview.
                 if erases_data and not policy_gate_checker.check_destructive(category):
                     return {
                         "success": False,
                         "error": policy_gate_checker.destructive_denial_message(category),
-                        **deprecation,
                     }
                 # A batch job cannot carry a token from the tool's own preview.
                 if forced_preview and current_job_id() is not None:

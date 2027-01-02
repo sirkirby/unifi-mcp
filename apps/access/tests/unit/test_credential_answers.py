@@ -71,12 +71,21 @@ async def test_nobody_is_told_that_a_credential_was_added_or_taken_away(tmp_path
 
 @pytest.mark.parametrize(
     "settings",
-    [{"UNIFI_POLICY_ACCESS_CREATE": "false"}, {"UNIFI_ACCESS_READ_ONLY": "true"}, {"UNIFI_MAX_EFFECT": "change"}],
-    ids=["permission off", "read-only", "over the limit"],
+    [
+        {"UNIFI_POLICY_ACCESS_CREATE": "false"},
+        {"UNIFI_ACCESS_READ_ONLY": "true"},
+        {"UNIFI_MAX_EFFECT": "change"},
+        {"UNIFI_ACCESS_REQUIRE_PREVIEW_TOKEN": "true"},
+    ],
+    ids=["permission off", "read-only", "over the limit", "no preview token"],
 )
 async def test_a_refused_call_still_says_that_the_tool_is_on_its_way_out(tmp_path, settings):
     """Otherwise the answer only asks for a permission that changes nothing."""
-    request = {"credential_type": "pin", "credential_data": {"user_id": office.ALEX, "pin_code": "4711"}}
+    request = {
+        "credential_type": "pin",
+        "credential_data": {"user_id": office.ALEX, "pin_code": "4711"},
+        "confirm": True,
+    }
     answer = await ask(tmp_path, "access_create_credential", request, via="access_disrupt", settings=settings)
     assert answer["success"] is False and "Nothing was changed" not in answer["error"], answer
     assert "in UniFi Access" in answer["deprecated"], answer
