@@ -103,6 +103,34 @@ async def test_a_session_that_ends_under_several_reads_costs_one_login(console, 
         await manager.close()
 
 
+@pytest.mark.parametrize("reading", [True, False], ids=["under reads", "with only the live events open"])
+async def test_protect_logs_in_once_each_time_a_session_ends(console, reading):
+    console = await console("protect")
+    manager = ProtectConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+
+    async def events_arrive():
+        while not console.event_streams:
+            await asyncio.sleep(0.01)
+
+    try:
+        await manager.initialize()
+        await manager.client.api_request("lights")  # The events then start in a task that has sent a request.
+        manager.client.subscribe_event_json(lambda _event: None)
+        manager.client._get_websocket().backoff = 0.05  # Seconds between two attempts; the SDK waits ten.
+        await asyncio.wait_for(events_arrive(), 2)
+        for logins in (2, 3, 4):
+            console.end_sessions()
+            if reading:
+                console.slow_refusals = {"sensors"}
+                answers = await asyncio.gather(*(manager.client.api_request(name) for name in ("lights", "sensors")))
+                assert answers == [[], []]
+            await asyncio.sleep(0.05)  # The console closes the old stream.
+            await asyncio.wait_for(events_arrive(), 2)
+            assert console.logins == logins
+    finally:
+        await manager.close()
+
+
 async def test_network_sends_a_refused_login_again_for_a_call_that_needs_it(console):
     console = await console("network-key", login_status=403)
     manager = network(console, key="fake-key")

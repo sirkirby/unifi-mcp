@@ -104,6 +104,12 @@ class ConsoleClient(ProtectApiClient):
                 return
             await super()._reauthenticate()
 
+    async def _auth_websocket(self, force: bool) -> dict[str, str] | None:
+        headers = await super()._auth_websocket(force)
+        # The live events keep one task for days: a 401 is about the login of this attempt, not of the first one.
+        _sent_generation.set(self._login_generation)
+        return headers
+
     async def _paced_request(self, *args: Any, **kwargs: Any) -> Any:
         # The generation the request is sent with is what a 401 for it refers to.
         _sent_generation.set(self._login_generation)

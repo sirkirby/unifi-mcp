@@ -150,6 +150,7 @@ class FakeController:
         self.seen: list[str] = []
         # Protect session cookies this instance issued; any other cookie is refused,
         # as a real console refuses one from an earlier console on the same address.
+        self.event_streams = 0
         self._issued_tokens: set[str] = set()
         self.app = web.Application()
         self.app.router.add_route("*", "/{tail:.*}", self._handle)
@@ -171,6 +172,23 @@ class FakeController:
         self.slow_answer.set()
         if self._server is not None:
             await self._server.close()
+
+    async def _hold_events_open(self, request):
+        """The stream of live events: open until the session it was opened with ends."""
+        from aiohttp import web
+
+        stream = web.WebSocketResponse()
+        await stream.prepare(request)
+        token = request.cookies["TOKEN"]
+        self.event_streams += 1
+        try:
+            while token in self._issued_tokens:
+                await asyncio.sleep(0.01)
+        finally:
+            self.event_streams -= 1
+        # Dropped without a goodbye. After a goodbye the SDK reads everything again, and that read would log in.
+        request.transport.abort()
+        return stream
 
     async def _handle(self, request):
         from aiohttp import web
@@ -208,6 +226,8 @@ class FakeController:
                 refused = web.json_response({"error": "unauthorized"}, status=401)
                 refused.set_cookie("TOKEN", "", expires="Thu, 01 Jan 1970 00:00:00 GMT")
                 return refused
+            if path.endswith("/ws/updates"):
+                return await self._hold_events_open(request)
             if path.endswith("/bootstrap"):
                 return web.json_response(_PROTECT_BOOTSTRAP)
             if path.endswith("/slow"):
