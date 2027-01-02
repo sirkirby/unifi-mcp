@@ -997,7 +997,8 @@ def _translate_client_ip_settings(args: dict[str, Any]) -> tuple[tuple[Any, ...]
     if not public:
         raise ValueError(
             "At least one setting must be provided "
-            "(use_fixedip, fixed_ip, local_dns_record_enabled, or local_dns_record)."
+            "(use_fixedip, fixed_ip, local_dns_record_enabled, local_dns_record, "
+            "virtual_network_override_enabled, or virtual_network_override_id)."
         )
     if network_id is not None:
         public["network_id"] = network_id
@@ -2131,7 +2132,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     # Network — client mutations: tool uses mac_address, manager uses client_mac
     "unifi_block_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_unblock_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
-    "unifi_update_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name", "note"),
+    "unifi_update_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name", "note", "create_if_missing"),
     "unifi_rename_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name"),
     "unifi_force_reconnect_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_authorize_guest": _spec(
@@ -2161,6 +2162,8 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
         "local_dns_record_enabled",
         "local_dns_record",
         "network_id",
+        "virtual_network_override_enabled",
+        "virtual_network_override_id",
     ),
     "unifi_set_client_fixed_ap": _spec(
         _translate_client_fixed_ap,

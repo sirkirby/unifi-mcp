@@ -10,8 +10,9 @@ from typing import Annotated, Any, Dict, Literal, Optional
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
-from unifi_core.confirmation import toggle_preview, update_preview
-from unifi_core.exceptions import UniFiValidationError
+from unifi_core.confirmation import create_preview, toggle_preview, update_preview
+from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
+from unifi_core.mac import canonical_mac
 from unifi_core.network.managers.client_manager import (
     FixedApAuthError,
     FixedApNotFoundError,
@@ -383,24 +384,48 @@ _NO_RECORD_NO_FIXED_IP_WARNING = (
     "The controller has no saved record for this client yet, so it has no fixed IP; this change will be refused "
     "unless fixed_ip is set in the same call. The controller also refuses a local DNS record without one."
 )
+_UNKNOWN_CLIENT_WARNING = (
+    "The controller has never seen this MAC address. Check it for typing mistakes: confirming creates a client for it."
+)
+_WIRED_OVERRIDE_WARNING = (
+    "This client is wired: the controller saves the virtual network override, but the client stays in the network "
+    "of its switch port."
+)
 
 
 async def _update_client(
-    mac_address: str, *, name: Optional[str], note: Optional[str], confirm: bool
+    mac_address: str, *, name: Optional[str], note: Optional[str], confirm: bool, create_if_missing: bool = False
 ) -> Dict[str, Any]:
     """Set a client's name, note or both. Shared, because a tool cannot call another: each takes the write turn."""
     updates = {field: value for field, value in {"name": name, "note": note}.items() if value is not None}
     try:
-        UpdateClientInput(mac_address=mac_address, **updates)
+        UpdateClientInput(mac_address=mac_address, create_if_missing=create_if_missing, **updates)
     except ValidationError as e:
         return {"success": False, "error": f"Invalid input: {e.errors()[0]['msg']}"}
     if not updates:
         return {"success": False, "error": "Give a name, a note or both."}
 
     try:
-        client_obj = await client_manager.get_client_details(mac_address)
-        if not client_obj:
+        try:
+            client_obj = await client_manager.get_client_details(mac_address)
+        except UniFiNotFoundError:
+            if not create_if_missing:
+                raise
+            client_obj = None
+        if not client_obj and not create_if_missing:
             return {"success": False, "error": f"Client not found with MAC address: {mac_address}"}
+        if not client_obj and not confirm:
+            # Like core, which checks the same before it creates a client.
+            if canonical_mac(mac_address) is None:
+                return {"success": False, "error": "Failed to create client: the MAC address is not valid."}
+            if not (name or "").strip():
+                return {"success": False, "error": "Failed to create client: a name is required."}
+            return create_preview(
+                resource_type="client",
+                resource_data={"mac": mac_address, **updates},
+                resource_name=name,
+                warnings=[_UNKNOWN_CLIENT_WARNING],
+            )
         client = client_obj.raw if hasattr(client_obj, "raw") else client_obj
 
         if not confirm:
@@ -416,10 +441,13 @@ async def _update_client(
                 else None,
             )
 
+        previous = await client_manager.update_client(mac_address, create_if_missing=create_if_missing, **updates)
         return {
             "success": True,
-            "message": f"Updated {' and '.join(updates)} of client {mac_address}.",
-            "previous": await client_manager.update_client(mac_address, **updates),
+            "message": f"Updated {' and '.join(updates)} of client {mac_address}."
+            if client_obj
+            else f"Created client {mac_address}.",
+            "previous": previous,
         }
     except Exception as e:
         logger.error("Error updating client [redacted]: %s", type(e).__name__)
@@ -430,7 +458,9 @@ async def _update_client(
     name="unifi_update_client",
     description=(
         "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. "
-        "Pass only the fields you want to change — current values are automatically preserved. For a fixed IP or local DNS name, use unifi_set_client_ip_settings."
+        "Pass only the fields you want to change — current values are automatically preserved. "
+        "An unknown MAC address is refused, unless create_if_missing is true: that prepares a device before it first "
+        "connects. For a fixed IP, local DNS name or virtual network override, use unifi_set_client_ip_settings."
     ),
     permission_category="clients",
     permission_action="update",
@@ -454,13 +484,20 @@ async def update_client(
             "an empty string clears it",
         ),
     ] = None,
+    create_if_missing: Annotated[
+        bool,
+        Field(
+            description="When true, creates the client if the controller does not know the MAC address yet; "
+            "name is then required. When false (default), an unknown MAC address is refused"
+        ),
+    ] = False,
     confirm: Annotated[
         bool,
         Field(description="When true, applies the update. When false (default), returns a preview of the changes"),
     ] = False,
 ) -> Dict[str, Any]:
     """Set a client's name, note or both."""
-    return await _update_client(mac_address, name=name, note=note, confirm=confirm)
+    return await _update_client(mac_address, name=name, note=note, confirm=confirm, create_if_missing=create_if_missing)
 
 
 @server.tool(
@@ -801,7 +838,7 @@ async def unauthorize_guest(
 @server.tool(
     name="unifi_set_client_ip_settings",
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
-    description="""Set fixed IP address and/or local DNS record for a client device.
+    description="""Set fixed IP address, local DNS record and/or virtual network override for a client device.
 
 Allows configuring:
 - Fixed IP: Assign a static IP address to a client (DHCP reservation). The reservation is saved on the
@@ -809,8 +846,12 @@ Allows configuring:
   network, or in several, is refused. The preview shows that network and warns when it differs from
   the network the client last connected to, where the reservation would not apply.
 - Local DNS: Create a local DNS hostname for the client (UniFi Network 7.2+)
+- Virtual network override: Place a Wi-Fi client in another network than its SSID's, from its next
+  reconnect. Only corporate networks are accepted. The controller saves it for a wired client too, but
+  the client stays in the network of its switch port. A fixed IP must be in the override network:
+  change or release one from another network in the same call.
 
-Either setting can be enabled/disabled independently. Releasing a fixed IP while the client's local DNS
+Each setting can be enabled/disabled independently. Releasing a fixed IP while the client's local DNS
 record stays on is refused by the controller; turn the record off in the same call
 (local_dns_record_enabled=false).""",
     permission_category="clients",
@@ -846,7 +887,19 @@ async def set_client_ip_settings(
         Optional[str],
         Field(
             description="ID of the network the fixed IP belongs to (from unifi_list_networks). Omit to use the "
-            "configured network whose subnet holds fixed_ip"
+            "override network set in the same call, which it must match, else the configured network whose subnet "
+            "holds fixed_ip"
+        ),
+    ] = None,
+    virtual_network_override_enabled: Annotated[
+        Optional[bool],
+        Field(description="Enable (true) or disable (false) the virtual network override for this client"),
+    ] = None,
+    virtual_network_override_id: Annotated[
+        Optional[str],
+        Field(
+            description="ID of the corporate network to place the client in (from unifi_list_networks). Required "
+            "when virtual_network_override_enabled is true; given alone, it enables the override"
         ),
     ] = None,
     confirm: Annotated[
@@ -854,7 +907,7 @@ async def set_client_ip_settings(
         Field(description="When true, applies the IP settings. When false (default), returns a preview of the changes"),
     ] = False,
 ) -> Dict[str, Any]:
-    """Set fixed IP and/or local DNS record for a client."""
+    """Set fixed IP, local DNS record and/or virtual network override for a client."""
     try:
         SetClientIpSettingsInput(
             mac_address=mac_address,
@@ -862,15 +915,28 @@ async def set_client_ip_settings(
             fixed_ip=fixed_ip,
             local_dns_record_enabled=local_dns_record_enabled,
             local_dns_record=local_dns_record,
+            virtual_network_override_enabled=virtual_network_override_enabled,
+            virtual_network_override_id=virtual_network_override_id,
         )
     except ValidationError as e:
         return {"success": False, "error": f"Invalid input: {e.errors()[0]['msg']}"}
 
     # Validate that at least one setting is provided
-    if all(v is None for v in [use_fixedip, fixed_ip, local_dns_record_enabled, local_dns_record]):
+    if all(
+        v is None
+        for v in [
+            use_fixedip,
+            fixed_ip,
+            local_dns_record_enabled,
+            local_dns_record,
+            virtual_network_override_enabled,
+            virtual_network_override_id,
+        ]
+    ):
         return {
             "success": False,
-            "error": "At least one setting must be provided (use_fixedip, fixed_ip, local_dns_record_enabled, or local_dns_record).",
+            "error": "At least one setting must be provided (use_fixedip, fixed_ip, local_dns_record_enabled, "
+            "local_dns_record, virtual_network_override_enabled, or virtual_network_override_id).",
         }
 
     try:
@@ -895,6 +961,8 @@ async def set_client_ip_settings(
                 "local_dns_record": client.get("local_dns_record"),
                 # On a record with a reservation, network_id is the reservation's network.
                 "network_id": client.get("network_id") if client.get("use_fixedip") else None,
+                "virtual_network_override_enabled": client.get("virtual_network_override_enabled", False),
+                "virtual_network_override_id": client.get("virtual_network_override_id"),
             }
 
             # Build updates dict with only provided values
@@ -910,17 +978,57 @@ async def set_client_ip_settings(
 
             warnings = []
             reserving = bool(fixed_ip) and use_fixedip is not False
-            if reserving:
-                try:
+            # Like core, a network given alone turns the override on.
+            overriding = virtual_network_override_enabled is True or (
+                virtual_network_override_enabled is None and virtual_network_override_id is not None
+            )
+            network = override_network = None
+            try:
+                if overriding:
+                    if not virtual_network_override_id:
+                        raise ValueError("A network id is required to enable the virtual network override.")
+                    override_network = await client_manager.resolve_client_network(virtual_network_override_id)
+                if reserving:
+                    if override_network:
+                        if network_id not in (None, override_network["network_id"]):
+                            raise ValueError("The fixed IP network must match the virtual network override.")
+                        network_id = override_network["network_id"]
                     network = await client_manager.resolve_fixed_ip_network(fixed_ip, network_id)
-                except ValueError as e:
-                    return {"success": False, "error": f"Failed to set IP settings for client {mac_address}: {e}"}
+                elif (
+                    overriding
+                    and use_fixedip is None
+                    and fixed_ip is None
+                    and client.get("use_fixedip")
+                    and client.get("fixed_ip")
+                ):
+                    # The controller refuses an override that leaves the saved fixed IP in another network.
+                    await client_manager.resolve_fixed_ip_network(client["fixed_ip"], virtual_network_override_id)
+            except ValueError as e:
+                return {"success": False, "error": f"Failed to set IP settings for client {mac_address}: {e}"}
+            if virtual_network_override_enabled is not None or overriding:
+                updates["virtual_network_override_enabled"] = overriding
+            if override_network:
+                updates["virtual_network_override_id"] = override_network["network_id"]
+                updates["virtual_network_override"] = {"name": override_network["name"]}
+                if client.get("is_wired"):
+                    warnings.append(_WIRED_OVERRIDE_WARNING)
+            if network:
                 updates["network_id"] = network["network_id"]
                 updates["network"] = {"name": network["name"], "subnet": network["subnet"]}
+                # An override moves a Wi-Fi client at its next reconnect, so it decides, not the last
+                # connection. Turning one off returns the client to its SSID's network, unknown here.
+                placed = "the client last connected to"
+                if not client.get("is_wired") and (overriding or client.get("virtual_network_override_enabled")):
+                    placed = "the client's virtual network override places it in"
+                    client_network = current_name = None
+                    if override_network:
+                        client_network, current_name = override_network["network_id"], override_network["name"]
+                    elif virtual_network_override_enabled is None:
+                        client_network = client.get("virtual_network_override_id")
                 # An offline user record's network_id is its saved reservation's network, not where
                 # the client connects: prefer the last-connection fields, and use network_id only
                 # from a record without a reservation.
-                if client.get("last_connection_network_id"):
+                elif client.get("last_connection_network_id"):
                     client_network = client["last_connection_network_id"]
                     current_name = client.get("last_connection_network_name") or client.get("network")
                 elif not client.get("use_fixedip"):
@@ -931,7 +1039,7 @@ async def set_client_ip_settings(
                 if client_network and client_network != network["network_id"]:
                     current_name = current_name or "another network"
                     warnings.append(
-                        f"The fixed IP is in network '{network['name']}', but the client last connected to "
+                        f"The fixed IP is in network '{network['name']}', but {placed} "
                         f"'{current_name}'. The reservation applies only while the client is on '{network['name']}'."
                     )
             releasing = use_fixedip is False
@@ -950,10 +1058,14 @@ async def set_client_ip_settings(
             # Only a setting being turned on needs a saved record: turning one off writes nothing.
             # Like core, a fixed_ip given alone turns the reservation on, even an empty one. Releasing
             # with a DNS record on is refused first, which the warning above already says.
-            enabling = use_fixedip is True or (use_fixedip is None and fixed_ip is not None) or reserving or dns_after
-            if enabling and not (releasing and dns_after) and await client_manager.lacks_user_record(mac_address):
+            needs_fixed_ip = use_fixedip is True or (use_fixedip is None and fixed_ip is not None) or dns_after
+            if (
+                (needs_fixed_ip or overriding)
+                and not (releasing and dns_after)
+                and await client_manager.lacks_user_record(mac_address)
+            ):
                 warnings.append(
-                    _NEW_RECORD_WARNING if reserving else _NO_RECORD_NO_FIXED_IP_WARNING,
+                    _NO_RECORD_NO_FIXED_IP_WARNING if needs_fixed_ip and not reserving else _NEW_RECORD_WARNING,
                 )
 
             return update_preview(
@@ -972,6 +1084,8 @@ async def set_client_ip_settings(
             local_dns_record_enabled=local_dns_record_enabled,
             local_dns_record=local_dns_record,
             network_id=network_id,
+            virtual_network_override_enabled=virtual_network_override_enabled,
+            virtual_network_override_id=virtual_network_override_id,
         )
         if success:
             return {
@@ -984,6 +1098,8 @@ async def set_client_ip_settings(
                         "fixed_ip": fixed_ip,
                         "local_dns_record_enabled": local_dns_record_enabled,
                         "local_dns_record": local_dns_record,
+                        "virtual_network_override_enabled": virtual_network_override_enabled,
+                        "virtual_network_override_id": virtual_network_override_id,
                     }.items()
                     if v is not None
                 },

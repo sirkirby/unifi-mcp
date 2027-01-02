@@ -19588,7 +19588,7 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Set fixed IP address and/or local DNS record for a client device.\n\nAllows configuring:\n- Fixed IP: Assign a static IP address to a client (DHCP reservation). The reservation is saved on the\n  network whose subnet holds the address, or on network_id when given; an address in no configured\n  network, or in several, is refused. The preview shows that network and warns when it differs from\n  the network the client last connected to, where the reservation would not apply.\n- Local DNS: Create a local DNS hostname for the client (UniFi Network 7.2+)\n\nEither setting can be enabled/disabled independently. Releasing a fixed IP while the client's local DNS\nrecord stays on is refused by the controller; turn the record off in the same call\n(local_dns_record_enabled=false).",
+      "description": "Set fixed IP address, local DNS record and/or virtual network override for a client device.\n\nAllows configuring:\n- Fixed IP: Assign a static IP address to a client (DHCP reservation). The reservation is saved on the\n  network whose subnet holds the address, or on network_id when given; an address in no configured\n  network, or in several, is refused. The preview shows that network and warns when it differs from\n  the network the client last connected to, where the reservation would not apply.\n- Local DNS: Create a local DNS hostname for the client (UniFi Network 7.2+)\n- Virtual network override: Place a Wi-Fi client in another network than its SSID's, from its next\n  reconnect. Only corporate networks are accepted. The controller saves it for a wired client too, but\n  the client stays in the network of its switch port. A fixed IP must be in the override network:\n  change or release one from another network in the same call.\n\nEach setting can be enabled/disabled independently. Releasing a fixed IP while the client's local DNS\nrecord stays on is refused by the controller; turn the record off in the same call\n(local_dns_record_enabled=false).",
       "name": "unifi_set_client_ip_settings",
       "permission_action": "update",
       "permission_category": "clients",
@@ -19617,12 +19617,20 @@
               "type": "string"
             },
             "network_id": {
-              "description": "ID of the network the fixed IP belongs to (from unifi_list_networks). Omit to use the configured network whose subnet holds fixed_ip",
+              "description": "ID of the network the fixed IP belongs to (from unifi_list_networks). Omit to use the override network set in the same call, which it must match, else the configured network whose subnet holds fixed_ip",
               "type": "string"
             },
             "use_fixedip": {
               "description": "Enable (true) or disable (false) fixed IP / DHCP reservation for this client",
               "type": "boolean"
+            },
+            "virtual_network_override_enabled": {
+              "description": "Enable (true) or disable (false) the virtual network override for this client",
+              "type": "boolean"
+            },
+            "virtual_network_override_id": {
+              "description": "ID of the corporate network to place the client in (from unifi_list_networks). Required when virtual_network_override_enabled is true; given alone, it enables the override",
+              "type": "string"
             }
           },
           "required": [
@@ -22661,7 +22669,7 @@
         "readOnlyHint": false
       },
       "auth_method": "local_only",
-      "description": "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. Pass only the fields you want to change \u2014 current values are automatically preserved. For a fixed IP or local DNS name, use unifi_set_client_ip_settings.",
+      "description": "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. Pass only the fields you want to change \u2014 current values are automatically preserved. An unknown MAC address is refused, unless create_if_missing is true: that prepares a device before it first connects. For a fixed IP, local DNS name or virtual network override, use unifi_set_client_ip_settings.",
       "name": "unifi_update_client",
       "permission_action": "update",
       "permission_category": "clients",
@@ -22671,6 +22679,10 @@
           "properties": {
             "confirm": {
               "description": "When true, applies the update. When false (default), returns a preview of the changes",
+              "type": "boolean"
+            },
+            "create_if_missing": {
+              "description": "When true, creates the client if the controller does not know the MAC address yet; name is then required. When false (default), an unknown MAC address is refused",
               "type": "boolean"
             },
             "mac_address": {

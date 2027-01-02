@@ -994,7 +994,7 @@
       "name": "unifi_set_client_ip_settings",
       "title": "Set Client IP Settings",
       "action": "update",
-      "summary": "Set fixed IP address and/or local DNS record for a client device."
+      "summary": "Set fixed IP address, local DNS record and/or virtual network override for a client device."
     },
     {
       "name": "unifi_set_device_ip_settings",
@@ -1144,7 +1144,7 @@
       "name": "unifi_update_client",
       "title": "Update Client",
       "action": "update",
-      "summary": "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. Pass only the fields you want to change — current values are automatically preserved. For a fixed IP or local DNS name, use…"
+      "summary": "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. Pass only the fields you want to change — current values are automatically preserved. An unknown MAC address is refused, unless create_if_missing is…"
     },
     {
       "name": "unifi_update_client_group",

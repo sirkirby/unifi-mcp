@@ -65,7 +65,8 @@ ORDINARY_CHANGES = {
         "unifi_rename_device": "A device with a confusing name.",
         "unifi_set_device_led": "A light on or off.",
         "unifi_set_site_leds": "Every device light on or off.",
-        "unifi_update_client": "A client with a confusing name, or a note replaced; the answer returns the old one.",
+        "unifi_update_client": "A client with a confusing name, a note replaced (the answer returns the old one), "
+        "or one more saved client.",
         "unifi_trigger_speedtest": "The internet connection is busy for about a minute.",
         "unifi_update_firewall_zone": "A zone with a confusing name. Nothing else can be changed.",
     },

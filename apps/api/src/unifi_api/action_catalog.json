@@ -8987,12 +8987,20 @@
             "type": "string"
           },
           "network_id": {
-            "description": "ID of the network the fixed IP belongs to (from unifi_list_networks). Omit to use the configured network whose subnet holds fixed_ip",
+            "description": "ID of the network the fixed IP belongs to (from unifi_list_networks). Omit to use the override network set in the same call, which it must match, else the configured network whose subnet holds fixed_ip",
             "type": "string"
           },
           "use_fixedip": {
             "description": "Enable (true) or disable (false) fixed IP / DHCP reservation for this client",
             "type": "boolean"
+          },
+          "virtual_network_override_enabled": {
+            "description": "Enable (true) or disable (false) the virtual network override for this client",
+            "type": "boolean"
+          },
+          "virtual_network_override_id": {
+            "description": "ID of the corporate network to place the client in (from unifi_list_networks). Required when virtual_network_override_enabled is true; given alone, it enables the override",
+            "type": "string"
           }
         },
         "required": [
@@ -9684,6 +9692,10 @@
       "manager_method": "update_client",
       "input_schema": {
         "properties": {
+          "create_if_missing": {
+            "description": "When true, creates the client if the controller does not know the MAC address yet; name is then required. When false (default), an unknown MAC address is refused",
+            "type": "boolean"
+          },
           "mac_address": {
             "description": "MAC address of the client, in format AA:BB:CC:DD:EE:FF (from unifi_list_clients)",
             "type": "string"
