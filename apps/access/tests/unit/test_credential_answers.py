@@ -65,3 +65,4 @@ async def test_one_card_is_shown_without_its_token(tmp_path):
 async def test_nobody_is_told_that_a_credential_was_added_or_taken_away(tmp_path, tool, arguments, said, confirm):
     answer = await ask(tmp_path, tool, {**arguments, "confirm": confirm}, via="access_disrupt")
     assert answer["success"] is False and said in answer["error"] and "in UniFi Access" in answer["error"], answer
+    assert "will be removed" in answer["deprecated"]

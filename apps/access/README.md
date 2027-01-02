@@ -162,7 +162,7 @@ Add to `claude_desktop_config.json`:
 
 - **Doors** -- list, inspect, lock/unlock, door groups, real-time status
 - **Policies** -- list, inspect, update access policies and schedules
-- **Credentials** -- list, inspect, create, revoke NFC cards, PINs, mobile credentials
+- **Credentials** -- list and inspect NFC cards and mobile wallet passes
 - **Visitors** -- list, inspect, create, delete visitor passes with time-bounded access
 - **Events** -- query historical events, real-time websocket buffer, activity summaries
 - **Devices** -- list, inspect, reboot access hubs, readers, relays, intercoms

@@ -63,8 +63,6 @@ The server uses **lazy loading** by default — only meta-tools are registered i
 
 **Mutations** require explicit opt-in via env vars. Setup writes `UNIFI_POLICY_ACCESS_CREATE`, `UNIFI_POLICY_ACCESS_UPDATE` and `UNIFI_POLICY_ACCESS_DELETE` (all `false` unless the user allows writes). A per-category variable wins over them:
 - `UNIFI_POLICY_ACCESS_DOORS_UPDATE=true` — lock/unlock doors
-- `UNIFI_POLICY_ACCESS_CREDENTIALS_CREATE=true` — create NFC/PIN/mobile credentials
-- `UNIFI_POLICY_ACCESS_CREDENTIALS_DELETE=true` — revoke credentials
 - `UNIFI_POLICY_ACCESS_VISITORS_CREATE=true` — create visitor passes
 - `UNIFI_POLICY_ACCESS_VISITORS_DELETE=true` — delete visitor passes
 - `UNIFI_POLICY_ACCESS_POLICIES_UPDATE=true` — update access policies
@@ -84,7 +82,7 @@ Door lock/unlock operations are **physical real-world actions** — always previ
 
 All tools return: `{"success": true, "data": ...}`, `{"success": false, "error": "..."}`, or `{"success": true, "requires_confirmation": true, "preview": ...}`. Always check `success` first.
 
-**Redacted secrets:** Credential `token` and `pin_code` values come back as `***REDACTED***` by default in reads, lists, and create previews. Raw values are controlled by process policy (`UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS=false` or global `UNIFI_REDACT_SENSITIVE_FIELDS=false`), not by tool arguments. Never echo `***REDACTED***` back into a create/update — it is rejected so the placeholder can't be stored as a real credential.
+**Redacted secrets:** Credential `token` and `pin_code` values come back as `***REDACTED***` by default. Raw values are controlled by process policy (`UNIFI_ACCESS_REDACT_SENSITIVE_FIELDS=false` or global `UNIFI_REDACT_SENSITIVE_FIELDS=false`), not by tool arguments. Never echo `***REDACTED***` back into a create/update — it is rejected so the placeholder can't be stored as a real credential.
 
 ## Key Capabilities
 
@@ -92,7 +90,7 @@ All tools return: `{"success": true, "data": ...}`, `{"success": false, "error":
 - **Real-time events:** `access_recent_events` reads from websocket buffer instantly. `event_type` matches the controller's dotted websocket names exactly, such as `access.door.unlock`, `access.logs.add` or `access.hw.door_bell`
 - **Historical events:** `access_list_events` with time/door/user filters. `topic` mirrors the Access UI's syslog categories: `unlocks`, `access_denial`, `ring`, `updates`, `critical`, `admin` (the default) or `admin_activity`; door unlocks and denials need their own topic
 - **Activity summary:** `access_get_activity_summary` aggregates events over a time period — useful for security audits
-- **Credentials:** Create NFC (`{user_id, token}`), PIN (`{user_id, pin_code}`), or mobile (`{user_id}`) credentials
+- **Credentials:** List NFC cards and mobile wallet passes with the user who has them. Adding and taking away credentials is done in UniFi Access: `access_create_credential` and `access_revoke_credential` never worked and will be removed
 - **Visitor passes:** Developer API family with scoped UUIDs, ISO 8601 `valid_from`/`valid_until`, and optional contact/company metadata
 
 ## Dual Authentication

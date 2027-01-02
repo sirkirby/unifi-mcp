@@ -46,8 +46,8 @@ In lazy mode, an additional meta-tool is available:
 
 - `access_list_credentials` -- List all NFC cards and mobile wallet passes with type, status, last use and user. PINs, faces and license plates are not included
 - `access_get_credential` -- One NFC card or wallet pass: type, status, last use, expiry and user
-- `access_create_credential` -- Not available: always answers with an error. Add credentials in UniFi Access.
-- `access_revoke_credential` -- Not available: always answers with an error and changes nothing. Take it away in UniFi Access.
+- `access_create_credential` -- Deprecated: never worked and will be removed. Always answers with an error. Add credentials in UniFi Access.
+- `access_revoke_credential` -- Deprecated: never worked and will be removed. Always answers with an error and changes nothing. Take it away in UniFi Access.
 
 ## Visitors (4 tools)
 

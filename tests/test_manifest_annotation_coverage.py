@@ -140,13 +140,15 @@ def test_the_relay_lists_the_same_ordinary_changes():
     assert json.loads(path.read_text()) == sorted(ordinary), f"Update {path.relative_to(ROOT)}"
 
 
-def test_a_deprecated_tool_names_a_tool_to_use_instead():
+def test_a_deprecated_tool_says_what_to_do_instead():
     for server in MANIFESTS:
         tools = {tool["name"]: tool["description"] for tool in _tools(server)}
         for name, description in tools.items():
             if "deprecated" not in description.lower():
                 continue
+            if re.match(r"Deprecated: no replacement\. \w+", description):
+                continue
             found = re.match(r"Deprecated: use (\w+)", description)
-            assert found, f"{name}: start the description with 'Deprecated: use <tool>'"
+            assert found, f"{name}: start with 'Deprecated: use <tool>' or 'Deprecated: no replacement. <what to do>'"
             replacement = tools.get(found[1], "Deprecated")
             assert not replacement.startswith("Deprecated"), f"{name} points to {found[1]}, which cannot replace it"

@@ -92,14 +92,7 @@ Always available, regardless of registration mode.
 <!-- /AUTO:tools:credentials -->
 
 **Tips:**
-- Credential types: `nfc` (card/fob token), `pin` (numeric code), `mobile` (smartphone)
-- Each type requires different data: NFC needs `{user_id, token}`, PIN needs `{user_id, pin_code}`, mobile needs `{user_id}`
-- Revoking is permanent — the credential is deleted, not disabled
-- Both create and revoke require the proxy session auth path
-
-**Permission env vars:**
-- `UNIFI_POLICY_ACCESS_CREDENTIALS_CREATE=true`
-- `UNIFI_POLICY_ACCESS_CREDENTIALS_DELETE=true` (for revoke)
+- `access_create_credential` and `access_revoke_credential` never worked and will be removed. Don't call them: cards, PINs and wallet passes are added and taken away in UniFi Access
 
 ---
 
@@ -206,7 +199,7 @@ Access uses two independent authentication paths, which is unique among the thre
 
 ### Local Proxy Session (Port 443)
 - Uses: `UNIFI_ACCESS_USERNAME` + `UNIFI_ACCESS_PASSWORD`
-- Supports: All mutations (lock/unlock, create credentials, manage visitors, update policies)
+- Supports: All mutations (lock/unlock, manage visitors, update policies)
 - Also supports: Some read operations (events list, activity summary, door groups)
 - Auth flow: UniFi OS Console login → proxy session via `/proxy/access/api/v2/...`
 
@@ -237,10 +230,8 @@ If mutations fail with auth errors, the user likely needs to set `UNIFI_ACCESS_U
 1. `access_create_visitor(name="Jane Smith", valid_from="2026-03-18T09:00:00Z", valid_until="2026-03-18T17:00:00Z", email="jane@example.com")` → preview
 2. Confirm after review
 
-### "Issue a new PIN credential"
-1. `access_list_users` → find the user
-2. `access_create_credential(credential_type="pin", credential_data={"user_id": "...", "pin_code": "1234"})` → preview
-3. Confirm after review
+### "Issue a new PIN, card or wallet pass"
+This server can't do that. Tell the person to open the user in UniFi Access and add it there.
 
 ### "Security audit — who has access?"
 ```

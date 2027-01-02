@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2027-01-02 — unifi-access 1.14.3
+
+- The skill no longer suggests adding or revoking cards, PINs and wallet passes through the server. Those two tools never worked and will be removed. Do it in UniFi Access instead.
+
+
 ## 2027-01-02 — unifi-network 1.36.1, unifi-protect 1.24.1, unifi-access 1.14.2, unifi-drive 1.9.2
 
 - Pins `unifi-network-mcp` [0.67.1](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.67.1), `unifi-protect-mcp` [0.27.1](https://github.com/sirkirby/unifi-mcp/releases/tag/protect/v0.27.1), `unifi-access-mcp` [0.17.2](https://github.com/sirkirby/unifi-mcp/releases/tag/access/v0.17.2) and `unifi-drive-mcp` [0.8.2](https://github.com/sirkirby/unifi-mcp/releases/tag/drive/v0.8.2).

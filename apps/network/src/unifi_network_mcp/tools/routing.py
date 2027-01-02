@@ -14,6 +14,7 @@ from unifi_core.confirmation import create_preview, update_preview
 from unifi_core.exceptions import UniFiNotFoundError, UniFiValidationError
 from unifi_core.network.models.route import (
     active_route_from_controller,
+    next_hop_refusal,
     route_from_controller,
     validate_static_route_fields,
 )
@@ -227,10 +228,13 @@ async def update_route(
         return {"success": False, "error": str(e)}
 
     if not confirm:
-        if updates.get("enabled") is not False and ("network" in updates or updates.get("enabled")):
+        checks_destination = updates.get("enabled") is not False and ("network" in updates or updates.get("enabled"))
+        if checks_destination or "nexthop" in updates:
             try:
                 current = await routing_manager.get_route_details(route_id)
-                if updates.get("enabled") or current.get("enabled", True) is not False:
+                if "nexthop" in updates and (refusal := next_hop_refusal(current)):
+                    return {"success": False, "error": refusal}
+                if checks_destination and (updates.get("enabled") or current.get("enabled", True) is not False):
                     await routing_manager.check_route_destination(
                         updates.get("network") or current.get("static-route_network")
                     )
