@@ -34,7 +34,92 @@ def test_a_matching_answer_passes_though_measurements_moved():
 
 def test_a_first_page_that_says_how_many_there_are_passes():
     row = {"mac": CLIENTS[0]["mac"], "ip": CLIENTS[0]["ip"]}
-    assert answer_checks.differences(check("unifi_list_clients"), clients(row, total_count=2), CLIENTS) == []
+    assert answer_checks.differences(check("unifi_list_clients"), clients(row, total_count=2, limit=1), CLIENTS) == []
+
+
+FIRST = {"mac": CLIENTS[0]["mac"], "ip": CLIENTS[0]["ip"]}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        clients(FIRST, FIRST),
+        clients(FIRST, FIRST, total_count=2, limit=50),
+        clients(total_count=2, limit=50),
+        clients(total_count=2),
+        clients(FIRST, total_count=2, limit=50),
+    ],
+    ids=["one twice", "one twice with a total", "empty page", "empty page without a limit", "half a page"],
+)
+def test_a_page_that_lacks_records_is_named_though_the_total_is_right(answer):
+    [wrong] = answer_checks.differences(check("unifi_list_clients"), answer, CLIENTS)
+    assert "should list 2 records" in wrong
+
+
+DOOR, FLOOR, GROUP, TIMES = "door-1", "floor-1", "group-1", [{"id": "b", "start_time": "08:00", "end_time": "18:00"}]
+POLICIES = [
+    {
+        "unique_id": "p1",
+        "name": "Team",
+        "configs": {"is_active": False},
+        "objects": [{"object_type": "users_in_group", "object_value": GROUP}],
+        "rules": [{"rule_type": "schedule_id", "rule_value": "s1"}],
+        "resources": [
+            {
+                "resource_type": "floor",
+                "resource_value": FLOOR,
+                "sub_resources": [{"resource_type": "door", "resource_value": DOOR}],
+            }
+        ],
+    }
+]
+POLICY = {
+    "id": "p1",
+    "name": "Team",
+    "enabled": False,
+    "opens": [{"type": "door", "id": DOOR}],
+    "door_ids": [DOOR],
+    "all_users": False,
+    "user_group_ids": [GROUP],
+    "schedule_id": "s1",
+}
+SCHEDULES = [{"unique_id": "s1", "name": "Weekdays", "week_schedule": {"week_schedule": {"1": TIMES, "2": []}}}]
+
+
+@pytest.mark.parametrize(
+    "tool, console, right, field, value",
+    [
+        *(
+            ("access_list_policies", POLICIES, POLICY, field, value)
+            for field, value in [
+                ("enabled", True),
+                ("enabled", None),
+                ("opens", [{"type": "floor", "id": FLOOR}]),
+                ("door_ids", []),
+                ("all_users", True),
+                ("user_group_ids", []),
+                ("schedule_id", None),
+            ]
+        ),
+        (
+            "access_list_schedules",
+            SCHEDULES,
+            {
+                "id": "s1",
+                "name": "Weekdays",
+                "weekly_pattern": {"1": [{"start_time": "08:00", "end_time": "18:00"}], "2": []},
+            },
+            "weekly_pattern",
+            {},
+        ),
+    ],
+)
+def test_a_wrong_value_that_the_console_keeps_nested_is_named(tool, console, right, field, value):
+    def said(entry):
+        return answer_checks.differences(check(tool), {"data": {"rows": [entry], "count": 1}}, console)
+
+    assert said(right) == []
+    assert said({**right, field: value}) == [f"{field} differs in 1 of 1 entries"]
 
 
 @pytest.mark.parametrize(

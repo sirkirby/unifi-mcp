@@ -1,7 +1,8 @@
 """Compares what list tools answer with the console's own records. Part of ``live_smoke.py --phase readonly``.
 
 A tool that answers without an error can still be wrong: a missing ID, an old address, a list that stops early.
-Each check reads the same records straight from the console and compares them by ID. It reports names of fields and
+Each check reads the same records straight from the console and compares them by ID. What the console nests is read
+here a second time on purpose: our own models cannot show that they are wrong. It reports names of fields and
 numbers of records, never their values.
 """
 
@@ -29,6 +30,41 @@ class Check:
     lists: Callable[[dict[str, Any]], bool] = lambda record: True
     #: The console's name for a field of the answer, where the two differ.
     named: tuple[tuple[str, str], ...] = ()
+    #: Fields of the answer that the console keeps nested, as a record of its holds them.
+    nested: Callable[[dict[str, Any]], dict[str, Any]] = lambda record: {}
+
+
+def _policy(record: dict[str, Any]) -> dict[str, Any]:
+    areas = record.get("resources") or []
+    doors = [door["resource_value"] for area in areas if area["resource_type"] == "floor" for door in _inside(area)]
+    whole = [area["resource_value"] for area in areas if area["resource_type"] != "floor" or not _inside(area)]
+    people = {kind: [] for kind in ("user", "users_in_group", "all_users")}
+    for one in record.get("objects") or []:
+        people.setdefault(one["object_type"], []).append(one["object_value"])
+    times = [rule["rule_value"] for rule in record.get("rules") or [] if rule["rule_type"] == "schedule_id"]
+    return {
+        "enabled": record["configs"]["is_active"],
+        "opens": doors + whole,
+        "door_ids": doors,
+        "all_users": bool(people["all_users"]),
+        "user_ids": people["user"],
+        "user_group_ids": people["users_in_group"],
+        "schedule_id": times[0] if times else None,
+    }
+
+
+def _inside(area: dict[str, Any]) -> list[dict[str, Any]]:
+    return area.get("sub_resources") or []
+
+
+def _schedule(record: dict[str, Any]) -> dict[str, Any]:
+    week = (record.get("week_schedule") or {}).get("week_schedule") or {}
+    return {
+        "weekly_pattern": {
+            day: [{"start_time": block["start_time"], "end_time": block["end_time"]} for block in blocks or []]
+            for day, blocks in week.items()
+        }
+    }
 
 
 CHECKS: dict[str, tuple[Check, ...]] = {
@@ -71,8 +107,8 @@ CHECKS: dict[str, tuple[Check, ...]] = {
         Check(f"protect_list_{kind}", kind) for kind in ("cameras", "lights", "sensors", "chimes", "liveviews")
     ),
     "access": (
-        Check("access_list_policies", "access_policies?expand[]=schedule"),
-        Check("access_list_schedules", "schedules?expand[]=week_schedule"),
+        Check("access_list_policies", "access_policies?expand[]=schedule", nested=_policy),
+        Check("access_list_schedules", "schedules?expand[]=week_schedule", nested=_schedule),
         Check("access_list_door_groups", "access_groups"),
     ),
 }
@@ -105,11 +141,19 @@ def records_of(answer: dict[str, Any]) -> list[dict[str, Any]] | None:
     return found
 
 
-def _total(answer: dict[str, Any], listed: int) -> int:
-    """How many records the answer says there are in all."""
+def _total_and_page(answer: dict[str, Any], listed: int) -> tuple[int, int]:
+    """How many records the answer says there are in all, and how many of them it should then list."""
     body = answer["data"] if isinstance(answer.get("data"), dict) else answer
-    total = body.get("total_count", body.get("total"))
-    return total if isinstance(total, int) else listed
+    total, limit = body.get("total_count", body.get("total")), body.get("limit")
+    total = total if isinstance(total, int) else listed
+    return total, min(total, limit) if isinstance(limit, int) else total
+
+
+def _plain(value: Any) -> Any:
+    """IDs say which, not in what order."""
+    if isinstance(value, list):
+        value = sorted(str(one.get("id") if isinstance(one, dict) else one) for one in value)
+    return None if value in ("", [], {}) else value
 
 
 def differences(check: Check, answer: dict[str, Any], console: list[dict[str, Any]]) -> list[str]:
@@ -118,26 +162,34 @@ def differences(check: Check, answer: dict[str, Any], console: list[dict[str, An
     if listed is None:
         return ["the answer has no list of records"]
     wrong = []
-    if (total := _total(answer, len(listed))) != len(console):
+    total, page = _total_and_page(answer, len(listed))
+    if total != len(console):
         wrong.append(f"the answer speaks of {total} records, the console has {len(console)}")
     by_id = {str(record[key]).lower(): record for record in console for key in IDENTIFIERS if record.get(key)}
-    unknown, differing = 0, {}
+    unknown, differing, found = 0, {}, set()
     for entry in listed:
         ids = [str(entry[key]).lower() for key in IDENTIFIERS if entry.get(key)]
         record = next((by_id[one] for one in ids if one in by_id), None)
         if record is None:
             unknown += 1
             continue
+        found.add(id(record))
+        nested = check.nested(record)
+        for field, held in nested.items():
+            if _plain(entry.get(field)) != _plain(held):
+                differing[field] = differing.get(field, 0) + 1
         named = dict(check.named)
         for field, value in entry.items():
             source = named.get(field, field)
-            if field in MOVING or field in IDENTIFIERS or isinstance(value, (dict, list)):
+            if field in MOVING or field in IDENTIFIERS or field in nested or isinstance(value, (dict, list)):
                 continue
             held = record.get(source)
             if isinstance(held, (dict, list)) or (field not in named and source not in record):
                 continue  # A summary of a nested value, or a field of our own.
             if value != held and str(value) != str(held) and not (value in (None, "") and held in (None, "")):
                 differing[field] = differing.get(field, 0) + 1
+    if (different := len(found) + unknown) != page:
+        wrong.append(f"the answer should list {page} records, but has {different} different ones")
     if unknown:
         wrong.append(f"{unknown} of {len(listed)} entries carry no ID that the console knows")
     wrong += [f"{field} differs in {count} of {len(listed)} entries" for field, count in sorted(differing.items())]

@@ -11,6 +11,7 @@ Proxy paths discovered via browser inspection:
 - ``access_policy/{id}`` -- single policy
 - ``schedules?expand[]=week_schedule`` -- schedules with weekly detail
 - ``devices/topology4`` -- buildings, their floors and their doors
+- ``access_groups/resources`` -- door groups with their floors and doors
 - ``user_groups`` (ULP path) -- user groups
 
 The console answers a policy update with success whatever it holds: it ignores field names it does not know, and stores
@@ -20,7 +21,7 @@ a floor with an unknown door as the whole floor. Every change is therefore check
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, Iterator, List, Tuple
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
 from unifi_core.access.models.policies import MUTABLE_FIELDS, Policy, from_controller
@@ -144,8 +145,17 @@ class PolicyManager:
             "updated_fields": list(changes.keys()),
         }
 
-    async def door_places(self) -> Dict[str, Tuple[str, str]]:
-        """Every door's ID with the IDs of its floor and its building."""
+    async def door_places(self) -> Dict[str, Tuple[str, ...]]:
+        """Every door's ID with the IDs of what it is part of: its floor, its building and its door groups."""
+        places: Dict[str, Tuple[str, ...]] = dict(await self._floors_and_buildings())
+        groups = await self._cm.proxy_request("GET", "access_groups/resources?show_door=true&show_access_group=true")
+        for group in self._cm.extract_data(groups) or []:
+            for door_id in set(_doors_in(group.get("group_resources"))):
+                if group.get("group_id"):
+                    places[door_id] = (*places.get(door_id, ()), group["group_id"])
+        return places
+
+    async def _floors_and_buildings(self) -> Dict[str, Tuple[str, str]]:
         buildings = self._cm.extract_data(await self._cm.proxy_request("GET", "devices/topology4"))
         return {
             door["unique_id"]: (floor["unique_id"], building["unique_id"])
@@ -177,7 +187,7 @@ class PolicyManager:
             others = [rule for rule in raw.get("rules") or [] if rule.get("rule_type") != "schedule_id"]
             body["rules"] = [*others, {"rule_type": "schedule_id", "rule_value": changes["schedule_id"]}]
         if "door_ids" in changes:
-            doors = await self.door_places()
+            doors = await self._floors_and_buildings()
             _refuse_unknown("door", changes["door_ids"], doors, "access_list_doors")
             floors: Dict[str, List[Dict[str, str]]] = {}
             for door_id in dict.fromkeys(changes["door_ids"]):
@@ -211,6 +221,14 @@ class PolicyManager:
     async def _user_groups(self) -> set[str]:
         groups = self._cm.extract_data(await self._cm.proxy_request_ulp("GET", "user_groups"))
         return {group["unique_id"] for group in groups or []}
+
+
+def _doors_in(resources: Any) -> Iterator[str]:
+    """The IDs of the doors a door group has, on their own or inside a floor."""
+    for resource in resources or []:
+        if resource.get("resource_type") == "door" and resource.get("resource_id"):
+            yield resource["resource_id"]
+        yield from _doors_in(resource.get("resources"))
 
 
 def _check_values(changes: Dict[str, Any]) -> None:

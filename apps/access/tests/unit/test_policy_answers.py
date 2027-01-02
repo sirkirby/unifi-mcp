@@ -52,3 +52,25 @@ async def test_a_change_of_doors_opens_exactly_those_or_fails(tmp_path, changes,
     [area] = store.policies[office.POLICY]["resources"]
     assert [door["resource_value"] for door in area.get("sub_resources", [])] == doors
     assert refusal is None or area["resource_type"] == "doors_in_building", "a refused change leaves the policy alone"
+
+
+@pytest.mark.parametrize(
+    "changes, replaced",
+    [
+        (
+            {"door_ids": [office.FRONT]},
+            {"opens": [{"type": "doors_in_building", "id": office.BUILDING, "name": "Office"}]},
+        ),
+        ({"all_users": True}, {"user_ids": [office.PERSON]}),
+    ],
+    ids=["a whole building", "a single user"],
+)
+async def test_the_preview_names_what_the_change_replaces(tmp_path, changes, replaced):
+    store = office.AccessPolicies()
+    if "all_users" in changes:
+        store.policies[office.POLICY]["objects"] = [{"object_type": "user", "object_value": office.PERSON}]
+    arguments = {"policy_id": office.POLICY, "changes": changes}
+    answer = await ask(tmp_path, store, "access_update_policy", arguments, via="access_disrupt")
+    assert answer["requires_confirmation"] is True and store.sent == []
+    assert answer["preview"]["proposed"] == changes
+    assert replaced.items() <= answer["preview"]["current"].items()

@@ -38,6 +38,22 @@ async def test_a_policy_for_a_building_says_so(console):
     assert all(policy.opens_door(door, places[door]) for door in (office.FRONT, office.ROOF))
 
 
+GROUP_DOORS = {"resource_type": "door", "resource_value": office.ROOF, "resource_name": "Roof"}
+
+
+@pytest.mark.parametrize("listed", [[], [GROUP_DOORS]], ids=["group alone", "group with its doors"])
+async def test_a_policy_for_a_door_group_opens_the_doors_of_that_group(console, listed):
+    store, manager = console
+    store.door_groups = {"group-upstairs": [office.ROOF]}
+    group = {"resource_type": "access_group", "resource_value": "group-upstairs", "resource_name": "Upstairs"}
+    store.policies[office.POLICY]["resources"] = [{**group, "sub_resources": listed}]
+    policy, places = await read(manager), await manager.door_places()
+    assert [(one.type, one.name) for one in policy.opens] == [("access_group", "Upstairs")]
+    assert policy.door_ids == [], "the group opens them, also those that join it later"
+    opened = {door for door in (office.FRONT, office.BACK, office.ROOF) if policy.opens_door(door, places[door])}
+    assert opened == {office.ROOF}
+
+
 async def test_a_schedule_has_its_id_and_times(console):
     _, manager = console
     schedules = [schedule_from_controller(raw) for raw in await manager.list_schedules()]
