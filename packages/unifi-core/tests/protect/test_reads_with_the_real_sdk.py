@@ -3,7 +3,7 @@
 ``fixtures/expected_reads.json`` holds the answers. A change to how Core reads a
 device, or to what uiprotect still parses, must leave them as they are.
 
-CI also runs this file on a uiprotect release above Core's cap.
+CI also runs this file on uiprotect 25.9.12.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from unifi_core.protect.managers.system_manager import SystemManager
 from .fixture_console import announce_event, fixture_connection, load_fixture
 
 START, END = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 3, tzinfo=UTC)
-NOT_RECORDING_CAMERA = "000000000000000000000005"
+PTZ_CAMERA = NOT_RECORDING_CAMERA = "000000000000000000000005"
 ONGOING_EVENT, PLATE_EVENT = "000000000000000000000318", "000000000000000000000317"
 
 
@@ -37,6 +37,7 @@ async def _each_camera(cm: Any, read: Callable[[str], Awaitable[Any]]) -> list[A
 
 # One value for every camera setting; previews answer with the current ones.
 CAMERA_SETTINGS = {
+    "hdr_mode": "off",
     "ir_led_mode": "on",
     "mic_enabled": False,
     "mic_volume": 10,
@@ -50,10 +51,12 @@ CAMERA_SETTINGS = {
 async def camera_previews(cm: SimpleNamespace) -> list[Any]:
     """The current and proposed state each camera preview shows."""
     manager, answers = CameraManager(cm), []
-    for camera_id, camera in cm.client.bootstrap.cameras.items():
-        hdr = {"hdr_mode": "off"} if camera.feature_flags.has_hdr else {}
+    for camera_id in cm.client.bootstrap.cameras:
+        supported = CAMERA_SETTINGS
+        if camera_id == PTZ_CAMERA:  # it has no HDR, infrared LED, status light or speaker
+            supported = {key: supported[key] for key in ("mic_enabled", "mic_volume", "name", "motion_detection")}
         answers += [
-            await manager.update_camera_settings(camera_id, CAMERA_SETTINGS | hdr),
+            await manager.update_camera_settings(camera_id, supported),
             await manager.toggle_recording(camera_id, False),
             await manager.toggle_rtsp(camera_id, True, "medium"),
             await manager.reboot_camera(camera_id),

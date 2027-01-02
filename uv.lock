@@ -2647,7 +2647,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyjwt", marker = "extra == 'protect'", specifier = ">=2.15.0" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "uiprotect", marker = "extra == 'protect'", specifier = ">=16.16.1,<17" },
+    { name = "uiprotect", marker = "extra == 'protect'", specifier = ">=16.16.1" },
 ]
 provides-extras = ["access", "network", "onepassword", "protect"]
 

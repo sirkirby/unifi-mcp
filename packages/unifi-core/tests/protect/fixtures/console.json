@@ -5,6 +5,7 @@
     "lastUpdateId": "fixture",
     "cameras": [
       {
+        "modelKey": "camera",
         "mac": "020000000001",
         "host": "192.0.2.11",
         "type": "UVC G4 Instant",
@@ -141,7 +142,9 @@
           "supportFullHdSnapshot": false,
           "storage": {},
           "pan": {},
-          "tilt": {}
+          "tilt": {},
+          "hasLedIr": true,
+          "hasLedStatus": true
         },
         "alarms": {},
         "id": "000000000000000000000002",
@@ -151,6 +154,7 @@
         "marketName": "G4 Instant"
       },
       {
+        "modelKey": "camera",
         "mac": "020000000002",
         "host": "192.0.2.12",
         "type": "UVC G4 Doorbell Pro",
@@ -318,7 +322,9 @@
           "supportFullHdSnapshot": true,
           "storage": {},
           "pan": {},
-          "tilt": {}
+          "tilt": {},
+          "hasLedIr": true,
+          "hasLedStatus": true
         },
         "alarms": {},
         "id": "000000000000000000000004",
@@ -328,6 +334,7 @@
         "marketName": "G4 Doorbell Pro"
       },
       {
+        "modelKey": "camera",
         "mac": "020000000003",
         "host": "192.0.2.13",
         "type": "IPC-BO",
@@ -454,7 +461,9 @@
           "supportFullHdSnapshot": false,
           "storage": null,
           "pan": {},
-          "tilt": {}
+          "tilt": {},
+          "hasLedIr": false,
+          "hasLedStatus": false
         },
         "alarms": {},
         "id": "000000000000000000000005",
@@ -464,6 +473,7 @@
         "marketName": "IPC-BO"
       },
       {
+        "modelKey": "camera",
         "mac": "020000000009",
         "host": "192.0.2.11",
         "type": "UVC G4 Instant",
@@ -600,7 +610,9 @@
           "supportFullHdSnapshot": false,
           "storage": {},
           "pan": {},
-          "tilt": {}
+          "tilt": {},
+          "hasLedIr": true,
+          "hasLedStatus": true
         },
         "alarms": {},
         "id": "0000000000000000000003b6",
@@ -634,6 +646,7 @@
     ],
     "lights": [
       {
+        "modelKey": "light",
         "mac": "020000000020",
         "host": "192.0.2.20",
         "type": "UP FloodLight",
@@ -671,6 +684,7 @@
     ],
     "bridges": [
       {
+        "modelKey": "bridge",
         "mac": "020000000026",
         "host": "192.0.2.20",
         "type": "UP-SuperLink-US",
@@ -688,6 +702,7 @@
     ],
     "sensors": [
       {
+        "modelKey": "sensor",
         "mac": "020000000030",
         "host": null,
         "type": "USL-Environmental-US",
@@ -740,6 +755,7 @@
         }
       },
       {
+        "modelKey": "sensor",
         "mac": "020000000031",
         "host": null,
         "type": "USL-Environmental-US",
@@ -798,16 +814,23 @@
     "speakers": [],
     "users": [
       {
+        "modelKey": "user",
         "groups": [
           "000000000000000000000016"
         ],
         "featureFlags": {},
         "id": "000000000000000000000001",
-        "name": "fixture"
+        "name": "fixture",
+        "allPermissions": [
+          "camera:create,read,write,delete,readmedia,deletemedia,readlive:*",
+          "light:create,read,write,delete,readmedia,deletemedia,readlive:*",
+          "chime:create,read,write,delete,readmedia,deletemedia,readlive:*"
+        ]
       }
     ],
     "groups": [
       {
+        "modelKey": "group",
         "name": "fixture",
         "type": "preset",
         "isDefault": false,
@@ -822,6 +845,7 @@
     "hubs": [],
     "liveviews": [
       {
+        "modelKey": "liveview",
         "name": "Overview",
         "isDefault": true,
         "isGlobal": true,
@@ -850,6 +874,7 @@
     "ringtones": [],
     "chimes": [
       {
+        "modelKey": "chime",
         "mac": "020000000020",
         "host": "192.0.2.20",
         "type": "UP Chime",
@@ -884,6 +909,12 @@
             "ringtoneId": "000000000000000000000384",
             "volume": 55,
             "camera": "000000000000000000000004"
+          },
+          {
+            "repeatTimes": 1,
+            "ringtoneId": "000000000000000000000384",
+            "volume": 60,
+            "camera": "000000000000000000000002"
           }
         ],
         "id": "000000000000000000000019",

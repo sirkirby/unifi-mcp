@@ -3,37 +3,32 @@
 import inspect
 
 import pytest
-from uiprotect.data import Camera, Chime, Light
+from uiprotect import ProtectApiClient
+from uiprotect.data import Camera
 
 
 @pytest.mark.parametrize(
-    ("model", "method"),
+    ("owner", "method"),
     [
-        (Camera, "set_hdr_mode_public"),
-        (Camera, "set_mic_volume_public"),
-        (Light, "set_light_public"),
-        (Light, "set_led_level_public"),
-        (Light, "set_sensitivity_public"),
-        (Light, "set_duration_public"),
-        (Camera, "set_ir_led_model"),
-        (Camera, "set_status_light"),
-        (Camera, "set_speaker_volume"),
-        (Camera, "set_name"),
-        (Camera, "set_motion_detection"),
-        (Camera, "set_recording_mode"),
-        (Camera, "save_device"),
-        (Camera, "ptz_goto_preset_public"),
-        (Camera, "reboot"),
-        (Light, "set_status_light"),
-        (Light, "set_name"),
-        (Chime, "set_volume"),
-        (Chime, "set_repeat_times"),
-        (Chime, "set_name"),
-        (Chime, "play"),
+        (Camera, "get_snapshot"),
+        (Camera, "get_video"),
+        (ProtectApiClient, "get_camera_rtsps_streams"),
+        (ProtectApiClient, "get_event_thumbnail"),
+        (ProtectApiClient, "get_presets_ptz_camera"),
+        (ProtectApiClient, "play_speaker"),
+        (ProtectApiClient, "get_public_api_camera_snapshot"),
+        (ProtectApiClient, "ptz_goto_preset_public"),
+        (ProtectApiClient, "get_chime_public"),
+        (ProtectApiClient, "update_chime_public"),
+        (ProtectApiClient, "get_sensor_public"),
+        (ProtectApiClient, "update_sensor_public"),
+        (ProtectApiClient, "get_viewer_public"),
+        (ProtectApiClient, "update_viewer_public"),
+        (ProtectApiClient, "get_liveview_public"),
+        (ProtectApiClient, "send_alarm_webhook_public"),
     ],
 )
-def test_manager_write_methods_exist_in_installed_sdk(model: type, method: str) -> None:
-    """Confirmed camera/light updates require these public API async methods."""
-    assert inspect.iscoroutinefunction(getattr(model, method, None)), (
-        f"{model.__name__}.{method} is unavailable; migrate the manager before upgrading uiprotect"
+def test_methods_the_managers_call_exist_in_the_installed_sdk(owner: type, method: str) -> None:
+    assert inspect.iscoroutinefunction(getattr(owner, method, None)), (
+        f"{owner.__name__}.{method} is unavailable; migrate the manager before upgrading uiprotect"
     )

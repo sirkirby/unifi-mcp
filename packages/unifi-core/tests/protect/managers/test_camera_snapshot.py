@@ -19,7 +19,7 @@ def _camera(*, full_hd: bool = True) -> MagicMock:
     camera = MagicMock()
     camera.get_snapshot = AsyncMock(return_value=PRIVATE)
     camera.get_public_api_snapshot = AsyncMock(return_value=PUBLIC)
-    camera.feature_flags.support_full_hd_snapshot = full_hd
+    camera.json = {"id": "cam-1", "featureFlags": {"supportFullHdSnapshot": full_hd}}
     return camera
 
 
@@ -27,6 +27,8 @@ def _manager(camera: MagicMock, *, api_key: str | None) -> CameraManager:
     cm = ProtectConnectionManager("192.0.2.1", "admin", "secret", api_key=api_key, tls_env_prefix="PROTECT")
     cm._client = MagicMock()
     cm._client.bootstrap.cameras = {"cam-1": camera}
+    cm._client.api_request = AsyncMock(return_value=camera.json)
+    cm._client.get_public_api_camera_snapshot = camera.get_public_api_snapshot
     cm._initialized = True
     return CameraManager(cm)
 
@@ -68,9 +70,11 @@ async def test_private_none_raises():
 @pytest.mark.parametrize("high_quality", [True, False])
 async def test_high_quality_uses_the_public_api_and_passes_the_value_through(high_quality):
     camera = _camera()
-    result = await _manager(camera, api_key="key").get_snapshot("cam-1", width=640, high_quality=high_quality)
+    manager = _manager(camera, api_key="key")
+    result = await manager.get_snapshot("cam-1", width=640, high_quality=high_quality)
     assert result == PUBLIC
-    camera.get_public_api_snapshot.assert_awaited_once_with(high_quality=high_quality)
+    manager._cm.client.api_request.assert_not_awaited()
+    camera.get_public_api_snapshot.assert_awaited_once_with("cam-1", high_quality=high_quality)
     camera.get_snapshot.assert_not_awaited()
 
 
@@ -98,6 +102,17 @@ async def test_public_exception_raises_naming_only_its_class_without_falling_bac
     assert "192.0.2.1" not in message
     _assert_chain_hidden(excinfo.value, "secret-detail", "192.0.2.1")
     camera.get_snapshot.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_look_at_the_camera_does_not_reach_the_error():
+    camera = _camera()
+    camera.get_public_api_snapshot = AsyncMock(return_value=None)
+    manager = _manager(camera, api_key="key")
+    manager._cm.client.api_request = AsyncMock(side_effect=NvrError("NVR said secret-detail at 192.0.2.1"))
+    with pytest.raises(UniFiOperationError, match="returned no image") as excinfo:
+        await manager.get_snapshot("cam-1", high_quality=True)
+    assert "secret-detail" not in "".join(traceback.format_exception(excinfo.value))
 
 
 @pytest.mark.asyncio

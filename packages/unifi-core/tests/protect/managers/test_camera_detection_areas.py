@@ -73,6 +73,8 @@ def server():
     cm = MagicMock()
     cm.client.bootstrap.cameras = {"cam-1": MagicMock()}
     cm.client.api_request = AsyncMock(side_effect=api_request)
+    # Changes use the raw call; a test that replaces ``api_request`` covers both.
+    cm.client.api_request_raw = lambda *args, **kwargs: cm.client.api_request(*args, **kwargs)
     state["cm"] = cm
     state["calls"] = calls
     return state

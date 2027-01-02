@@ -1,9 +1,9 @@
-"""Read Protect devices from the console's own JSON.
+"""Read and change Protect devices in the console's own JSON.
 
 uiprotect removes members of its private-API models from release to release, and
 its public-API models need an API key and hold fewer fields. Core therefore
-reads device state from the console's answer and uses uiprotect for login, the
-websocket, media, writes and the public API.
+reads device state from the console's answer, sends settings the same way, and
+uses uiprotect for login, the websocket, media and the public API.
 """
 
 from __future__ import annotations
@@ -31,6 +31,19 @@ async def read_device(client: Any, collection: str, device_id: str) -> dict[str,
     if not isinstance(row, dict):
         raise RuntimeError(f"Unexpected response reading {collection}/{device_id}")
     return row
+
+
+async def change_device(client: Any, collection: str, device_id: str, changes: dict[str, Any]) -> None:
+    """Change the given fields of one device; the console keeps every field left out, nested ones too.
+
+    The answer is not read, so an empty one does not turn a change that worked into an error.
+    """
+    await client.api_request_raw(f"{collection}/{device_id}", method="patch", json=changes)
+
+
+async def change_public_device(client: Any, collection: str, device_id: str, changes: dict[str, Any]) -> None:
+    """Change fields only the public API takes, which needs an API key. The answer is not read either."""
+    await client.api_request_raw(f"/v1/{collection}/{device_id}", method="patch", json=changes, public_api=True)
 
 
 def section(row: dict[str, Any], key: str) -> dict[str, Any]:
