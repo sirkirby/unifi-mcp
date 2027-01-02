@@ -400,6 +400,16 @@ make pre-commit   # format + lint + sync-skills + test
 - Fixture controller hosts MUST use TEST-NET (`192.0.2.0/24`), never private-range or real gateway addresses.
 - Tests that need a real login or reconnect path MUST opt in with `@pytest.mark.real_reconnect` and mock the transport.
 
+### Test Behavior, Not Code
+
+A test states what a caller gets, so it still holds after the code underneath is rewritten.
+
+- Tests MUST call the public entry point (a tool, a route, a manager's public method) and assert the answer, the error, or the request the console received. A mock's call count alone is not an assertion of behavior.
+- Tests MUST NOT replace or assert private attributes and helpers when a loopback console (`testsupport/`) can produce the same situation.
+- Fake console replies MUST have the shape of a real, sanitized reply, never one derived from our own models or code.
+- A bug fix MUST include a test that fails without the fix and describes the symptom, and its PR MUST say how the bug got in and why no check caught it.
+- Before merging a bug fix, look for the other causes of the same symptom and for the same pattern in the other products. Fix them, or file them with a link.
+
 ### Test Assertions
 
 Branch coverage cannot see a weakened assertion; these rules guard what it misses.
