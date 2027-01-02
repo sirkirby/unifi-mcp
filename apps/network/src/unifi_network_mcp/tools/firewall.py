@@ -96,7 +96,7 @@ async def list_firewall_policies(
     in source/destination. Legacy V1 ruleset support has been removed.
     """
     try:
-        policies = await firewall_manager.get_firewall_policies(include_predefined=include_predefined)
+        policies = await firewall_manager.get_firewall_policies(include_predefined=True)
         return shape_firewall_policy_list(
             policies,
             site=firewall_manager._connection.site,
@@ -105,6 +105,7 @@ async def list_firewall_policies(
             enabled_only=enabled_only,
             limit=limit,
             summary=summary,
+            include_predefined=include_predefined,
         )
     except Exception as e:
         logger.error("Error listing firewall policies: %s", e, exc_info=True)

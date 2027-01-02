@@ -196,8 +196,8 @@ async def recent_access_events(
                     "controller": controller.id,
                     "hint": (
                         "Real-time Access events need a UniFi Access API token, and this controller has no "
-                        "working one. Set it via PATCH /v1/controllers/{id} (or the Controllers tab in the "
-                        "admin UI). Past events are at /v1/sites/{site_id}/access/events."
+                        "working one. Set access_api_token via PATCH /v1/controllers/{id} (or the Controllers tab "
+                        "in the admin UI). Past events are at /v1/sites/{site_id}/access/events."
                     ),
                 },
             )

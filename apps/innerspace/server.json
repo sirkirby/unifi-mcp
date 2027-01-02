@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.sirkirby/unifi-innerspace-mcp",
   "title": "UniFi InnerSpace MCP",
-  "description": "Read UniFi InnerSpace floor plans, walls and placed devices, and edit plan layouts with a preview first, via MCP.",
-  "version": "0.6.1",
+  "description": "Read UniFi InnerSpace floor plans, walls and devices; edit layouts, preview first, via MCP.",
+  "version": "0.7.0",
   "repository": {
     "url": "https://github.com/sirkirby/unifi-mcp",
     "source": "github",
@@ -13,7 +13,7 @@
     {
       "registryType": "pypi",
       "identifier": "unifi-innerspace-mcp",
-      "version": "0.6.1",
+      "version": "0.7.0",
       "transport": {
         "type": "stdio"
       },
@@ -38,19 +38,16 @@
         {
           "name": "UNIFI_PORT",
           "description": "Controller HTTPS port",
-          "isRequired": false,
           "default": "443"
         },
         {
           "name": "UNIFI_VERIFY_SSL",
           "description": "SSL certificate verification",
-          "isRequired": false,
           "default": "false"
         },
         {
           "name": "UNIFI_SSL_FINGERPRINT",
-          "description": "SHA-256 fingerprint pinning the controller certificate (overrides UNIFI_VERIFY_SSL)",
-          "isRequired": false
+          "description": "SHA-256 fingerprint pinning the controller certificate (overrides UNIFI_VERIFY_SSL)"
         }
       ]
     }

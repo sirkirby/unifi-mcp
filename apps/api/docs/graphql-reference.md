@@ -4769,6 +4769,7 @@ type Wlan {
   roamingAssistant6eEnabled: Boolean
   roamingAssistant6eRssi: Int
   pmfMode: String
+  wpaMode: String
   wpa3Support: Boolean
   wpa3Transition: Boolean
   macFilterEnabled: Boolean

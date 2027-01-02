@@ -61,6 +61,7 @@ from typing import Any, Awaitable, Callable, Collection, Mapping, TypeVar
 import aiohttp
 from yarl import URL
 
+from unifi_core import sign_ins
 from unifi_core.auth import AuthenticationStatus
 from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.exceptions import (
@@ -74,6 +75,7 @@ from unifi_core.exceptions import (
     UniFiValidationError,
 )
 from unifi_core.innerspace.models.status import app_status_from_api
+from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.support_bundle import failure_label
 from unifi_core.targeting.identity import confirm_console_identity
@@ -181,7 +183,6 @@ _LOGIN_ROUTE_REFUSED = (
     "The UniFi OS console's login route answered HTTP %s. Check that the configured host and port point at a "
     "UniFi OS console; automatic reconnects back off after each refusal."
 )
-_RATE_LIMITED = "The UniFi OS console rate-limited the login. Automatic reconnects back off after each refusal."
 _NO_SESSION_ISSUED = (
     "The UniFi OS console accepted the login request but issued no session. Automatic reconnects back off "
     "after each refusal."
@@ -401,6 +402,8 @@ class InnerSpaceConnectionManager:
     console_name:
         The console's handle when a server reaches several; logs name the
         console by it and never by its address.
+    late_secrets:
+        A ``password`` that is read when a connection is made.
     """
 
     # How a write's read-back waits between reads; ``readback_sleep=`` replaces it per manager.
@@ -421,6 +424,7 @@ class InnerSpaceConnectionManager:
         readback_sleep: Callable[[float], Awaitable[Any]] | None = None,
         console_identity: ConsoleIdentity | None = None,
         console_name: str | None = None,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         host = host.strip() if isinstance(host, str) else host
         self.host = host
@@ -431,6 +435,7 @@ class InnerSpaceConnectionManager:
         self.console_name = console_name
         self._username = username
         self._password = password
+        self._late = late_secrets or LateSecrets()
         # A malformed pin or address fails here, not on the first request.
         self._tls = ssl_setting(verify_ssl, ssl_fingerprint)
         self._verify_ssl = verify_ssl
@@ -491,7 +496,8 @@ class InnerSpaceConnectionManager:
     def reconnect_due(self) -> bool:
         """Whether an automatic reconnect attempt would run now.
 
-        Only a manager whose owner has called :meth:`initialize` reconnects.
+        Only a manager whose owner has called :meth:`initialize` or
+        :meth:`connect_on_demand` connects.
         """
         if not self._initialize_attempted or self._closed or self.is_connected:
             return False
@@ -512,7 +518,7 @@ class InnerSpaceConnectionManager:
         return self._reconnect_block_count > 0
 
     def _credentials_configured(self) -> bool:
-        return self._origin is not None and bool(self._username and self._password)
+        return self._origin is not None and bool(self._username and (self._password or "password" in self._late))
 
     def _reconnect_block_remaining(self) -> float:
         return max(0.0, self._reconnect_block_until - self._clock())
@@ -539,6 +545,11 @@ class InnerSpaceConnectionManager:
         self._attempt.start(self._connect_attempt, name="innerspace-connect")
         return await self._attempt.join()
 
+    def connect_on_demand(self) -> None:
+        """Let the first operation make the connection, instead of :meth:`initialize`."""
+        self._closed = False
+        self._initialize_attempted = True
+
     async def reconnect(self) -> bool:
         """Make one automatic reconnect attempt when one is due; ``True`` when connected afterwards."""
         if not self._attempt.in_progress:
@@ -558,10 +569,26 @@ class InnerSpaceConnectionManager:
         if not self._credentials_configured():
             self._last_connection_error = self._with_auth_failure_hint(_NOT_CONFIGURED)
             return False
-        if not await self._confirm_console_identity():
-            return False
         try:
+            await self._late.settle("password")
+        except SecretNotReadError as error:
+            self._last_connection_error = str(error)
+            self._last_attempt_at = self._clock()
+            logger.error("[innerspace-cm] Not logging in to %s: %s", self._console_label(), error)
+            return False
+        self._password = self._late.get("password", self._password)
+
+        async def confirmed_connect() -> bool:
+            if not await self._confirm_console_identity():
+                return False
             await self._connect_once()
+            return True
+
+        try:
+            if not await sign_ins.when_free(
+                self.host, self.port, confirmed_connect, patience=sign_ins.WHILE_CONNECTING
+            ):
+                return False
         except Exception as exc:
             self._record_connect_failure(exc)
             return False
@@ -617,6 +644,11 @@ class InnerSpaceConnectionManager:
 
     def _record_connect_failure(self, error: BaseException) -> None:
         # Fixed text by class: never the exception's own text.
+        if isinstance(error, sign_ins.SignInLimitReached):
+            # Not a refused login, so no cool-down: the console says nothing about these credentials.
+            self._last_connection_error = str(error)
+            logger.warning("[innerspace-cm] Not logged in to %s: %s", self._console_label(), error)
+            return
         if isinstance(error, _SessionRejectedError):
             text = _SESSION_REJECTED
         elif isinstance(error, _NoSessionIssuedError):
@@ -625,8 +657,6 @@ class InnerSpaceConnectionManager:
             text = _LOGIN_ROUTE_REFUSED % error.status
         elif isinstance(error, UniFiAuthError):
             text = self._with_auth_failure_hint(_REJECTED)
-        elif isinstance(error, UniFiRateLimitError):
-            text = _RATE_LIMITED
         elif is_certificate_error(error):
             text = certificate_error_hint(env_prefix=self.tls_env_prefix)
         elif isinstance(error, (UniFiConnectionError, TimeoutError)):
@@ -635,7 +665,7 @@ class InnerSpaceConnectionManager:
             text = _UNEXPECTED
         self._last_connection_error = text
         logger.error("[innerspace-cm] Could not log in to the UniFi OS console: %s", type(error).__name__)
-        if isinstance(error, (UniFiAuthError, UniFiRateLimitError)):
+        if isinstance(error, UniFiAuthError):
             self._block_automatic_reconnect()
 
     def _with_auth_failure_hint(self, message: str) -> str:
@@ -643,6 +673,7 @@ class InnerSpaceConnectionManager:
         return f"{message} {self.auth_failure_hint}" if self.auth_failure_hint else message
 
     def _block_automatic_reconnect(self) -> None:
+        self._late.refused("password")
         self._reconnect_block_count += 1
         cooldown = min(
             _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),
@@ -657,6 +688,12 @@ class InnerSpaceConnectionManager:
 
     def _unavailable(self, operation: str) -> InnerSpaceUnavailableError:
         if self._attempt.in_progress:
+            if limit := sign_ins.limit_text(self.host, self.port):
+                return InnerSpaceUnavailableError(
+                    f"{operation}: {limit} This server then logs in by itself; try again."
+                )
+            if self._late.reading:
+                return InnerSpaceUnavailableError(f"{operation}: {STILL_READING}")
             return InnerSpaceUnavailableError(
                 f"{operation}: still connecting to the UniFi OS console. The attempt continues in the background "
                 "and a later call uses the connection once it succeeds."
@@ -782,9 +819,11 @@ class InnerSpaceConnectionManager:
         except TimeoutError as exc:
             cause = type(exc).__name__
             failure = UniFiConnectionError(f"{operation}: the UniFi OS console did not answer in time")
+            failure.never_arrived = sign_ins.never_arrived(exc)
         except aiohttp.ClientError as exc:
             cause = failure_label(exc)
             failure = UniFiConnectionError(f"{operation}: the request to the UniFi OS console failed ({cause})")
+            failure.never_arrived = sign_ins.never_arrived(exc)
         if failure is not None:
             logger.warning("[innerspace-cm] %s: %s %s failed (%s)", operation, method, _log_route(path), cause)
             raise failure
@@ -801,7 +840,15 @@ class InnerSpaceConnectionManager:
         return _Reply(status, payload, is_json, oversize=oversize, token=token_value, csrf=csrf)
 
     async def _login(self, session: aiohttp.ClientSession) -> _SessionAuth:
-        """Log in on ``session`` and return the new session cookie and CSRF token. Caller holds the lock."""
+        """Log in on ``session``, in turn, and return the new session cookie and CSRF token. Caller holds the lock."""
+        return await sign_ins.sign_in(
+            self.host,
+            self.port,
+            lambda: self._send_login(session),
+            is_limit=lambda error: isinstance(error, UniFiRateLimitError),
+        )
+
+    async def _send_login(self, session: aiohttp.ClientSession) -> _SessionAuth:
         operation = "InnerSpace console login"
         reply = await self._send(
             session,
@@ -815,7 +862,7 @@ class InnerSpaceConnectionManager:
         if reply.status == 200 and reply.token and reply.csrf:
             return _SessionAuth(token=reply.token, csrf=reply.csrf)
         if reply.status == 429:
-            raise UniFiRateLimitError(_RATE_LIMITED)
+            raise UniFiRateLimitError(f"{operation}: the console answered HTTP 429")
         # Every other refusal of the request, and a success without a session, takes the cool-down.
         # Only a credential refusal names the credentials (and carries the auth-failure hint).
         if reply.status in _CREDENTIAL_REFUSED_STATUSES:
@@ -845,13 +892,22 @@ class InnerSpaceConnectionManager:
             else:
                 replaced = self._auth
                 logger.info("[innerspace-cm] %s: session refused; logging in again", operation)
-                if not await self._confirm_console_identity():
-                    # Not logged out either: the session cookie goes to no unconfirmed console.
-                    await self._discard_session()
-                    raise self._unavailable(operation)
+
+                async def confirmed_login() -> _SessionAuth | None:
+                    return await self._login(session) if await self._confirm_console_identity() else None
+
                 failure: Exception | None = None
                 try:
-                    self._auth = await self._login(session)
+                    renewed = await sign_ins.when_free(
+                        self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL
+                    )
+                    if renewed is None:
+                        # Not logged out either: the session cookie goes to no unconfirmed console.
+                        await self._discard_session()
+                        raise self._unavailable(operation)
+                    self._auth = renewed
+                except InnerSpaceUnavailableError:
+                    raise
                 except UniFiError as exc:
                     failure = exc
                 if failure is None:

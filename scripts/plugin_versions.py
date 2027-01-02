@@ -21,7 +21,7 @@ SEMVER = re.compile(
     r"(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
     r"(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?"
 )
-PACKAGE_PIN = re.compile(r"(unifi-(network|protect|access|sitemanager|innerspace|drive)-mcp)==(.+)")
+PACKAGE_PIN = re.compile(r"(unifi-(network|protect|access|sitemanager|innerspace|drive)-mcp)(?:\[[a-z]+\])?==(.+)")
 MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
 # Claude Code's servers are inline in its manifest; Codex and OpenClaw run this file's.
 CODEX_MCP = ".mcp.codex.json"
@@ -221,7 +221,7 @@ def update_pin(bundle: Path, new_pin: str) -> str | None:
         # The Codex manifest names its server file by path; that file carries the pin.
         for server in servers.values() if isinstance(servers, dict) else ():
             server["args"] = [
-                f"{package}=={new_pin}" if arg == f"{package}=={old_pin}" else arg for arg in server["args"]
+                arg.removesuffix(old_pin) + new_pin if PACKAGE_PIN.fullmatch(arg) else arg for arg in server["args"]
             ]
         save(path, data)
     print(f"{bundle.name}: plugin {plugin} -> {version}; server {old_pin} -> {new_pin}")

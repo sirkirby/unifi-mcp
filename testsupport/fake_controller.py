@@ -113,8 +113,12 @@ def tls_context(directory: Path) -> ssl.SSLContext:
 class FakeController:
     """An aiohttp app that answers one product's login and empty inventory reads.
 
-    ``login_status`` other than 200 rejects every login. Clear ``release`` to
+    ``login_status`` other than 200 rejects every login. With ``logins_a_window``
+    the console answers further logins with 429 for ``window`` seconds, as UniFi OS
+    does after five in a minute; refused ones do not count. Clear ``release`` to
     hold logins open until it is set; ``login_started`` is set when one arrives.
+    A login with another password than ``password`` is rejected, unless that is ``None``.
+    Protect takes a request for ``/slow`` at once (``slow_taken``) and answers it when ``slow_answer`` is set.
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
     that read returns instead of none.
     """
@@ -126,10 +130,17 @@ class FakeController:
 
         self.product = product
         self.login_status = login_status
+        self.password: str | None = None
+        self.logins_a_window: int | None = None
+        self.window = 60.0
+        self.taken: list[float] = []
+        self.refused_as_full = 0
         self.network_rows = network_rows or {}
         self.login_started = asyncio.Event()
         self.release = asyncio.Event()
         self.release.set()
+        self.slow_taken = asyncio.Event()
+        self.slow_answer = asyncio.Event()
         self.seen: list[str] = []
         # Protect session cookies this instance issued; any other cookie is refused,
         # as a real console refuses one from an earlier console on the same address.
@@ -151,6 +162,7 @@ class FakeController:
 
     async def close(self) -> None:
         self.release.set()
+        self.slow_answer.set()
         if self._server is not None:
             await self._server.close()
 
@@ -162,8 +174,16 @@ class FakeController:
         if path in ("/api/auth/login", "/api/login"):
             self.login_started.set()
             await self.release.wait()
-            if self.login_status != 200:
-                return web.json_response({"meta": {"rc": "error", "msg": "api.err.Invalid"}}, status=self.login_status)
+            now = time.monotonic()
+            self.taken = [at for at in self.taken if now - at < self.window]
+            if self.logins_a_window is not None and len(self.taken) >= self.logins_a_window:
+                self.refused_as_full += 1
+                return web.json_response({"code": "AUTHENTICATION_FAILED_LIMIT_REACHED"}, status=429)
+            self.taken.append(now)
+            wrong = self.password is not None and (await request.json()).get("password") != self.password
+            if wrong or self.login_status != 200:
+                status = 401 if wrong else self.login_status
+                return web.json_response({"meta": {"rc": "error", "msg": "api.err.Invalid"}}, status=status)
             response = web.json_response({"unique_id": "fake-user-id", "meta": {"rc": "ok"}, "data": []})
             token = self._session_token()
             self._issued_tokens.add(token)
@@ -175,6 +195,10 @@ class FakeController:
                 return web.json_response({"error": "unauthorized"}, status=401)
             if path.endswith("/bootstrap"):
                 return web.json_response(_PROTECT_BOOTSTRAP)
+            if path.endswith("/slow"):
+                self.slow_taken.set()
+                await self.slow_answer.wait()
+                return web.json_response({"ok": 1})
             return web.json_response([])
         if self.product == "access":
             return web.json_response({"code": 1, "msg": "success", "data": {"locations": []}})
@@ -248,9 +272,13 @@ _STDIO_PROBE = """\
 import sys
 
 import {module}.main as m
+from unifi_mcp_shared.console_targeting import multi_console
 
-# Shorten the waits so the test runs in seconds; the behaviour is unchanged.
-m.connection_manager._attempt.wait_seconds = {wait_seconds!r}
+# Shorten the waits so the test runs in seconds; the behaviour is unchanged. With several consoles there is no one
+# connection to shorten.
+manager = None if multi_console() else getattr(m, "connection_manager", None)
+if hasattr(manager, "_attempt"):
+    manager._attempt.wait_seconds = {wait_seconds!r}
 for name in ("unifi_core.network.managers.connection_manager",
              "unifi_core.protect.managers.connection_manager",
              "unifi_core.access.managers.connection_manager"):
@@ -258,8 +286,8 @@ for name in ("unifi_core.network.managers.connection_manager",
     if module is not None and hasattr(module, "RetryPolicy"):
         policy = module.RetryPolicy
         module.RetryPolicy = lambda _policy=policy, **kw: _policy(**{{**kw, "base_delay": 0.0, "max_delay": 0.0}})
-if hasattr(m.connection_manager, "_retry_delay"):
-    m.connection_manager._retry_delay = 0
+if hasattr(manager, "_retry_delay"):
+    manager._retry_delay = 0
 m.main()
 """
 
@@ -287,13 +315,14 @@ def run_stdio_server(
     ready_marker: str = "in the background",
     before_call: float = 0.0,
     arguments: dict[str, Any] | None = None,
+    settings: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run ``module`` over stdio against 127.0.0.1:``port`` and drive it as an MCP client.
 
     Waits until the server logs that it is connecting in the background (the
     process is ready), then sends ``initialize``, ``tools/list`` and one
     ``tools/call`` of ``tool`` with ``arguments``. Returns the replies and how long each took.
-    The environment carries no inherited ``UNIFI_*`` variable.
+    The environment carries no inherited ``UNIFI_*`` variable; ``settings`` adds to it or replaces what is set here.
     """
     probe = tmp_path / "stdio_probe.py"
     probe.write_text(_STDIO_PROBE.format(module=module, wait_seconds=wait_seconds), encoding="utf-8")
@@ -306,6 +335,7 @@ def run_stdio_server(
             f"UNIFI_{env_prefix}_USERNAME": FAKE_USERNAME,
             f"UNIFI_{env_prefix}_PASSWORD": FAKE_PASSWORD,
             f"UNIFI_{env_prefix}_VERIFY_SSL": "false",
+            **(settings or {}),
         }
     )
     started = time.monotonic()
@@ -363,6 +393,7 @@ def run_stdio_server(
         tools, list_seconds = request(2, "tools/list")
         if before_call:
             time.sleep(before_call)
+        called_at = time.time()
         call, call_seconds = request(3, "tools/call", {"name": tool, "arguments": arguments or {}})
     finally:
         proc.stdin.close()
@@ -378,6 +409,7 @@ def run_stdio_server(
         "tools": [entry["name"] for entry in tools["tools"]],
         "listed": tools["tools"],
         "list_seconds": list_seconds,
+        "called_at": called_at,
         "call": call,
         "call_seconds": call_seconds,
         "stderr": "".join(stderr_lines),

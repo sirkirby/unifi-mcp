@@ -49,6 +49,8 @@ def _print_status() -> int:
     for name, options in status["products"].items():
         state = status["processes"].get(name, {}).get("state", "not started")
         print(f"  {name}: {state}, {home.allowed(name, **options)}")
+    for text in status.get("logins", ()):
+        print(f"  {text}")
     if "relay" in status["processes"]:
         print(f"  relay: {status['processes']['relay']['state']}")
     if page := status.get("page"):

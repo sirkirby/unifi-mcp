@@ -202,6 +202,7 @@ RISK_CLASSES: dict[str, str] = {
     "unifi_update_acl_rule": "none",
     "unifi_update_ap_group": "none",
     "unifi_update_autobackup_settings": "none",
+    "unifi_update_client": "none",
     "unifi_update_client_group": "none",
     "unifi_update_content_filter": "none",
     "unifi_update_device_radio": "reachability",

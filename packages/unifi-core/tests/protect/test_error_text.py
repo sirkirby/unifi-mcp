@@ -98,6 +98,7 @@ async def test_other_statuses_drop_the_origin_without_a_hint(manager, status, er
     assert nvr_status(excinfo.value) == status
     # Login rate-limit and rejection detection read the same text.
     assert module._is_terminal_auth_error(excinfo.value) is (status in (401, 429))
+    assert module._is_rate_limited(excinfo.value) is (status == 429)
 
 
 @pytest.mark.asyncio

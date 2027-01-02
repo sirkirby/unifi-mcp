@@ -18,16 +18,26 @@ import types
 import aiohttp
 import pytest
 from aiohttp.test_utils import TestServer
-from test_supervisor import Config, Running, _free_port
+from test_supervisor import Config, Running, _free_port, products_on_free_ports
+from unifi_core import sign_ins
 from unifi_core.policy_gate import PolicyGateChecker
-from unifi_mcp_home import answers, connections, linking, logins
+from unifi_core.vault import Item, ItemField, Secret, VaultRefusedError
+from unifi_mcp_home import answers, connections, linking, login_state, logins
 from unifi_mcp_home import settings as home
-from unifi_mcp_home.console import Console, ConsoleProblem, KeyRefused, PortNotTrusted, SignInPaused, SignInRefused
+from unifi_mcp_home.console import (
+    Console,
+    ConsoleFull,
+    ConsoleProblem,
+    KeyRefused,
+    PortNotTrusted,
+    SignInPaused,
+    SignInRefused,
+)
 from unifi_mcp_home.page import access, asks, devices, operations
 from unifi_mcp_home.page import server as pageserver
 from unifi_mcp_home.page.asks import Ask, Asks, AtHome
 from unifi_mcp_home.page.door import Door, Refused, Wait
-from unifi_mcp_home.page.operations import BadRequest, Operations, Outdated, Problem
+from unifi_mcp_home.page.operations import BadRequest, Later, Operations, Outdated, Problem
 from unifi_mcp_home.page.server import make_app
 from unifi_mcp_home.page.sessions import NotSignedIn, Session, Sessions
 from unifi_mcp_home.page.terminal import PageQuestions
@@ -98,6 +108,20 @@ def _operations(folder, **parts) -> Operations:
 
 def _someone() -> Session:
     return Session("", 0, 0)
+
+
+def _move_to_vault(folder) -> dict:
+    """The same home with every password and key in a vault. What is saved then."""
+    data = home.read_json(folder / "home.json")
+    for name, options in data["products"].items():
+        for handle, login in (("", options["login"]), *options["consoles"].items()):
+            for key in [key for key in login if key.endswith(("_PASSWORD", "_API_KEY"))]:
+                login[f"{key}_REF"] = f"op://SENTINEL/{name}{handle}/{key}"
+                del login[key]
+    data["vaults"] = {"op": {"token": "ops_SENTINEL"}}
+    home.parse(data)
+    home.write_private(folder / "home.json", data)
+    return data
 
 
 def _products(folder) -> dict:
@@ -249,6 +273,474 @@ async def test_a_new_password_keeps_the_keys_and_the_name(folder):
     assert products["access"]["login"]["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == "d" * 64
 
 
+async def test_a_home_with_a_vault_shows_the_same_and_no_address(folder):
+    before = await _operations(folder).call(_someone(), "settings", {})
+    _move_to_vault(folder)
+    shown = await _operations(folder).call(_someone(), "settings", {})
+    assert "SENTINEL" not in json.dumps(shown)
+    assert (before["choose_from"], shown["choose_from"]) == ({"op": False}, {"op": True})
+    for console, was in zip(shown["consoles"], before["consoles"], strict=True):
+        assert (was.pop("vault"), console.pop("vault")) == ("", "op")
+        for app, was_app in zip(console["apps"], was["apps"], strict=True):
+            if app["key"]:
+                assert (was_app["key"].pop("vault"), app["key"].pop("vault")) == (
+                    "",
+                    "op" if app["key"]["saved"] else "",
+                )
+    assert shown["consoles"] == before["consoles"] and shown["apps"] == before["apps"]
+
+
+async def test_changing_something_else_leaves_the_vault_as_it_was(folder):
+    before = _move_to_vault(folder)
+    await _set(folder, "network", "change")
+    after = home.read_json(folder / "home.json")
+    assert after["vaults"] == before["vaults"]
+    assert {name: (app["login"], app["consoles"]) for name, app in after["products"].items()} == {
+        name: (app["login"], app["consoles"]) for name, app in before["products"].items()
+    }
+
+
+async def test_linking_again_keeps_the_vault(folder):
+    before = _move_to_vault(folder)
+    await _operations(folder).call(_someone(), "link_relay", {"base": "first", "code": CODES[1]})
+    after = home.read_json(folder / "home.json")
+    assert after["relay"] != before["relay"]
+    assert (after["vaults"], after["products"]) == (before["vaults"], before["products"])
+
+
+async def test_a_password_that_is_typed_takes_the_place_of_one_in_the_vault(folder):
+    before = _move_to_vault(folder)["products"]
+    done = await _sign_in_again(folder, RECORDER, ["protect", "access"])
+    products = _products(folder)
+    for name in ("protect", "access"):
+        login = products[name]["login"]
+        assert login[f"UNIFI_{name.upper()}_PASSWORD"] == "SENTINEL-new"
+        assert f"UNIFI_{name.upper()}_PASSWORD_REF" not in login
+    key = "UNIFI_ACCESS_API_KEY_REF"
+    assert done["removed"] == [] and products["access"]["login"][key] == before["access"]["login"][key]
+    assert products["network"]["login"] == before["network"]["login"]
+
+
+async def test_the_address_of_a_key_never_follows_a_console_that_is_reached_another_way(folder):
+    _move_to_vault(folder)
+    done = await _sign_in_again(folder, dataclasses.replace(RECORDER, fingerprint="e" * 64), ["protect", "access"])
+    assert done["removed"] == ["The Access API key on recorder"]
+    assert not [key for key in _products(folder)["access"]["login"] if "API" in key]
+
+
+async def test_a_key_in_the_vault_can_be_replaced_and_removed(folder):
+    _move_to_vault(folder)
+    where = {"console": GATEWAY.identity, "app": "network"}
+    given = {"base": "first", **where, "key": "SENTINEL-second", "trust": ""}
+    saved = await _operations(folder).call(_someone(), "save_key", given)
+    login = _products(folder)["network"]["login"]
+    assert login["UNIFI_NETWORK_API_KEY"] == "SENTINEL-second" and "UNIFI_NETWORK_API_KEY_REF" not in login
+
+    _move_to_vault(folder)
+    done = await _operations(folder).call(_someone(), "remove_key", {"base": saved["base"], **where})
+    assert done["removed"] == ["The Network API key on main-house"]
+    assert not [key for key in _products(folder)["network"]["login"] if "API" in key]
+
+
+# -- giving a password or key that is in a vault ------------------------------
+
+
+ITEM, SECRET_KEY = "op://SENTINEL/console", "SENTINEL-key-0123"
+USERNAME_AT, PASSWORD_AT, KEY_AT = (f"{ITEM}/{name}" for name in ("username", "password", "key"))
+
+
+class Opened:
+    """A vault that holds a password and a key, for whoever has the right token."""
+
+    scheme = "op"
+
+    def __init__(self) -> None:
+        self.holds = {"op://SENTINEL/console/password": "SENTINEL-kept", "op://SENTINEL/console/key": SECRET_KEY}
+        self.tokens, self.made, self.reads, self.fails = {"ops_SENTINEL"}, [], 0, None
+        # The address by ID of what has a name too.
+        self.ids: dict[str, str] = {}
+        self.holds[USERNAME_AT] = "bot"
+        login = [
+            ("username", USERNAME_AT, "username"),
+            ("password", PASSWORD_AT, "password"),
+            ("Türen", KEY_AT, "secret"),
+        ]
+        self.lists = [(ITEM, "Recorder login", "Consoles", True, login)]
+
+    def __call__(self, token):
+        self.made.append(token)
+
+        async def read(references):
+            self.reads += 1
+            if self.fails:
+                raise self.fails
+            if token not in self.tokens:
+                raise VaultRefusedError("The token is not accepted.")
+            found = {}
+            for reference in references:
+                address = self.ids.get(reference, reference)
+                if address not in self.holds:
+                    raise VaultRefusedError("There is no such item.", reference=reference)
+                found[reference] = Secret(self.holds[address], address)
+            return found
+
+        async def items():
+            await read([])
+            return [Item(id, name, vault, is_login) for id, name, vault, is_login, _fields in self.lists]
+
+        async def fields(item_id):
+            await read([])
+            held = next(entry[-1] for entry in self.lists if entry[0] == item_id)
+            return [ItemField(name, at, self.holds[at], kind) for name, at, kind in held if at in self.holds]
+
+        return types.SimpleNamespace(scheme="op", read=read, items=items, fields=fields)
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    vault = Opened()
+    monkeypatch.setattr(home, "VAULTS", {"op": vault})
+    return vault
+
+
+async def _from_vault(work, someone, token="ops_SENTINEL", console=RECORDER, base="first") -> dict:
+    found = await work.call(someone, "look_at_console", {"base": base, "address": console.host})
+    given = {"base": base, "draft": found["draft"], "vault": "op", "item": ITEM, "token": token}
+    await work.call(someone, "sign_in_with_item", given)
+    apps = {"base": base, "draft": found["draft"], "apps": RUNS[console.identity]}
+    return await work.call(someone, "save_console", apps)
+
+
+async def test_a_console_is_signed_in_to_with_a_password_from_a_vault(folder, opened):
+    tried = []
+
+    async def sign_in(console, username, password):
+        tried.append((console.name, username, password))
+        return RUNS[console.identity]
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    done = await _from_vault(work, someone)
+    assert tried == [("Recorder", "bot", "SENTINEL-kept")]
+    login = _products(folder)["protect"]["login"]
+    assert login["UNIFI_PROTECT_PASSWORD_REF"] == PASSWORD_AT and "UNIFI_PROTECT_PASSWORD" not in login
+    assert "SENTINEL-kept" not in (folder / "home.json").read_text(), "what was read is never saved"
+    assert home.read_json(folder / "home.json")["vaults"] == {"op": {"token": "ops_SENTINEL"}}
+    # From then on the home knows the token, so nobody has to give it again, and one sign-in serves every read.
+    done = await _from_vault(work, someone, token="", console=CABIN, base=done["base"])
+    with pytest.raises(BadRequest, match="signed in to that vault already"):
+        await _from_vault(work, someone, console=CABIN, base=done["base"])
+    assert opened.made == ["ops_SENTINEL"]
+
+
+@pytest.mark.parametrize(
+    ("lacks", "token", "words"),
+    [
+        ("", "", "token is needed too"),
+        ("", "ops_wrong", "not accepted"),
+        (USERNAME_AT, "ops_SENTINEL", "That item has no username. Add it there, or choose another item"),
+        (PASSWORD_AT, "ops_SENTINEL", "That item has no password"),
+    ],
+)
+async def test_what_cannot_be_read_from_a_vault_is_never_sent_to_a_console(folder, opened, lacks, token, words):
+    async def sign_in(*_):
+        raise AssertionError("a try would count towards locking the account")
+
+    opened.holds.pop(lacks, None)
+    before = (folder / "home.json").read_bytes()
+    with pytest.raises(Problem, match=words) as problem:
+        await _from_vault(_operations(folder, sign_in=sign_in), _someone(), token)
+    assert "SENTINEL" not in str(problem.value) and (folder / "home.json").read_bytes() == before
+
+
+async def test_a_vault_is_shown_by_name_and_nothing_in_it(folder, opened):
+    work, given = _operations(folder), {"base": "first", "vault": "op", "token": "ops_SENTINEL"}
+    assert (await work.call(_someone(), "vault_items", given))["items"] == [
+        {"id": ITEM, "name": "Recorder login", "login": True}
+    ]
+    opened.lists.append(("op://SENTINEL/other", "a key", "Second", False, []))
+    names = [item["name"] for item in (await work.call(_someone(), "vault_items", given))["items"]]
+    assert names == ["a key (Second)", "Recorder login (Consoles)"]
+    # A key can have any name, and can be the password of an item of its own.
+    fields = (await work.call(_someone(), "keys_in_item", {**given, "item": ITEM}))["keys"]
+    assert fields == [{"address": KEY_AT, "name": "Türen", "for": ""}], "the password is too short for a key"
+    opened.holds[PASSWORD_AT] = "SENTINEL-long-enough"
+    fields = (await work.call(_someone(), "keys_in_item", {**given, "item": ITEM}))["keys"]
+    assert [field["name"] for field in fields] == ["password", "Türen"] and "long-enough" not in json.dumps(fields)
+    opened.holds[PASSWORD_AT] = "https://recorder.example"
+    fields = (await work.call(_someone(), "keys_in_item", {**given, "item": ITEM}))["keys"]
+    assert [field["name"] for field in fields] == ["Türen"], "a web address is no key"
+    opened.lists = []
+    with pytest.raises(Problem, match="sees no items"):
+        await work.call(_someone(), "vault_items", given)
+    assert "vaults" not in home.read_json(folder / "home.json")
+
+
+@pytest.mark.parametrize(
+    ("name", "app"),
+    [("Protect key", "protect"), ("network-api-key", "network"), ("Access and Protect", ""), ("credential", "")],
+)
+async def test_a_field_that_names_an_app_is_suggested_for_it(folder, opened, name, app):
+    opened.lists[0][-1][2] = (name, KEY_AT, "secret")
+    given = {"base": "first", "vault": "op", "token": "ops_SENTINEL", "item": ITEM}
+    assert (await _operations(folder).call(_someone(), "keys_in_item", given))["keys"][0]["for"] == app
+
+
+async def _signed_in_with_item(work, someone) -> tuple[dict, dict]:
+    found = await work.call(someone, "look_at_console", {"base": "first", "address": RECORDER.host})
+    where = {"base": "first", "draft": found["draft"]}
+    answer = await work.call(
+        someone, "sign_in_with_item", {**where, "vault": "op", "item": ITEM, "token": "ops_SENTINEL"}
+    )
+    return where, answer
+
+
+async def test_a_console_and_its_keys_are_saved_together(folder, opened):
+    sent = []
+
+    async def check_key(_console, application, key, trusted):
+        if application == "access" and trusted != "e" * 64:
+            raise PortNotTrusted("e" * 64)
+        sent.append((application, key))
+        return trusted if application == "access" else ""
+
+    opened.holds["op://SENTINEL/other/password"] = "SENTINEL-other-key"
+    work, someone = _operations(folder, check_key=check_key), _someone()
+    where, answer = await _signed_in_with_item(work, someone)
+    assert answer["keys"] == [{"address": KEY_AT, "name": "Türen", "for": ""}]
+    assert {app["name"] for app in answer["apps"] if app["adds"]} == {"protect", "access"}
+    before = (folder / "home.json").read_bytes()
+    given = {
+        **where,
+        "apps": ["protect", "access"],
+        "keys": {"access": KEY_AT, "protect": "op://SENTINEL/other/password"},
+    }
+    port = await work.call(someone, "save_console_and_keys", {**given, "trust": ""})
+    assert port["trust"] == "e" * 64 and ("access", SECRET_KEY) not in sent
+    assert (folder / "home.json").read_bytes() == before
+    await work.call(someone, "save_console_and_keys", {**given, "trust": "e" * 64})
+    protect, access = (_products(folder)[name]["login"] for name in ("protect", "access"))
+    assert protect["UNIFI_PROTECT_API_KEY_REF"] == "op://SENTINEL/other/password"
+    assert access["UNIFI_ACCESS_API_KEY_REF"] == KEY_AT and "UNIFI_ACCESS_API_KEY" not in access
+    assert access["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == "e" * 64
+    assert access["UNIFI_ACCESS_USERNAME"] == "bot" and access["UNIFI_ACCESS_PASSWORD_REF"] == PASSWORD_AT
+    assert SECRET_KEY not in (folder / "home.json").read_text()
+
+
+async def test_nothing_is_saved_when_one_of_the_keys_does_not_work(folder, opened):
+    async def check_key(*_):
+        raise ConsoleProblem("The console did not accept that key.")
+
+    work, someone = _operations(folder, check_key=check_key), _someone()
+    where, _answer = await _signed_in_with_item(work, someone)
+    before = (folder / "home.json").read_bytes()
+    given = {**where, "apps": ["protect"], "trust": ""}
+    with pytest.raises(Problem, match="^The Protect API key: The console did not accept"):
+        await work.call(someone, "save_console_and_keys", {**given, "keys": {"protect": KEY_AT}})
+    opened.holds[KEY_AT] = "SENTINEL with spaces"
+    with pytest.raises(Problem, match="does not look like an API key") as problem:
+        await work.call(someone, "save_console_and_keys", {**given, "keys": {"protect": KEY_AT}})
+    assert "SENTINEL" not in str(problem.value)
+    for keys in ({"access": KEY_AT}, {"protect": 1}):
+        with pytest.raises(BadRequest):
+            await work.call(someone, "save_console_and_keys", {**given, "keys": keys})
+    assert (folder / "home.json").read_bytes() == before
+
+
+async def test_a_token_is_not_saved_when_the_console_refuses_the_login(folder, opened):
+    opened.holds[PASSWORD_AT] = "wrong"
+    before = (folder / "home.json").read_bytes()
+    with pytest.raises(Problem, match="did not accept that username"):
+        await _from_vault(_operations(folder), _someone())
+    assert (folder / "home.json").read_bytes() == before
+
+
+async def test_a_password_in_a_vault_that_a_server_could_not_read_is_not_saved(folder, opened):
+    before = (folder / "home.json").read_bytes()
+    opened.holds[PASSWORD_AT] = "SENTINEL\0"
+    with pytest.raises(Problem, match="a character this container cannot use") as problem:
+        await _from_vault(_operations(folder), _someone())
+    assert "SENTINEL" not in str(problem.value) and (folder / "home.json").read_bytes() == before
+
+
+async def test_a_key_from_a_vault_is_tried_and_waits_for_its_port_to_be_trusted(folder, opened):
+    sent = []
+
+    async def check_key(_console, _application, key, trusted):
+        if trusted != "e" * 64:
+            raise PortNotTrusted("e" * 64)
+        sent.append(key)
+        return trusted
+
+    work = _operations(folder, check_key=check_key)
+    where = {"base": "first", "console": RECORDER.identity, "app": "access", "address": KEY_AT}
+    given = {**where, "token": "ops_SENTINEL", "trust": ""}
+    answer = await work.call(_someone(), "save_key_from_vault", given)
+    assert answer["trust"] == "e" * 64 and not sent and "vaults" not in home.read_json(folder / "home.json")
+    await work.call(_someone(), "save_key_from_vault", {**given, "trust": "e" * 64})
+    login = _products(folder)["access"]["login"]
+    assert sent == [SECRET_KEY] and login["UNIFI_ACCESS_API_KEY_REF"] == KEY_AT
+    assert "UNIFI_ACCESS_API_KEY" not in login and login["UNIFI_ACCESS_API_SSL_FINGERPRINT"] == "e" * 64
+
+
+async def test_a_token_goes_when_nothing_uses_it_any_more(folder, opened):
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    # Turned off is still in use: it can be turned on again.
+    off = {name: {"limit": "off", "doors": False} for name in ("protect", "access")}
+    base = (await work.call(someone, "set_limits", {"base": base, "apps": off}))["base"]
+    assert "vaults" in home.read_json(folder / "home.json")
+    await work.call(someone, "remove_console", {"base": base, "console": RECORDER.identity})
+    assert "ops_" not in (folder / "home.json").read_text()
+
+
+async def test_reading_the_vault_again_tries_everything_and_makes_the_servers_start_again(folder, opened):
+    tried = []
+
+    async def sign_in(console, _username, password):
+        tried.append((console.name, password))
+        if password == "wrong":
+            raise SignInRefused("The console did not accept that username and password.")
+        return RUNS[console.identity]
+
+    async def check_key(_console, application, key, trusted):
+        tried.append((application, key))
+        return trusted
+
+    work, someone = _operations(folder, sign_in=sign_in, check_key=check_key), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    given = {"base": base, "console": RECORDER.identity, "app": "access", "address": KEY_AT, "token": "", "trust": ""}
+    base = (await work.call(someone, "save_key_from_vault", given))["base"]
+    before = home.read_json(folder / "home.json")
+
+    tried.clear()
+    opened.reads, opened.holds[PASSWORD_AT] = 0, "SENTINEL-changed"
+    after = await work.call(someone, "read_vault_again", {"base": base})
+    assert sorted(tried) == [("access", SECRET_KEY), ("recorder", "SENTINEL-changed")], "each login once"
+    assert opened.reads == 1
+    assert home.read_json(folder / "home.json") == {**before, "id": after["base"]} and after["base"] != base
+
+    for holds, words in (
+        ("wrong", "recorder: The console did not accept"),
+        (None, "The password of recorder: There is"),
+    ):
+        opened.holds[PASSWORD_AT] = holds
+        if holds is None:
+            del opened.holds[PASSWORD_AT]
+        with pytest.raises(Problem, match=words):
+            await work.call(someone, "read_vault_again", {"base": after["base"]})
+        assert home.load(folder).id == after["base"], "the servers go on with what they have"
+
+
+async def test_reading_the_vault_again_waits_for_a_full_console(folder, opened):
+    full = []
+
+    async def sign_in(console, *_):
+        if full:
+            raise ConsoleFull(40)
+        return RUNS[console.identity]
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    full.append(True)
+    for name, more in (("read_vault_again", {}), ("replace_vault_token", {"vault": "op", "token": "ops_SENTINEL"})):
+        with pytest.raises(Later, match="recorder: .*not about your login") as later:
+            await work.call(someone, name, {"base": base, **more})
+        assert later.value.seconds > 30
+
+
+async def test_giving_the_same_address_again_uses_what_is_there_now(folder, opened):
+    """The settings stay the same, but the servers have to start again to get it."""
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    opened.holds[PASSWORD_AT] = "SENTINEL-changed"
+    again = (await _from_vault(work, someone, token="", base=base))["base"]
+    given = {"console": RECORDER.identity, "app": "access", "address": KEY_AT, "token": "", "trust": ""}
+    first = (await work.call(someone, "save_key_from_vault", {"base": again, **given}))["base"]
+    opened.holds[KEY_AT] = "SENTINEL-other"
+    second = (await work.call(someone, "save_key_from_vault", {"base": first, **given}))["base"]
+    assert len({base, again, first, second}) == 4 and home.load(folder).id == second
+
+
+async def test_a_new_name_in_the_vault_breaks_nothing(folder, opened):
+    """What is saved is the address by ID, also for what was saved by name before."""
+    opened.ids = {PASSWORD_AT: "op://v1/i1/password", KEY_AT: "op://v1/i1/key"}
+    opened.holds = {"op://v1/i1/password": "SENTINEL-kept", "op://v1/i1/key": SECRET_KEY, "op://v1/i1/username": "bot"}
+    work, someone = _operations(folder), _someone()
+    login = [(kind, f"op://v1/i1/{kind}", kind) for kind in ("username", "password")]
+    opened.lists = [(ITEM, "Recorder login", "Consoles", True, login)]
+    base = (await _from_vault(work, someone))["base"]
+    given = {"base": base, "console": RECORDER.identity, "app": "access", "address": KEY_AT, "token": "", "trust": ""}
+    base = (await work.call(someone, "save_key_from_vault", given))["base"]
+    by_id = (folder / "home.json").read_text()
+    assert "op://v1/i1/password" in by_id and "op://v1/i1/key" in by_id and "op://SENTINEL" not in by_id
+
+    by_name = by_id.replace("op://v1/i1/", "op://SENTINEL/console/")
+    for name, more in (("read_vault_again", {}), ("replace_vault_token", {"vault": "op", "token": "ops_SENTINEL"})):
+        (folder / "home.json").write_text(by_name)
+        base = (await work.call(someone, name, {"base": base, **more}))["base"]
+        assert home.read_json(folder / "home.json") == {**json.loads(by_id), "id": base}
+        base = json.loads(by_id)["id"]
+
+    opened.ids = {}  # The names are gone.
+    (folder / "home.json").write_text(by_id)
+    await work.call(someone, "read_vault_again", {"base": base})
+
+
+async def test_a_console_that_turns_down_a_password_from_a_vault_is_not_taken_for_a_vault_problem(folder, opened):
+    async def sign_in(*_):
+        raise SignInRefused("The console did not accept that username and password.")
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    for words in ("did not accept", "did not accept", "did not accept.* in 15 minutes", "none is sent"):
+        if words != "none is sent":  # The dialog stays open for the last one.
+            await work.call(someone, "look_at_console", {"base": "first", "address": RECORDER.host})
+        with pytest.raises(Problem, match=words) as problem:
+            given = {"base": "first", "draft": someone.draft.id, "vault": "op", "item": ITEM}
+            await work.call(someone, "sign_in_with_item", {**given, "token": "ops_SENTINEL"})
+        assert str(problem.value).startswith("The login was read from your vault. ")
+
+
+async def test_what_an_app_that_is_turned_off_has_in_a_vault_is_checked_too(folder, opened):
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    off = {name: {"limit": "off", "doors": False} for name in ("protect", "access")}
+    base = (await work.call(someone, "set_limits", {"base": base, "apps": off}))["base"]
+    opened.holds[PASSWORD_AT] = "SENTINEL\0"
+    for name, more in (("read_vault_again", {}), ("replace_vault_token", {"vault": "op", "token": "ops_SENTINEL"})):
+        with pytest.raises(Problem, match="The password of recorder is too long, or has a character"):
+            await work.call(someone, name, {"base": base, **more})
+    assert home.load(folder).id == base
+
+
+async def test_a_new_token_is_saved_once_it_reads_everything(folder, opened):
+    work, someone = _operations(folder), _someone()
+    base = (await _from_vault(work, someone))["base"]
+    given = {"base": base, "vault": "op", "token": "ops_new"}
+    with pytest.raises(Problem, match="not accepted"):
+        await work.call(someone, "replace_vault_token", given)
+    assert home.load(folder).vaults == {"op": "ops_SENTINEL"}
+    opened.tokens = {"ops_new"}
+    await work.call(someone, "replace_vault_token", given)
+    assert home.load(folder).vaults == {"op": "ops_new"}
+
+
+async def test_there_is_nothing_to_read_again_without_a_vault(folder, opened):
+    with pytest.raises(BadRequest):
+        await _operations(folder).call(_someone(), "read_vault_again", {"base": "first"})
+    with pytest.raises(BadRequest):
+        given = {"base": "first", "vault": "op", "token": "ops_new"}
+        await _operations(folder).call(_someone(), "replace_vault_token", given)
+
+
+async def test_an_older_page_still_adds_a_console_and_a_key(folder):
+    """The relay can bring a page from before there were vaults. What it sends must go on working."""
+    for name, takes in {
+        "sign_in_to_console": {"base", "draft", "username", "password"},
+        "save_key": {"base", "console", "app", "key", "trust"},
+    }.items():
+        assert set(getattr(Operations, name).takes) == takes
+
+
 @pytest.mark.parametrize("change", [{"host": "192.0.2.9"}, {"port": 8443}, {"fingerprint": "e" * 64}])
 async def test_a_saved_key_never_follows_a_console_that_is_reached_another_way(folder, change):
     """A console says itself which one it is, so one that lies about it must not be sent a key nobody typed again."""
@@ -342,6 +834,7 @@ async def test_a_sign_in_that_is_stopped_halfway_counts(tmp_path):
     with pytest.raises(SignInPaused):
         await login(GATEWAY, "bot", "x")
     assert len(reached) == logins.TRIES and login.paused(GATEWAY)
+    assert "did not work" in login.paused(GATEWAY), "the console never said that it refused them"
 
 
 async def test_no_password_is_sent_when_its_refusal_could_not_be_counted(tmp_path, monkeypatch):
@@ -416,6 +909,37 @@ async def test_a_login_is_tried_once(folder):
     assert len(tries) == 1
 
 
+async def test_a_full_console_is_no_refusal_and_says_when_to_send_it_again(folder):
+    tries = []
+
+    async def sign_in(*_):
+        tries.append(1)
+        raise ConsoleFull(62)
+
+    work, someone = _operations(folder, sign_in=sign_in), _someone()
+    found = await work.call(someone, "look_at_console", {"base": "first", "address": "192.0.2.3"})
+    given = {"base": "first", "draft": found["draft"], "username": "bot", "password": "x"}
+    for _ in range(logins.TRIES + 1):
+        with pytest.raises(Later, match="not about your login") as later:
+            await work.call(someone, "sign_in_to_console", given)
+        assert 55 < later.value.seconds <= 62
+    assert len(tries) == 1, "nothing is sent until the console takes sign-ins again"
+    assert not logins.Logins(sign_in, folder).paused(CABIN)
+
+
+async def test_a_person_may_use_the_turn_the_servers_leave(tmp_path):
+    async def sign_in(*_):
+        return ["network"]
+
+    login_state.share_turns(tmp_path)
+    here = sign_ins._named(CABIN.host, CABIN.port)
+    while not sign_ins._sign_ins.wait(here, take=True):
+        pass
+    assert await logins.Logins(sign_in, tmp_path)(CABIN, "bot", "x") == ["network"]
+    with pytest.raises(ConsoleFull):
+        await logins.Logins(sign_in, tmp_path)(CABIN, "bot", "x")
+
+
 async def test_refusals_are_forgotten_after_the_console_would_have(tmp_path):
     now = [0.0]
 
@@ -426,8 +950,13 @@ async def test_refusals_are_forgotten_after_the_console_would_have(tmp_path):
     for _ in range(logins.TRIES):
         with pytest.raises(ConsoleProblem):
             await guarded(CABIN, "bot", "x")
-    assert guarded.paused(CABIN) and not guarded.paused(GATEWAY)
-    now[0] += logins.PAUSE
+    assert "in 15 minutes" in guarded.paused(CABIN) and not guarded.paused(GATEWAY)
+    now[0] += logins.PAUSE - 61
+    assert "in 2 minutes" in guarded.paused(CABIN)
+    now[0] += 30
+    with pytest.raises(SignInPaused, match="none is sent to it for now.* in 1 minute\\."):
+        await guarded(CABIN, "bot", "changed since")
+    now[0] += 31
     assert not guarded.paused(CABIN)
 
 
@@ -463,7 +992,7 @@ async def test_a_replaced_key_goes_only_to_the_port_that_was_trusted_before(fold
 
 
 async def test_what_a_server_would_not_read_is_not_saved(folder, monkeypatch):
-    def refuse(_products):
+    def refuse(_products, _secrets):
         raise home.SettingsError("the network login cannot be used")
 
     monkeypatch.setattr(home, "check_products", refuse)
@@ -541,7 +1070,9 @@ def _settings(folder) -> dict:
 
 
 @pytest.mark.parametrize("seed", range(150))
-async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settings_are_saved(folder, caplog, seed):
+async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settings_are_saved(
+    folder, caplog, monkeypatch, seed
+):
     """Random people doing random things. The rules hold after every step, whatever it was."""
     caplog.set_level(logging.DEBUG)
     chance, consoles = random.Random(seed), dict(ANSWER_AT)
@@ -549,6 +1080,19 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
     if empty:  # Someone who sets up a new device.
         (folder / "home.json").unlink()
     agreed = {("network", "SENTINEL-network-key"): {GATEWAY}, ("access", "SENTINEL-access-key"): {RECORDER}}
+
+    async def read_vault(references):
+        if chance.random() < 0.2:
+            raise VaultRefusedError("There is no such item.", reference=references[0])
+        return {reference: Secret(reference, reference) for reference in references}
+
+    monkeypatch.setattr(home, "VAULTS", {"op": lambda _token: types.SimpleNamespace(scheme="op", read=read_vault)})
+    if seed % 3 == 1:  # Someone whose secrets are in a vault.
+        saved = _move_to_vault(folder)
+        agreed = {
+            ("network", saved["products"]["network"]["login"]["UNIFI_NETWORK_API_KEY_REF"]): {GATEWAY},
+            ("access", saved["products"]["access"]["login"]["UNIFI_ACCESS_API_KEY_REF"]): {RECORDER},
+        }
 
     async def look_at(address):
         found = consoles[address]
@@ -559,7 +1103,7 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
         return found
 
     async def sign_in(_console, _username, password):
-        assert password.startswith("SENTINEL")
+        assert "SENTINEL" in password
         if chance.random() < 0.2:
             raise SignInRefused("The console did not accept that username and password.")
         return chance.choice([["network", "protect", "access"], ["innerspace"], ["talk"], []])
@@ -616,6 +1160,23 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
                 "username": "bot",
                 "password": f"SENTINEL-{number}",
             },
+            "sign_in_from_vault": {
+                "base": base,
+                "draft": drafts[-1],
+                "username": "bot",
+                "address": f"op://SENTINEL/{number}/password",
+                "token": chance.choice(["", f"ops_SENTINEL-{number}"]),
+            },
+            "save_key_from_vault": {
+                "base": base,
+                "console": identity,
+                "app": app,
+                "address": f"op://SENTINEL/{number}/key",
+                "token": chance.choice(["", f"ops_SENTINEL-{number}"]),
+                "trust": chance.choice(["", "f" * 64]),
+            },
+            "read_vault_again": {"base": base},
+            "replace_vault_token": {"base": base, "vault": "op", "token": f"ops_SENTINEL-{number}"},
             "save_console": {"base": base, "draft": drafts[-1], "apps": some(list(answers.TITLES))},
             "remove_console": {"base": base, "console": identity},
             "save_key": {
@@ -642,6 +1203,10 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
         assert after.get("relay") == before.get("relay") or name == "link_relay"
         if after != before:
             assert after["id"] == answer["base"] and before["id"] == given[name]["base"]
+            in_use = "_REF" in json.dumps([after["products"], after["off"]])
+            assert ("vaults" in after) == in_use, "a token stays exactly as long as something needs it"
+            if name not in ("save_console", "save_key_from_vault", "replace_vault_token"):
+                assert after.get("vaults") in (None, before.get("vaults"))
             bases.append(after["id"])
             home.load(folder)
             home.check_products(after["products"])
@@ -651,7 +1216,7 @@ async def test_whatever_is_asked_nothing_secret_comes_out_and_only_usable_settin
                     for start, login in [(prefix, options["login"])] + [
                         ("UNIFI_", login) for login in options["consoles"].values()
                     ]:
-                        if key := login.get(f"{start}API_KEY"):
+                        if key := login.get(f"{start}API_KEY") or login.get(f"{start}API_KEY_REF"):
                             where = (login[f"{start}HOST"], login[f"{start}SSL_FINGERPRINT"])
                             assert where in {(c.host, c.fingerprint) for c in agreed[product, key]}, (
                                 "a key is used only where it was tried"
@@ -701,7 +1266,7 @@ async def test_unlocking_doors_is_its_own_choice(folder, monkeypatch, limit, doo
     """From the choice on the page to what the server then refuses."""
     await _set(folder, "access", limit, doors)
     saved = next(item for item in home.load(folder).products if item.product.name == "access")
-    for key, value in server_environment(saved, "t", folder).items():
+    for key, value in server_environment(saved, "t", folder, folder / "sign-ins.db").items():
         if key.startswith("UNIFI_"):
             monkeypatch.setenv(key, value)
     gate = PolicyGateChecker("ACCESS", {"door": "doors", "visitor": "visitors"})
@@ -1730,9 +2295,7 @@ def test_a_page_file_that_cannot_be_used_can_be_made_new(folder):
 async def test_the_page_is_there_from_the_first_start_and_sets_up_the_home(tmp_path, monkeypatch):
     """The real page process, beside servers that are only pretended."""
     monkeypatch.setattr(access, "SCRYPT", REAL_COST)
-    monkeypatch.setattr(
-        home, "PRODUCTS", {k: dataclasses.replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()}
-    )
+    monkeypatch.setattr(home, "PRODUCTS", products_on_free_ports())
     (tmp_path / "config").mkdir()
     config = Config(tmp_path / "config")
     config.file.unlink()
@@ -1781,9 +2344,7 @@ async def test_the_page_is_there_from_the_first_start_and_sets_up_the_home(tmp_p
 
 
 async def test_a_page_that_cannot_start_does_not_touch_the_servers(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        home, "PRODUCTS", {k: dataclasses.replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()}
-    )
+    monkeypatch.setattr(home, "PRODUCTS", products_on_free_ports())
     (tmp_path / "config").mkdir()
     config = Config(tmp_path / "config")
     home.write_private(config.folder / "page.json", {"address": "x"})

@@ -772,7 +772,7 @@
       "name": "unifi_list_dpi_applications",
       "title": "List DPI Applications",
       "action": "read",
-      "summary": "List DPI applications available for use in firewall rules and OON policies. Returns application names and their compound IDs. Supports name-based search. NOTE: The official API currently only returns categories 0-1 (IM, P2P). Streaming, social…"
+      "summary": "List DPI applications available for use in firewall rules and OON policies. Returns application names and their compound IDs. Prefer search by name: the catalogue has over 2,000 entries. Requires UNIFI_NETWORK_API_KEY (or UNIFI_API_KEY on the…"
     },
     {
       "name": "unifi_list_dpi_categories",
@@ -952,7 +952,7 @@
       "name": "unifi_rename_client",
       "title": "Rename Client",
       "action": "update",
-      "summary": "Rename a client/device in the Unifi Network controller by MAC address"
+      "summary": "Deprecated: use unifi_update_client, which sets a client's name and note."
     },
     {
       "name": "unifi_rename_device",
@@ -1139,6 +1139,12 @@
       "title": "Update Autobackup Settings",
       "action": "update",
       "summary": "Update auto-backup settings. Pass only the fields you want to change — current values are automatically preserved. Fields: autobackup_enabled (bool), autobackup_cron_expr (str, cron format), autobackup_days (int, retention days),…"
+    },
+    {
+      "name": "unifi_update_client",
+      "title": "Update Client",
+      "action": "update",
+      "summary": "Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. Pass only the fields you want to change — current values are automatically preserved. For a fixed IP or local DNS name, use…"
     },
     {
       "name": "unifi_update_client_group",

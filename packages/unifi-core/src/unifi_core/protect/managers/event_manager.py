@@ -234,6 +234,8 @@ class EventManager:
         )
         self._min_confidence = int(cfg.get("smart_detection_min_confidence", 50))
         self._ws_unsub: Callable[[], None] | None = None
+        self._ws_client: Any | None = None
+        self._follows_connection = False
         self._server: Any | None = None  # FastMCP server reference for future notifications
         self._subscribers: list[Callable[[dict], None]] = []
 
@@ -260,12 +262,24 @@ class EventManager:
 
         The ``subscribe_websocket`` method on the API client returns an
         unsubscribe callable which we store for clean shutdown. A second call
-        while subscribed keeps the existing subscription.
+        while subscribed keeps the existing subscription. When the connection
+        is made anew with another client, the subscription moves to it.
         """
+        client = self._cm.client
         if self._ws_unsub is not None:
-            return
-        self._ws_unsub = self._cm.client.subscribe_websocket(self._on_ws_message)
+            if client is self._ws_client:
+                return
+            await self.stop_listening()
+        self._ws_unsub = client.subscribe_websocket(self._on_ws_message)
+        self._ws_client = client
+        if not self._follows_connection:
+            self._follows_connection = True
+            self._cm.add_connect_hook(self._follow_connection)
         logger.info("[event-mgr] Websocket subscription started.")
+
+    async def _follow_connection(self) -> None:
+        if self._ws_unsub is not None:
+            await self.start_listening()
 
     async def stop_listening(self) -> None:
         """Unsubscribe from the websocket."""

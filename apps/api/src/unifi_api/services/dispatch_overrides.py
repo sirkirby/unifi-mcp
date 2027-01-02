@@ -92,6 +92,7 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     # internally per PR1.
     "unifi_block_client": ("client_manager", "block_client"),
     "unifi_unblock_client": ("client_manager", "unblock_client"),
+    "unifi_update_client": ("client_manager", "update_client"),
     "unifi_rename_client": ("client_manager", "rename_client"),
     "unifi_force_reconnect_client": ("client_manager", "force_reconnect_client"),
     "unifi_authorize_guest": ("client_manager", "authorize_guest"),
@@ -778,7 +779,7 @@ def _translate_chime_update(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict
 def _rename_mac_address_to_client_mac(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Rename ``mac_address`` → ``client_mac`` for client manager methods.
 
-    Shared by all eight client mutation tools whose LLM-facing parameter is
+    Shared by the client mutation tools whose LLM-facing parameter is
     ``mac_address`` but whose manager method parameter is ``client_mac``.
     All other kwargs are passed through unchanged.
     """
@@ -1774,6 +1775,7 @@ def _firewall_policies_result(result: Any, args: dict[str, Any], manager: Any) -
         enabled_only=args.get("enabled_only", False),
         limit=args.get("limit", 50),
         summary=summary,
+        include_predefined=args.get("include_predefined", False),
     )
     index_field = "rule_index" if summary else "index"
     return ShapedReadResult(
@@ -2129,6 +2131,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     # Network — client mutations: tool uses mac_address, manager uses client_mac
     "unifi_block_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_unblock_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
+    "unifi_update_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name", "note"),
     "unifi_rename_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name"),
     "unifi_force_reconnect_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_authorize_guest": _spec(
@@ -2323,7 +2326,11 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
         )
     ),
     "unifi_list_firewall_policies": _spec(
-        _rename_and_drop(drop=frozenset({"search", "action", "enabled_only", "limit", "summary"})),
+        _rename_and_drop(
+            drop=frozenset({"search", "action", "enabled_only", "limit", "summary"}),
+            # The shaped result leaves predefined policies out, so it can say that it did.
+            constants={"include_predefined": True},
+        ),
         "include_predefined",
     ),
     "unifi_list_networks": _spec(_rename_and_drop(drop=frozenset({"fields", "limit", "purpose", "search"}))),

@@ -90,7 +90,7 @@ class Wlan(CoreModel):
     )
     security: Optional[str] = Field(
         default=None,
-        description="Security protocol: open, wpa-psk, wpa2-psk, wpa3, wpapsk, wep",
+        description="Security type: open, wpapsk (any WPA version with a password), wpaeap",
     )
     x_passphrase: Optional[str] = Field(
         default=None,
@@ -151,6 +151,10 @@ class Wlan(CoreModel):
     pmf_mode: Optional[str] = Field(
         default=None,
         description="Protected Management Frames mode: disabled, optional, required",
+    )
+    wpa_mode: Optional[str] = Field(
+        default=None,
+        description="WPA version: wpa2 (also for WPA3, which wpa3_support and wpa3_transition choose), auto, wpa1",
     )
     wpa3_support: Optional[bool] = Field(
         default=None,
@@ -336,6 +340,7 @@ def from_controller(raw: Any) -> Wlan:
         roaming_assistant_6e_enabled=_get(raw, "roaming_assistant_6e_enabled"),
         roaming_assistant_6e_rssi=_get(raw, "roaming_assistant_6e_rssi"),
         pmf_mode=_get(raw, "pmf_mode"),
+        wpa_mode=_get(raw, "wpa_mode"),
         wpa3_support=_get(raw, "wpa3_support"),
         wpa3_transition=_get(raw, "wpa3_transition"),
         mac_filter_enabled=_get(raw, "mac_filter_enabled"),
@@ -477,6 +482,10 @@ def validate_create(fields: Dict[str, Any]) -> Dict[str, Any]:
         raise ValueError("'x_passphrase' is required when security is not 'open'")
     payload = to_controller_create(model)
     payload.setdefault("enabled", True)
+    # Stored without a mode, the UniFi page shows WPA2/WPA3 and refuses to save. WPA3 needs
+    # wpa2 here too: only its own two flags turn it on.
+    if model.security == "wpapsk" and not model.wpa_mode:
+        payload["wpa_mode"] = "wpa2"
     return payload
 
 

@@ -1,6 +1,7 @@
+{% import "_macros.html" as m %}
 {% set is_edit = (mode == "edit") %}
 {% set c = controller if is_edit else None %}
-{% set isset = creds_is_set if is_edit else {"username": False, "password": False, "api_token": False} %}
+{% set isset = creds_is_set if is_edit else {} %}
 
 <article>
   <header><strong>{% if is_edit %}Edit "{{ c.name }}"{% else %}Add controller{% endif %}</strong></header>
@@ -31,20 +32,32 @@
 
     <fieldset>
       <legend>Credentials {% if is_edit %}<small>(leave blank to keep existing)</small>{% endif %}</legend>
+      {% call m.secret_source("password_ref", signed_in) %}
       <label>Username
         <input type="text" name="username" value=""
-          placeholder="{% if is_edit and isset.username %}(set){% endif %}"
+          placeholder="{% if isset.username %}(set){% endif %}"
           {% if not is_edit %}required{% endif %} />
       </label>
       <label>Password
         <input type="password" name="password" value="" autocomplete="new-password"
-          placeholder="{% if is_edit and isset.password %}(set){% endif %}"
+          placeholder="{% if isset.password_in_vault %}(in 1Password){% elif isset.password %}(set){% endif %}"
           {% if not is_edit %}required{% endif %} />
       </label>
+      {% endcall %}
+      {% call m.secret_source("api_token_ref", signed_in) %}
       <label>API token <small>(optional)</small>
         <input type="password" name="api_token" value="" autocomplete="off"
-          placeholder="{% if is_edit and isset.api_token %}(set){% endif %}" />
+          placeholder="{% if isset.api_token_in_vault %}(in 1Password){% elif isset.api_token %}(set){% endif %}" />
       </label>
+      {% endcall %}
+      {% call m.secret_source("access_api_token_ref", signed_in) %}
+      <label>Access API token <small>(optional)</small>
+        <input type="password" name="access_api_token" value="" autocomplete="off"
+          placeholder="{% if isset.access_api_token_in_vault %}(in 1Password){% elif isset.access_api_token %}(set){% endif %}" />
+        <small>Made in UniFi Access. Needed when this console also runs a product with an API token of its own.</small>
+      </label>
+      {% endcall %}
+      {{ m.vault_hint(signed_in) }}
     </fieldset>
 
     <label><input type="checkbox" name="verify_tls"

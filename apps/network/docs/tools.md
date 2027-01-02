@@ -1,6 +1,6 @@
 # Tool Catalog
 
-The UniFi Network MCP server exposes 224 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Network MCP server exposes 225 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
 Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `unifi_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_network_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; running a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
@@ -174,8 +174,7 @@ write. This verifies configuration persistence, not detection of malicious traff
 - `unifi_list_dpi_categories` — List DPI application categories (requires API key)
 
 > **Note:** DPI lookup requires `UNIFI_NETWORK_API_KEY` (or `UNIFI_API_KEY` on the `UNIFI_HOST` console).
-> As of Network App 10.1.85, the official API only returns categories 0-1 (~2,100 apps).
-> Categories 4+ (streaming, social media) are not yet populated by Ubiquiti.
+> The catalogue has over 2,000 applications, so search by name.
 
 ## Client Groups (5 tools)
 
@@ -371,7 +370,7 @@ replacement entry. The switch may still reconfigure the link when the profile is
 - `unifi_get_pdu_outlets` -- Compare reported and configured states for each Smart Power PDU outlet
 - `unifi_set_outlet_state` -- Switch one PDU outlet on or off and optionally change `cycle_enabled`. Confirmation requires a [preview token](permissions.md#tools-that-can-cut-a-device-off-reachability).
 
-## Clients (15 tools)
+## Clients (16 tools)
 
 - `unifi_list_clients` — List connected clients
 - `unifi_get_client_details` — Get full client object by MAC. Listed directly in lazy mode so read-only clients can tie a camera's MAC to its uplink (`ap_mac`, or `sw_mac` and `sw_port`).
@@ -381,7 +380,8 @@ replacement entry. The switch may still reconfigure the link when the profile is
 - `unifi_list_blocked_clients` — List blocked clients
 - `unifi_block_client` — Block a client by MAC
 - `unifi_unblock_client` — Unblock a client by MAC
-- `unifi_rename_client` — Rename a client by MAC
+- `unifi_update_client` — Set a client's name, its note or both
+- `unifi_rename_client` — Deprecated, use `unifi_update_client`
 - `unifi_force_reconnect_client` — Kick a client to force reconnection
 - `unifi_authorize_guest` — Authorize a guest client
 - `unifi_unauthorize_guest` — Revoke guest authorization
@@ -459,6 +459,8 @@ treating that list as complete.
 - `unifi_get_site_dpi_traffic` -- Get site-wide traffic by application or category (requires Traffic Identification)
 - `unifi_get_client_dpi_traffic` -- Get traffic by application or category for one client (requires Traffic Identification)
 - `unifi_get_alerts` — Recent alerts
+
+On Network 11 controllers the historical and time-series statistics tools (`unifi_get_network_stats`, `unifi_get_gateway_stats`, `unifi_get_client_stats`, `unifi_get_device_stats`, `unifi_get_top_clients`, and `unifi_get_port_stats`) read `/v2/api/stats`, which needs a local Network account with the **Full Admin** role; a **Network: Read Only** account gets HTTP 403. The DPI configuration and traffic tools, `unifi_get_alerts`, and `unifi_get_dashboard` use other endpoints. `unifi_list_clients` and other inventory reads still work read-only.
 
 ## Gateway Speed Tests (3 tools)
 

@@ -1019,6 +1019,30 @@
       },
       "ControllerIn": {
         "properties": {
+          "access_api_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Access API token, made in UniFi Access. Without it, Access uses api_token. Needed when the console also runs a product that has an API token of its own.",
+            "title": "Access Api Token"
+          },
+          "access_api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the Access API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Access Api Token Ref"
+          },
           "api_token": {
             "anyOf": [
               {
@@ -1029,6 +1053,18 @@
               }
             ],
             "title": "Api Token"
+          },
+          "api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Api Token Ref"
           },
           "base_url": {
             "title": "Base Url",
@@ -1047,6 +1083,18 @@
             "default": "",
             "title": "Password",
             "type": "string"
+          },
+          "password_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Password Ref"
           },
           "product_kinds": {
             "items": {
@@ -1155,6 +1203,30 @@
       },
       "ControllerPatch": {
         "properties": {
+          "access_api_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Access API token, made in UniFi Access. Without it, Access uses api_token. Needed when the console also runs a product that has an API token of its own.",
+            "title": "Access Api Token"
+          },
+          "access_api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the Access API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Access Api Token Ref"
+          },
           "api_token": {
             "anyOf": [
               {
@@ -1165,6 +1237,18 @@
               }
             ],
             "title": "Api Token"
+          },
+          "api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Api Token Ref"
           },
           "base_url": {
             "anyOf": [
@@ -1209,6 +1293,18 @@
               }
             ],
             "title": "Password"
+          },
+          "password_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Password Ref"
           },
           "product_kinds": {
             "anyOf": [
@@ -9083,11 +9179,15 @@
             "title": "Site Manager Api Key",
             "type": "string",
             "writeOnly": true
+          },
+          "site_manager_api_key_ref": {
+            "description": "Where the key is in 1Password (op://vault/item/field), instead of the key.",
+            "title": "Site Manager Api Key Ref",
+            "type": "string"
           }
         },
         "required": [
-          "name",
-          "site_manager_api_key"
+          "name"
         ],
         "title": "SiteManagerConnectionCreate",
         "type": "object"
@@ -9142,6 +9242,11 @@
             "title": "Site Manager Api Key",
             "type": "string",
             "writeOnly": true
+          },
+          "site_manager_api_key_ref": {
+            "description": "Where the key is in 1Password (op://vault/item/field), instead of the key.",
+            "title": "Site Manager Api Key Ref",
+            "type": "string"
           }
         },
         "title": "SiteManagerConnectionPatch",
@@ -12900,6 +13005,17 @@
               }
             ],
             "title": "Wpa3 Transition"
+          },
+          "wpa_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wpa Mode"
           },
           "x_passphrase": {
             "anyOf": [

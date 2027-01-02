@@ -90,7 +90,8 @@ def test_leaves_codex_alone_when_it_uses_another_source(repo: Path, codex: Path,
 
 def test_names_servers_open_sessions_still_run(repo: Path) -> None:
     processes = (
-        "uv tool uvx unifi-network-mcp==0.60.0\npython unifi-network-mcp==0.60.3\nuvx unifi-network-mcp==0.58.0\n"
+        "uv tool uvx unifi-network-mcp==0.60.0\npython unifi-network-mcp[onepassword]==0.60.3\n"
+        "uvx unifi-network-mcp[onepassword]==0.58.0\n"
     )
 
     assert dogfood.outdated_servers(processes) == [

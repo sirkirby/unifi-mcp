@@ -351,8 +351,10 @@ def shape_client_inventory(
         return shape_thread_client_list(
             inventory.get("thread_clients") or [], site=site, search=search, limit=limit, fields=fields
         )
+    # An empty PublicInventory still identifies the limited Integration API source.
+    clients = inventory.get("clients")
     result = shape_client_list(
-        inventory.get("clients") or [],
+        clients if clients is not None else [],
         site=site,
         filter_type=filter_type,
         search=search,

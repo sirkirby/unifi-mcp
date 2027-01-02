@@ -7,6 +7,7 @@ requires-python = ">=3.13"
 # Shipped as the image ghcr.io/sirkirby/unifi-mcp only, built from this workspace; never published to PyPI.
 classifiers = ["Private :: Do Not Upload"]
 dependencies = [
+    "unifi-core[onepassword]",
     "unifi-network-mcp",
     "unifi-protect-mcp",
     "unifi-access-mcp",
@@ -21,6 +22,7 @@ dependencies = [
 ]
 
 [tool.uv.sources]
+unifi-core = { workspace = true }
 unifi-network-mcp = { workspace = true }
 unifi-protect-mcp = { workspace = true }
 unifi-access-mcp = { workspace = true }

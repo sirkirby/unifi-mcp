@@ -422,7 +422,7 @@ def test_support_plugin_launcher_includes_skill_and_matching_pins(product):
 
     command, arguments, version = support_smoke.plugin_command(Path(__file__).resolve().parents[1], product, {})
     assert command == "uvx"
-    assert arguments[-1] == f"unifi-{product}-mcp=={version}"
+    assert arguments[-1] == f"unifi-{product}-mcp[onepassword]=={version}"
 
 
 @pytest.mark.parametrize(
@@ -1218,12 +1218,12 @@ def test_support_plugin_launches_server_pin_independently_of_plugin_version(tmp_
     for config in (".mcp.codex.json", ".claude-plugin/plugin.json"):
         path = target / config
         data = json.loads(path.read_text())
-        data["mcpServers"][name]["args"][-1] = f"{name}-mcp==0.30.7"
+        data["mcpServers"][name]["args"][-1] = f"{name}-mcp[onepassword]==0.30.7"
         path.write_text(json.dumps(data))
 
     command, arguments, version = support_smoke.plugin_command(tmp_path, product, {})
     assert command == "uvx"
-    assert arguments == ["--python-preference", "system", f"{name}-mcp==0.30.7"]
+    assert arguments == ["--python-preference", "system", f"{name}-mcp[onepassword]==0.30.7"]
     assert version == "0.30.7"
 
 
@@ -1238,7 +1238,7 @@ def test_support_plugin_validates_only_existing_manifests(tmp_path, removed):
     (target / removed).unlink()
     command, arguments, version = support_smoke.plugin_command(tmp_path, "network", {})
     assert command == "uvx"
-    assert arguments[-1] == f"unifi-network-mcp=={version}"
+    assert arguments[-1] == f"unifi-network-mcp[onepassword]=={version}"
     for manifest in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
         (target / manifest).unlink(missing_ok=True)
     with pytest.raises(support_smoke.SupportSmokeError, match="plugin_manifest_required"):
@@ -3546,3 +3546,34 @@ def test_each_general_read_tool_is_given_a_read_that_needs_no_arguments(server):
     assert len(general) == 1
     target = manifest[live_smoke.DISPATCHED_READS[general[0]]]
     assert live_smoke.is_read_only(target) and not live_smoke.required_params(target)
+
+
+def test_products_of_one_console_are_registered_as_one_controller(monkeypatch):
+    import live_smoke
+
+    def payload(product, url, **login):
+        token = {"api_token": f"{product}-token"}
+        return {"base_url": url, "product_kinds": [product], "username": "", "password": ""} | token | login
+
+    found = {
+        "network": payload("network", "https://b"),  # Only a key, while Protect needs a login.
+        "protect": payload("protect", "https://b", username="u", password="p"),
+        "access": payload("access", "https://b", username="other", password="other"),
+        "drive": payload("drive", "https://a", username="nas", password="nas", api_token=None),
+    }
+    monkeypatch.setattr(live_smoke, "_api_actions_controllers_from_env", lambda: found)
+    sent = []
+
+    def request(_method, _url, *, headers, body):
+        sent.append(body)
+        return 201, {"id": str(len(sent))}
+
+    monkeypatch.setattr(live_smoke, "_http_request", request)
+    artifact = {"controllers": []}
+    ids = live_smoke._register_controllers("http://api", {}, artifact)
+    assert ids == {"network": "1", "protect": "1", "access": "1", "drive": "2"}
+    assert sent[0]["product_kinds"] == ["network", "protect", "access"]
+    assert (sent[0]["username"], sent[0]["password"]) == ("u", "p")
+    assert (sent[0]["api_token"], sent[0]["access_api_token"]) == ("network-token", "access-token")
+    assert (sent[1]["username"], sent[1]["api_token"]) == ("nas", None)
+    assert [c["product"] for c in artifact["controllers"]] == ["network", "protect", "access", "drive"]

@@ -14,6 +14,8 @@ import logging
 import sys
 from typing import Any, Callable, Coroutine
 
+from unifi_core import sign_ins
+
 
 def install_asyncio_exception_handler(logger: logging.Logger) -> None:
     """Install a global asyncio exception handler that logs full context.
@@ -53,8 +55,10 @@ def run_main(main_async: Callable[[], Coroutine], *, logger: logging.Logger) -> 
     """Synchronous entry-point wrapper shared by all MCP servers.
 
     Runs *main_async* via ``asyncio.run`` with graceful handling of
-    ``KeyboardInterrupt`` and unhandled exceptions.
+    ``KeyboardInterrupt`` and unhandled exceptions. Its sign-ins to a console
+    are counted together with those of the other servers on this machine.
     """
+    sign_ins.share_turns()
     logger.debug("Starting main()")
     try:
         asyncio.run(main_async())

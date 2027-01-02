@@ -12,6 +12,8 @@ import time
 from dataclasses import replace
 
 import pytest
+from unifi_core import sign_ins
+from unifi_core.vault import Secret, VaultRefusedError, VaultUnavailableError
 from unifi_mcp_home import settings as home
 from unifi_mcp_home import supervisor
 from unifi_mcp_home.supervisor import Supervisor, offers_tools, server_environment
@@ -48,9 +50,25 @@ def login(name: str) -> dict[str, str]:
     }
 
 
+def _free_ports(count: int) -> list[int]:
+    """All held at once, so no two are the same."""
+    servers = [socket.create_server(("127.0.0.1", 0)) for _ in range(count)]
+    try:
+        return [server.getsockname()[1] for server in servers]
+    finally:
+        for server in servers:
+            server.close()
+
+
 def _free_port() -> int:
-    with socket.create_server(("127.0.0.1", 0)) as server:
-        return server.getsockname()[1]
+    return _free_ports(1)[0]
+
+
+def products_on_free_ports() -> dict[str, home.Product]:
+    ports = _free_ports(len(home.PRODUCTS))
+    return {
+        name: replace(product, port=port) for (name, product), port in zip(home.PRODUCTS.items(), ports, strict=True)
+    }
 
 
 class Config:
@@ -74,7 +92,7 @@ class Config:
 
 @pytest.fixture
 def config(tmp_path, monkeypatch):
-    monkeypatch.setattr(home, "PRODUCTS", {k: replace(p, port=_free_port()) for k, p in home.PRODUCTS.items()})
+    monkeypatch.setattr(home, "PRODUCTS", products_on_free_ports())
     folder = tmp_path / "config"
     folder.mkdir()
     return Config(folder)
@@ -237,6 +255,268 @@ async def test_a_relay_that_stopped_does_not_count_as_connected(config, tmp_path
         assert len(running.environments("relay")) == 2
 
 
+# -- secrets in a vault -------------------------------------------------------
+
+NETWORK_ADDRESS, CABIN_ADDRESS = "op://SENTINEL-vault/network/password", "op://SENTINEL-vault/cabin/key"
+
+
+class FakeVault:
+    """Stands in for 1Password: what each address holds, or what goes wrong."""
+
+    def __init__(self) -> None:
+        self.holds = {NETWORK_ADDRESS: "SENTINEL-from-vault", CABIN_ADDRESS: "SENTINEL-cabin-key"}
+        self.fails: list[Exception] = []
+        self.reads: list[list[str]] = []
+        self.tokens: list[str] = []
+
+    def __call__(self, token):
+        self.tokens.append(token)
+        return self
+
+    scheme = "op"
+
+    async def read(self, references):
+        self.reads.append(references)
+        if self.fails:
+            raise self.fails.pop(0) if len(self.fails) > 1 else self.fails[0]
+        return {reference: Secret(self.holds[reference], reference) for reference in references}
+
+
+@pytest.fixture
+def vault(config, monkeypatch):
+    """A home whose Network password, and a key of its second console, are in a vault."""
+    fake = FakeVault()
+    monkeypatch.setattr(home, "VAULTS", {"op": fake})
+    monkeypatch.setattr(supervisor, "VAULT_FIRST_PAUSE", 0.1)
+    network = config.data["products"]["network"]
+    del network["login"]["UNIFI_NETWORK_PASSWORD"]
+    network["login"] |= {"UNIFI_NETWORK_PASSWORD_REF": NETWORK_ADDRESS, **NAMED}
+    network["consoles"]["cabin"] = {**CABIN, "UNIFI_API_KEY_REF": CABIN_ADDRESS}
+    config.data["vaults"] = {"op": {"token": "ops_SENTINEL"}}
+    config.save()
+    return fake
+
+
+async def test_the_server_gets_the_secret_and_nobody_the_token(vault, config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        network = await running.environment("network")
+        given = {"UNIFI_SETTINGS_FILE": network["UNIFI_SETTINGS_FILE"]}
+        assert apply_settings_file(given).state == "loaded"
+        assert given["UNIFI_NETWORK_PASSWORD"] == "SENTINEL-from-vault"
+        registry = load_console_registry(
+            "network",
+            host="192.0.2.1",
+            port=None,
+            site=None,
+            environ={**given, "UNIFI_NETWORK_CONSOLES_DIR": network["UNIFI_NETWORK_CONSOLES_DIR"]},
+            default_site="default",
+        )
+        assert registry[1][0].values["UNIFI_API_KEY"] == "SENTINEL-cabin-key"
+        held = "".join(path.read_text() for path in running.run_dir.rglob("*") if path.is_file())
+        assert "ops_SENTINEL" not in held and "op://" not in held
+        everyone = [
+            env for name in ("network", "protect", "relay", "page") for env in running.environments(name).values()
+        ]
+        assert len(everyone) == 4 and "SENTINEL-from-vault" not in str(everyone) and "ops_" not in str(everyone)
+        assert running.status()["products"]["network"]["key"] == "an API key on some consoles"
+    assert vault.tokens == ["ops_SENTINEL"]
+    assert vault.reads == [[NETWORK_ADDRESS, CABIN_ADDRESS]]
+
+
+async def test_a_server_that_is_started_again_does_not_read_the_vault_again(vault, config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        (first,) = running.environments("network")
+        os.kill(first, 9)
+        await running.until(lambda: len(running.environments("network")) == 2)
+        await running.until(lambda: running.status()["state"] == "connected")
+    assert len(vault.reads) == 1
+
+
+async def test_a_vault_that_cannot_be_reached_is_tried_again(vault, config, tmp_path):
+    vault.fails = [
+        VaultUnavailableError("The vault did not answer."),
+        VaultUnavailableError("The vault did not answer."),
+    ]
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "error")
+        assert running.status()["detail"] == "The vault did not answer."
+        await running.until(lambda: len(vault.reads) == 2)
+        assert not running.environments("network") and not running.environments("protect")
+        vault.fails = []
+        await running.until(lambda: running.status()["state"] == "connected")
+
+
+async def test_the_pause_between_tries_grows(vault, config, tmp_path, monkeypatch):
+    pauses = []
+
+    async def at_once(self, seconds, *_):
+        pauses.append(seconds)
+        return len(pauses) == 9
+
+    monkeypatch.setattr(supervisor, "VAULT_FIRST_PAUSE", 5)
+    monkeypatch.setattr(Supervisor, "_changes_within", at_once)
+    vault.fails = [VaultUnavailableError("The vault did not answer.")]
+    running = Running(config, tmp_path)
+    running.run_dir.mkdir()
+    assert await running.supervisor._unlock(home.load(config.folder), ()) is None
+    assert pauses == [5, 10, 20, 40, 80, 160, 300, 300, 300]
+    assert 24 * 60 * 60 / pauses[-1] < 300, "a day of tries stays far below the thousand a small account has"
+
+
+async def test_a_secret_the_vault_refuses_is_named_and_waits_for_a_change(vault, config, tmp_path):
+    vault.fails = [VaultRefusedError("There is no such item.", reference=CABIN_ADDRESS)]
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "error")
+        assert running.status()["detail"] == "the network API key of cabin: There is no such item."
+        await asyncio.sleep(0.5)
+        assert len(vault.reads) == 1 and not running.environments("network")
+        vault.fails = []
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "connected")
+    assert len(vault.reads) == 2
+
+
+async def test_a_secret_no_server_can_take_does_not_read_the_vault_over_and_over(vault, config, tmp_path):
+    vault.holds[NETWORK_ADDRESS] = "SENTINEL\0"
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "error")
+        assert "network login cannot be used" in running.status()["detail"]
+        assert "SENTINEL" not in running.status()["detail"]
+        await asyncio.sleep(0.5)
+        assert len(vault.reads) == 1
+        vault.holds[NETWORK_ADDRESS] = "fine"
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "connected")
+
+
+async def test_a_vault_that_comes_back_with_the_same_logins_restarts_nothing(vault, config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        vault.fails = [VaultUnavailableError("The vault did not answer.")]
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: "from before" in running.status()["detail"])
+        await running.until(lambda: running.status()["state"] == "connected")
+        before = running.environments("network").keys()
+        vault.fails = []
+        await running.until(lambda: "from before" not in running.status()["detail"])
+        reads = len(vault.reads)
+        await asyncio.sleep(0.5)
+        assert running.environments("network").keys() == before and len(vault.reads) == reads
+
+
+async def test_after_a_save_the_vault_is_read_anew_and_an_outage_does_not_stop_the_home(vault, config, tmp_path):
+    async def password_after(name: str) -> str:
+        config.data["id"] = name
+        config.save()
+        await running.until(lambda: running.status()["settings"] == name and running.status()["state"] == "connected")
+        given = {"UNIFI_SETTINGS_FILE": (await running.environment("network"))["UNIFI_SETTINGS_FILE"]}
+        apply_settings_file(given)
+        return given["UNIFI_NETWORK_PASSWORD"]
+
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        for path in running.seen.glob("network-*"):
+            path.unlink()
+        vault.holds[NETWORK_ADDRESS] = "changed"
+        assert await password_after("second") == "changed"
+        for path in running.seen.glob("network-*"):
+            path.unlink()
+        protect = running.environments("protect").keys()
+        vault.fails = [VaultUnavailableError("The vault did not answer.")]
+        config.data["id"] = "third"
+        config.save()
+        await running.until(
+            lambda: running.status()["settings"] == "third" and running.status()["state"] == "connected"
+        )
+        assert not running.environments("network"), "it has these logins already"
+        assert running.status()["detail"].endswith("so with the logins from before")
+
+        # Once the vault is back, what changed in it during the outage reaches the servers without another save.
+        for path in running.seen.glob("network-*"):
+            path.unlink()
+        vault.holds[NETWORK_ADDRESS], vault.fails = "changed again", []
+        assert (await running.environment("network")) and running.status()["settings"] == "third"
+        assert running.environments("protect").keys() == protect and len(protect) == 1, "nothing of its own changed"
+        given = {"UNIFI_SETTINGS_FILE": (await running.environment("network"))["UNIFI_SETTINGS_FILE"]}
+        apply_settings_file(given)
+        assert given["UNIFI_NETWORK_PASSWORD"] == "changed again"
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert "from before" not in running.status()["detail"]
+        assert vault.tokens == ["ops_SENTINEL"], "one sign-in serves every save"
+
+        # Another account may not hold the same, so what the one before it held is not used for it.
+        vault.fails = [VaultUnavailableError("The vault did not answer.")]
+        config.data |= {"id": "fourth", "vaults": {"op": {"token": "ops_other"}}}
+        config.save()
+        await running.until(lambda: running.status()["settings"] == "fourth" and running.status()["state"] == "error")
+        assert vault.tokens == ["ops_SENTINEL", "ops_other"]
+
+
+@pytest.mark.parametrize(
+    ("change", "words"),
+    [
+        ({"login": {"UNIFI_NETWORK_PASSWORD": "SENTINEL"}}, "its password twice"),
+        (
+            {"login": {"UNIFI_API_KEY": "SENTINEL", "UNIFI_NETWORK_API_KEY_REF": NETWORK_ADDRESS}},
+            "its API key twice",
+        ),
+        ({"login": {"UNIFI_NETWORK_PASSWORD_REF": "SENTINEL"}}, "address for its password that is not one"),
+        ({"login": {"UNIFI_NETWORK_PASSWORD_REF": "vault://SENTINEL"}}, "not signed in to"),
+        ({"login": {"UNIFI_NETWORK_USERNAME_REF": NETWORK_ADDRESS}}, "not a connection setting"),
+        ({"vaults": {}}, "not signed in to"),
+        ({"vaults": {"SENTINEL": {"token": "x"}}}, "update the container"),
+        ({"vaults": {"op": {"token": ""}}}, "cannot use"),
+        ({"vaults": {"op": "SENTINEL"}}, "cannot use"),
+        ({"vaults": ["SENTINEL"]}, "cannot use"),
+    ],
+)
+def test_unusable_vault_settings_are_refused_without_showing_them(vault, config, change, words):
+    config.data["products"]["network"]["login"] |= change.get("login", {})
+    config.data |= {key: value for key, value in change.items() if key == "vaults"}
+    config.save()
+    with pytest.raises(home.SettingsError, match=words) as error:
+        home.load(config.folder)
+    assert "SENTINEL" not in str(error.value)
+
+
+def test_an_app_that_is_turned_off_keeps_its_vault_too(vault, config):
+    config.data["off"] = {"network": config.data["products"].pop("network")}
+    config.save()
+    assert home.load(config.folder).references == {}
+    config.data["vaults"] = {}
+    config.save()
+    with pytest.raises(home.SettingsError, match="not signed in to"):
+        home.load(config.folder)
+
+
+@pytest.mark.parametrize(("name", "works"), [("network", True), ("access", True), ("protect", False)])
+def test_the_address_of_a_key_is_enough_where_a_key_is(vault, config, name, works):
+    prefix = f"UNIFI_{name.upper()}_"
+    config.data["products"] = {
+        name: {
+            "changes": False,
+            "doors": False,
+            "login": {f"{prefix}HOST": "192.0.2.1", f"{prefix}API_KEY_REF": CABIN_ADDRESS},
+            "consoles": {},
+        }
+    }
+    config.save()
+    if works:
+        home.check_products(home.usable(config.folder)["products"])
+    else:
+        with pytest.raises(home.SettingsError, match="has no username or password"):
+            home.load(config.folder)
+
+
+def test_the_token_does_not_show(vault, config):
+    assert "SENTINEL" not in repr(home.load(config.folder))
+
+
 async def test_a_save_that_cannot_be_used_stops_the_servers_and_says_why(config, tmp_path):
     async with Running(config, tmp_path) as running:
         environment = await running.environment("network")
@@ -257,6 +537,7 @@ async def test_the_status_names_the_save_it_is_about(config, tmp_path):
         await running.until(lambda: running.status()["state"] == "connected")
         assert running.status()["settings"] == "first"
         config.data["id"] = "second"
+        config.data["products"]["network"]["changes"] = True
         config.save()
         seen = []
         await running.until(lambda: seen.append(running.status()) or seen[-1]["settings"] == "second")
@@ -281,7 +562,10 @@ async def test_a_real_server_is_ready_only_with_a_login_and_its_token(tmp_path, 
         "-m",
         product.module,
         # The test is about the server's own answers: it never contacts a console.
-        env={**server_environment(item, token, folder), "UNIFI_DEFER_CONTROLLER_INIT": "true"},
+        env={
+            **server_environment(item, token, folder, tmp_path / "sign-ins.db"),
+            "UNIFI_DEFER_CONTROLLER_INIT": "true",
+        },
     )
     try:
         async with asyncio.timeout(40):
@@ -312,6 +596,124 @@ async def test_changed_settings_replace_every_process(config, tmp_path):
             fresh[0]["UNIFI_MCP_HTTP_AUTH_TOKEN"]
             != running.environments("network")[old[0]]["UNIFI_MCP_HTTP_AUTH_TOKEN"]
         )
+
+
+async def test_a_save_restarts_only_the_servers_it_changed(config, tmp_path):
+    """Every start signs in to each console again, and a console takes only a few sign-ins a minute."""
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        before = {name: running.environments(name).keys() for name in ("network", "protect", "relay")}
+        config.data["products"]["network"]["changes"] = True
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["settings"] == "second")
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert len(running.environments("network")) == len(running.environments("relay")) == 2
+        assert running.environments("protect").keys() == before["protect"]
+        assert all(_alive(pid) for pid in before["protect"])
+        assert not any(_alive(pid) for name in ("network", "relay") for pid in before[name])
+
+
+async def test_a_save_that_changes_no_server_restarts_nothing(config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        await running.environment("relay")
+        before = {path.name for path in running.seen.iterdir()}
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["settings"] == "second")
+        await running.until(lambda: running.status()["state"] == "connected")
+        await asyncio.sleep(0.3)
+        assert {path.name for path in running.seen.iterdir()} == before
+
+
+async def test_a_new_name_for_the_home_restarts_only_the_relay(config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        await running.environment("relay")
+        config.data["relay"]["location_name"], config.data["id"] = "Cabin", "second"
+        config.save()
+        await running.until(lambda: len(running.environments("relay")) == 2)
+        assert len(running.environments("network")) == len(running.environments("protect")) == 1
+
+
+async def test_a_relay_this_home_left_is_cut_off_before_the_vault_is_read(vault, config, tmp_path):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        await running.environment("relay")
+        (old,) = running.environments("relay")
+        vault.fails = [VaultRefusedError("The vault refused that.")]
+        config.data["relay"] |= {"url": "https://other.example", "token": "SENTINEL-other"}
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "error")
+        assert not _alive(old) and len(running.environments("relay")) == 1
+
+
+async def test_what_a_server_may_no_longer_do_ends_before_a_slow_vault_is_read(vault, config, tmp_path, monkeypatch):
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        (network,), (protect,) = running.environments("network"), running.environments("protect")
+        vault.fails = [VaultRefusedError("The vault refused that.")]
+        config.data["products"]["protect"]["changes"] = False
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "error")
+        assert not _alive(protect) and _alive(network)
+        # The one that goes on is still shown, with what is wrong with its login.
+        monkeypatch.setenv(sign_ins.NAME_VARIABLE, "network")
+        sign_ins._note(sign_ins._named("192.0.2.1", 443), sign_ins.REFUSED)
+        await running.until(lambda: running.status()["logins"])
+        assert running.status()["state"] == "error" and running.status()["processes"].keys() == {"network"}
+        sign_ins._note(sign_ins._named("192.0.2.1", 443), sign_ins.WORKED)
+        monkeypatch.delenv(sign_ins.NAME_VARIABLE)
+        vault.fails = []
+        config.data["id"] = "third"
+        config.save()
+        await running.until(lambda: running.status()["state"] == "connected")
+        assert running.environments("network").keys() == {network}
+
+
+def test_another_console_is_found_as_the_server_spells_it(tmp_path):
+    values = {**login("network"), **NAMED}
+    others = {"cabin": {**CABIN, "UNIFI_HOST": "[2001:0db8::1]"}, "shed": {**CABIN, "UNIFI_HOST": "Shed.Example."}}
+    item = home.ProductSettings(home.PRODUCTS["network"], "look", False, values, others)
+    assert [host for _, host, _, _ in item.reached] == ["192.0.2.1", "2001:db8::1", "shed.example"]
+
+
+async def test_the_status_tells_which_login_waits_or_was_refused(config, tmp_path, monkeypatch):
+    config.data["products"]["network"]["login"] |= {"UNIFI_NETWORK_API_KEY": "key", **NAMED}
+    config.save()
+
+    def server(name, went):
+        monkeypatch.setenv(sign_ins.NAME_VARIABLE, name)
+        sign_ins._note(sign_ins._named("192.0.2.1", 443), went)
+        monkeypatch.delenv(sign_ins.NAME_VARIABLE)
+
+    async with Running(config, tmp_path) as running:
+        await running.until(lambda: running.status()["state"] == "connected")
+        network = await running.environment("network")
+        assert network[sign_ins.RECORD_VARIABLE] == str(config.folder / "sign-ins.db")
+        assert network[sign_ins.NAME_VARIABLE] == "network"
+        assert running.status()["logins"] == []
+        sign_ins._sign_ins.full(sign_ins._named("192.0.2.1", 443))
+        server("network", sign_ins.WAITING)
+        server("protect", sign_ins.REFUSED)
+        await running.until(lambda: len(running.status()["logins"]) == 2)
+        waits, refused = running.status()["logins"]
+        assert waits.startswith("Network on home: waiting to log in.") and " seconds more." in waits
+        assert waits.endswith("Until then it can do only what its API key allows.")
+        assert refused == "Protect: the console refused the login. Check the username and password."
+        # Once the console takes sign-ins again nothing is in the way, also for a server that logs in only when used.
+        sign_ins._sign_ins._change(lambda db: db.execute("DELETE FROM sign_ins"), None)
+        await running.until(lambda: running.status()["logins"] == [refused])
+
+        # What was wrong may be put right in UniFi, so the next save starts that server again, and no other.
+        config.data["id"] = "second"
+        config.save()
+        await running.until(lambda: len(running.environments("protect")) == 2)
+        await running.until(lambda: running.status()["state"] == "connected" and not running.status()["logins"])
+        assert len(running.environments("network")) == 1
 
 
 async def test_stopping_leaves_nothing_running(config, tmp_path):

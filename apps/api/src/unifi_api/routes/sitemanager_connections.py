@@ -4,10 +4,10 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from unifi_core.core_model import CoreModel
-from unifi_core.sitemanager.models.connections import SiteManagerConnectionCreate, SiteManagerConnectionPatch
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
+from unifi_api.services.sitemanager_inputs import SiteManagerConnectionCreate, SiteManagerConnectionPatch
 from unifi_api.services.sitemanager_management import manage_connection
 
 _require_admin = require_scope(Scope.ADMIN)
@@ -58,6 +58,7 @@ async def manage(request: Request, operation: str, payload=None):
         operation,
         payload=payload,
         actor=request.state.api_key_prefix,
+        login_vault=request.app.state.login_vault,
     )
     return result
 

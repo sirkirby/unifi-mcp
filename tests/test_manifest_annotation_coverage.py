@@ -8,6 +8,7 @@ back to the spec defaults (destructive, non-idempotent).
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -64,6 +65,7 @@ ORDINARY_CHANGES = {
         "unifi_rename_device": "A device with a confusing name.",
         "unifi_set_device_led": "A light on or off.",
         "unifi_set_site_leds": "Every device light on or off.",
+        "unifi_update_client": "A client with a confusing name, or a note replaced; the answer returns the old one.",
         "unifi_trigger_speedtest": "The internet connection is busy for about a minute.",
         "unifi_update_firewall_zone": "A zone with a confusing name. Nothing else can be changed.",
     },
@@ -136,3 +138,15 @@ def test_the_relay_lists_the_same_ordinary_changes():
     ]
 
     assert json.loads(path.read_text()) == sorted(ordinary), f"Update {path.relative_to(ROOT)}"
+
+
+def test_a_deprecated_tool_names_a_tool_to_use_instead():
+    for server in MANIFESTS:
+        tools = {tool["name"]: tool["description"] for tool in _tools(server)}
+        for name, description in tools.items():
+            if "deprecated" not in description.lower():
+                continue
+            found = re.match(r"Deprecated: use (\w+)", description)
+            assert found, f"{name}: start the description with 'Deprecated: use <tool>'"
+            replacement = tools.get(found[1], "Deprecated")
+            assert not replacement.startswith("Deprecated"), f"{name} points to {found[1]}, which cannot replace it"

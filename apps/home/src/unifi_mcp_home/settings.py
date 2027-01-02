@@ -11,6 +11,11 @@
 ``off`` can stand beside ``products``, with apps in the same form: turned off on the control page, and
 kept so they can be turned on again. Nothing runs from it.
 
+A login can hold a secret's address in place of the secret: ``UNIFI_NETWORK_PASSWORD_REF`` or ``..._API_KEY_REF``, such
+as ``op://home/console/password``. ``vaults`` then stands beside ``products`` with what signs in to the vault, by the
+scheme of its addresses: ``{"op": {"token": "ops_..."}}``. A container from before this refuses such a login, so going
+back to one takes typed secrets.
+
 ``limit`` is the most bots may do in an app. ``changes`` is what it was before there were three levels:
 true only when everything is allowed, so an older container allows less with these settings, never more.
 
@@ -27,13 +32,16 @@ import re
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import MappingProxyType
 
-from unifi_core.targeting import is_console_handle
+from unifi_core.targeting import is_console_handle, normalize_console_host
 from unifi_core.tls import parse_fingerprint
+from unifi_core.vault import Vault, scheme_of
+from unifi_core.vault.onepassword import OnePasswordVault
 from unifi_mcp_shared.console_settings import ConsoleSettingsError, load_console_registry
 from unifi_mcp_shared.settings_file import SETTINGS_FILE_VAR, apply_settings_file
 
@@ -42,6 +50,8 @@ MEMORY = Path("/dev/shm")
 HOME_FILE = "home.json"
 LINK_FILE = "link.json"
 RELAY_KEYS = ("url", "token", "location_name")
+# What stays when this home is linked again. Everything else in the file is about the link.
+KEPT_WHEN_LINKED = ("products", "off", "vaults")
 
 # The most bots may do in an app, least first, and the effect its server is limited to for it.
 LEVELS = {"look": "read", "change": "change", "disrupt": "disrupt"}
@@ -77,12 +87,19 @@ PRODUCTS = {
     )
 }
 
+# The vaults this container can read, by the scheme of their addresses.
+VAULTS: dict[str, Callable[[str], Vault]] = {OnePasswordVault.scheme: OnePasswordVault}
+
 # A login may say how to reach a console and nothing else. What bots may do in a
 # product is its own setting, so nothing in a login can raise it.
 _CONNECTION = re.compile(
-    r"(?:HOST|PORT|API_PORT|USERNAME|PASSWORD|API_KEY|SITE|VERIFY_SSL|SSL_FINGERPRINT|API_SSL_FINGERPRINT"
+    r"(?:HOST|PORT|API_PORT|USERNAME|PASSWORD|PASSWORD_REF|API_KEY|API_KEY_REF|SITE|VERIFY_SSL|SSL_FINGERPRINT|API_SSL_FINGERPRINT"
     r"|CONTROLLER_TYPE|CONSOLE_NAME|CONSOLE_IDENTITY)"
 )
+
+# The secrets that can be in a vault, and what a person calls them.
+VAULT_KINDS = {"PASSWORD": "password", "API_KEY": "API key"}
+REF = "_REF"
 
 
 class SettingsError(Exception):
@@ -126,7 +143,52 @@ class ProductSettings:
     def key(self) -> str:
         """Whether its consoles have an API key, in words."""
         logins = (self.login, *self.consoles.values())
-        return key_words([bool(_short_names(login, self.product).get("API_KEY")) for login in logins])
+        names = [_short_names(login, self.product) for login in logins]
+        return key_words([bool(login.get("API_KEY") or login.get("API_KEY" + REF)) for login in names])
+
+    @property
+    def reached(self) -> list[tuple[str, str, int, bool]]:
+        """Each console it logs in to: its name, host and port, and whether an API key works beside the login.
+
+        The host is spelled as the server spells it, which finds its sign-ins by it: as given for the first console,
+        in one canonical form for the others.
+        """
+        found = []
+        for handle, login in (("", self.login), *self.consoles.items()):
+            short = _short_names(login, self.product)
+            if short.get("USERNAME"):
+                port = short.get("PORT") or "443"
+                name = handle or short.get("CONSOLE_NAME", "")
+                key = bool(short.get("API_KEY") or short.get("API_KEY" + REF)) and self.product.key_alone
+                host = short.get("HOST", "")
+                with suppress(ValueError):
+                    host = normalize_console_host(host) if handle else host
+                found.append((name, host, int(port) if port.isdecimal() else 443, key))
+        return found
+
+    @property
+    def references(self) -> dict[str, str]:
+        """The address of every secret that is in a vault, and in words which secret that is."""
+        found = {}
+        for handle, login in (("", self.login), *self.consoles.items()):
+            for key, value in login.items():
+                if kind := _kind_at(key, self.product):
+                    found.setdefault(value, f"the {self.product.name} {kind}{f' of {handle}' if handle else ''}")
+        return found
+
+    def with_secrets(self, secrets: Mapping[str, str]) -> ProductSettings:
+        """The same with each address replaced by its secret, as the server takes it."""
+
+        def filled(login: dict[str, str]) -> dict[str, str]:
+            return {
+                **{key: value for key, value in login.items() if not _kind_at(key, self.product)},
+                **{
+                    key.removesuffix(REF): secrets[value] for key, value in login.items() if _kind_at(key, self.product)
+                },
+            }
+
+        others = {handle: filled(login) for handle, login in self.consoles.items()}
+        return replace(self, login=filled(self.login), consoles=others)
 
     def write_to(self, folder: Path) -> None:
         """Save the login as the server reads it, and refuse whatever it would not read back the same."""
@@ -166,6 +228,16 @@ class HomeSettings:
     # None until the home is linked, which is the last step of setting it up.
     relay: RelaySettings | None
     products: tuple[ProductSettings, ...]
+    # What signs in to each vault, by the scheme of its addresses.
+    vaults: dict[str, str] = field(repr=False, default_factory=dict)
+
+    @property
+    def references(self) -> dict[str, str]:
+        """Every address, and in words the first secret that uses it."""
+        found = {}
+        for item in self.products:
+            found = {**item.references, **found}
+        return found
 
 
 def _read_private(path: Path) -> str:
@@ -197,6 +269,12 @@ def short_name(key: str, product: Product) -> str:
     return key.removeprefix(product.prefix) if key.startswith(product.prefix) else key.removeprefix("UNIFI_")
 
 
+def _kind_at(key: str, product: Product) -> str | None:
+    """What a person calls the secret whose address *key* holds, or None when it holds no address."""
+    name = short_name(key, product)
+    return VAULT_KINDS.get(name.removesuffix(REF)) if name.endswith(REF) else None
+
+
 def _short_names(login: dict[str, str], product: Product) -> dict[str, str]:
     return {short_name(key, product): value for key, value in login.items()}
 
@@ -216,6 +294,12 @@ def _login(given: object, product: Product, where: str) -> dict[str, str]:
             parse_fingerprint(names.get(pin))
         except ValueError:
             raise SettingsError(f"{where} has a certificate fingerprint its server cannot use") from None
+    for name, kind in VAULT_KINDS.items():
+        if names.get(name) and names.get(name + REF):
+            raise SettingsError(f"{where} has its {kind} twice, typed and as an address")
+        if names.get(name + REF) and not scheme_of(names[name + REF]):
+            raise SettingsError(f"{where} has an address for its {kind} that is not one")
+        names[name] = names.get(name) or names.get(name + REF, "")
     needed = ["HOST"] if product.key_alone and names.get("API_KEY") else ["HOST", "USERNAME", "PASSWORD"]
     if missing := [name.lower() for name in needed if not names.get(name)]:
         raise SettingsError(f"{where} has no {' or '.join(missing)}")
@@ -230,17 +314,34 @@ def relay_from(given: object) -> RelaySettings:
     return RelaySettings(given["url"], given["location_name"], given["token"])
 
 
+def vault_tokens(data: dict) -> dict[str, str]:
+    """What signs in to each vault, by the scheme of its addresses."""
+    given = data.get("vaults", {})
+    if not isinstance(given, dict) or not all(
+        scheme in VAULTS and isinstance(vault, dict) and isinstance(vault.get("token"), str) and vault["token"]
+        for scheme, vault in given.items()
+    ):
+        raise SettingsError(f"{HOME_FILE} has a vault this container cannot use; update the container")
+    return {scheme: vault["token"] for scheme, vault in given.items()}
+
+
 def parse(data: dict) -> HomeSettings:
     """Check everything that was saved, or say what is wrong."""
     if not isinstance(data.get("id"), str):
         raise SettingsError(f"{HOME_FILE} is not complete")
     products = parse_products(data.get("products"))
-    if off := data.get("off"):
-        both = {item.product.name for item in parse_products(off)} & {item.product.name for item in products}
+    off = parse_products(data["off"]) if data.get("off") else ()
+    if off:
+        both = {item.product.name for item in off} & {item.product.name for item in products}
         if both:
             raise SettingsError(f"{HOME_FILE} has {' and '.join(sorted(both))} both on and off")
+    vaults = vault_tokens(data)
+    for item in (*products, *off):
+        for reference, which in item.references.items():
+            if scheme_of(reference) not in vaults:
+                raise SettingsError(f"{which} is in a vault this home is not signed in to")
     relay = relay_from(data["relay"]) if data.get("relay") is not None else None
-    return HomeSettings(data["id"], relay, products)
+    return HomeSettings(data["id"], relay, products, vaults)
 
 
 def limit_of(name: str, options: dict) -> str:
@@ -273,16 +374,27 @@ def parse_products(given: object) -> tuple[ProductSettings, ...]:
     return tuple(products)
 
 
-def check_products(given: object) -> None:
-    """Refuse whatever a server would not take, before anything is done that cannot be undone."""
+def check_products(given: object, secrets: Mapping[str, str] = MappingProxyType({})) -> None:
+    """Refuse whatever a server would not take, before anything is done that cannot be undone.
+
+    *secrets* is what was just read from a vault. For any other address, any password will do to check the rest.
+    """
     # Logins only touch the disk where the container keeps them anyway.
     with tempfile.TemporaryDirectory(dir=MEMORY if MEMORY.is_dir() else None) as folder:
         for item in parse_products(given):
-            item.write_to(Path(folder) / item.product.name)
+            filled = {**dict.fromkeys(item.references, "x"), **secrets}
+            item.with_secrets(filled).write_to(Path(folder) / item.product.name)
 
 
 def load(config_dir: Path = CONFIG_DIR) -> HomeSettings:
     return parse(read_json(config_dir / HOME_FILE))
+
+
+def used_vaults(data: dict) -> dict:
+    """What signs in to the vaults that some login still uses. Any other sign-in is not worth keeping."""
+    logins = (*parse_products(data["products"]), *(parse_products(data["off"]) if data.get("off") else ()))
+    used = {scheme_of(reference) for item in logins for reference in item.references}
+    return {scheme: vault for scheme, vault in data.get("vaults", {}).items() if scheme in used}
 
 
 def usable(config_dir: Path = CONFIG_DIR) -> dict:

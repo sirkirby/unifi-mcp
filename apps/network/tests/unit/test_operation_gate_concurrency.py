@@ -25,6 +25,12 @@ def test_concurrent_confirmed_writes_never_overlap_and_run_in_submission_order(r
     assert all(writes["success"])
 
 
+def test_a_deprecated_tool_still_writes_through_the_gate(report):
+    answers = report["deprecated"]
+    assert list(answers) == ["unifi_rename_client"]
+    assert all(answer["success"] and "unifi_update_client" in answer["deprecated"] for answer in answers.values())
+
+
 def test_reads_run_concurrently_up_to_the_cap(report):
     assert report["reads"]["peak"] == READ_CAP
     assert all(report["reads"]["success"])

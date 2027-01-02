@@ -18,8 +18,15 @@ class Place:
     # Everything that reaches the console, by the short names of its settings. The API key has fields of its own.
     login: dict[str, str] = field(repr=False)
     key: str = field(default="", repr=False)
+    # Whether ``key`` is the address of the key in a vault, and not the key.
+    key_in_vault: bool = False
     # The certificate the person trusts on the port that takes the key, for an app that has such a port.
     key_certificate: str = ""
+
+    @property
+    def password_in_vault(self) -> str:
+        """The address of the password, when that is in a vault."""
+        return self.login.get("PASSWORD_REF", "")
 
     @property
     def console_id(self) -> str:
@@ -81,7 +88,8 @@ def read(data: dict) -> Answers:
         # As for its server: an app's own name for a setting counts over the shared one, and a blank one not at all.
         login = {home.short_name(key, product): given[key] for key in sorted(given, key=len) if given[key]}
         handle = login.pop("CONSOLE_NAME", handle)
-        return Place(handle, login, key=login.pop("API_KEY", ""), key_certificate=login.pop("API_SSL_FINGERPRINT", ""))
+        key, address = login.pop("API_KEY", ""), login.pop("API_KEY_REF", "")
+        return Place(handle, login, key or address, bool(address), login.pop("API_SSL_FINGERPRINT", ""))
 
     return {
         name: App(
@@ -103,7 +111,8 @@ def write(answers: Answers) -> dict[str, dict]:
     """The settings for what was chosen, and for what is turned off. Each app's main console comes first."""
 
     def login(prefix: str, place: Place) -> dict[str, str]:
-        key = {"API_KEY": place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.key else {}
+        name = "API_KEY_REF" if place.key_in_vault else "API_KEY"
+        key = {name: place.key, "API_SSL_FINGERPRINT": place.key_certificate} if place.key else {}
         return {prefix + name: value for name, value in {**place.login, **key}.items() if value}
 
     groups = {"products": {}, "off": {}}
@@ -126,12 +135,12 @@ def consoles_in(answers: Answers) -> dict[str, str]:
     return {place.login.get("CONSOLE_IDENTITY", ""): place.handle for app in answers.values() for place in app.places}
 
 
-def _login_to(console: Console, username: str, password: str) -> dict[str, str]:
+def _login_to(console: Console, username: str, password: str, in_vault: bool) -> dict[str, str]:
     return {
         "HOST": console.host,
         "PORT": str(console.port),
         "USERNAME": username,
-        "PASSWORD": password,
+        "PASSWORD_REF" if in_vault else "PASSWORD": password,
         "SSL_FINGERPRINT": console.fingerprint,
         "CONSOLE_IDENTITY": console.identity,
     }
@@ -153,17 +162,22 @@ def place_on(answers: Answers, console: Console) -> Place | None:
     return next((place for app in answers.values() if (place := _place_in(app, console))), None)
 
 
-def _signed_in(old: Place | None, handle: str, console: Console, username: str, password: str) -> Place:
+def _signed_in(old: Place | None, handle: str, login: dict[str, str], console: Console) -> Place:
     """The place for the login the person just gave, with what else was saved for that console.
 
     A key is kept only while the console is reached the same way. A console says itself which one it is, so
     without that a device that claims to be this one would be sent the key.
     """
-    login = _login_to(console, username, password)
     if old is None:
         return Place(handle, login)
-    kept = {} if moved(old, console) else {"key": old.key, "key_certificate": old.key_certificate}
-    return Place(handle, {**old.login, **login}, **kept)
+    kept = (
+        {}
+        if moved(old, console)
+        else {"key": old.key, "key_in_vault": old.key_in_vault, "key_certificate": old.key_certificate}
+    )
+    # The password they gave takes the place of the one before, wherever either is kept.
+    before = {name: value for name, value in old.login.items() if name not in ("PASSWORD", "PASSWORD_REF")}
+    return Place(handle, {**before, **login}, **kept)
 
 
 def moved(place: Place, console: Console) -> bool:
@@ -172,13 +186,24 @@ def moved(place: Place, console: Console) -> bool:
     return before != (console.host, str(console.port), console.fingerprint)
 
 
-def put_console(answers: Answers, console: Console, username: str, password: str, applications: list[str]) -> None:
-    """Use a console for exactly *applications*, with the login the person just gave."""
+def put_console(
+    answers: Answers,
+    console: Console,
+    username: str,
+    password: str,
+    applications: list[str],
+    in_vault: bool = False,
+) -> None:
+    """Use a console for exactly *applications*, with the login the person just gave.
+
+    *password* is its address when it is *in_vault*.
+    """
+    login = _login_to(console, username, password, in_vault)
     handle = _handle_for(console, consoles_in(answers), place_on(answers, console))
     for name in TITLES:
         app = answers.get(name) or App(name)
         old = _place_in(app, console)
-        new = [_signed_in(old, handle, console, username, password)] if name in applications else []
+        new = [_signed_in(old, handle, login, console)] if name in applications else []
         # In the same position: the first one is the app's main console.
         at = app.places.index(old) if old else len(app.places)
         app.places[at : at + bool(old)] = new

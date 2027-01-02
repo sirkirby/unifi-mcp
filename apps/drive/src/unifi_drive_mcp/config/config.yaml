@@ -14,6 +14,10 @@ server:
   port: ${oc.env:UNIFI_MCP_PORT,3004}
   log_level: INFO
 
+  # The server always connects with the first tool call. true also waits until then to run a _COMMAND
+  # that prints the password.
+  defer_controller_init: ${oc.env:UNIFI_DEFER_CONTROLLER_INIT,false}
+
   # Tool registration mode
   # Options: eager, lazy, meta_only
   # - eager: Register all tools immediately

@@ -1,4 +1,4 @@
-# Network Server Tool Reference (224 tools)
+# Network Server Tool Reference (225 tools)
 
 Complete reference for `unifi_*` tools. All read tools are always available. Mutating tools require permissions (see main skill for details). Permission variables use the server's config keys (`CLIENT_GROUPS`, `FIREWALL_POLICIES`, `OON_POLICIES`), not the `permission_category` shorthand in `tools_manifest.json` (`client_group`, `firewall`, `oon_policy`); a denied tool's error names the exact variable to set.
 
@@ -44,7 +44,7 @@ Always available, regardless of registration mode.
 ## Clients
 
 <!-- AUTO:tools:clients -->
-13 tools.
+14 tools.
 
 | Tool | Type | Description |
 |------|------|-------------|
@@ -56,11 +56,12 @@ Always available, regardless of registration mode.
 | `unifi_block_client` | Mutate | Block a client/device from the network by MAC address |
 | `unifi_force_reconnect_client` | Mutate | Force a client to reconnect to the network (kick) by MAC address |
 | `unifi_forget_client` | Mutate | Remove/forget a client from the controller's known client history by MAC address. |
-| `unifi_rename_client` | Mutate | Rename a client/device in the Unifi Network controller by MAC address |
+| `unifi_rename_client` | Mutate | Deprecated: use unifi_update_client, which sets a client's name and note. |
 | `unifi_set_client_fixed_ap` | Mutate | Enable or disable a wireless client's fixed access-point association. |
 | `unifi_set_client_ip_settings` | Mutate | Set fixed IP address and/or local DNS record for a client device. |
 | `unifi_unauthorize_guest` | Mutate | Revoke authorization for a guest client by MAC address |
 | `unifi_unblock_client` | Mutate | Unblock a previously blocked client/device by MAC address |
+| `unifi_update_client` | Mutate | Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. |
 <!-- /AUTO:tools:clients -->
 
 **Tips:**

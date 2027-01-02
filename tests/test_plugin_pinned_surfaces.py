@@ -171,7 +171,7 @@ def _sitemanager_pin_tag() -> str:
     args = json.loads((ROOT / "plugins/unifi-sitemanager/.mcp.codex.json").read_text())["mcpServers"][
         "unifi-sitemanager"
     ]["args"]
-    return "sitemanager/v" + args[-1].removeprefix("unifi-sitemanager-mcp==")
+    return "sitemanager/v" + args[-1].partition("==")[2]
 
 
 # A pinned release lists one of these: the dispatchers by effect, or the ones before them.
@@ -262,7 +262,7 @@ DRIVE_SKILL = f"{DRIVE_BUNDLE}/skills/unifi-drive/SKILL.md"
 
 def _drive_pin_tag() -> str:
     args = json.loads((ROOT / DRIVE_BUNDLE / ".mcp.codex.json").read_text())["mcpServers"]["unifi-drive"]["args"]
-    return "drive/v" + args[-1].removeprefix("unifi-drive-mcp==")
+    return "drive/v" + args[-1].partition("==")[2]
 
 
 @pytest.fixture
@@ -324,7 +324,7 @@ def _innerspace_pin_tag() -> str:
     args = json.loads((ROOT / "plugins/unifi-innerspace/.mcp.codex.json").read_text())["mcpServers"][
         "unifi-innerspace"
     ]["args"]
-    return "innerspace/v" + args[-1].removeprefix("unifi-innerspace-mcp==")
+    return "innerspace/v" + args[-1].partition("==")[2]
 
 
 INNERSPACE_TAG = _innerspace_pin_tag()

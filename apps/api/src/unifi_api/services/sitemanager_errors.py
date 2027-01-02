@@ -13,7 +13,9 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.sitemanager.managers.connection_manager import SiteManagerHttpError, SiteManagerNotConfiguredError
+from unifi_core.vault import VaultError, VaultRefusedError
 
 from unifi_api.services.sitemanager_connections import (
     SiteManagerConfigurationError,
@@ -63,6 +65,12 @@ def map_error(exc: Exception, operation: str, *, management: bool = False) -> Si
     elif isinstance(exc, SiteManagerConfigurationError):
         status, kind = 503, "sitemanager_configuration_error"
         guidance = "Ask an administrator to check database encryption and replace the stored cloud key."
+    elif isinstance(exc, (SecretNotReadError, VaultError)):
+        # Their text is ours and holds no address or value.
+        status, kind = 503, "sitemanager_configuration_error"
+        if isinstance(exc, VaultRefusedError):
+            status, kind = 422, "invalid_sitemanager_request"
+        guidance = str(exc)
     elif isinstance(exc, UniFiAuthError):
         status, kind, guidance = 502, "sitemanager_auth_failed", "Rotate the stored Site Manager cloud key."
     elif isinstance(exc, UniFiPermissionError):
@@ -81,12 +89,6 @@ def map_error(exc: Exception, operation: str, *, management: bool = False) -> Si
             "sitemanager_upstream_error",
             "Check network connectivity and Site Manager API access.",
         )
-        if (
-            isinstance(exc, SiteManagerHttpError)
-            and exc.status == 502
-            and operation == "query isp metrics from Site Manager"
-        ):
-            guidance += " Check access to the requested sites."
     else:
         status, kind, guidance = 500, "sitemanager_internal_error", "Ask an administrator to check the API service."
         _log.error("Site Manager %s failed (%s)", operation, type(exc).__name__)

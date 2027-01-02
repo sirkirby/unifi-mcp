@@ -1358,11 +1358,12 @@ class LiveSmokeRunner:
             # Preview only (run_previews forces confirm=False): renders the
             # current-vs-proposed diff + the security warning. No write.
             return {"update_data": {"broadcast_ping": False}}, ""
-        if name == "unifi_set_client_ip_settings":
+        if name in {"unifi_set_client_ip_settings", "unifi_update_client"}:
             mac = self.cache.client_mac()
             if not mac:
                 return None, "could not discover required argument mac_address"
-            return {"mac_address": mac, "local_dns_record_enabled": False}, ""
+            change = {"note": RUN_PREFIX} if name == "unifi_update_client" else {"local_dns_record_enabled": False}
+            return {"mac_address": mac, **change}, ""
         if name == "unifi_update_route":
             route_id = self.value_for_param(name, "route_id")
             if not route_id:
@@ -3908,6 +3909,38 @@ def _api_actions_controllers_from_env() -> dict[str, dict[str, Any]]:
     return payloads
 
 
+def _register_controllers(base_url: str, headers: dict[str, str], artifact: dict[str, Any]) -> dict[str, str]:
+    """Register the consoles in .env and return the controller id for each product.
+
+    Products that share a console go on one record, with the first complete login: the server refuses a second record
+    for a console it knows.
+    """
+    by_console: dict[str, dict[str, Any]] = {}
+    for payload in _api_actions_controllers_from_env().values():
+        known = by_console.setdefault(payload["base_url"], payload | {"product_kinds": []})
+        known["product_kinds"] += payload["product_kinds"]
+        if not (known["username"] and known["password"]):
+            known |= {"username": payload["username"], "password": payload["password"]}
+        known["api_token"] = known["api_token"] or payload["api_token"]
+        if payload["product_kinds"] == ["access"]:
+            known["access_api_token"] = payload["api_token"]
+    if not by_console:
+        raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
+    product_to_controller_id: dict[str, str] = {}
+    for payload in by_console.values():
+        products = payload["product_kinds"]
+        status, body = _http_request("POST", f"{base_url}/v1/controllers", headers=headers, body=payload)
+        if status != 201 or not isinstance(body, dict) or not body.get("id"):
+            raise RuntimeError(f"failed to register {'+'.join(products)} controller: {status} {body!r}")
+        for product in products:
+            product_to_controller_id[product] = body["id"]
+            artifact["controllers"].append(
+                {"product": product, "id": body["id"], "name": body.get("name"), "base_url": body.get("base_url")}
+            )
+            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+    return product_to_controller_id
+
+
 def _http_request(
     method: str,
     url: str,
@@ -4124,29 +4157,7 @@ def run_api_actions_phase(args: argparse.Namespace) -> int:
             return 1
 
         # Step 1: register controllers from .env
-        controller_payloads = _api_actions_controllers_from_env()
-        if not controller_payloads:
-            raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
-        product_to_controller_id: dict[str, str] = {}
-        for product, payload in controller_payloads.items():
-            status, body = _http_request(
-                "POST",
-                f"{base_url}/v1/controllers",
-                headers=auth_headers,
-                body=payload,
-            )
-            if status != 201 or not isinstance(body, dict) or not body.get("id"):
-                raise RuntimeError(f"failed to register {product} controller: {status} {body!r}")
-            product_to_controller_id[product] = body["id"]
-            artifact["controllers"].append(
-                {
-                    "product": product,
-                    "id": body["id"],
-                    "name": body.get("name"),
-                    "base_url": body.get("base_url"),
-                }
-            )
-            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+        product_to_controller_id = _register_controllers(base_url, auth_headers, artifact)
 
         for product in API_CONFIRMATION_PREVIEW_CONTROLS:
             controller_id = product_to_controller_id.get(product)
@@ -4807,29 +4818,7 @@ def run_api_resources_phase(args: argparse.Namespace) -> int:
         auth_headers = {"Authorization": f"Bearer {admin_key}"}
 
         # Step 1: register controllers from .env (same as api-actions).
-        controller_payloads = _api_actions_controllers_from_env()
-        if not controller_payloads:
-            raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
-        product_to_controller_id: dict[str, str] = {}
-        for product, payload in controller_payloads.items():
-            status, body = _http_request(
-                "POST",
-                f"{base_url}/v1/controllers",
-                headers=auth_headers,
-                body=payload,
-            )
-            if status != 201 or not isinstance(body, dict) or not body.get("id"):
-                raise RuntimeError(f"failed to register {product} controller: {status} {body!r}")
-            product_to_controller_id[product] = body["id"]
-            artifact["controllers"].append(
-                {
-                    "product": product,
-                    "id": body["id"],
-                    "name": body.get("name"),
-                    "base_url": body.get("base_url"),
-                }
-            )
-            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+        product_to_controller_id = _register_controllers(base_url, auth_headers, artifact)
 
         # Step 2: exercise resource endpoints.
         site_for_product: dict[str, str] = {
@@ -5305,29 +5294,7 @@ def run_api_streams_phase(args: argparse.Namespace) -> int:
         auth_headers = {"Authorization": f"Bearer {admin_key}"}
 
         # Step 1: register controllers from .env (same as api-actions/resources).
-        controller_payloads = _api_actions_controllers_from_env()
-        if not controller_payloads:
-            raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
-        product_to_controller_id: dict[str, str] = {}
-        for product, payload in controller_payloads.items():
-            status, body = _http_request(
-                "POST",
-                f"{base_url}/v1/controllers",
-                headers=auth_headers,
-                body=payload,
-            )
-            if status != 201 or not isinstance(body, dict) or not body.get("id"):
-                raise RuntimeError(f"failed to register {product} controller: {status} {body!r}")
-            product_to_controller_id[product] = body["id"]
-            artifact["controllers"].append(
-                {
-                    "product": product,
-                    "id": body["id"],
-                    "name": body.get("name"),
-                    "base_url": body.get("base_url"),
-                }
-            )
-            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+        product_to_controller_id = _register_controllers(base_url, auth_headers, artifact)
 
         # Step 2: exercise each (registered controller × matching product) SSE.
         for product in API_STREAMS_PRODUCTS:

@@ -2362,6 +2362,17 @@ async def test_dispatch_acl_update_netmask_none_is_noop_field() -> None:
             id="translates_rename_client_mac_address_to_client_mac",
         ),
         pytest.param(
+            "unifi_update_client",
+            "clients",
+            "client_manager",
+            "update_client",
+            {"mac_address": "aa:bb:cc:dd:ee:ff", "note": "On the wall mount"},
+            {"client_mac": "aa:bb:cc:dd:ee:ff", "note": "On the wall mount"},
+            True,
+            True,
+            id="translates_update_client_mac_address_to_client_mac",
+        ),
+        pytest.param(
             "unifi_set_client_ip_settings",
             "clients",
             "client_manager",
@@ -3393,6 +3404,19 @@ async def test_reviewed_catalog_mutations_preserve_wrapper_semantics(
             {"include_predefined": True},
             "policies",
             {"search": "guest", "action_filter": "allow", "enabled_only": True, "limit": 1},
+        ),
+        (
+            "unifi_list_firewall_policies",
+            {"summary": False},
+            "get_firewall_policies",
+            [{"_id": "p1", "name": "Default", "predefined": True}],
+            {"include_predefined": True},
+            "policies",
+            {
+                "total_count": 0,
+                "note": "No user-defined firewall policies. Predefined policies left out: 1. "
+                "Set include_predefined=true to list them.",
+            },
         ),
         (
             "unifi_list_networks",

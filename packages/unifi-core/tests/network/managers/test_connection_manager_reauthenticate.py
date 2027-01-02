@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiounifi.errors import RequestError
+from unifi_core import sign_ins
 from unifi_core.network.managers.connection_manager import ConnectionManager
 
 
@@ -79,7 +80,7 @@ async def test_failed_reauthentication_defers_listener_session_reinitialization(
 
     now["value"] = 60.0
     assert await manager.ensure_session_connected() is True
-    manager._initialize_session.assert_awaited_once_with(rate_limit_login=True)
+    manager._initialize_session.assert_awaited_once_with(rate_limit_login=True, patience=sign_ins.DURING_A_CALL)
 
 
 @pytest.mark.asyncio
