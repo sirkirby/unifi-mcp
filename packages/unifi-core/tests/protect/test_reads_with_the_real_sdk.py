@@ -152,3 +152,25 @@ async def test_read_returns_the_recorded_answer(read: str, request: pytest.Fixtu
         request.node.add_marker(pytest.mark.xfail(strict=True, reason="reads members removed above the cap"))
     answer = await READS[read](await fixture_connection(load_fixture("console.json")))
     assert answer == load_fixture("expected_reads.json")[read]
+
+
+COLLECTIONS = ["cameras", "lights", "sensors", "chimes", "liveviews", "viewers"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collection", COLLECTIONS)
+async def test_a_console_without_any_of_a_kind_answers_an_empty_list(collection: str) -> None:
+    document = load_fixture("console.json")
+    document["bootstrap"][collection] = []
+    assert await READS[f"list_{collection}"](await fixture_connection(document)) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collection", COLLECTIONS)
+async def test_every_device_of_a_kind_is_listed(collection: str) -> None:
+    document = load_fixture("console.json")
+    row = document["bootstrap"][collection][0]
+    expected = [(f"fixture-{number}", f"Name {number}") for number in range(3)]
+    document["bootstrap"][collection] = [row | {"id": item_id, "name": name} for item_id, name in expected]
+    answer = await READS[f"list_{collection}"](await fixture_connection(document))
+    assert [(item["id"], item["name"]) for item in answer] == expected
