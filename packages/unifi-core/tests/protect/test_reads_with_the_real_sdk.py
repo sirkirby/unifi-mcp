@@ -1,0 +1,86 @@
+"""Every Protect read returns the recorded answer when uiprotect itself parses the console's JSON.
+
+``fixtures/expected_reads.json`` holds the answers. A change to how Core reads a
+device, or to what uiprotect still parses, must leave them as they are.
+
+CI also runs this file on a uiprotect release above Core's cap. Reads that still
+depend on members removed there are in ``NEEDS_CAPPED_SDK``; one that no longer
+does fails until it is taken off the list.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from importlib.metadata import version
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from unifi_core.protect.managers.camera_manager import CameraManager
+from unifi_core.protect.managers.chime_manager import ChimeManager
+from unifi_core.protect.managers.event_manager import EventManager
+from unifi_core.protect.managers.light_manager import LightManager
+from unifi_core.protect.managers.liveview_manager import LiveviewManager
+from unifi_core.protect.managers.recording_manager import RecordingManager
+from unifi_core.protect.managers.sensor_manager import SensorManager
+from unifi_core.protect.managers.system_manager import SystemManager
+
+from .fixture_console import event_message, fixture_connection, load_fixture
+
+START, END = datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 1, 3, tzinfo=UTC)
+
+
+async def _each_camera(cm: Any, read: Callable[[str], Awaitable[Any]]) -> list[Any]:
+    return [await read(camera_id) for camera_id in cm.client.bootstrap.cameras]
+
+
+READS: dict[str, Callable[[SimpleNamespace], Awaitable[Any]]] = {
+    "list_cameras": lambda cm: CameraManager(cm).list_cameras(),
+    "get_camera": lambda cm: _each_camera(cm, CameraManager(cm).get_camera),
+    "get_camera_streams": lambda cm: _each_camera(cm, CameraManager(cm).get_camera_streams),
+    "get_camera_analytics": lambda cm: _each_camera(cm, CameraManager(cm).get_camera_analytics),
+    "get_recording_status": lambda cm: RecordingManager(cm).get_recording_status(),
+    "list_recordings": lambda cm: _each_camera(
+        cm, lambda camera_id: RecordingManager(cm).list_recordings(camera_id, START, END)
+    ),
+    "list_lights": lambda cm: LightManager(cm).list_lights(),
+    "list_sensors": lambda cm: SensorManager(cm).list_sensors(),
+    "list_chimes": lambda cm: ChimeManager(cm).list_chimes(),
+    "list_liveviews": lambda cm: LiveviewManager(cm).list_liveviews(),
+    "list_viewers": lambda cm: SystemManager(cm).list_viewers(),
+    "get_system_info": lambda cm: SystemManager(cm).get_system_info(),
+    "get_health": lambda cm: SystemManager(cm).get_health(),
+    "get_firmware_status": lambda cm: SystemManager(cm).get_firmware_status(),
+    "list_events": lambda cm: EventManager(cm, {}).list_events(start=START, end=END, limit=20),
+    "list_recent_events": lambda cm: EventManager(cm, {}).list_events(limit=20),
+    "list_events_of_one_type": lambda cm: EventManager(cm, {}).list_events(
+        start=START, end=END, event_type="motion", limit=20
+    ),
+    "list_smart_detections": lambda cm: EventManager(cm, {}).list_smart_detections(start=START, end=END, limit=20),
+    "get_event": lambda cm: EventManager(cm, {}).get_event(load_fixture("console.json")["events"][0]["id"]),
+}
+
+
+async def live_events(cm: SimpleNamespace) -> list[dict[str, Any]]:
+    """What a subscriber receives for each fixture event announced on the websocket."""
+    manager, received = EventManager(cm, {}), []
+    manager.add_subscriber(received.append)
+    for event in load_fixture("console.json")["events"]:
+        manager._on_ws_message(event_message(cm.client, event))
+    return [{key: value for key, value in event.items() if key != "_buffered_at"} for event in received]
+
+
+READS["live_events"] = live_events
+
+CAPPED_SDK_MAJOR = 16
+NEEDS_CAPPED_SDK = READS.keys() - {"list_events"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", READS)
+async def test_read_returns_the_recorded_answer(read: str, request: pytest.FixtureRequest) -> None:
+    if int(version("uiprotect").split(".")[0]) > CAPPED_SDK_MAJOR and read in NEEDS_CAPPED_SDK:
+        request.node.add_marker(pytest.mark.xfail(strict=True, reason="reads members removed above the cap"))
+    answer = await READS[read](await fixture_connection(load_fixture("console.json")))
+    assert answer == load_fixture("expected_reads.json")[read]
