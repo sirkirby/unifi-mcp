@@ -613,6 +613,28 @@ async def test_a_fixed_ip_set_with_an_override_must_be_in_the_override_network()
 
 
 @pytest.mark.asyncio
+async def test_explicit_fixed_ip_network_must_agree_with_an_override():
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
+
+    with pytest.raises(ValueError, match="fixed IP network"):
+        await controller.manager().set_client_ip_settings(
+            MAC, fixed_ip="10.0.0.50", network_id="lan", virtual_network_override_id="iot"
+        )
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_explicit_fixed_ip_network_can_match_an_override():
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
+
+    assert await controller.manager().set_client_ip_settings(
+        MAC, fixed_ip="10.20.0.50", network_id="iot", virtual_network_override_id="iot"
+    )
+    assert controller.record["fixed_ip"] == "10.20.0.50"
+    assert controller.record["network_id"] == controller.record["virtual_network_override_id"] == "iot"
+
+
+@pytest.mark.asyncio
 async def test_an_override_is_refused_while_the_saved_fixed_ip_is_outside_its_network():
     record = {"_id": "u1", "mac": MAC, "noted": True, "use_fixedip": True, "fixed_ip": "10.0.0.50"}
     controller = FakeController(record=record)
