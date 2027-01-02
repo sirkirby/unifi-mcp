@@ -21,6 +21,8 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_v
 from unifi_core.core_model import CoreModel
 from unifi_core.mac import looks_like_mac
 
+CLIENT_NOTE_MAX_LENGTH = 1000  # The controller refuses a longer one (api.err.ClientNoteTooLong).
+
 # ---------------------------------------------------------------------------
 # Client actions
 # ---------------------------------------------------------------------------
@@ -58,7 +60,9 @@ class UpdateClientInput(CoreModel):
 
     mac_address: str = Field(description="MAC address of the client to update (AA:BB:CC:DD:EE:FF)")
     name: Optional[str] = Field(default=None, description="New display name; an empty string clears it")
-    note: Optional[str] = Field(default=None, description="New note; an empty string clears it")
+    note: Optional[str] = Field(
+        default=None, max_length=CLIENT_NOTE_MAX_LENGTH, description="New note; an empty string clears it"
+    )
 
 
 class ForceReconnectClientInput(CoreModel):

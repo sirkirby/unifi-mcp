@@ -673,3 +673,10 @@ def test_action_input_flag(model):
 def test_invalid_action_input(model, fields):
     with pytest.raises(ValidationError):
         model(**fields)
+
+
+def test_a_client_note_has_the_length_limit_of_the_controller():
+    mac = "AA:BB:CC:DD:EE:FF"
+    assert UpdateClientInput(mac_address=mac, note="x" * 1000)
+    with pytest.raises(ValidationError, match="at most 1000"):
+        UpdateClientInput(mac_address=mac, note="x" * 1001)
