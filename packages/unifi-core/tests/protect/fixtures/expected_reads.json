@@ -1,0 +1,1381 @@
+{
+  "list_cameras": [
+    {
+      "id": "000000000000000000000002",
+      "name": "Front Door",
+      "type": "UVC G4 Instant",
+      "model": "G4 Instant",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "last_seen": "2026-01-01T00:02:00+00:00",
+      "recording_mode": "always",
+      "is_recording": true,
+      "is_ptz": false
+    },
+    {
+      "id": "000000000000000000000004",
+      "name": "Doorbell",
+      "type": "UVC G4 Doorbell Pro",
+      "model": "G4 Doorbell Pro",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "last_seen": "2026-01-01T00:28:00+00:00",
+      "recording_mode": "always",
+      "is_recording": true,
+      "is_ptz": false
+    },
+    {
+      "id": "000000000000000000000005",
+      "name": "Garden",
+      "type": "IPC-BO",
+      "model": "IPC-BO",
+      "state": "DISCONNECTED",
+      "is_connected": false,
+      "last_seen": "2026-01-01T00:58:00+00:00",
+      "recording_mode": "never",
+      "is_recording": true,
+      "is_ptz": true
+    }
+  ],
+  "get_camera": [
+    {
+      "id": "000000000000000000000002",
+      "name": "Front Door",
+      "type": "UVC G4 Instant",
+      "model": "G4 Instant",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "last_seen": "2026-01-01T00:02:00+00:00",
+      "recording_mode": "always",
+      "is_recording": true,
+      "is_ptz": false,
+      "firmware_version": "5.0.1",
+      "ip_address": "192.0.2.11",
+      "mac": "020000000001",
+      "up_since": "2026-01-01T00:01:00+00:00",
+      "uptime_seconds": 3600,
+      "mic_enabled": true,
+      "mic_volume": 70,
+      "status_light_enabled": false,
+      "ir_led_mode": "auto",
+      "hdr_mode": "normal",
+      "video_mode": "default",
+      "is_dark": false,
+      "is_motion_detected": true,
+      "last_motion": "2026-01-01T00:05:00+00:00",
+      "smart_detect_types": [
+        "person",
+        "animal",
+        "face"
+      ],
+      "channels": [
+        {
+          "id": 0,
+          "name": "High",
+          "enabled": true,
+          "is_rtsp_enabled": true,
+          "width": 2688,
+          "height": 1512,
+          "fps": 30,
+          "bitrate": 10000000
+        },
+        {
+          "id": 1,
+          "name": "Medium",
+          "enabled": true,
+          "is_rtsp_enabled": false,
+          "width": 1280,
+          "height": 720,
+          "fps": 30,
+          "bitrate": 1500000
+        },
+        {
+          "id": 2,
+          "name": "Low",
+          "enabled": true,
+          "is_rtsp_enabled": false,
+          "width": 640,
+          "height": 360,
+          "fps": 15,
+          "bitrate": 300000
+        }
+      ],
+      "has_speaker": true,
+      "has_wifi": true,
+      "speaker_volume": 100
+    },
+    {
+      "id": "000000000000000000000004",
+      "name": "Doorbell",
+      "type": "UVC G4 Doorbell Pro",
+      "model": "G4 Doorbell Pro",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "last_seen": "2026-01-01T00:28:00+00:00",
+      "recording_mode": "always",
+      "is_recording": true,
+      "is_ptz": false,
+      "firmware_version": "5.0.1",
+      "ip_address": "192.0.2.12",
+      "mac": "020000000002",
+      "up_since": "2026-01-01T00:27:00+00:00",
+      "uptime_seconds": 7200,
+      "mic_enabled": true,
+      "mic_volume": 69,
+      "status_light_enabled": true,
+      "ir_led_mode": "auto",
+      "hdr_mode": "normal",
+      "video_mode": "default",
+      "is_dark": true,
+      "is_motion_detected": false,
+      "last_motion": "2026-01-01T00:31:00+00:00",
+      "smart_detect_types": [
+        "person",
+        "vehicle",
+        "package",
+        "animal",
+        "face"
+      ],
+      "channels": [
+        {
+          "id": 0,
+          "name": "High",
+          "enabled": true,
+          "is_rtsp_enabled": true,
+          "width": 1600,
+          "height": 1200,
+          "fps": 30,
+          "bitrate": 6000000
+        },
+        {
+          "id": 1,
+          "name": "Medium",
+          "enabled": true,
+          "is_rtsp_enabled": false,
+          "width": 960,
+          "height": 720,
+          "fps": 20,
+          "bitrate": 1200000
+        },
+        {
+          "id": 2,
+          "name": "Low",
+          "enabled": true,
+          "is_rtsp_enabled": false,
+          "width": 480,
+          "height": 360,
+          "fps": 15,
+          "bitrate": 200000
+        },
+        {
+          "id": 3,
+          "name": "Package",
+          "enabled": true,
+          "is_rtsp_enabled": false,
+          "width": 1600,
+          "height": 1200,
+          "fps": 2,
+          "bitrate": 800000
+        }
+      ],
+      "has_speaker": true,
+      "has_wifi": true,
+      "speaker_volume": 100
+    },
+    {
+      "id": "000000000000000000000005",
+      "name": "Garden",
+      "type": "IPC-BO",
+      "model": "IPC-BO",
+      "state": "DISCONNECTED",
+      "is_connected": false,
+      "last_seen": "2026-01-01T00:58:00+00:00",
+      "recording_mode": "never",
+      "is_recording": true,
+      "is_ptz": true,
+      "firmware_version": "5.0.1",
+      "ip_address": "192.0.2.13",
+      "mac": "020000000003",
+      "up_since": null,
+      "uptime_seconds": 10800,
+      "mic_enabled": false,
+      "mic_volume": 68,
+      "status_light_enabled": true,
+      "ir_led_mode": "auto",
+      "hdr_mode": "normal",
+      "video_mode": "default",
+      "is_dark": false,
+      "is_motion_detected": false,
+      "last_motion": "2026-01-01T01:00:00+00:00",
+      "smart_detect_types": [],
+      "channels": [
+        {
+          "id": 0,
+          "name": "High",
+          "enabled": true,
+          "is_rtsp_enabled": true,
+          "width": 2560,
+          "height": 1920,
+          "fps": 20,
+          "bitrate": 4096000
+        },
+        {
+          "id": 1,
+          "name": "Medium",
+          "enabled": true,
+          "is_rtsp_enabled": false,
+          "width": 2560,
+          "height": 1920,
+          "fps": 20,
+          "bitrate": 4096000
+        },
+        {
+          "id": 2,
+          "name": "Low",
+          "enabled": true,
+          "is_rtsp_enabled": false,
+          "width": 640,
+          "height": 480,
+          "fps": 7,
+          "bitrate": 160000
+        }
+      ],
+      "has_speaker": false,
+      "has_wifi": false,
+      "speaker_volume": 100
+    }
+  ],
+  "get_camera_streams": [
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "channels": {
+        "High": {
+          "channel_id": 0,
+          "enabled": true,
+          "rtsp_alias": "fixtureAlias00",
+          "rtsps_url": "rtsps://192.0.2.1:7441/fixtureAlias00",
+          "rtsp_url": "rtsp://192.0.2.1:7447/fixtureAlias00",
+          "width": 2688,
+          "height": 1512,
+          "fps": 30,
+          "bitrate": 10000000
+        }
+      },
+      "rtsps_streams": {}
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "channels": {
+        "High": {
+          "channel_id": 0,
+          "enabled": true,
+          "rtsp_alias": "fixtureAlias10",
+          "rtsps_url": "rtsps://192.0.2.1:7441/fixtureAlias10",
+          "rtsp_url": "rtsp://192.0.2.1:7447/fixtureAlias10",
+          "width": 1600,
+          "height": 1200,
+          "fps": 30,
+          "bitrate": 6000000
+        }
+      },
+      "rtsps_streams": {}
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "channels": {
+        "High": {
+          "channel_id": 0,
+          "enabled": true,
+          "rtsp_alias": "fixtureAlias20",
+          "rtsps_url": "rtsps://192.0.2.1:7441/fixtureAlias20",
+          "rtsp_url": "rtsp://192.0.2.1:7447/fixtureAlias20",
+          "width": 2560,
+          "height": 1920,
+          "fps": 20,
+          "bitrate": 4096000
+        }
+      },
+      "rtsps_streams": {}
+    }
+  ],
+  "get_camera_analytics": [
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "detections": {
+        "is_motion_detected": true,
+        "is_smart_detected": true,
+        "last_motion": "2026-01-01T00:05:00+00:00"
+      },
+      "smart_detects": {},
+      "smart_audio_detects": {},
+      "currently_detected": {
+        "person": false,
+        "vehicle": false,
+        "animal": false,
+        "package": false,
+        "face": false,
+        "license_plate": false
+      },
+      "motion_zone_count": 1,
+      "smart_detect_zone_count": 2,
+      "stats": {
+        "video": {
+          "recording_start": "2026-01-01T00:07:00+00:00",
+          "recording_end": "2026-01-01T00:08:00+00:00",
+          "timelapse_start": "2026-01-01T00:11:00+00:00",
+          "timelapse_end": "2026-01-01T00:12:00+00:00"
+        },
+        "storage_used_bytes": 570000000000
+      },
+      "note": "For historical event data, use the events API tools."
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "detections": {
+        "is_motion_detected": false,
+        "is_smart_detected": false,
+        "last_motion": "2026-01-01T00:31:00+00:00"
+      },
+      "smart_detects": {},
+      "smart_audio_detects": {},
+      "currently_detected": {
+        "person": false,
+        "vehicle": false,
+        "animal": false,
+        "package": false,
+        "face": false,
+        "license_plate": false
+      },
+      "motion_zone_count": 2,
+      "smart_detect_zone_count": 3,
+      "stats": {
+        "video": {
+          "recording_start": "2026-01-01T00:34:00+00:00",
+          "recording_end": "2026-01-01T00:35:00+00:00",
+          "timelapse_start": "2026-01-01T00:38:00+00:00",
+          "timelapse_end": "2026-01-01T00:39:00+00:00"
+        },
+        "storage_used_bytes": 510000000000
+      },
+      "note": "For historical event data, use the events API tools."
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "detections": {
+        "is_motion_detected": false,
+        "is_smart_detected": false,
+        "last_motion": "2026-01-01T01:00:00+00:00"
+      },
+      "smart_detects": {},
+      "smart_audio_detects": {},
+      "currently_detected": {
+        "person": false,
+        "vehicle": false,
+        "animal": false,
+        "package": false,
+        "face": false,
+        "license_plate": false
+      },
+      "motion_zone_count": 1,
+      "smart_detect_zone_count": 2,
+      "stats": {
+        "video": {
+          "recording_start": "2026-01-01T01:02:00+00:00",
+          "recording_end": "2026-01-01T01:03:00+00:00",
+          "timelapse_start": "2026-01-01T01:06:00+00:00",
+          "timelapse_end": "2026-01-01T01:07:00+00:00"
+        },
+        "storage_used_bytes": 1100000000000
+      },
+      "note": "For historical event data, use the events API tools."
+    }
+  ],
+  "camera_previews": [
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "current_state": {
+        "ir_led_mode": "auto",
+        "mic_enabled": true,
+        "mic_volume": 70,
+        "status_light_on": false,
+        "speaker_volume": 100,
+        "name": "Front Door",
+        "motion_detection": true,
+        "hdr_mode": "auto"
+      },
+      "proposed_changes": {
+        "ir_led_mode": "on",
+        "mic_enabled": false,
+        "mic_volume": 10,
+        "status_light_on": true,
+        "speaker_volume": 10,
+        "name": "Renamed",
+        "motion_detection": false,
+        "hdr_mode": "off"
+      }
+    },
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "current_recording_mode": "always",
+      "proposed_recording_mode": "never",
+      "is_recording": true
+    },
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "quality": "medium",
+      "channel_name": "Medium",
+      "current_rtsp_enabled": false,
+      "proposed_rtsp_enabled": true
+    },
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "5.0.1"
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "current_state": {
+        "ir_led_mode": "auto",
+        "mic_enabled": true,
+        "mic_volume": 69,
+        "status_light_on": true,
+        "speaker_volume": 100,
+        "name": "Doorbell",
+        "motion_detection": false,
+        "hdr_mode": "auto"
+      },
+      "proposed_changes": {
+        "ir_led_mode": "on",
+        "mic_enabled": false,
+        "mic_volume": 10,
+        "status_light_on": true,
+        "speaker_volume": 10,
+        "name": "Renamed",
+        "motion_detection": false,
+        "hdr_mode": "off"
+      }
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "current_recording_mode": "always",
+      "proposed_recording_mode": "never",
+      "is_recording": true
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "quality": "medium",
+      "channel_name": "Medium",
+      "current_rtsp_enabled": false,
+      "proposed_rtsp_enabled": true
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "5.0.1"
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "current_state": {
+        "ir_led_mode": "auto",
+        "mic_enabled": false,
+        "mic_volume": 68,
+        "status_light_on": true,
+        "speaker_volume": 100,
+        "name": "Garden",
+        "motion_detection": false
+      },
+      "proposed_changes": {
+        "ir_led_mode": "on",
+        "mic_enabled": false,
+        "mic_volume": 10,
+        "status_light_on": true,
+        "speaker_volume": 10,
+        "name": "Renamed",
+        "motion_detection": false
+      }
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "current_recording_mode": "never",
+      "proposed_recording_mode": "never",
+      "is_recording": true
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "quality": "medium",
+      "channel_name": "Medium",
+      "current_rtsp_enabled": false,
+      "proposed_rtsp_enabled": true
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "state": "DISCONNECTED",
+      "is_connected": false,
+      "firmware_version": "5.0.1"
+    }
+  ],
+  "get_recording_status": {
+    "cameras": [
+      {
+        "camera_id": "000000000000000000000002",
+        "camera_name": "Front Door",
+        "recording_mode": "always",
+        "is_recording": true,
+        "has_recordings": true,
+        "video_stats": {
+          "recording_start": "2026-01-01T00:07:00+00:00",
+          "recording_end": "2026-01-01T00:08:00+00:00",
+          "timelapse_start": "2026-01-01T00:11:00+00:00",
+          "timelapse_end": "2026-01-01T00:12:00+00:00"
+        }
+      },
+      {
+        "camera_id": "000000000000000000000004",
+        "camera_name": "Doorbell",
+        "recording_mode": "always",
+        "is_recording": true,
+        "has_recordings": true,
+        "video_stats": {
+          "recording_start": "2026-01-01T00:34:00+00:00",
+          "recording_end": "2026-01-01T00:35:00+00:00",
+          "timelapse_start": "2026-01-01T00:38:00+00:00",
+          "timelapse_end": "2026-01-01T00:39:00+00:00"
+        }
+      },
+      {
+        "camera_id": "000000000000000000000005",
+        "camera_name": "Garden",
+        "recording_mode": "never",
+        "is_recording": true,
+        "has_recordings": true,
+        "video_stats": {
+          "recording_start": "2026-01-01T01:02:00+00:00",
+          "recording_end": "2026-01-01T01:03:00+00:00",
+          "timelapse_start": "2026-01-01T01:06:00+00:00",
+          "timelapse_end": "2026-01-01T01:07:00+00:00"
+        }
+      }
+    ],
+    "count": 3
+  },
+  "list_recordings": [
+    {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "requested_start": "2026-01-01T00:00:00+00:00",
+      "requested_end": "2026-01-03T00:00:00+00:00",
+      "is_recording": true,
+      "has_recordings": true,
+      "recording_mode": "always",
+      "available_start": "2026-01-01T00:07:00+00:00",
+      "available_end": "2026-01-01T00:08:00+00:00",
+      "note": "UniFi Protect stores recordings as continuous streams, not discrete segments. Use protect_export_clip to download a specific time range as MP4."
+    },
+    {
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "requested_start": "2026-01-01T00:00:00+00:00",
+      "requested_end": "2026-01-03T00:00:00+00:00",
+      "is_recording": true,
+      "has_recordings": true,
+      "recording_mode": "always",
+      "available_start": "2026-01-01T00:34:00+00:00",
+      "available_end": "2026-01-01T00:35:00+00:00",
+      "note": "UniFi Protect stores recordings as continuous streams, not discrete segments. Use protect_export_clip to download a specific time range as MP4."
+    },
+    {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "requested_start": "2026-01-01T00:00:00+00:00",
+      "requested_end": "2026-01-03T00:00:00+00:00",
+      "is_recording": true,
+      "has_recordings": true,
+      "recording_mode": "never",
+      "available_start": "2026-01-01T01:02:00+00:00",
+      "available_end": "2026-01-01T01:03:00+00:00",
+      "note": "UniFi Protect stores recordings as continuous streams, not discrete segments. Use protect_export_clip to download a specific time range as MP4."
+    }
+  ],
+  "list_lights": [
+    {
+      "id": "000000000000000000000006",
+      "name": "Path Light",
+      "type": "UP FloodLight",
+      "model": "UP FloodLight",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "1.2.3",
+      "last_seen": "2026-01-01T01:23:00+00:00",
+      "is_light_on": true,
+      "is_dark": true,
+      "is_pir_motion_detected": true,
+      "last_motion": "2026-01-01T00:00:00+00:00",
+      "camera_id": "000000000000000000000002",
+      "is_camera_paired": true,
+      "device_settings": {
+        "is_indicator_enabled": true,
+        "led_level": 6,
+        "pir_duration_seconds": 60,
+        "pir_sensitivity": 80
+      },
+      "light_on_settings": {
+        "is_led_force_on": false
+      },
+      "mode_settings": {
+        "mode": "motion",
+        "enable_at": "dark"
+      }
+    }
+  ],
+  "list_sensors": [
+    {
+      "id": "000000000000000000000009",
+      "name": "Garage Door",
+      "type": "USL-Environmental-US",
+      "model": "USL Environmental",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "1.1.0",
+      "last_seen": "2026-01-01T01:32:00+00:00",
+      "mount_type": "none",
+      "is_motion_detected": true,
+      "is_opened": true,
+      "motion_detected_at": "2026-01-01T00:00:00+00:00",
+      "open_status_changed_at": "2026-01-01T00:00:01+00:00",
+      "alarm_triggered_at": null,
+      "leak_detected_at": null,
+      "tampering_detected_at": null,
+      "battery": {
+        "percentage": 80,
+        "is_low": false
+      },
+      "stats": {
+        "light": {
+          "value": 12,
+          "status": "neutral"
+        },
+        "humidity": {
+          "value": 45,
+          "status": "neutral"
+        },
+        "temperature": {
+          "value": 21.5,
+          "status": "neutral"
+        }
+      },
+      "camera_id": "000000000000000000000008"
+    },
+    {
+      "id": "00000000000000000000000b",
+      "name": "Cellar",
+      "type": "USL-Environmental-US",
+      "model": "USL Environmental",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "1.1.0",
+      "last_seen": "2026-01-01T01:37:00+00:00",
+      "mount_type": "none",
+      "is_motion_detected": false,
+      "is_opened": false,
+      "motion_detected_at": "2026-01-01T00:00:00+00:00",
+      "open_status_changed_at": "2026-01-01T00:00:01+00:00",
+      "alarm_triggered_at": null,
+      "leak_detected_at": "2026-01-01T00:00:02+00:00",
+      "tampering_detected_at": "2026-01-01T00:00:03+00:00",
+      "battery": {
+        "percentage": 79,
+        "is_low": false
+      },
+      "stats": {
+        "light": {
+          "value": 13,
+          "status": "neutral"
+        },
+        "humidity": {
+          "value": 45,
+          "status": "neutral"
+        },
+        "temperature": {
+          "value": 21.5,
+          "status": "neutral"
+        }
+      },
+      "camera_id": "00000000000000000000000a"
+    }
+  ],
+  "list_chimes": [
+    {
+      "id": "000000000000000000000019",
+      "name": "Hall Chime",
+      "type": "UP Chime",
+      "model": "Smart WiFi Chime",
+      "state": "CONNECTED",
+      "is_connected": true,
+      "firmware_version": "1.2.3",
+      "last_seen": "2026-01-01T01:42:00+00:00",
+      "volume": 60,
+      "last_ring": "2026-01-01T00:00:00+00:00",
+      "camera_ids": [
+        "000000000000000000000004"
+      ],
+      "repeat_times": 1,
+      "ring_settings": [
+        {
+          "camera_id": "000000000000000000000004",
+          "volume": 55,
+          "repeat_times": 2,
+          "ringtone_id": "000000000000000000000384",
+          "track_no": null
+        }
+      ],
+      "available_tracks": [
+        {
+          "track_no": 1,
+          "name": "Fixture Chime",
+          "state": "done"
+        }
+      ]
+    }
+  ],
+  "list_liveviews": [
+    {
+      "id": "000000000000000000000018",
+      "name": "Overview",
+      "is_default": true,
+      "is_global": true,
+      "layout": 2,
+      "owner_id": "00000000000000000000000c",
+      "slots": [
+        {
+          "camera_ids": [
+            "000000000000000000000002",
+            "000000000000000000000004"
+          ],
+          "cycle_mode": "time",
+          "cycle_interval": 10
+        },
+        {
+          "camera_ids": [
+            "000000000000000000000005"
+          ],
+          "cycle_mode": "time",
+          "cycle_interval": 10
+        }
+      ],
+      "slot_count": 2,
+      "camera_count": 3
+    }
+  ],
+  "list_viewers": [
+    {
+      "id": "000000000000000000000320",
+      "name": "Lobby Screen",
+      "type": "UP Viewport",
+      "mac": "020000000040",
+      "host": "192.0.2.20",
+      "firmware_version": "1.2.3",
+      "is_connected": true,
+      "is_updating": false,
+      "uptime_seconds": 7200,
+      "state": "CONNECTED",
+      "software_version": "1.0.0",
+      "liveview_id": "000000000000000000000018"
+    }
+  ],
+  "get_system_info": {
+    "id": "00000000000000000000001b",
+    "name": "Fixture Console",
+    "model": "UNVR4",
+    "hardware_platform": null,
+    "firmware_version": "5.0.0",
+    "version": "7.4.0",
+    "host": "192.0.2.1",
+    "mac": "0200000000FF",
+    "uptime_seconds": null,
+    "up_since": "2026-01-01T00:00:00+00:00",
+    "is_updating": false,
+    "storage": {
+      "utilization_pct": 75.5,
+      "recording_space_total_bytes": 12000000000000,
+      "recording_space_used_bytes": 12000000000000,
+      "recording_space_available_bytes": 95000000000,
+      "capacity": "24 days, 7:20:00",
+      "remaining_capacity": "4:43:20"
+    },
+    "camera_count": 3,
+    "light_count": 1,
+    "sensor_count": 2,
+    "viewer_count": 1,
+    "chime_count": 1
+  },
+  "get_health": {
+    "cpu": {
+      "average_load": 1.5,
+      "temperature_c": 55
+    },
+    "memory": {
+      "available_bytes": 4096000,
+      "free_bytes": 1024000,
+      "total_bytes": 8192000
+    },
+    "storage": {
+      "available_bytes": 730000000000,
+      "size_bytes": 12000000000000,
+      "used_bytes": 11000000000000,
+      "is_recycling": true,
+      "type": "raid"
+    },
+    "is_updating": false,
+    "uptime_seconds": null
+  },
+  "get_firmware_status": {
+    "nvr": {
+      "id": "00000000000000000000001b",
+      "name": "Fixture Console",
+      "current_firmware": "5.0.0",
+      "version": "7.4.0",
+      "is_updating": false,
+      "is_protect_updatable": false,
+      "is_ucore_updatable": false,
+      "last_device_fw_check": "2026-01-01T00:00:00+00:00",
+      "latest_version": null,
+      "latest_firmware": null,
+      "protect_update_available": null,
+      "os_update_available": null,
+      "update_available": null,
+      "update_check_error": "Protect app update unknown: the UniFi OS request failed; UniFi OS firmware update unknown: the UniFi OS request failed"
+    },
+    "devices": [
+      {
+        "id": "000000000000000000000002",
+        "name": "Front Door",
+        "type": "camera",
+        "model": "UVC G4 Instant",
+        "current_firmware": "5.0.1",
+        "latest_firmware": "5.0.2",
+        "update_available": true,
+        "is_updating": false
+      },
+      {
+        "id": "000000000000000000000004",
+        "name": "Doorbell",
+        "type": "camera",
+        "model": "UVC G4 Doorbell Pro",
+        "current_firmware": "5.0.1",
+        "latest_firmware": "5.0.1",
+        "update_available": false,
+        "is_updating": false
+      },
+      {
+        "id": "000000000000000000000005",
+        "name": "Garden",
+        "type": "camera",
+        "model": "IPC-BO",
+        "current_firmware": "5.0.1",
+        "latest_firmware": "5.0.1",
+        "update_available": false,
+        "is_updating": false
+      },
+      {
+        "id": "000000000000000000000006",
+        "name": "Path Light",
+        "type": "light",
+        "model": "UP FloodLight",
+        "current_firmware": "1.2.3",
+        "latest_firmware": "1.2.3",
+        "update_available": false,
+        "is_updating": false
+      },
+      {
+        "id": "000000000000000000000009",
+        "name": "Garage Door",
+        "type": "sensor",
+        "model": "USL-Environmental-US",
+        "current_firmware": "1.1.0",
+        "latest_firmware": "1.1.0",
+        "update_available": false,
+        "is_updating": false
+      },
+      {
+        "id": "00000000000000000000000b",
+        "name": "Cellar",
+        "type": "sensor",
+        "model": "USL-Environmental-US",
+        "current_firmware": "1.1.0",
+        "latest_firmware": "1.1.0",
+        "update_available": false,
+        "is_updating": false
+      },
+      {
+        "id": "000000000000000000000320",
+        "name": "Lobby Screen",
+        "type": "viewer",
+        "model": "UP Viewport",
+        "current_firmware": "1.2.3",
+        "latest_firmware": "1.2.3",
+        "update_available": false,
+        "is_updating": false
+      },
+      {
+        "id": "000000000000000000000019",
+        "name": "Hall Chime",
+        "type": "chime",
+        "model": "UP Chime",
+        "current_firmware": "1.2.3",
+        "latest_firmware": "1.2.3",
+        "update_available": false,
+        "is_updating": false
+      },
+      {
+        "id": "000000000000000000000007",
+        "name": "Bridge",
+        "type": "bridge",
+        "model": "UP-SuperLink-US",
+        "current_firmware": "1.2.3",
+        "latest_firmware": "1.2.3",
+        "update_available": false,
+        "is_updating": false
+      }
+    ],
+    "total_devices": 9,
+    "devices_with_updates": 1
+  },
+  "list_events": [
+    {
+      "id": "000000000000000000000317",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T08:00:00+00:00",
+      "end": "2026-01-01T08:00:05+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "vehicle",
+        "licensePlate"
+      ],
+      "recognized_plate_text": "FIX 123",
+      "recognized_plate_group_id": "000000000000000000000259",
+      "recognized_plate_confidence": 93,
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": null
+    },
+    {
+      "id": "0000000000000000000002c1",
+      "type": "access",
+      "camera_id": null,
+      "camera_name": null,
+      "start": "2026-01-01T06:00:00+00:00",
+      "end": "2026-01-01T06:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "admin",
+      "sub_category": "Accessed",
+      "is_favorite": null
+    },
+    {
+      "id": "0000000000000000000002c0",
+      "type": "sensorMotion",
+      "camera_id": null,
+      "camera_name": null,
+      "start": "2026-01-01T05:00:00+00:00",
+      "end": "2026-01-01T05:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "iot",
+      "sub_category": null,
+      "is_favorite": null
+    },
+    {
+      "id": "0000000000000000000002bf",
+      "type": "smartAudioDetect",
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "start": "2026-01-01T04:00:00+00:00",
+      "end": "2026-01-01T04:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [
+        "alrmSpeak"
+      ],
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": null
+    },
+    {
+      "id": "0000000000000000000002be",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T03:00:00+00:00",
+      "end": "2026-01-01T03:00:30+00:00",
+      "score": 91,
+      "smart_detect_types": [
+        "person",
+        "face"
+      ],
+      "recognized_person_id": "000000000000000000000258",
+      "recognized_person_name": "Alex Example",
+      "recognized_person_confidence": 82,
+      "detected_thumbnail_id": "fixture",
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": null
+    },
+    {
+      "id": "0000000000000000000002bd",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "start": "2026-01-01T02:00:00+00:00",
+      "end": "2026-01-01T02:00:30+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "person"
+      ],
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": null
+    },
+    {
+      "id": "0000000000000000000002bc",
+      "type": "motion",
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "start": "2026-01-01T01:00:00+00:00",
+      "end": "2026-01-01T01:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "motion",
+      "sub_category": null,
+      "is_favorite": null
+    }
+  ],
+  "list_recent_events": [
+    {
+      "id": "000000000000000000000317",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T08:00:00+00:00",
+      "end": "2026-01-01T08:00:05+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "vehicle",
+        "licensePlate"
+      ],
+      "recognized_plate_text": "FIX 123",
+      "recognized_plate_group_id": "000000000000000000000259",
+      "recognized_plate_confidence": 93,
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002bf",
+      "type": "smartAudioDetect",
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "start": "2026-01-01T04:00:00+00:00",
+      "end": "2026-01-01T04:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [
+        "alrmSpeak"
+      ],
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002be",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T03:00:00+00:00",
+      "end": "2026-01-01T03:00:30+00:00",
+      "score": 91,
+      "smart_detect_types": [
+        "person",
+        "face"
+      ],
+      "recognized_person_id": "000000000000000000000258",
+      "recognized_person_name": "Alex Example",
+      "recognized_person_confidence": 82,
+      "detected_thumbnail_id": "fixture",
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002bd",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "start": "2026-01-01T02:00:00+00:00",
+      "end": "2026-01-01T02:00:30+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "person"
+      ],
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002bc",
+      "type": "motion",
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "start": "2026-01-01T01:00:00+00:00",
+      "end": "2026-01-01T01:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "motion",
+      "sub_category": null,
+      "is_favorite": false
+    }
+  ],
+  "list_events_of_one_type": [
+    {
+      "id": "0000000000000000000002bc",
+      "type": "motion",
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "start": "2026-01-01T01:00:00+00:00",
+      "end": "2026-01-01T01:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "motion",
+      "sub_category": null,
+      "is_favorite": false
+    }
+  ],
+  "list_smart_detections": [
+    {
+      "id": "000000000000000000000317",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T08:00:00+00:00",
+      "end": "2026-01-01T08:00:05+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "vehicle",
+        "licensePlate"
+      ],
+      "recognized_plate_text": "FIX 123",
+      "recognized_plate_group_id": "000000000000000000000259",
+      "recognized_plate_confidence": 93,
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002be",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T03:00:00+00:00",
+      "end": "2026-01-01T03:00:30+00:00",
+      "score": 91,
+      "smart_detect_types": [
+        "person",
+        "face"
+      ],
+      "recognized_person_id": "000000000000000000000258",
+      "recognized_person_name": "Alex Example",
+      "recognized_person_confidence": 82,
+      "detected_thumbnail_id": "fixture",
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002bd",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "start": "2026-01-01T02:00:00+00:00",
+      "end": "2026-01-01T02:00:30+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "person"
+      ],
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    }
+  ],
+  "get_event": {
+    "id": "000000000000000000000317",
+    "type": "smartDetectZone",
+    "camera_id": "000000000000000000000005",
+    "camera_name": "Garden",
+    "start": "2026-01-01T08:00:00+00:00",
+    "end": "2026-01-01T08:00:05+00:00",
+    "score": 93,
+    "smart_detect_types": [
+      "vehicle",
+      "licensePlate"
+    ],
+    "recognized_plate_text": "FIX 123",
+    "recognized_plate_group_id": "000000000000000000000259",
+    "recognized_plate_confidence": 93,
+    "thumbnail_id": "fixture",
+    "category": "smart",
+    "sub_category": null,
+    "is_favorite": false
+  },
+  "live_events": [
+    {
+      "id": "000000000000000000000317",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T08:00:00+00:00",
+      "end": "2026-01-01T08:00:05+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "vehicle",
+        "licensePlate"
+      ],
+      "recognized_plate_text": "FIX 123",
+      "recognized_plate_group_id": "000000000000000000000259",
+      "recognized_plate_confidence": 93,
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002c1",
+      "type": "access",
+      "camera_id": null,
+      "camera_name": null,
+      "start": "2026-01-01T06:00:00+00:00",
+      "end": "2026-01-01T06:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "admin",
+      "sub_category": "Accessed",
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002c0",
+      "type": "sensorMotion",
+      "camera_id": null,
+      "camera_name": null,
+      "start": "2026-01-01T05:00:00+00:00",
+      "end": "2026-01-01T05:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "iot",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002bf",
+      "type": "smartAudioDetect",
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "start": "2026-01-01T04:00:00+00:00",
+      "end": "2026-01-01T04:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [
+        "alrmSpeak"
+      ],
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002be",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "start": "2026-01-01T03:00:00+00:00",
+      "end": "2026-01-01T03:00:30+00:00",
+      "score": 91,
+      "smart_detect_types": [
+        "person",
+        "face"
+      ],
+      "recognized_person_id": "000000000000000000000258",
+      "recognized_person_name": "Alex Example",
+      "recognized_person_confidence": 82,
+      "detected_thumbnail_id": "fixture",
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002bd",
+      "type": "smartDetectZone",
+      "camera_id": "000000000000000000000004",
+      "camera_name": "Doorbell",
+      "start": "2026-01-01T02:00:00+00:00",
+      "end": "2026-01-01T02:00:30+00:00",
+      "score": 93,
+      "smart_detect_types": [
+        "person"
+      ],
+      "thumbnail_id": "fixture",
+      "category": "smart",
+      "sub_category": null,
+      "is_favorite": false
+    },
+    {
+      "id": "0000000000000000000002bc",
+      "type": "motion",
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "start": "2026-01-01T01:00:00+00:00",
+      "end": "2026-01-01T01:00:30+00:00",
+      "score": 0,
+      "smart_detect_types": [],
+      "thumbnail_id": "fixture",
+      "category": "motion",
+      "sub_category": null,
+      "is_favorite": false
+    }
+  ]
+}

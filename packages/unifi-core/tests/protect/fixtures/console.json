@@ -1,0 +1,1189 @@
+{
+  "bootstrap": {
+    "authUserId": "000000000000000000000001",
+    "accessKey": "fixture",
+    "lastUpdateId": "fixture",
+    "cameras": [
+      {
+        "mac": "020000000001",
+        "host": "192.0.2.11",
+        "type": "UVC G4 Instant",
+        "name": "Front Door",
+        "upSince": 1767225660000,
+        "uptime": 3600000,
+        "lastSeen": 1767225720000,
+        "state": "CONNECTED",
+        "firmwareVersion": "5.0.1",
+        "latestFirmwareVersion": "5.0.2",
+        "isUpdating": false,
+        "lastMotion": 1767225900000,
+        "micVolume": 70,
+        "isMicEnabled": true,
+        "isRecording": true,
+        "isMotionDetected": true,
+        "isSmartDetected": true,
+        "hdrMode": true,
+        "videoMode": "default",
+        "isDark": false,
+        "lastRing": null,
+        "hasRecordings": true,
+        "channels": [
+          {
+            "id": 0,
+            "name": "High",
+            "enabled": true,
+            "isRtspEnabled": true,
+            "rtspAlias": "fixtureAlias00",
+            "width": 2688,
+            "height": 1512,
+            "fps": 30,
+            "bitrate": 10000000
+          },
+          {
+            "id": 1,
+            "name": "Medium",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": "fixtureAlias01",
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "bitrate": 1500000
+          },
+          {
+            "id": 2,
+            "name": "Low",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": null,
+            "width": 640,
+            "height": 360,
+            "fps": 15,
+            "bitrate": 300000
+          }
+        ],
+        "ispSettings": {
+          "irLedMode": "auto",
+          "hdrMode": "normal"
+        },
+        "ledSettings": {
+          "isEnabled": false
+        },
+        "speakerSettings": {
+          "isEnabled": true,
+          "volume": 100,
+          "ringtoneId": null,
+          "repeatTimes": 1,
+          "speakerVolume": 100
+        },
+        "recordingSettings": {
+          "mode": "always"
+        },
+        "smartDetectSettings": {
+          "objectTypes": [
+            "person",
+            "animal",
+            "face"
+          ]
+        },
+        "motionZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50
+          }
+        ],
+        "smartDetectZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          },
+          {
+            "id": 2,
+            "name": "Zone 2",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          }
+        ],
+        "stats": {
+          "video": {
+            "recordingStart": 1767226020000,
+            "recordingEnd": 1767226080000,
+            "timelapseStart": 1767226260000,
+            "timelapseEnd": 1767226320000
+          },
+          "storage": {
+            "used": 570000000000
+          }
+        },
+        "featureFlags": {
+          "hasMic": true,
+          "hasSpeaker": true,
+          "hasWifi": true,
+          "hasHdr": true,
+          "smartDetectTypes": [
+            "person",
+            "vehicle",
+            "animal"
+          ],
+          "isPtz": false,
+          "supportFullHdSnapshot": false,
+          "storage": {},
+          "pan": {},
+          "tilt": {}
+        },
+        "alarms": {},
+        "id": "000000000000000000000002",
+        "isConnected": true,
+        "hasSpeaker": true,
+        "hasWifi": true,
+        "marketName": "G4 Instant"
+      },
+      {
+        "mac": "020000000002",
+        "host": "192.0.2.12",
+        "type": "UVC G4 Doorbell Pro",
+        "name": "Doorbell",
+        "upSince": 1767227220000,
+        "uptime": 7200000,
+        "lastSeen": 1767227280000,
+        "state": "CONNECTED",
+        "firmwareVersion": "5.0.1",
+        "latestFirmwareVersion": "5.0.1",
+        "isUpdating": false,
+        "lastMotion": 1767227460000,
+        "micVolume": 69,
+        "isMicEnabled": true,
+        "isRecording": true,
+        "isMotionDetected": false,
+        "isSmartDetected": false,
+        "hdrMode": true,
+        "videoMode": "default",
+        "isDark": true,
+        "lastRing": 1767227580000,
+        "hasRecordings": true,
+        "channels": [
+          {
+            "id": 0,
+            "name": "High",
+            "enabled": true,
+            "isRtspEnabled": true,
+            "rtspAlias": "fixtureAlias10",
+            "width": 1600,
+            "height": 1200,
+            "fps": 30,
+            "bitrate": 6000000
+          },
+          {
+            "id": 1,
+            "name": "Medium",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": "fixtureAlias11",
+            "width": 960,
+            "height": 720,
+            "fps": 20,
+            "bitrate": 1200000
+          },
+          {
+            "id": 2,
+            "name": "Low",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": null,
+            "width": 480,
+            "height": 360,
+            "fps": 15,
+            "bitrate": 200000
+          },
+          {
+            "id": 3,
+            "name": "Package",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": null,
+            "width": 1600,
+            "height": 1200,
+            "fps": 2,
+            "bitrate": 800000
+          }
+        ],
+        "ispSettings": {
+          "irLedMode": "auto",
+          "hdrMode": "normal"
+        },
+        "ledSettings": {
+          "isEnabled": true
+        },
+        "speakerSettings": {
+          "isEnabled": true,
+          "volume": 100,
+          "ringtoneId": "000000000000000000000003",
+          "repeatTimes": 1,
+          "speakerVolume": 100
+        },
+        "recordingSettings": {
+          "mode": "always",
+          "enableMotionDetection": false
+        },
+        "smartDetectSettings": {
+          "objectTypes": [
+            "person",
+            "vehicle",
+            "package",
+            "animal",
+            "face"
+          ]
+        },
+        "motionZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50
+          },
+          {
+            "id": 2,
+            "name": "Zone 2",
+            "color": "#AB46BC",
+            "sensitivity": 50
+          }
+        ],
+        "smartDetectZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          },
+          {
+            "id": 2,
+            "name": "Zone 2",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          },
+          {
+            "id": 3,
+            "name": "Zone 3",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          }
+        ],
+        "stats": {
+          "video": {
+            "recordingStart": 1767227640000,
+            "recordingEnd": 1767227700000,
+            "timelapseStart": 1767227880000,
+            "timelapseEnd": 1767227940000
+          },
+          "storage": {
+            "used": 510000000000
+          }
+        },
+        "featureFlags": {
+          "hasMic": true,
+          "hasSpeaker": true,
+          "hasWifi": true,
+          "hasHdr": true,
+          "smartDetectTypes": [
+            "person",
+            "vehicle",
+            "animal",
+            "package"
+          ],
+          "isPtz": false,
+          "supportFullHdSnapshot": true,
+          "storage": {},
+          "pan": {},
+          "tilt": {}
+        },
+        "alarms": {},
+        "id": "000000000000000000000004",
+        "isConnected": true,
+        "hasSpeaker": true,
+        "hasWifi": true,
+        "marketName": "G4 Doorbell Pro"
+      },
+      {
+        "mac": "020000000003",
+        "host": "192.0.2.13",
+        "type": "IPC-BO",
+        "name": "Garden",
+        "upSince": null,
+        "uptime": 10800000,
+        "lastSeen": 1767229080000,
+        "state": "DISCONNECTED",
+        "firmwareVersion": "5.0.1",
+        "latestFirmwareVersion": "5.0.1",
+        "isUpdating": false,
+        "lastMotion": 1767229200000,
+        "micVolume": 68,
+        "isMicEnabled": false,
+        "isRecording": true,
+        "isMotionDetected": false,
+        "isSmartDetected": false,
+        "hdrMode": false,
+        "videoMode": "default",
+        "isDark": false,
+        "lastRing": null,
+        "hasRecordings": true,
+        "channels": [
+          {
+            "id": 0,
+            "name": "High",
+            "enabled": true,
+            "isRtspEnabled": true,
+            "rtspAlias": "fixtureAlias20",
+            "width": 2560,
+            "height": 1920,
+            "fps": 20,
+            "bitrate": 4096000
+          },
+          {
+            "id": 1,
+            "name": "Medium",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": "fixtureAlias21",
+            "width": 2560,
+            "height": 1920,
+            "fps": 20,
+            "bitrate": 4096000
+          },
+          {
+            "id": 2,
+            "name": "Low",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": null,
+            "width": 640,
+            "height": 480,
+            "fps": 7,
+            "bitrate": 160000
+          }
+        ],
+        "ispSettings": {
+          "irLedMode": "auto",
+          "hdrMode": "normal"
+        },
+        "ledSettings": {
+          "isEnabled": true
+        },
+        "speakerSettings": {
+          "isEnabled": true,
+          "volume": 100,
+          "ringtoneId": null,
+          "repeatTimes": 1,
+          "speakerVolume": 100
+        },
+        "recordingSettings": {
+          "mode": "never"
+        },
+        "smartDetectSettings": {
+          "objectTypes": []
+        },
+        "motionZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50
+          }
+        ],
+        "smartDetectZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ]
+          },
+          {
+            "id": 2,
+            "name": "Zone 2",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ]
+          }
+        ],
+        "stats": {
+          "video": {
+            "recordingStart": 1767229320000,
+            "recordingEnd": 1767229380000,
+            "timelapseStart": 1767229560000,
+            "timelapseEnd": 1767229620000
+          },
+          "storage": {
+            "used": 1100000000000
+          }
+        },
+        "featureFlags": {
+          "hasMic": true,
+          "hasSpeaker": false,
+          "hasWifi": false,
+          "hasHdr": false,
+          "smartDetectTypes": [],
+          "isPtz": true,
+          "supportFullHdSnapshot": false,
+          "storage": null,
+          "pan": {},
+          "tilt": {}
+        },
+        "alarms": {},
+        "id": "000000000000000000000005",
+        "isConnected": false,
+        "hasSpeaker": false,
+        "hasWifi": false,
+        "marketName": "IPC-BO"
+      },
+      {
+        "mac": "020000000009",
+        "host": "192.0.2.11",
+        "type": "UVC G4 Instant",
+        "name": "Not Adopted",
+        "upSince": 1767225660000,
+        "uptime": 3600000,
+        "lastSeen": 1767225720000,
+        "state": "CONNECTED",
+        "firmwareVersion": "5.0.1",
+        "latestFirmwareVersion": "5.0.2",
+        "isUpdating": false,
+        "lastMotion": 1767225900000,
+        "micVolume": 70,
+        "isMicEnabled": true,
+        "isRecording": true,
+        "isMotionDetected": true,
+        "isSmartDetected": true,
+        "hdrMode": true,
+        "videoMode": "default",
+        "isDark": false,
+        "lastRing": null,
+        "hasRecordings": true,
+        "channels": [
+          {
+            "id": 0,
+            "name": "High",
+            "enabled": true,
+            "isRtspEnabled": true,
+            "rtspAlias": "fixtureAlias00",
+            "width": 2688,
+            "height": 1512,
+            "fps": 30,
+            "bitrate": 10000000
+          },
+          {
+            "id": 1,
+            "name": "Medium",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": "fixtureAlias01",
+            "width": 1280,
+            "height": 720,
+            "fps": 30,
+            "bitrate": 1500000
+          },
+          {
+            "id": 2,
+            "name": "Low",
+            "enabled": true,
+            "isRtspEnabled": false,
+            "rtspAlias": null,
+            "width": 640,
+            "height": 360,
+            "fps": 15,
+            "bitrate": 300000
+          }
+        ],
+        "ispSettings": {
+          "irLedMode": "auto",
+          "hdrMode": "normal"
+        },
+        "ledSettings": {
+          "isEnabled": false
+        },
+        "speakerSettings": {
+          "isEnabled": true,
+          "volume": 100,
+          "ringtoneId": null,
+          "repeatTimes": 1,
+          "speakerVolume": 100
+        },
+        "recordingSettings": {
+          "mode": "always"
+        },
+        "smartDetectSettings": {
+          "objectTypes": [
+            "person",
+            "animal",
+            "face"
+          ]
+        },
+        "motionZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50
+          }
+        ],
+        "smartDetectZones": [
+          {
+            "id": 1,
+            "name": "Zone 1",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          },
+          {
+            "id": 2,
+            "name": "Zone 2",
+            "color": "#AB46BC",
+            "sensitivity": 50,
+            "objectTypes": [
+              "person"
+            ],
+            "source": "fixture"
+          }
+        ],
+        "stats": {
+          "video": {
+            "recordingStart": 1767226020000,
+            "recordingEnd": 1767226080000,
+            "timelapseStart": 1767226260000,
+            "timelapseEnd": 1767226320000
+          },
+          "storage": {
+            "used": 570000000000
+          }
+        },
+        "featureFlags": {
+          "hasMic": true,
+          "hasSpeaker": true,
+          "hasWifi": true,
+          "hasHdr": true,
+          "smartDetectTypes": [
+            "person",
+            "vehicle",
+            "animal"
+          ],
+          "isPtz": false,
+          "supportFullHdSnapshot": false,
+          "storage": {},
+          "pan": {},
+          "tilt": {}
+        },
+        "alarms": {},
+        "id": "0000000000000000000003b6",
+        "isConnected": true,
+        "hasSpeaker": true,
+        "hasWifi": true,
+        "marketName": "G4 Instant",
+        "isAdopted": false
+      }
+    ],
+    "cameraGroups": [],
+    "viewers": [
+      {
+        "host": "192.0.2.20",
+        "isConnected": true,
+        "isUpdating": false,
+        "lastSeen": 1767230580000,
+        "latestFirmwareVersion": "1.2.3",
+        "firmwareVersion": "1.2.3",
+        "mac": "020000000040",
+        "state": "CONNECTED",
+        "upSince": 1767230520000,
+        "uptime": 7200000,
+        "id": "000000000000000000000320",
+        "name": "Lobby Screen",
+        "type": "UP Viewport",
+        "marketName": "UP Viewport",
+        "liveview": "000000000000000000000018",
+        "softwareVersion": "1.0.0"
+      }
+    ],
+    "lights": [
+      {
+        "mac": "020000000020",
+        "host": "192.0.2.20",
+        "type": "UP FloodLight",
+        "name": "Path Light",
+        "upSince": 1767230520000,
+        "uptime": 7200000,
+        "lastSeen": 1767230580000,
+        "state": "CONNECTED",
+        "firmwareVersion": "1.2.3",
+        "latestFirmwareVersion": "1.2.3",
+        "isUpdating": false,
+        "isPirMotionDetected": true,
+        "lastMotion": 1767225600000,
+        "isDark": true,
+        "isLightOn": true,
+        "lightDeviceSettings": {
+          "isIndicatorEnabled": true,
+          "ledLevel": 6,
+          "pirDuration": 60000,
+          "pirSensitivity": 80
+        },
+        "lightOnSettings": {
+          "isLedForceOn": false
+        },
+        "lightModeSettings": {
+          "mode": "motion",
+          "enableAt": "dark"
+        },
+        "camera": "000000000000000000000002",
+        "id": "000000000000000000000006",
+        "isConnected": true,
+        "isCameraPaired": true,
+        "marketName": "UP FloodLight"
+      }
+    ],
+    "bridges": [
+      {
+        "mac": "020000000026",
+        "host": "192.0.2.20",
+        "type": "UP-SuperLink-US",
+        "name": "Bridge",
+        "upSince": 1767230820000,
+        "uptime": 7200000,
+        "lastSeen": 1767230880000,
+        "state": "CONNECTED",
+        "firmwareVersion": "1.2.3",
+        "latestFirmwareVersion": "1.2.3",
+        "isUpdating": false,
+        "id": "000000000000000000000007",
+        "isConnected": true
+      }
+    ],
+    "sensors": [
+      {
+        "mac": "020000000030",
+        "host": null,
+        "type": "USL-Environmental-US",
+        "name": "Garage Door",
+        "upSince": 1767231060000,
+        "uptime": 7200000,
+        "lastSeen": 1767231120000,
+        "state": "CONNECTED",
+        "firmwareVersion": "1.1.0",
+        "latestFirmwareVersion": "1.1.0",
+        "isUpdating": false,
+        "isMotionDetected": true,
+        "mountType": "none",
+        "leakDetectedAt": null,
+        "tamperingDetectedAt": null,
+        "isOpened": true,
+        "openStatusChangedAt": 1767225601000,
+        "alarmTriggeredAt": null,
+        "motionDetectedAt": 1767225600000,
+        "stats": {
+          "light": {
+            "status": "neutral",
+            "value": 12
+          },
+          "humidity": {
+            "status": "neutral",
+            "value": 45
+          },
+          "temperature": {
+            "status": "neutral",
+            "value": 21.5
+          }
+        },
+        "ledSettings": {
+          "isEnabled": true
+        },
+        "camera": "000000000000000000000008",
+        "id": "000000000000000000000009",
+        "isConnected": true,
+        "marketName": "USL Environmental",
+        "bridge": "000000000000000000000007",
+        "batteryStatus": {
+          "percentage": 80,
+          "isLow": false
+        },
+        "featureFlags": {
+          "temperature": {},
+          "humidity": {},
+          "light": {}
+        }
+      },
+      {
+        "mac": "020000000031",
+        "host": null,
+        "type": "USL-Environmental-US",
+        "name": "Cellar",
+        "upSince": 1767231360000,
+        "uptime": 7200000,
+        "lastSeen": 1767231420000,
+        "state": "CONNECTED",
+        "firmwareVersion": "1.1.0",
+        "latestFirmwareVersion": "1.1.0",
+        "isUpdating": false,
+        "isMotionDetected": false,
+        "mountType": "none",
+        "leakDetectedAt": 1767225602000,
+        "tamperingDetectedAt": 1767225603000,
+        "isOpened": false,
+        "openStatusChangedAt": 1767225601000,
+        "alarmTriggeredAt": null,
+        "motionDetectedAt": 1767225600000,
+        "stats": {
+          "light": {
+            "status": "neutral",
+            "value": 13
+          },
+          "humidity": {
+            "status": "neutral",
+            "value": 45
+          },
+          "temperature": {
+            "status": "neutral",
+            "value": 21.5
+          }
+        },
+        "ledSettings": {
+          "isEnabled": true
+        },
+        "camera": "00000000000000000000000a",
+        "id": "00000000000000000000000b",
+        "isConnected": true,
+        "marketName": "USL Environmental",
+        "bridge": "000000000000000000000007",
+        "batteryStatus": {
+          "percentage": 79,
+          "isLow": false
+        },
+        "featureFlags": {
+          "temperature": {},
+          "humidity": {},
+          "light": {}
+        }
+      }
+    ],
+    "aiprocessors": [],
+    "aiports": [],
+    "linkstations": [],
+    "speakers": [],
+    "users": [
+      {
+        "groups": [
+          "000000000000000000000016"
+        ],
+        "featureFlags": {},
+        "id": "000000000000000000000001",
+        "name": "fixture"
+      }
+    ],
+    "groups": [
+      {
+        "name": "fixture",
+        "type": "preset",
+        "isDefault": false,
+        "id": "000000000000000000000017"
+      }
+    ],
+    "sirens": [],
+    "readers": [],
+    "fobs": [],
+    "relays": [],
+    "locks": [],
+    "hubs": [],
+    "liveviews": [
+      {
+        "name": "Overview",
+        "isDefault": true,
+        "isGlobal": true,
+        "layout": 2,
+        "slots": [
+          {
+            "cameras": [
+              "000000000000000000000002",
+              "000000000000000000000004"
+            ],
+            "cycleMode": "time",
+            "cycleInterval": 10
+          },
+          {
+            "cameras": [
+              "000000000000000000000005"
+            ],
+            "cycleMode": "time",
+            "cycleInterval": 10
+          }
+        ],
+        "id": "000000000000000000000018",
+        "owner": "00000000000000000000000c"
+      }
+    ],
+    "ringtones": [],
+    "chimes": [
+      {
+        "mac": "020000000020",
+        "host": "192.0.2.20",
+        "type": "UP Chime",
+        "name": "Hall Chime",
+        "upSince": 1767231660000,
+        "uptime": 7200000,
+        "lastSeen": 1767231720000,
+        "state": "CONNECTED",
+        "firmwareVersion": "1.2.3",
+        "latestFirmwareVersion": "1.2.3",
+        "isUpdating": false,
+        "volume": 60,
+        "repeatTimes": 1,
+        "speakerTrackList": [
+          {
+            "name": "Fixture Chime",
+            "state": "done",
+            "track_no": 1,
+            "size": 1000
+          }
+        ],
+        "lastRing": 1767225600000,
+        "cameraIds": [
+          "000000000000000000000004"
+        ],
+        "featureFlags": {
+          "hasWifi": true
+        },
+        "ringSettings": [
+          {
+            "cameraId": "000000000000000000000004",
+            "repeatTimes": 2,
+            "ringtoneId": "000000000000000000000384",
+            "volume": 55
+          }
+        ],
+        "id": "000000000000000000000019",
+        "isConnected": true,
+        "marketName": "Smart WiFi Chime",
+        "hasWifi": true
+      }
+    ],
+    "nvr": {
+      "mac": "0200000000FF",
+      "host": "192.0.2.1",
+      "name": "Fixture Console",
+      "version": "7.4.0",
+      "firmwareVersion": "5.0.0",
+      "lastSeen": 1767231960000,
+      "isUpdating": false,
+      "isRecycling": true,
+      "isProtectUpdatable": false,
+      "isUcoreUpdatable": false,
+      "lastDeviceFWUpdatesCheckedAt": 1767225600000,
+      "liveview": null,
+      "featureFlags": {},
+      "systemInfo": {
+        "cpu": {
+          "averageLoad": 1.5,
+          "temperature": 55
+        },
+        "memory": {
+          "available": 4000,
+          "free": 1000,
+          "total": 8000
+        },
+        "storage": {
+          "available": 730000000000,
+          "isRecycling": true,
+          "size": 12000000000000,
+          "type": "raid",
+          "used": 11000000000000,
+          "devices": [
+            {
+              "model": "Fixture Disk",
+              "size": 4000000000000
+            },
+            {
+              "model": "Fixture Disk",
+              "size": 4000000000000
+            },
+            {
+              "model": "Fixture Disk",
+              "size": 4000000000000
+            },
+            {
+              "model": "Fixture Disk",
+              "size": 4000000000000
+            }
+          ]
+        }
+      },
+      "storageStats": {
+        "utilization": 75.5,
+        "capacity": 2100000000,
+        "remainingCapacity": 17000000,
+        "recordingSpace": {
+          "total": 12000000000000,
+          "used": 12000000000000,
+          "available": 95000000000
+        }
+      },
+      "id": "00000000000000000000001b",
+      "type": "UNVR4",
+      "upSince": 1767225600000,
+      "marketName": "UNVR",
+      "hosts": [
+        "192.0.2.1"
+      ]
+    }
+  },
+  "events": [
+    {
+      "id": "000000000000000000000317",
+      "type": "smartDetectZone",
+      "start": 1767254400000,
+      "end": 1767254405000,
+      "score": 93,
+      "smartDetectTypes": [
+        "vehicle",
+        "licensePlate"
+      ],
+      "camera": "000000000000000000000005",
+      "partition": null,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": [
+          {
+            "type": "vehicle",
+            "clockBestWall": 1767225600000,
+            "croppedId": "fixture-crop-2",
+            "confidence": 88,
+            "group": {
+              "id": "000000000000000000000259",
+              "matchedName": "FIX 123",
+              "name": "FIX 123",
+              "confidence": 93
+            }
+          }
+        ]
+      },
+      "timestamp": 1767232800000,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "smart",
+      "modelKey": "event"
+    },
+    {
+      "id": "0000000000000000000002c1",
+      "type": "access",
+      "start": 1767247200000,
+      "end": 1767247230000,
+      "score": 0,
+      "smartDetectTypes": [],
+      "camera": null,
+      "partition": null,
+      "metadata": {},
+      "timestamp": null,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "admin",
+      "subCategory": "Accessed",
+      "modelKey": "event"
+    },
+    {
+      "id": "0000000000000000000002c0",
+      "type": "sensorMotion",
+      "start": 1767243600000,
+      "end": 1767243630000,
+      "score": 0,
+      "smartDetectTypes": [],
+      "camera": null,
+      "partition": null,
+      "metadata": {
+        "type": {},
+        "sensorId": {},
+        "sensorName": {}
+      },
+      "timestamp": 1767243600000,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "iot",
+      "modelKey": "event"
+    },
+    {
+      "id": "0000000000000000000002bf",
+      "type": "smartAudioDetect",
+      "start": 1767240000000,
+      "end": 1767240030000,
+      "score": 0,
+      "smartDetectTypes": [
+        "alrmSpeak"
+      ],
+      "camera": "000000000000000000000002",
+      "partition": null,
+      "metadata": {
+        "detectedThumbnails": [
+          {
+            "type": "alrmSpeak",
+            "croppedId": "fixture",
+            "clockBestWall": 1767234900000
+          }
+        ]
+      },
+      "timestamp": 1767240000000,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "smart",
+      "modelKey": "event"
+    },
+    {
+      "id": "0000000000000000000002be",
+      "type": "smartDetectZone",
+      "start": 1767236400000,
+      "end": 1767236430000,
+      "score": 91,
+      "smartDetectTypes": [
+        "person",
+        "face"
+      ],
+      "camera": "000000000000000000000005",
+      "partition": null,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": [
+          {
+            "type": "person",
+            "labels": [
+              "fixture",
+              "fixture"
+            ],
+            "objectId": "00000000-0000-4000-8000-000000000001",
+            "croppedId": "fixture",
+            "confidence": 95,
+            "clockBestWall": 1767234300000
+          },
+          {
+            "type": "person",
+            "labels": [
+              "fixture",
+              "fixture"
+            ],
+            "objectId": "00000000-0000-4000-8000-000000000001",
+            "croppedId": "fixture",
+            "confidence": 95,
+            "clockBestWall": 1767234360000
+          },
+          {
+            "type": "face",
+            "objectId": "000000000000000000000020",
+            "croppedId": "fixture",
+            "confidence": 84,
+            "clockBestWall": 1767234420000,
+            "group": {
+              "id": "000000000000000000000021"
+            }
+          },
+          {
+            "type": "face",
+            "objectId": "000000000000000000000022",
+            "croppedId": "fixture",
+            "confidence": 85,
+            "clockBestWall": 1767234480000,
+            "name": "Alex Example",
+            "group": {
+              "id": "000000000000000000000258",
+              "name": "Alex Example",
+              "matchedName": "Alex Example",
+              "confidence": 82
+            }
+          }
+        ]
+      },
+      "timestamp": 1767236400000,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "smart",
+      "modelKey": "event"
+    },
+    {
+      "id": "0000000000000000000002bd",
+      "type": "smartDetectZone",
+      "start": 1767232800000,
+      "end": 1767232830000,
+      "score": 93,
+      "smartDetectTypes": [
+        "person"
+      ],
+      "camera": "000000000000000000000004",
+      "partition": null,
+      "metadata": {
+        "count": null,
+        "detectedThumbnails": [
+          {
+            "type": "person",
+            "labels": [
+              "fixture",
+              "fixture"
+            ],
+            "objectId": "00000000-0000-4000-8000-000000000001",
+            "croppedId": "fixture",
+            "confidence": 96,
+            "clockBestWall": 1767232860000
+          }
+        ]
+      },
+      "timestamp": 1767232800000,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "smart",
+      "modelKey": "event"
+    },
+    {
+      "id": "0000000000000000000002bc",
+      "type": "motion",
+      "start": 1767229200000,
+      "end": 1767229230000,
+      "score": 0,
+      "smartDetectTypes": [],
+      "camera": "000000000000000000000002",
+      "partition": null,
+      "metadata": {},
+      "timestamp": null,
+      "thumbnail": "fixture",
+      "isFavorite": false,
+      "description": {},
+      "category": "motion",
+      "modelKey": "event"
+    }
+  ]
+}
