@@ -1116,9 +1116,10 @@ class ClientManager:
             fixed_ip: The fixed IP address to assign (required if use_fixedip=True).
             local_dns_record_enabled: Enable (True) or disable (False) local DNS.
             local_dns_record: The DNS hostname to assign (e.g., "mydevice.local").
-            network_id: Network the fixed IP belongs to; when omitted, the
-                override network set in the same call, else resolved from the
-                address.
+            network_id: Network the fixed IP belongs to. When setting a fixed
+                IP and enabling an override together, both network IDs must
+                agree. If omitted, use the override set in this call or
+                resolve the network from the address.
             virtual_network_override_enabled: Enable (True) or disable (False)
                 the virtual network override.
             virtual_network_override_id: Network to place the client in
@@ -1151,9 +1152,11 @@ class ClientManager:
                 logger.warning("No IP settings provided for [redacted]")
                 return False
             if payload.get("use_fixedip") is True and payload.get("fixed_ip"):
+                override_id = override.get("virtual_network_override_id")
+                if network_id is not None and override_id is not None and network_id != override_id:
+                    raise ValueError("The fixed IP network must match the virtual network override.")
                 network = await self.resolve_fixed_ip_network(
-                    payload["fixed_ip"],
-                    network_id if network_id is not None else override.get("virtual_network_override_id"),
+                    payload["fixed_ip"], network_id if network_id is not None else override_id
                 )
                 payload["network_id"] = network["network_id"]
             record = await self._user_record(client_mac)
