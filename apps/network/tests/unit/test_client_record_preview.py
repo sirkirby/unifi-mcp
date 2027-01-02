@@ -40,6 +40,9 @@ LAN = {"network_id": "lan", "name": "LAN", "subnet": "10.0.0.0/24"}
         ("set_client_ip_settings", {"fixed_ip": ""}, True, "refused"),
         ("set_client_ip_settings", {"local_dns_record": "printer.example"}, False, None),
         # Nothing is saved for this client, so turning settings off writes nothing.
+        ("set_client_ip_settings", {"virtual_network_override_id": "lan"}, True, "creates"),
+        ("set_client_ip_settings", {"virtual_network_override_id": "lan", "use_fixedip": True}, True, "refused"),
+        ("set_client_ip_settings", {"virtual_network_override_enabled": False}, True, None),
         ("set_client_ip_settings", {"use_fixedip": False}, True, None),
         ("set_client_ip_settings", {"use_fixedip": False, "fixed_ip": "10.0.0.50"}, True, None),
         ("set_client_ip_settings", {"local_dns_record_enabled": False}, True, None),
@@ -52,6 +55,7 @@ async def test_the_preview_says_what_confirming_does_for_a_client_without_a_reco
     manager = MagicMock()
     manager.get_client_details = AsyncMock(return_value=SimpleNamespace(raw={"_id": "u1", "mac": MAC}))
     manager.resolve_fixed_ip_network = AsyncMock(return_value=LAN)
+    manager.resolve_client_network = AsyncMock(return_value=LAN)
     manager.lacks_user_record = AsyncMock(return_value=lacks)
 
     with patch.object(clients, "client_manager", manager):
@@ -89,7 +93,7 @@ async def test_an_update_shows_and_returns_the_old_values_of_the_given_fields():
 
     assert preview["preview"] == {"current": {"note": "old"}, "proposed": {"note": "new"}}
     assert done["success"] is True and done["previous"] == {"note": "changed since the preview"}
-    manager.update_client.assert_awaited_once_with(MAC, note="new")
+    manager.update_client.assert_awaited_once_with(MAC, note="new", create_if_missing=False)
     assert nothing["success"] is False
     assert too_long["success"] is False and "at most 1000" in too_long["error"]
 
@@ -106,4 +110,4 @@ async def test_the_old_rename_tool_still_works_and_names_its_replacement():
 
     assert [answer["success"] for answer in answers] == [True, True, False]
     assert all("unifi_update_client" in answer["deprecated"] for answer in answers)
-    manager.update_client.assert_awaited_with(MAC, name="tv")
+    manager.update_client.assert_awaited_with(MAC, name="tv", create_if_missing=False)

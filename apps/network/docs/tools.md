@@ -380,12 +380,12 @@ replacement entry. The switch may still reconfigure the link when the profile is
 - `unifi_list_blocked_clients` — List blocked clients
 - `unifi_block_client` — Block a client by MAC
 - `unifi_unblock_client` — Unblock a client by MAC
-- `unifi_update_client` — Set a client's name, its note or both
+- `unifi_update_client` — Set a client's name, its note or both. `create_if_missing=true` prepares a client the controller has not seen yet
 - `unifi_rename_client` — Deprecated, use `unifi_update_client`
 - `unifi_force_reconnect_client` — Kick a client to force reconnection
 - `unifi_authorize_guest` — Authorize a guest client
 - `unifi_unauthorize_guest` — Revoke guest authorization
-- `unifi_set_client_ip_settings` — Set fixed IP / local DNS record
+- `unifi_set_client_ip_settings` — Set fixed IP / local DNS record / virtual network override (Wi-Fi clients only: a wired client stays in its switch port's network)
 - `unifi_set_client_fixed_ap` — Pin a wireless client to an adopted AP or disable the pin with persisted-state verification
 - `unifi_forget_client` -- Permanently delete a client's record, including fixed IP settings and history. [Off by default](permissions.md#tools-that-erase-data-erases_data). Requires confirmation with a preview token.
 
