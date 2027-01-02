@@ -883,6 +883,8 @@ class EventManager:
         Queries for ``smartDetectZone`` and ``smartDetectLine`` event types,
         then filters by detection type and confidence score.
         """
+        if limit == 0:
+            return SourcePage(rows=[], cap=0)
         start, end = _range_for_limit(start, end, limit)
         min_conf = min_confidence if min_confidence is not None else self._min_confidence
         raw_events = await self._read_raw_events(
