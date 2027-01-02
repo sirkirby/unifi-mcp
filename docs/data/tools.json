@@ -1712,7 +1712,7 @@
       "name": "access_create_credential",
       "title": "Create Credential",
       "action": "create",
-      "summary": "Not available: always answers with an error and changes nothing. Cards, PINs and wallet passes are added in UniFi Access."
+      "summary": "Deprecated: no replacement. Add cards, PINs and wallet passes in UniFi Access. This never worked; it always answers with an error and changes nothing."
     },
     {
       "name": "access_create_visitor",
@@ -1868,7 +1868,7 @@
       "name": "access_revoke_credential",
       "title": "Revoke Credential",
       "action": "delete",
-      "summary": "Not available: always answers with an error and changes nothing. Take a card or wallet pass away from a user in UniFi Access."
+      "summary": "Deprecated: no replacement. Take a card or wallet pass away from a user in UniFi Access. This never worked; it always answers with an error and changes nothing."
     },
     {
       "name": "access_subscribe_events",

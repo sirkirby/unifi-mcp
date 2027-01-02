@@ -19,6 +19,8 @@ from unifi_core.redaction import redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
 
+_DEPRECATED = "This tool will be removed. Add and take away credentials in UniFi Access."
+
 
 @server.tool(
     name="access_list_credentials",
@@ -85,8 +87,8 @@ async def access_get_credential(
 @server.tool(
     name="access_create_credential",
     description=(
-        "Not available: always answers with an error and changes nothing. "
-        "Cards, PINs and wallet passes are added in UniFi Access."
+        "Deprecated: no replacement. Add cards, PINs and wallet passes in UniFi Access. "
+        "This never worked; it always answers with an error and changes nothing."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="credential",
@@ -121,20 +123,21 @@ async def access_create_credential(
         ask = credential_manager.apply_create_credential if confirm else credential_manager.create_credential
         result = await ask(credential_type, credential_data)
         return redact_sensitive_fields(
-            {"success": True, "data": result}, redact_sensitive=should_redact_sensitive_fields()
+            {"success": True, "data": result, "deprecated": _DEPRECATED},
+            redact_sensitive=should_redact_sensitive_fields(),
         )
     except (UniFiValidationError, ValueError) as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "deprecated": _DEPRECATED}
     except Exception as e:
         logger.error("Error creating credential: %s", e, exc_info=True)
-        return {"success": False, "error": f"Failed to create credential: {e}"}
+        return {"success": False, "error": f"Failed to create credential: {e}", "deprecated": _DEPRECATED}
 
 
 @server.tool(
     name="access_revoke_credential",
     description=(
-        "Not available: always answers with an error and changes nothing. "
-        "Take a card or wallet pass away from a user in UniFi Access."
+        "Deprecated: no replacement. Take a card or wallet pass away from a user in UniFi Access. "
+        "This never worked; it always answers with an error and changes nothing."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="credential",
@@ -155,13 +158,14 @@ async def access_revoke_credential(
         ask = credential_manager.apply_revoke_credential if confirm else credential_manager.revoke_credential
         result = await ask(credential_id)
         return redact_sensitive_fields(
-            {"success": True, "data": result}, redact_sensitive=should_redact_sensitive_fields()
+            {"success": True, "data": result, "deprecated": _DEPRECATED},
+            redact_sensitive=should_redact_sensitive_fields(),
         )
     except (UniFiValidationError, ValueError) as e:
-        return {"success": False, "error": str(e)}
+        return {"success": False, "error": str(e), "deprecated": _DEPRECATED}
     except Exception as e:
         logger.error("Error revoking credential %s: %s", credential_id, e, exc_info=True)
-        return {"success": False, "error": f"Failed to revoke credential: {e}"}
+        return {"success": False, "error": f"Failed to revoke credential: {e}", "deprecated": _DEPRECATED}
 
 
 logger.info(
