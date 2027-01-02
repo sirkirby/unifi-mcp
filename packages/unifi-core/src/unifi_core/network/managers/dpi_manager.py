@@ -168,37 +168,42 @@ class DpiManager:
         Returns:
             Dict with 'data', 'totalCount', 'offset', 'limit' keys.
         """
-        cache_key = f"{CACHE_PREFIX_DPI_APPS}_{limit}_{offset}_{self._connection.site}"
-        if not search:
-            cached_data = self._connection.get_cached(cache_key)
-            if cached_data is not None:
-                return cached_data
+        if search:
+            applications = (await self.get_full_dpi_catalog())["applications"]
+            search_lower = search.lower()
+            filtered = [a for a in applications if search_lower in a.get("name", "").lower()]
+            return {
+                "data": filtered,
+                "totalCount": len(filtered),
+                "offset": 0,
+                "limit": len(filtered),
+                "filtered_from": len(applications),
+            }
+        return await self._get_page("applications", CACHE_PREFIX_DPI_APPS, limit, offset)
 
-        # The Integration API allows at most 200 entries per request, so a search
-        # and a larger page are built from the complete catalogue.
-        if search or (limit > _DPI_CATALOG_PAGE_SIZE and offset >= 0):
-            applications = await self._get_all_integration_pages("/v1/dpi/applications", "application")
-            if search:
-                search_lower = search.lower()
-                filtered = [a for a in applications if search_lower in a.get("name", "").lower()]
-                return {
-                    "data": filtered,
-                    "totalCount": len(filtered),
-                    "offset": 0,
-                    "limit": len(filtered),
-                    "filtered_from": len(applications),
-                }
-            result = {
-                "data": applications[offset : offset + limit],
-                "totalCount": len(applications),
+    async def _get_page(self, resource: str, cache_prefix: str, limit: int, offset: int) -> Dict[str, Any]:
+        """Return one page of a DPI collection, of any size.
+
+        The controller caps a request at 200 entries without an error, so a
+        larger page is cut from the complete catalogue.
+        """
+        if limit > _DPI_CATALOG_PAGE_SIZE:
+            entries = (await self.get_full_dpi_catalog())[resource]
+            offset = max(offset, 0)  # The controller reads a negative offset as 0 too.
+            return {
+                "data": entries[offset : offset + limit],
+                "totalCount": len(entries),
                 "offset": offset,
                 "limit": limit,
             }
-            self._connection._update_cache(cache_key, result)
-            return result
 
-        params = {"limit": str(limit), "offset": str(offset)}
-        result = await self._request_integration_api("/v1/dpi/applications", params)
+        cache_key = f"{cache_prefix}_{limit}_{offset}_{self._connection.site}"
+        cached_data = self._connection.get_cached(cache_key)
+        if cached_data is not None:
+            return cached_data
+        result = await self._request_integration_api(
+            f"/v1/dpi/{resource}", {"limit": str(limit), "offset": str(offset)}
+        )
         self._connection._update_cache(cache_key, result)
         return result
 
@@ -280,13 +285,4 @@ class DpiManager:
         Returns:
             Dict with 'data', 'totalCount', 'offset', 'limit' keys.
         """
-        cache_key = f"{CACHE_PREFIX_DPI_CATEGORIES}_{limit}_{offset}_{self._connection.site}"
-        cached_data = self._connection.get_cached(cache_key)
-        if cached_data is not None:
-            return cached_data
-
-        params = {"limit": str(limit), "offset": str(offset)}
-        result = await self._request_integration_api("/v1/dpi/categories", params)
-
-        self._connection._update_cache(cache_key, result)
-        return result
+        return await self._get_page("categories", CACHE_PREFIX_DPI_CATEGORIES, limit, offset)
