@@ -102,13 +102,6 @@ READS["live_events"] = live_events
 
 CAPPED_SDK_MAJOR = 16
 NEEDS_CAPPED_SDK = {
-    "list_cameras",
-    "get_camera",
-    "get_camera_streams",
-    "get_camera_analytics",
-    "camera_previews",
-    "get_recording_status",
-    "list_recordings",
     "list_lights",
     "list_sensors",
     "list_chimes",

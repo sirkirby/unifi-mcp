@@ -1,0 +1,53 @@
+"""Read Protect devices from the console's own JSON.
+
+uiprotect removes members of its private-API models from release to release, and
+its public-API models need an API key and hold fewer fields. Core therefore
+reads device state from the console's answer and uses uiprotect for login, the
+websocket, media, writes and the public API.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+
+async def read_devices(client: Any, collection: str) -> list[dict[str, Any]]:
+    """Return the adopted devices of one collection, such as ``cameras``."""
+    rows = await client.api_request(collection, method="get")
+    if not isinstance(rows, list):
+        raise RuntimeError(f"Unexpected response reading {collection}")
+    return [row for row in rows if row.get("isAdopted", True)]
+
+
+async def read_device(client: Any, collection: str, device_id: str) -> dict[str, Any]:
+    """Return one device of a collection."""
+    row = await client.api_request(f"{collection}/{device_id}", method="get")
+    if not isinstance(row, dict):
+        raise RuntimeError(f"Unexpected response reading {collection}/{device_id}")
+    return row
+
+
+def section(row: dict[str, Any], key: str) -> dict[str, Any]:
+    """A nested object of ``row``, empty when the console leaves it out or sends null."""
+    return row.get(key) or {}
+
+
+def iso_time(milliseconds: float | None) -> str | None:
+    """The console's epoch milliseconds as ISO 8601 in UTC."""
+    if milliseconds is None:
+        return None
+    return datetime.fromtimestamp(milliseconds / 1000, tz=timezone.utc).isoformat()
+
+
+def video_range(camera: dict[str, Any]) -> dict[str, str | None] | None:
+    """The time a camera's recordings and timelapse span, or None when it reports no video stats."""
+    video = section(section(camera, "stats"), "video")
+    if not video:
+        return None
+    return {
+        "recording_start": iso_time(video.get("recordingStart")),
+        "recording_end": iso_time(video.get("recordingEnd")),
+        "timelapse_start": iso_time(video.get("timelapseStart")),
+        "timelapse_end": iso_time(video.get("timelapseEnd")),
+    }

@@ -6,19 +6,19 @@ using time-range-based queries rather than discrete recording objects.
 
 Key API surface:
 - ``Camera.get_video(start, end, ...)`` -- export MP4 clip (bytes)
-- ``Camera.recording_settings`` -- current recording configuration
-- ``Camera.is_recording`` / ``Camera.has_recordings`` -- state flags
-- ``Camera.stats.video`` -- recording time range metadata
+- ``recordingSettings``, ``isRecording``, ``hasRecordings`` and ``stats.video``
+  of the console's camera JSON -- recording configuration, state and time range
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
+from unifi_core.protect.managers.console_json import read_device, read_devices, section, video_range
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +41,11 @@ class RecordingManager:
             raise UniFiNotFoundError("camera", camera_id)
         return camera
 
+    async def _read_camera(self, camera_id: str) -> Dict[str, Any]:
+        """Read a camera uiprotect knows fresh from the NVR, as the console's own JSON."""
+        self._get_camera(camera_id)
+        return await read_device(self._cm.client, "cameras", camera_id)
+
     # ------------------------------------------------------------------
     # Read-only methods
     # ------------------------------------------------------------------
@@ -51,57 +56,25 @@ class RecordingManager:
         For each camera, reports recording mode, whether it is actively
         recording, and available recording time range from stats.
         """
-        cameras = self._cm.client.bootstrap.cameras
-
         if camera_id:
-            camera = self._get_camera(camera_id)
-            return {
-                "cameras": [self._format_recording_status(camera)],
-                "count": 1,
-            }
-
-        results: List[Dict[str, Any]] = []
-        for cam in cameras.values():
-            results.append(self._format_recording_status(cam))
-
+            cameras = [await self._read_camera(camera_id)]
+        else:
+            cameras = await read_devices(self._cm.client, "cameras")
         return {
-            "cameras": results,
-            "count": len(results),
+            "cameras": [self._format_recording_status(camera) for camera in cameras],
+            "count": len(cameras),
         }
 
     @staticmethod
-    def _format_recording_status(camera) -> Dict[str, Any]:
+    def _format_recording_status(camera: Dict[str, Any]) -> Dict[str, Any]:
         """Format recording status for a single camera."""
-        recording_mode = None
-        if camera.recording_settings:
-            recording_mode = str(camera.recording_settings.mode.value)
-
-        # Extract recording time range from stats if available
-        video_stats: Dict[str, Any] = {}
-        if camera.stats and hasattr(camera.stats, "video") and camera.stats.video:
-            video = camera.stats.video
-            video_stats = {
-                "recording_start": video.recording_start.isoformat()
-                if hasattr(video, "recording_start") and video.recording_start
-                else None,
-                "recording_end": video.recording_end.isoformat()
-                if hasattr(video, "recording_end") and video.recording_end
-                else None,
-                "timelapse_start": video.timelapse_start.isoformat()
-                if hasattr(video, "timelapse_start") and video.timelapse_start
-                else None,
-                "timelapse_end": video.timelapse_end.isoformat()
-                if hasattr(video, "timelapse_end") and video.timelapse_end
-                else None,
-            }
-
         return {
-            "camera_id": camera.id,
-            "camera_name": camera.name,
-            "recording_mode": recording_mode,
-            "is_recording": camera.is_recording,
-            "has_recordings": getattr(camera, "has_recordings", None),
-            "video_stats": video_stats,
+            "camera_id": camera["id"],
+            "camera_name": camera.get("name"),
+            "recording_mode": section(camera, "recordingSettings").get("mode"),
+            "is_recording": camera.get("isRecording"),
+            "has_recordings": camera.get("hasRecordings"),
+            "video_stats": video_range(camera) or {},
         }
 
     async def list_recordings(
@@ -117,7 +90,7 @@ class RecordingManager:
         method reports the available recording time window and whether footage
         exists for the requested period based on camera stats.
         """
-        camera = self._get_camera(camera_id)
+        camera = await self._read_camera(camera_id)
 
         # Default time range: last 24 hours
         if end is None:
@@ -125,38 +98,22 @@ class RecordingManager:
         if start is None:
             start = end - timedelta(hours=24)
 
-        # Gather available recording window from stats
-        recording_info: Dict[str, Any] = {
+        available = video_range(camera) or {}
+        return {
             "camera_id": camera_id,
-            "camera_name": camera.name,
+            "camera_name": camera.get("name"),
             "requested_start": start.isoformat(),
             "requested_end": end.isoformat(),
-            "is_recording": camera.is_recording,
-            "has_recordings": getattr(camera, "has_recordings", None),
+            "is_recording": camera.get("isRecording"),
+            "has_recordings": camera.get("hasRecordings"),
+            "recording_mode": section(camera, "recordingSettings").get("mode"),
+            "available_start": available.get("recording_start"),
+            "available_end": available.get("recording_end"),
+            "note": (
+                "UniFi Protect stores recordings as continuous streams, not discrete segments. "
+                "Use protect_export_clip to download a specific time range as MP4."
+            ),
         }
-
-        recording_mode = None
-        if camera.recording_settings:
-            recording_mode = str(camera.recording_settings.mode.value)
-        recording_info["recording_mode"] = recording_mode
-
-        # Video stats for overall recording window
-        if camera.stats and hasattr(camera.stats, "video") and camera.stats.video:
-            video = camera.stats.video
-            rec_start = getattr(video, "recording_start", None)
-            rec_end = getattr(video, "recording_end", None)
-            recording_info["available_start"] = rec_start.isoformat() if rec_start else None
-            recording_info["available_end"] = rec_end.isoformat() if rec_end else None
-        else:
-            recording_info["available_start"] = None
-            recording_info["available_end"] = None
-
-        recording_info["note"] = (
-            "UniFi Protect stores recordings as continuous streams, not discrete segments. "
-            "Use protect_export_clip to download a specific time range as MP4."
-        )
-
-        return recording_info
 
     async def export_clip(
         self,
