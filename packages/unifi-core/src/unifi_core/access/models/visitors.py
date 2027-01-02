@@ -129,7 +129,7 @@ def _credential_count(raw: Any) -> int | None:
         if isinstance(values, list):
             count += len(values)
             present = True
-    for key in ("pin_code", "qr_code"):
+    for key in ("pin_code", "qr_code", "has_qr_code"):
         value = _get(raw, key)
         if value:
             count += 1

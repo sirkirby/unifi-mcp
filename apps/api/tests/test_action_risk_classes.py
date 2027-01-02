@@ -27,6 +27,7 @@ from unifi_api.services.dispatch_overrides import DISPATCH_ARG_TRANSLATORS
 from unifi_api.services.manifest import ManifestRegistry
 from unifi_api.services.preview_tokens import PreviewTokenRejected, PreviewTokenStore
 from unifi_api.services.risk_assessments import RISK_ASSESSORS, value_free_reason
+from unifi_core.access.managers.credential_manager import CredentialManager
 from unifi_core.exceptions import UniFiValidationError
 from unifi_core.network.reachability import ReachabilityRefusal
 from unifi_core.policy_gate import FORCED_PREVIEW_RISKS, RISK_ERASES_DATA, RISK_NONE, RISK_REACHABILITY
@@ -62,6 +63,12 @@ SAMPLE_ARGS: dict[str, dict] = {
     "unifi_delete_port_profile": {"profile_id": "p-1"},
     "unifi_update_autobackup_settings": {"update_data": {"autobackup_days": 7}},
     "protect_update_ai_policy": {"policy_type": "faceRecognitionLegacy", "enabled": False},
+}
+
+# Core refuses these whatever they ask, so they carry no risk class.
+ALWAYS_REFUSED: dict[str, dict] = {
+    "access_create_credential": {"credential_type": "nfc", "credential_data": {"user_id": "u-1", "token": "t-1"}},
+    "access_revoke_credential": {"credential_id": "card-1"},
 }
 
 FORCED = sorted(name for name in REGISTRY.all_tools() if REGISTRY.resolve(name).forced_preview)
@@ -120,7 +127,7 @@ async def _bootstrap(tmp_path: Path, *, keys: int = 1):
                 id=cid,
                 name="N",
                 base_url="https://x",
-                product_kinds="network,protect",
+                product_kinds="network,protect,access",
                 credentials_blob=ColumnCipher(derive_key("k")).encrypt(b'{"username":"u","password":"p"}'),
                 verify_tls=False,
                 is_default=True,
@@ -185,12 +192,12 @@ def test_every_risk_bearing_tool_in_every_app_manifest_is_enforced_by_the_api() 
     assert set(SAMPLE_ARGS) == risk_bearing, "add a sample request for each new risk-bearing action"
     # A reachability preview carries core's block, and checked inputs run core's check.
     assert set(REACHABILITY) | set(CHECKED_INPUTS) <= set(RISK_ASSESSORS)
-    assert set(RISK_ASSESSORS) <= risk_bearing
+    assert set(RISK_ASSESSORS) - set(ALWAYS_REFUSED) <= risk_bearing
     assert set(FORCED_PREVIEW_RISKS) == {RISK_ERASES_DATA, RISK_REACHABILITY}
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", sorted(RISK_ASSESSORS))
+@pytest.mark.parametrize("name", sorted(set(RISK_ASSESSORS) - set(ALWAYS_REFUSED)))
 async def test_core_checks_call_real_manager_methods_with_the_write_arguments(name) -> None:
     """Each check calls methods that exist on the bound Core manager, with arguments its signature accepts."""
     entry = REGISTRY.resolve(name)
@@ -415,6 +422,23 @@ async def test_reachability_preview_returns_cores_block_unchanged(tmp_path) -> N
         response = await _post(client, key, cid, name, SAMPLE_ARGS[name])
     assert response.json()["reachability"] == block
     manager.assess_port_profile_change.assert_awaited_once_with("p-1", {"name": "Cameras"})
+    await app.state.engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("confirm", [False, True], ids=["preview", "confirmed"])
+@pytest.mark.parametrize("name", sorted(ALWAYS_REFUSED))
+async def test_a_credential_change_is_refused_with_where_to_do_it(tmp_path, name, confirm) -> None:
+    app, (key,), cid, _ = await _bootstrap(tmp_path)
+    connection = MagicMock()
+    app.state.manager_factory.get_domain_manager.return_value = CredentialManager(connection)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await _post(client, key, cid, name, ALWAYS_REFUSED[name], confirm=confirm)
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["kind"] == "core_refusal"
+    assert "Nothing was changed" in detail["message"] and "in UniFi Access" in detail["message"]
+    connection.proxy_request.assert_not_called()
     await app.state.engine.dispose()
 
 

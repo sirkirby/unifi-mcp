@@ -13,6 +13,7 @@ from unifi_core.drive.managers.connection_manager import DriveConnectionManager
 from unifi_core.login_cookies import LoginCookieJar
 from unifi_core.network.managers import connection_manager as network_module
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 from yarl import URL
 
 CONSOLE = URL("https://127.0.0.1/")
@@ -72,13 +73,16 @@ async def test_the_jar_keeps_a_login_until_the_next_one():
     assert "first" not in str(ordinary.filter_cookies(CONSOLE)), "an ordinary jar would do by now"
 
 
-@pytest.mark.parametrize("product", ["network", "access", "drive"])
+@pytest.mark.parametrize("product", ["network", "access", "drive", "protect"])
 async def test_a_session_that_ends_under_several_reads_costs_one_login(console, product):
     console = await console(product)
     names = ["health", "device", "sta", "sysinfo"]
     if product == "network":
         manager = network(console)
         connect, read = manager.initialize, lambda name: manager.request(get(f"/stat/{name}"))
+    elif product == "protect":
+        manager = ProtectConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+        connect, read = manager.initialize, lambda name: manager.client.api_request(name)
     elif product == "access":
         manager = AccessConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
         connect, read = manager.initialize, lambda name: manager.proxy_request("GET", name)
@@ -95,6 +99,34 @@ async def test_a_session_that_ends_under_several_reads_costs_one_login(console, 
         assert console.logins == before + 1
         if product == "network":
             assert not manager.reconnect_blocked and manager.authentication_status.session_available
+    finally:
+        await manager.close()
+
+
+@pytest.mark.parametrize("reading", [True, False], ids=["under reads", "with only the live events open"])
+async def test_protect_logs_in_once_each_time_a_session_ends(console, reading):
+    console = await console("protect")
+    manager = ProtectConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+
+    async def events_arrive():
+        while not console.event_streams:
+            await asyncio.sleep(0.01)
+
+    try:
+        await manager.initialize()
+        await manager.client.api_request("lights")  # The events then start in a task that has sent a request.
+        manager.client.subscribe_event_json(lambda _event: None)
+        manager.client._get_websocket().backoff = 0.05  # Seconds between two attempts; the SDK waits ten.
+        await asyncio.wait_for(events_arrive(), 2)
+        for logins in (2, 3, 4):
+            console.end_sessions()
+            if reading:
+                console.slow_refusals = {"sensors"}
+                answers = await asyncio.gather(*(manager.client.api_request(name) for name in ("lights", "sensors")))
+                assert answers == [[], []]
+            await asyncio.sleep(0.05)  # The console closes the old stream.
+            await asyncio.wait_for(events_arrive(), 2)
+            assert console.logins == logins
     finally:
         await manager.close()
 

@@ -111,6 +111,13 @@ def tls_context(directory: Path) -> ssl.SSLContext:
     return context
 
 
+class Paged(list):
+    """All records of an Access list that the console only gives in pages."""
+
+    #: After a full last page some lists answer with every record again instead of none.
+    starts_over = False
+
+
 class FakeController:
     """An aiohttp app that answers one product's login and empty inventory reads.
 
@@ -120,11 +127,13 @@ class FakeController:
     hold logins open until it is set; ``login_started`` is set when one arrives.
     A login with another password than ``password`` is rejected, unless that is ``None``.
     With ``checks_session`` the Network, Access and Drive reads need the cookie of the newest login, and a 401
-    empties the cookie, as UniFi OS does. ``slow_refusals`` are path endings whose first 401 waits for the next login.
+    empties the cookie, as UniFi OS does. Protect reads need it too, and its 401 empties the cookie as well.
+    ``slow_refusals`` are path endings whose first 401 waits for the next login.
     Protect takes a request for ``/slow`` at once (``slow_taken``) and answers it when ``slow_answer`` is set.
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
     that read returns instead of none. ``writes`` holds the method, path and body of every Network write it received.
     ``access_reply`` answers the Access requests: it gets the method, the path after ``/api/v2/`` and the body.
+    A ``Paged`` answer is cut into the pages that are asked for; a ``LookupError`` is an address Access does not have.
     """
 
     def __init__(
@@ -153,6 +162,7 @@ class FakeController:
         self.access_reply: Callable[[str, str, Any], Any] | None = None
         # Protect session cookies this instance issued; any other cookie is refused,
         # as a real console refuses one from an earlier console on the same address.
+        self.event_streams = 0
         self._issued_tokens: set[str] = set()
         self.app = web.Application()
         self.app.router.add_route("*", "/{tail:.*}", self._handle)
@@ -174,6 +184,23 @@ class FakeController:
         self.slow_answer.set()
         if self._server is not None:
             await self._server.close()
+
+    async def _hold_events_open(self, request):
+        """The stream of live events: open until the session it was opened with ends."""
+        from aiohttp import web
+
+        stream = web.WebSocketResponse()
+        await stream.prepare(request)
+        token = request.cookies["TOKEN"]
+        self.event_streams += 1
+        try:
+            while token in self._issued_tokens:
+                await asyncio.sleep(0.01)
+        finally:
+            self.event_streams -= 1
+        # Dropped without a goodbye. After a goodbye the SDK reads everything again, and that read would log in.
+        request.transport.abort()
+        return stream
 
     async def _handle(self, request):
         from aiohttp import web
@@ -204,7 +231,15 @@ class FakeController:
             return response
         if self.product == "protect":
             if request.cookies.get("TOKEN") not in self._issued_tokens:
-                return web.json_response({"error": "unauthorized"}, status=401)
+                if slow := next((end for end in self.slow_refusals if path.endswith(end)), None):
+                    self.slow_refusals.discard(slow)
+                    await self._logged_in_again.wait()
+                    await asyncio.sleep(0.1)  # The client has stored the new cookie by now.
+                refused = web.json_response({"error": "unauthorized"}, status=401)
+                refused.set_cookie("TOKEN", "", expires="Thu, 01 Jan 1970 00:00:00 GMT")
+                return refused
+            if path.endswith("/ws/updates"):
+                return await self._hold_events_open(request)
             if path.endswith("/bootstrap"):
                 return web.json_response(_PROTECT_BOOTSTRAP)
             if path.endswith("/slow"):
@@ -223,8 +258,17 @@ class FakeController:
         if self.product == "access":
             if self.access_reply is not None:
                 body = await request.json() if request.can_read_body else None
-                data = self.access_reply(request.method, path.partition("/api/v2/")[2], body)
-                return web.json_response({"code": 1, "msg": "success", "data": data})
+                try:
+                    data = self.access_reply(request.method, path.partition("/api/v2/")[2], body)
+                except LookupError:
+                    return web.json_response({"code": 404, "codeS": "CODE_NOT_FOUND"}, status=404)
+                paging = {}
+                if isinstance(data, Paged):
+                    page, size, total = int(request.query["page_num"]), int(request.query["page_size"]), len(data)
+                    past, starts_over = (page - 1) * size, data.starts_over
+                    data = data[past : page * size] if past != total or not starts_over else list(data)
+                    paging = {"page": page, "num": abs(total - past), "total": total}
+                return web.json_response({"code": 1, "msg": "success", "data": data, **paging})
             return web.json_response({"code": 1, "msg": "success", "data": {"locations": []}})
         # Network, as a standalone (non-UniFi OS) controller.
         if path == "/":

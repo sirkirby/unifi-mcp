@@ -14,7 +14,7 @@ from unifi_core.access.models.policies import (
     from_controller as policy_from_controller,
 )
 from unifi_core.access.models.schedules import from_controller as schedule_from_controller
-from unifi_core.confirmation import update_preview
+from unifi_core.confirmation import preview_response
 from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiValidationError
 
 logger = logging.getLogger(__name__)
@@ -132,12 +132,14 @@ async def access_update_policy(
             return {"success": True, "data": result}
 
         preview_data = await policy_manager.update_policy(policy_id, changes)
-        return update_preview(
+        # Not update_preview(): it shows only the changed fields, and doors or people also replace other ones.
+        return preview_response(
+            action="update",
             resource_type="access_policy",
             resource_id=policy_id,
             resource_name=preview_data.get("policy_name"),
             current_state=preview_data["current_state"],
-            updates=preview_data["proposed_changes"],
+            proposed_changes=preview_data["proposed_changes"],
         )
     except (UniFiNotFoundError, UniFiValidationError, UniFiOperationError, ValueError) as e:
         return {"success": False, "error": str(e)}

@@ -13,6 +13,9 @@ from pydantic import Field
 
 from unifi_core.core_model import CoreModel
 
+# Areas a policy opens as a whole. The console may list their doors as well.
+_WHOLE_AREAS = frozenset({"doors_in_building", "access_group", "all_doors_of_company"})
+
 
 class PolicyScope(CoreModel):
     """One door or area that a policy opens."""
@@ -43,7 +46,7 @@ class Policy(CoreModel):
     )
     door_ids: List[str] = Field(
         default_factory=list,
-        description="UUIDs of the single doors it opens; whole floors and buildings are only in opens",
+        description="UUIDs of the single doors it opens; whole floors, buildings and door groups are only in opens",
     )
     all_users: Optional[bool] = Field(default=None, description="Whether the policy is for every user")
     user_group_ids: List[str] = Field(default_factory=list, description="UUIDs of the user groups it is for")
@@ -55,7 +58,7 @@ class Policy(CoreModel):
     enabled: Optional[bool] = Field(default=None, description="Whether the policy is currently active")
 
     def opens_door(self, door_id: str, places: Iterable[str] = ()) -> bool:
-        """Whether it opens a door, on its own or with one of the door's ``places`` (its floor and building)."""
+        """Whether it opens a door, on its own or with one of the door's ``places`` (``PolicyManager.door_places``)."""
         opening = {door_id, *places}
         return any(scope.id in opening or scope.type == "all_doors_of_company" for scope in self.opens)
 
@@ -76,7 +79,7 @@ def _scopes(resources: List[Dict[str, Any]]) -> Iterator[PolicyScope]:
     """The doors inside each area, or the area itself where the policy opens all of it."""
     for resource in resources:
         inside = _records(resource, "sub_resources")
-        if inside:
+        if inside and resource.get("resource_type") not in _WHOLE_AREAS:
             yield from _scopes(inside)
         else:
             yield PolicyScope(

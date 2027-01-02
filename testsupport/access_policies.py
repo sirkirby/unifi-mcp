@@ -1,7 +1,7 @@
 """An Access console's policies, schedules, doors and groups, as a real one (Access 4.4) stores and changes them.
 
 It repeats what makes policy updates treacherous: every change is answered with success, unknown field names are
-ignored, a door outside its floor is never found, and a floor with an unknown door becomes the whole floor.
+ignored, a door outside its floor is never found, and a floor with a door it does not have becomes the whole floor.
 """
 
 from __future__ import annotations
@@ -65,6 +65,7 @@ class AccessPolicies:
         self.schedules = [_schedule(ALWAYS, "Always Access", True), _schedule(WEEKDAYS, "Weekdays", False)]
         self.doors = {FRONT: (FLOOR, "Front"), BACK: (FLOOR, "Back"), ROOF: (UPSTAIRS, "Roof")}
         self.groups = {STAFF: "Staff", CLEANERS: "Cleaners"}
+        self.door_groups: dict[str, list[str]] = {}
 
     def reply(self, method: str, path: str, body: Any) -> Any:
         if path == "access_policies":
@@ -75,6 +76,18 @@ class AccessPolicies:
             return [{"unique_id": group, "name": name, "user_count": 1} for group, name in self.groups.items()]
         if path == "devices/topology4":
             return [{"unique_id": BUILDING, "name": "Office", "floors": [self._floor(FLOOR), self._floor(UPSTAIRS)]}]
+        if path == "access_groups/resources":
+            building = {"group_id": BUILDING, "group_type": "building", "group_resources": self._on_floors(self.doors)}
+            # The console also lists sections without an ID or without doors.
+            sections = [{"group_id": "", "group_type": "resource", "group_resources": []}]
+            return [
+                building,
+                *sections,
+                *(
+                    {"group_id": group, "group_type": "access_group", "group_resources": self._on_floors(doors)}
+                    for group, doors in self.door_groups.items()
+                ),
+            ]
         if path.startswith("access_policy/"):
             policy = self.policies[path.partition("/")[2]]
             if method == "PUT":
@@ -87,6 +100,19 @@ class AccessPolicies:
     def _floor(self, floor: str) -> dict[str, Any]:
         doors = [{"unique_id": door, "name": name} for door, (on, name) in self.doors.items() if on == floor]
         return {"unique_id": floor, "name": floor, "doors": doors}
+
+    def _on_floors(self, doors: Any) -> list[dict[str, Any]]:
+        floors = dict.fromkeys(self.doors[door][0] for door in doors)
+        return [
+            {
+                "resource_type": "floor",
+                "resource_id": floor,
+                "resources": [
+                    {"resource_type": "door", "resource_id": one} for one in doors if self.doors[one][0] == floor
+                ],
+            }
+            for floor in floors
+        ]
 
     def _store(self, policy: dict[str, Any], body: dict[str, Any]) -> None:
         policy.update({key: body[key] for key in ("name", "configs", "objects") if key in body})
@@ -107,6 +133,6 @@ class AccessPolicies:
         known = [
             {**door, "resource_name": self.doors[door["resource_value"]][1]}
             for door in sent.get("sub_resources", [])
-            if door["resource_value"] in self.doors
+            if door["resource_value"] in self.doors and self.doors[door["resource_value"]][0] == sent["resource_value"]
         ]
         return {**stored, "sub_resources": known} if known else stored

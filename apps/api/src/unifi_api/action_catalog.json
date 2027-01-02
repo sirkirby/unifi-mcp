@@ -159,7 +159,7 @@
       "input_schema": {
         "properties": {
           "credential_id": {
-            "description": "Credential UUID (from access_list_credentials)",
+            "description": "Credential ID (from access_list_credentials)",
             "type": "string"
           }
         },
