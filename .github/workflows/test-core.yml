@@ -62,9 +62,11 @@ jobs:
     - name: Install dependencies
       run: uv sync --all-packages
 
-    - name: Run the recorded reads
+    - name: Run the tests on the real library
       run: >-
         uv run --no-sync --with uiprotect==25.9.12 python -m pytest
         packages/unifi-core/tests/protect/test_reads_with_the_real_sdk.py
+        packages/unifi-core/tests/protect/test_writes_with_the_real_sdk.py
+        packages/unifi-core/tests/protect/test_settings_changes.py
         packages/unifi-core/tests/protect/test_camera_analytics.py
         packages/unifi-core/tests/protect/test_live_events.py -v --tb=short

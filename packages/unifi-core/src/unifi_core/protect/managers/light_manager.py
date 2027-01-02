@@ -1,30 +1,33 @@
 """Light management for UniFi Protect.
 
 Provides methods to list and update UniFi Protect floodlight devices. Their
-state is read from the console's JSON.
-
-Key API surface on ``Light``:
-- ``set_light_public(enabled, led_level=None)`` -- turn on/off, optionally set level
-- ``set_led_level_public(level)`` -- set LED brightness (1-6)
-- ``set_sensitivity_public(sensitivity)`` -- set PIR motion sensitivity (0-100)
-- ``set_duration_public(duration)`` -- set motion-triggered on duration (timedelta)
-- ``set_status_light(enabled)`` -- toggle the status indicator LED
-- ``set_name(name)`` -- rename the device
+state is read from the console's JSON. Power, brightness, sensitivity and
+duration are changed through the public API, which needs an API key; the name
+and the status light through the console's JSON.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import timedelta
 from typing import Any, Dict, List
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
-from unifi_core.protect.managers.console_json import device_summary, iso_time, read_device, read_devices, section
+from unifi_core.protect.managers.console_json import (
+    change_device,
+    change_public_device,
+    device_summary,
+    iso_time,
+    read_device,
+    read_devices,
+    section,
+)
 from unifi_core.protect.models.lights import to_controller_update
 
 logger = logging.getLogger(__name__)
+
+_PUBLIC_DEVICE_SETTINGS = ("isIndicatorEnabled", "ledLevel", "pirDuration", "pirSensitivity")
 
 
 class LightManager:
@@ -32,7 +35,7 @@ class LightManager:
 
     def __init__(self, connection_manager: ProtectConnectionManager) -> None:
         self._cm = connection_manager
-        # Public SDK setters copy the complete light_device_settings object.
+        # The public API takes the device settings as one complete object.
         # Serialize writes so concurrent requests cannot send stale sibling fields.
         self._settings_lock = asyncio.Lock()
 
@@ -52,6 +55,12 @@ class LightManager:
         """Read a light uiprotect knows fresh from the NVR, as the console's own JSON."""
         self._get_light(light_id)
         return await read_device(self._cm.client, "lights", light_id)
+
+    async def _change_device_settings(self, light_id: str, **changes: int) -> None:
+        """Change one of the settings the public API only takes together."""
+        current = section(await self._read_light(light_id), "lightDeviceSettings")
+        settings = {key: current[key] for key in _PUBLIC_DEVICE_SETTINGS if current.get(key) is not None}
+        await change_public_device(self._cm.client, "lights", light_id, {"lightDeviceSettings": settings | changes})
 
     @staticmethod
     def _device_settings(light: Dict[str, Any]) -> Dict[str, Any]:
@@ -161,40 +170,41 @@ class LightManager:
             return await self._apply_light_settings(light_id, settings)
 
     async def _apply_light_settings(self, light_id: str, settings: Dict[str, Any]) -> Dict[str, Any]:
-        light = self._get_light(light_id)
+        light = await self._read_light(light_id)
         settings = await self._validate_settings(settings)
+        name = light.get("name")
         applied: List[str] = []
         errors: List[str] = []
 
         for key, value in settings.items():
             try:
                 if key == "light_on":
-                    await light.set_light_public(bool(value))
-                    applied.append(f"light_on={value}")
+                    await change_public_device(
+                        self._cm.client, "lights", light_id, {"isLightForceEnabled": bool(value)}
+                    )
                 elif key == "led_level":
-                    await light.set_led_level_public(int(value))
-                    applied.append(f"led_level={value}")
+                    await self._change_device_settings(light_id, ledLevel=int(value))
                 elif key == "sensitivity":
-                    await light.set_sensitivity_public(int(value))
-                    applied.append(f"sensitivity={value}")
+                    await self._change_device_settings(light_id, pirSensitivity=int(value))
                 elif key == "duration_seconds":
-                    await light.set_duration_public(timedelta(seconds=int(value)))
-                    applied.append(f"duration_seconds={value}")
+                    await self._change_device_settings(light_id, pirDuration=int(value) * 1000)
                 elif key == "status_light":
-                    await light.set_status_light(bool(value))
-                    applied.append(f"status_light={value}")
+                    changes = {"lightDeviceSettings": {"isIndicatorEnabled": bool(value)}}
+                    await change_device(self._cm.client, "lights", light_id, changes)
                 elif key == "name":
-                    await light.set_name(str(value))
-                    applied.append(f"name={value}")
+                    await change_device(self._cm.client, "lights", light_id, {"name": str(value)})
+                    name = value
                 else:
                     errors.append(f"Unknown setting: {key}")
+                    continue
+                applied.append(f"{key}={value}")
             except Exception as exc:
                 logger.error("Failed to apply light setting %s (%s)", key, type(exc).__name__)
                 errors.append(f"{key}: {exc}")
 
         result: Dict[str, Any] = {
             "light_id": light_id,
-            "light_name": light.name,
+            "light_name": name,
             "applied": applied,
         }
         if errors:

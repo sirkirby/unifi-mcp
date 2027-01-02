@@ -412,24 +412,24 @@
       "camera_id": "000000000000000000000002",
       "camera_name": "Front Door",
       "current_state": {
+        "hdr_mode": "auto",
         "ir_led_mode": "auto",
         "mic_enabled": true,
         "mic_volume": 70,
         "status_light_on": false,
         "speaker_volume": 100,
         "name": "Front Door",
-        "motion_detection": true,
-        "hdr_mode": "auto"
+        "motion_detection": true
       },
       "proposed_changes": {
+        "hdr_mode": "off",
         "ir_led_mode": "on",
         "mic_enabled": false,
         "mic_volume": 10,
         "status_light_on": true,
         "speaker_volume": 10,
         "name": "Renamed",
-        "motion_detection": false,
-        "hdr_mode": "off"
+        "motion_detection": false
       }
     },
     {
@@ -458,24 +458,24 @@
       "camera_id": "000000000000000000000004",
       "camera_name": "Doorbell",
       "current_state": {
+        "hdr_mode": "auto",
         "ir_led_mode": "auto",
         "mic_enabled": true,
         "mic_volume": 69,
         "status_light_on": true,
         "speaker_volume": 100,
         "name": "Doorbell",
-        "motion_detection": false,
-        "hdr_mode": "auto"
+        "motion_detection": false
       },
       "proposed_changes": {
+        "hdr_mode": "off",
         "ir_led_mode": "on",
         "mic_enabled": false,
         "mic_volume": 10,
         "status_light_on": true,
         "speaker_volume": 10,
         "name": "Renamed",
-        "motion_detection": false,
-        "hdr_mode": "off"
+        "motion_detection": false
       }
     },
     {
@@ -504,20 +504,14 @@
       "camera_id": "000000000000000000000005",
       "camera_name": "Garden",
       "current_state": {
-        "ir_led_mode": "auto",
         "mic_enabled": false,
         "mic_volume": 68,
-        "status_light_on": true,
-        "speaker_volume": 100,
         "name": "Garden",
         "motion_detection": false
       },
       "proposed_changes": {
-        "ir_led_mode": "on",
         "mic_enabled": false,
         "mic_volume": 10,
-        "status_light_on": true,
-        "speaker_volume": 10,
         "name": "Renamed",
         "motion_detection": false
       }
@@ -773,6 +767,13 @@
           "camera_id": "000000000000000000000004",
           "volume": 55,
           "repeat_times": 2,
+          "ringtone_id": "000000000000000000000384",
+          "track_no": null
+        },
+        {
+          "camera_id": "000000000000000000000002",
+          "volume": 60,
+          "repeat_times": 1,
           "ringtone_id": "000000000000000000000384",
           "track_no": null
         }
