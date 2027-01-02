@@ -86,7 +86,8 @@ async def test_network_works_with_its_key_and_gets_the_login_back(console):
 
         await asyncio.wait_for(manager.wait_until_regained(), 6)
         status = manager.authentication_status
-        assert status.session_available and not status.api_key_available and not manager.session_expected
+        assert status.session_available and not status.api_key_available
+        await until(lambda: not manager.session_expected)
         assert manager.last_connection_error is None
         async with manager._aiohttp_session.post(f"{manager.url_base}/api/s/default/cmd/devmgr") as answer:
             assert answer.status == 200
@@ -100,7 +101,7 @@ async def test_network_keeps_its_key_when_the_login_turns_out_to_be_wrong(consol
     try:
         assert await manager.initialize()
         console.login_status = 401
-        await asyncio.wait_for(manager.wait_until_regained(), 6)
+        await until(lambda: not manager.session_expected)
         assert manager.authentication_status.api_key_available
         sent = console.logins
         with pytest.raises(Exception, match="configured login did not work") as raised:

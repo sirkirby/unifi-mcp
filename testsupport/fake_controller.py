@@ -118,6 +118,8 @@ class FakeController:
     does after five in a minute; refused ones do not count. Clear ``release`` to
     hold logins open until it is set; ``login_started`` is set when one arrives.
     A login with another password than ``password`` is rejected, unless that is ``None``.
+    With ``checks_session`` the Network, Access and Drive reads need the cookie of the newest login, and a 401
+    empties the cookie, as UniFi OS does. ``slow_refusals`` are path endings whose first 401 waits for the next login.
     Protect takes a request for ``/slow`` at once (``slow_taken``) and answers it when ``slow_answer`` is set.
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
     that read returns instead of none.
@@ -141,6 +143,9 @@ class FakeController:
         self.release.set()
         self.slow_taken = asyncio.Event()
         self.slow_answer = asyncio.Event()
+        self.checks_session = False
+        self.slow_refusals: set[str] = set()
+        self._logged_in_again = asyncio.Event()
         self.seen: list[str] = []
         # Protect session cookies this instance issued; any other cookie is refused,
         # as a real console refuses one from an earlier console on the same address.
@@ -187,8 +192,11 @@ class FakeController:
             response = web.json_response({"unique_id": "fake-user-id", "meta": {"rc": "ok"}, "data": []})
             token = self._session_token()
             self._issued_tokens.add(token)
+            if self.checks_session:
+                self._issued_tokens = {token}
+                self._logged_in_again.set()
             response.set_cookie("TOKEN", token)
-            response.headers["x-csrf-token"] = "fake-csrf"
+            response.headers["x-csrf-token"] = f"fake-csrf-{self.logins}"
             return response
         if self.product == "protect":
             if request.cookies.get("TOKEN") not in self._issued_tokens:
@@ -200,6 +208,14 @@ class FakeController:
                 await self.slow_answer.wait()
                 return web.json_response({"ok": 1})
             return web.json_response([])
+        if self.checks_session and path != "/" and request.cookies.get("TOKEN") not in self._issued_tokens:
+            if slow := next((end for end in self.slow_refusals if path.endswith(end)), None):
+                self.slow_refusals.discard(slow)
+                await self._logged_in_again.wait()
+                await asyncio.sleep(0.1)  # The client has stored the new cookie by now.
+            refused = web.json_response({"error": "unauthorized"}, status=401)
+            refused.set_cookie("TOKEN", "", expires="Thu, 01 Jan 1970 00:00:00 GMT")
+            return refused
         if self.product == "access":
             return web.json_response({"code": 1, "msg": "success", "data": {"locations": []}})
         # Network, as a standalone (non-UniFi OS) controller.
@@ -208,9 +224,14 @@ class FakeController:
         rows = next((rows for suffix, rows in self.network_rows.items() if path.endswith(suffix)), [])
         return web.json_response({"meta": {"rc": "ok"}, "data": rows})
 
+    def end_sessions(self) -> None:
+        """Forget every login, as a console does when sessions expire."""
+        self._issued_tokens.clear()
+        self._logged_in_again.clear()
+
     def _session_token(self) -> str:
         if self.product != "protect":
-            return "fake-session"
+            return f"fake-session-{self.logins}"
         import jwt
 
         return jwt.encode(
