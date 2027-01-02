@@ -12,9 +12,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiounifi.errors import AiounifiException, ResponseError
+from aiounifi.errors import AiounifiException, RequestError, ResponseError
 from unifi_core.exceptions import UniFiOperationError
 from unifi_core.network.managers.client_manager import ClientManager
+from unifi_core.operation_gate import WriteRequestTimeout
 
 MAC = "aa:bb:cc:dd:ee:ff"
 NETWORKS = [
@@ -380,3 +381,111 @@ async def test_settings_refused_after_the_create_say_the_record_exists(error, na
         await controller.manager().set_client_ip_settings(MAC, fixed_ip="10.0.0.50")
     assert named in str(caught.value)
     assert caught.value.__cause__ is error
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [ConnectionResetError(), TimeoutError(), RequestError("lost reply")])
+async def test_lost_update_reply_does_not_send_a_second_put(error):
+    controller = FakeController(record={"_id": "saved", "mac": MAC}, put_error=error)
+    with pytest.raises(UniFiOperationError, match="uncertain"):
+        await controller.manager().update_client(MAC, note="new")
+    assert controller.writes == [("put", "/rest/user/saved", {"note": "new"})]
+
+
+@pytest.mark.asyncio
+async def test_lost_update_reply_can_be_verified_without_replaying():
+    controller = FakeController(record={"_id": "saved", "mac": MAC, "name": "before"})
+    manager = controller.manager()
+
+    async def lose_reply(req):
+        result = await controller.request(req)
+        if req.method == "put":
+            raise ConnectionResetError()
+        return result
+
+    manager._connection.request.side_effect = lose_reply
+    assert await manager.update_client(MAC, name="after") == {"name": "before"}
+    assert controller.writes == [("put", "/rest/user/saved", {"name": "after"})]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [404, 405, 403, 429, 503])
+async def test_only_an_unsupported_put_uses_the_legacy_route(status):
+    controller = FakeController(record={"_id": "saved", "mac": MAC})
+    manager = controller.manager()
+    paths = []
+
+    async def legacy(req):
+        if req.method == "put":
+            paths.append(req.path)
+            if req.path == "/rest/user/saved":
+                raise ResponseError(f"Call https://controller.invalid/path received {status} error")
+            controller.record.update(req.data)
+            return []
+        return await controller.request(req)
+
+    manager._connection.request.side_effect = legacy
+    if status in {404, 405}:
+        assert await manager.update_client(MAC, note="new") == {"note": ""}
+        assert paths == ["/rest/user/saved", "/upd/user/saved"]
+    else:
+        with pytest.raises(ResponseError):
+            await manager.update_client(MAC, note="new")
+        assert paths == ["/rest/user/saved"]
+
+
+@pytest.mark.asyncio
+async def test_settings_use_the_saved_id_even_when_the_live_id_differs():
+    controller = FakeController(record={"_id": "saved", "mac": MAC, "noted": True})
+    controller.live["_id"] = "live"
+    assert await controller.manager().set_client_ip_settings(MAC, local_dns_record_enabled=False)
+    assert controller.writes == [
+        ("put", "/rest/user/saved", {"local_dns_record_enabled": False, "local_dns_record": ""})
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("record", "change", "field"),
+    [
+        ({"local_dns_record_enabled": True}, {"local_dns_record_enabled": False}, "local_dns_record_enabled"),
+        ({"use_fixedip": True}, {"use_fixedip": False}, "use_fixedip"),
+        (
+            {"local_dns_record": "old.invalid"},
+            {"use_fixedip": True, "local_dns_record": "new.invalid"},
+            "local_dns_record",
+        ),
+    ],
+)
+async def test_existing_client_settings_must_be_saved(record, change, field):
+    controller = FakeController(record={"_id": "saved", "mac": MAC, "noted": True, **record}, store=lambda body: {})
+    with pytest.raises(UniFiOperationError, match=field):
+        await controller.manager().set_client_ip_settings(MAC, **change)
+    assert len(controller.writes) == 1
+
+
+@pytest.mark.asyncio
+async def test_cleared_settings_can_disappear_from_the_saved_record():
+    controller = FakeController(record={"_id": "saved", "mac": MAC, "noted": True}, store=lambda body: {})
+    assert await controller.manager().set_client_ip_settings(MAC, use_fixedip=False, local_dns_record_enabled=False)
+    assert len(controller.writes) == 1
+
+
+@pytest.mark.asyncio
+async def test_exhausted_write_budget_is_propagated_without_another_request():
+    controller = FakeController(record={"_id": "saved", "mac": MAC}, put_error=WriteRequestTimeout("expired"))
+    manager = controller.manager()
+    with pytest.raises(WriteRequestTimeout):
+        await manager.update_client(MAC, note="new")
+    assert controller.writes == [("put", "/rest/user/saved", {"note": "new"})]
+    assert manager._connection.request.await_args.args[0].method == "put"
+
+
+@pytest.mark.asyncio
+async def test_existing_reservation_verifies_the_saved_network_after_a_stale_read():
+    controller = FakeController(record={"_id": "saved", "mac": MAC, "noted": True}, stale_reads=1)
+    manager = controller.manager()
+    manager.resolve_fixed_ip_network = AsyncMock(return_value={"network_id": "other"})
+    assert await manager.set_client_ip_settings(MAC, fixed_ip="192.0.2.50")
+    assert controller.record["network_id"] == "other"
+    assert manager._readback_sleep.await_count == 1

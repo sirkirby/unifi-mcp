@@ -19,12 +19,23 @@ class TestClientIPSettings:
 
         # Fixed IPs resolve their network from /rest/networkconf; a release reads
         # the persisted user record for its local DNS state.
+        saved = {}
+
         async def _request(api_request):
             path = getattr(api_request, "path", "")
             if getattr(api_request, "method", "") == "get" and path == "/rest/networkconf":
                 return [{"_id": "lan", "name": "LAN", "ip_subnet": "192.168.1.1/24"}]
-            if getattr(api_request, "method", "") == "get" and path.startswith("/stat/user/"):
-                return []
+            if api_request.method == "get" and path.startswith("/stat/user/"):
+                clients = conn.controller.clients_all.values()
+                if not clients:
+                    return []
+                if not saved:
+                    saved.update(clients[0].raw)
+                return [saved.copy()]
+            if path == "/rest/user/client123":
+                if api_request.method == "put":
+                    saved.update(api_request.data)
+                return [saved.copy()]
             return {}
 
         conn.request = AsyncMock(side_effect=_request)
@@ -111,6 +122,7 @@ class TestClientIPSettings:
                     "fixed_ip": "192.168.1.100",
                     "local_dns_record_enabled": True,
                     "local_dns_record": "mydevice.local",
+                    "network_id": "lan",
                 },
                 id="both-ip-and-dns",
             ),
@@ -123,9 +135,9 @@ class TestClientIPSettings:
         result = await client_manager.set_client_ip_settings(client_mac="aa:bb:cc:dd:ee:ff", **kwargs)
 
         assert result is True
-        api_request = mock_connection.request.call_args[0][0]
-        for key, value in expected.items():
-            assert api_request.data[key] == value
+        writes = [call.args[0] for call in mock_connection.request.call_args_list if call.args[0].method == "put"]
+        assert len(writes) == 1
+        assert writes[0].data == expected
         mock_connection._invalidate_cache.assert_called()
 
     @pytest.mark.asyncio
@@ -170,14 +182,13 @@ class TestClientIPSettings:
             fixed_ip="192.168.1.100",
         )
 
-        # get_client_details first probes /stat/sta (active clients) before falling
-        # back to /rest/user, so we see: GET /stat/sta, PUT note=True, PUT fixed_ip.
-        # Assert the noted request is among them rather than position-indexing.
+        # The saved-record reads surround the two writes.
         write_requests = [
             call[0][0]
             for call in mock_connection.request.call_args_list
             if getattr(call[0][0], "data", None) is not None
         ]
+        assert len(write_requests) == 2
         assert any(r.data.get("noted") is True for r in write_requests)
         assert any(r.data.get("use_fixedip") is True for r in write_requests)
 
