@@ -6,7 +6,7 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-network-mcp[onepassword]==0.65.0"
+        "unifi-network-mcp[onepassword]==0.66.0"
       ],
       "env": {
         "UNIFI_SETTINGS_FILE": "~/.config/unifi-mcp/network.env"

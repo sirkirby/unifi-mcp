@@ -11,6 +11,11 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2027-01-02 — unifi-network 1.35.0
+
+- Pins `unifi-network-mcp` [0.66.0](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.66.0).
+
+
 ## 2027-01-01 — unifi-network 1.34.0, unifi-protect 1.23.0, unifi-access 1.14.0, unifi-sitemanager 1.5.0, unifi-innerspace 1.7.0, unifi-drive 1.9.0
 
 - Setup can use a login you keep in 1Password. Give the plugin a service account's
