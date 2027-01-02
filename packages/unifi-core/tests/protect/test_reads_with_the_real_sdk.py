@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from unifi_core.protect.managers import system_manager
 from unifi_core.protect.managers.camera_manager import CameraManager
 from unifi_core.protect.managers.chime_manager import ChimeManager
 from unifi_core.protect.managers.event_manager import EventManager
@@ -63,6 +64,25 @@ async def camera_previews(cm: SimpleNamespace) -> list[Any]:
     return answers
 
 
+async def device_previews(cm: SimpleNamespace) -> list[Any]:
+    """The current and proposed state the light, chime and liveview previews show."""
+    light = {
+        "light_on": False,
+        "led_level": 1,
+        "sensitivity": 10,
+        "duration_seconds": 30,
+        "status_light": False,
+        "name": "Renamed",
+    }
+    chime = {"volume": 10, "repeat_times": 3, "name": "Renamed"}
+    bootstrap = cm.client.bootstrap
+    return [
+        *[await LightManager(cm).update_light(light_id, light) for light_id in bootstrap.lights],
+        *[await ChimeManager(cm).update_chime(chime_id, chime) for chime_id in bootstrap.chimes],
+        *[await LiveviewManager(cm).delete_liveview(liveview_id) for liveview_id in bootstrap.liveviews],
+    ]
+
+
 READS: dict[str, Callable[[SimpleNamespace], Awaitable[Any]]] = {
     "list_cameras": lambda cm: CameraManager(cm).list_cameras(),
     "get_camera": lambda cm: _each_camera(cm, CameraManager(cm).get_camera),
@@ -80,6 +100,7 @@ READS: dict[str, Callable[[SimpleNamespace], Awaitable[Any]]] = {
     "list_sensors": lambda cm: SensorManager(cm).list_sensors(),
     "list_chimes": lambda cm: ChimeManager(cm).list_chimes(),
     "list_liveviews": lambda cm: LiveviewManager(cm).list_liveviews(),
+    "device_previews": device_previews,
     "list_viewers": lambda cm: SystemManager(cm).list_viewers(),
     "get_system_info": lambda cm: SystemManager(cm).get_system_info(),
     "get_health": lambda cm: SystemManager(cm).get_health(),
@@ -108,14 +129,6 @@ READS["live_events"] = live_events
 
 CAPPED_SDK_MAJOR = 16
 NEEDS_CAPPED_SDK = {
-    "list_lights",
-    "list_sensors",
-    "list_chimes",
-    "list_liveviews",
-    "list_viewers",
-    "get_system_info",
-    "get_health",
-    "get_firmware_status",
     "list_recent_events",
     "list_events_of_one_type",
     "list_smart_detections",
@@ -125,6 +138,13 @@ NEEDS_CAPPED_SDK = {
 }
 
 
+@pytest.fixture(autouse=True)
+def fixed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Uptime counts from the console's start, one hour before this moment."""
+    console_start = load_fixture("console.json")["bootstrap"]["nvr"]["upSince"] / 1000
+    monkeypatch.setattr(system_manager, "time", SimpleNamespace(time=lambda: console_start + 3600))
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("read", READS)
 async def test_read_returns_the_recorded_answer(read: str, request: pytest.FixtureRequest) -> None:
@@ -132,3 +152,25 @@ async def test_read_returns_the_recorded_answer(read: str, request: pytest.Fixtu
         request.node.add_marker(pytest.mark.xfail(strict=True, reason="reads members removed above the cap"))
     answer = await READS[read](await fixture_connection(load_fixture("console.json")))
     assert answer == load_fixture("expected_reads.json")[read]
+
+
+COLLECTIONS = ["cameras", "lights", "sensors", "chimes", "liveviews", "viewers"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collection", COLLECTIONS)
+async def test_a_console_without_any_of_a_kind_answers_an_empty_list(collection: str) -> None:
+    document = load_fixture("console.json")
+    document["bootstrap"][collection] = []
+    assert await READS[f"list_{collection}"](await fixture_connection(document)) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collection", COLLECTIONS)
+async def test_every_device_of_a_kind_is_listed(collection: str) -> None:
+    document = load_fixture("console.json")
+    row = document["bootstrap"][collection][0]
+    expected = [(f"fixture-{number}", f"Name {number}") for number in range(3)]
+    document["bootstrap"][collection] = [row | {"id": item_id, "name": name} for item_id, name in expected]
+    answer = await READS[f"list_{collection}"](await fixture_connection(document))
+    assert [(item["id"], item["name"]) for item in answer] == expected

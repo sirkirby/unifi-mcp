@@ -1,20 +1,23 @@
 """System management for UniFi Protect.
 
 Provides methods to query NVR system information, health, viewers,
-and firmware status from the pyunifiprotect bootstrap data. Protect app
-and console firmware updates come from UniFi OS, which offers them.
+and firmware status from the console's JSON. Protect app and console
+firmware updates come from UniFi OS, which offers them.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import time
+from datetime import timedelta
 from typing import Any, Dict, Optional, Tuple
 
 from uiprotect.exceptions import ClientError, NotAuthorized, PublicOnlyModeError
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager, protect_api_key_remediation
+from unifi_core.protect.managers.console_json import adopted, iso_time, read_devices, section
 from unifi_core.protect.models.system import to_viewer_public_update, viewer_public_update_to_agent
 
 logger = logging.getLogger(__name__)
@@ -45,7 +48,7 @@ def _version_tuple(version: Any) -> Optional[Tuple[int, int, int]]:
 
 
 class SystemManager:
-    """Reads system-level data from the Protect NVR bootstrap."""
+    """Reads system-level data of one Protect console."""
 
     def __init__(self, connection_manager: ProtectConnectionManager) -> None:
         self._cm = connection_manager
@@ -98,38 +101,51 @@ class SystemManager:
     # Public methods
     # ------------------------------------------------------------------
 
+    async def _read_nvr(self) -> Dict[str, Any]:
+        return await self._cm.client.api_request_obj("nvr")
+
+    @staticmethod
+    def _uptime_seconds(nvr: Dict[str, Any]) -> Optional[int]:
+        """Seconds since the console started; newer Protect versions report only when that was."""
+        if nvr.get("uptime"):
+            return int(nvr["uptime"]) // 1000
+        if nvr.get("upSince"):
+            return max(0, int(time.time() - nvr["upSince"] / 1000))
+        return None
+
     async def get_system_info(self) -> Dict[str, Any]:
         """Return NVR model, version, uptime, and storage overview."""
+        nvr = await self._read_nvr()
         bootstrap = self._cm.client.bootstrap
-        nvr = bootstrap.nvr
 
-        uptime_seconds = int(nvr.uptime.total_seconds()) if nvr.uptime else None
+        def span(milliseconds: Optional[int]) -> Optional[str]:
+            return str(timedelta(milliseconds=milliseconds)) if milliseconds else None
 
-        storage = nvr.storage_stats
+        storage = section(nvr, "storageStats")
         storage_info: Dict[str, Any] = {}
         if storage:
-            recording = storage.recording_space
+            recording = section(storage, "recordingSpace")
             storage_info = {
-                "utilization_pct": storage.utilization,
-                "recording_space_total_bytes": recording.total if recording else None,
-                "recording_space_used_bytes": recording.used if recording else None,
-                "recording_space_available_bytes": recording.available if recording else None,
-                "capacity": str(storage.capacity) if storage.capacity else None,
-                "remaining_capacity": str(storage.remaining_capacity) if storage.remaining_capacity else None,
+                "utilization_pct": storage.get("utilization"),
+                "recording_space_total_bytes": recording.get("total"),
+                "recording_space_used_bytes": recording.get("used"),
+                "recording_space_available_bytes": recording.get("available"),
+                "capacity": span(storage.get("capacity")),
+                "remaining_capacity": span(storage.get("remainingCapacity")),
             }
 
         return {
-            "id": nvr.id,
-            "name": nvr.name,
-            "model": str(nvr.type),
-            "hardware_platform": getattr(nvr, "hardware_platform", None),
-            "firmware_version": nvr.firmware_version,
-            "version": str(nvr.version),
-            "host": str(nvr.host) if nvr.host else None,
-            "mac": nvr.mac,
-            "uptime_seconds": uptime_seconds,
-            "up_since": nvr.up_since.isoformat() if nvr.up_since else None,
-            "is_updating": nvr.is_updating,
+            "id": nvr["id"],
+            "name": nvr.get("name"),
+            "model": nvr.get("type"),
+            "hardware_platform": nvr.get("hardwarePlatform"),
+            "firmware_version": nvr.get("firmwareVersion"),
+            "version": nvr.get("version"),
+            "host": nvr.get("host"),
+            "mac": nvr.get("mac"),
+            "uptime_seconds": self._uptime_seconds(nvr),
+            "up_since": iso_time(nvr.get("upSince")),
+            "is_updating": nvr.get("isUpdating"),
             "storage": storage_info,
             "camera_count": len(self._bootstrap_collection(bootstrap, "cameras")),
             "light_count": len(self._bootstrap_collection(bootstrap, "lights")),
@@ -140,58 +156,56 @@ class SystemManager:
 
     async def get_health(self) -> Dict[str, Any]:
         """Return system health summary — CPU, memory, storage, temperature."""
-        bootstrap = self._cm.client.bootstrap
-        nvr = bootstrap.nvr
-        sys_info = nvr.system_info
+        nvr = await self._read_nvr()
+        system = section(nvr, "systemInfo")
+        cpu = section(system, "cpu")
+        memory = section(system, "memory")
+        storage = section(system, "storage")
 
-        cpu = sys_info.cpu
-        memory = sys_info.memory
-        storage = sys_info.storage
+        def from_kib(value: Optional[int]) -> Optional[int]:
+            return value * 1024 if value is not None else None
 
         return {
             "cpu": {
-                "average_load": cpu.average_load,
-                "temperature_c": cpu.temperature,
+                "average_load": cpu.get("averageLoad"),
+                "temperature_c": cpu.get("temperature"),
             },
-            # Protect reports memory in KiB; uiprotect preserves those raw values.
+            # Protect reports memory in KiB.
             "memory": {
-                "available_bytes": memory.available * 1024 if memory.available is not None else None,
-                "free_bytes": memory.free * 1024 if memory.free is not None else None,
-                "total_bytes": memory.total * 1024 if memory.total is not None else None,
+                "available_bytes": from_kib(memory.get("available")),
+                "free_bytes": from_kib(memory.get("free")),
+                "total_bytes": from_kib(memory.get("total")),
             },
             "storage": {
-                "available_bytes": storage.available,
-                "size_bytes": storage.size,
-                "used_bytes": storage.used,
-                "is_recycling": storage.is_recycling,
-                "type": str(storage.type),
+                "available_bytes": storage.get("available"),
+                "size_bytes": storage.get("size"),
+                "used_bytes": storage.get("used"),
+                "is_recycling": storage.get("isRecycling"),
+                "type": storage.get("type"),
             },
-            "is_updating": nvr.is_updating,
-            "uptime_seconds": int(nvr.uptime.total_seconds()) if nvr.uptime else None,
+            "is_updating": nvr.get("isUpdating"),
+            "uptime_seconds": self._uptime_seconds(nvr),
         }
 
     async def list_viewers(self) -> list[Dict[str, Any]]:
         """Return a list of connected Protect viewers."""
-        bootstrap = self._cm.client.bootstrap
-        viewers = []
-        for viewer in bootstrap.viewers.values():
-            viewers.append(
-                {
-                    "id": viewer.id,
-                    "name": viewer.name,
-                    "type": viewer.type,
-                    "mac": viewer.mac,
-                    "host": str(viewer.host) if viewer.host else None,
-                    "firmware_version": viewer.firmware_version,
-                    "is_connected": viewer.is_connected,
-                    "is_updating": viewer.is_updating,
-                    "uptime_seconds": int(viewer.uptime.total_seconds()) if viewer.uptime else None,
-                    "state": str(viewer.state) if hasattr(viewer, "state") else None,
-                    "software_version": viewer.software_version if hasattr(viewer, "software_version") else None,
-                    "liveview_id": viewer.liveview_id if hasattr(viewer, "liveview_id") else None,
-                }
-            )
-        return viewers
+        return [
+            {
+                "id": viewer["id"],
+                "name": viewer.get("name"),
+                "type": viewer.get("type"),
+                "mac": viewer.get("mac"),
+                "host": viewer.get("host"),
+                "firmware_version": viewer.get("firmwareVersion"),
+                "is_connected": viewer.get("isConnected"),
+                "is_updating": viewer.get("isUpdating"),
+                "uptime_seconds": int(viewer["uptime"]) // 1000 if viewer.get("uptime") else None,
+                "state": viewer.get("state"),
+                "software_version": viewer.get("softwareVersion"),
+                "liveview_id": viewer.get("liveview"),
+            }
+            for viewer in await read_devices(self._cm.client, "viewers")
+        ]
 
     async def update_viewer(self, viewer_id: str, settings: Dict[str, Any]) -> Dict[str, Any]:
         """Return current and proposed viewer settings for preview."""
@@ -246,55 +260,39 @@ class SystemManager:
 
     async def get_firmware_status(self) -> Dict[str, Any]:
         """Return firmware update availability for NVR and all devices."""
-        bootstrap = self._cm.client.bootstrap
-        nvr = bootstrap.nvr
+        bootstrap = await self._cm.client.api_request_obj("bootstrap")
+        nvr = section(bootstrap, "nvr")
 
         devices: list[Dict[str, Any]] = []
-
-        # Collect firmware info from each device category
-        device_collections = {
-            "camera": self._bootstrap_collection(bootstrap, "cameras"),
-            "light": self._bootstrap_collection(bootstrap, "lights"),
-            "sensor": self._bootstrap_collection(bootstrap, "sensors"),
-            "viewer": self._bootstrap_collection(bootstrap, "viewers"),
-            "chime": self._bootstrap_collection(bootstrap, "chimes"),
-            "bridge": self._bootstrap_collection(bootstrap, "bridges"),
-            "doorlock": self._bootstrap_collection(bootstrap, "doorlocks"),
-        }
-
-        for category, collection in device_collections.items():
-            for device in collection.values():
-                latest_fw = getattr(device, "latest_firmware_version", None)
-                current_fw = getattr(device, "firmware_version", None)
-                has_update = latest_fw is not None and current_fw is not None and latest_fw != current_fw
-
+        for category in ("camera", "light", "sensor", "viewer", "chime", "bridge", "doorlock"):
+            for device in adopted(bootstrap.get(f"{category}s")):
+                latest_fw = device.get("latestFirmwareVersion")
+                current_fw = device.get("firmwareVersion")
                 devices.append(
                     {
-                        "id": device.id,
-                        "name": device.name,
+                        "id": device["id"],
+                        "name": device.get("name"),
                         "type": category,
-                        "model": device.type,
+                        "model": device.get("type"),
                         "current_firmware": current_fw,
                         "latest_firmware": latest_fw,
-                        "update_available": has_update,
-                        "is_updating": device.is_updating,
+                        "update_available": None not in (latest_fw, current_fw) and latest_fw != current_fw,
+                        "is_updating": device.get("isUpdating"),
                     }
                 )
 
-        update_status = await self._nvr_update_status(nvr)
+        update_status = await self._nvr_update_status(nvr.get("firmwareVersion"))
 
         return {
             "nvr": {
-                "id": nvr.id,
-                "name": nvr.name,
-                "current_firmware": nvr.firmware_version,
-                "version": str(nvr.version),
-                "is_updating": nvr.is_updating,
-                "is_protect_updatable": nvr.is_protect_updatable,
-                "is_ucore_updatable": nvr.is_ucore_updatable,
-                "last_device_fw_check": (
-                    nvr.last_device_fw_updates_checked_at.isoformat() if nvr.last_device_fw_updates_checked_at else None
-                ),
+                "id": nvr.get("id"),
+                "name": nvr.get("name"),
+                "current_firmware": nvr.get("firmwareVersion"),
+                "version": nvr.get("version"),
+                "is_updating": nvr.get("isUpdating"),
+                "is_protect_updatable": nvr.get("isProtectUpdatable"),
+                "is_ucore_updatable": nvr.get("isUcoreUpdatable"),
+                "last_device_fw_check": iso_time(nvr.get("lastDeviceFWUpdatesCheckedAt")),
                 **update_status,
             },
             "devices": devices,
@@ -337,10 +335,10 @@ class SystemManager:
             return None, None, "UniFi OS firmware update unknown: unexpected firmware version format"
         return ".".join(str(part) for part in latest), latest > installed, None
 
-    async def _nvr_update_status(self, nvr: Any) -> Dict[str, Any]:
+    async def _nvr_update_status(self, firmware_version: Optional[str]) -> Dict[str, Any]:
         """Protect app and console firmware updates as UniFi OS offers them; None = unknown."""
         (latest_version, protect_update, app_error), (latest_firmware, os_update, os_error) = await asyncio.gather(
-            self._protect_app_update(), self._os_firmware_update(nvr.firmware_version)
+            self._protect_app_update(), self._os_firmware_update(firmware_version)
         )
         if protect_update or os_update:
             update_available: Optional[bool] = True

@@ -178,7 +178,8 @@ async def test_unsupported_camera_feature_fails_before_writes(devices, key, feat
 @pytest.mark.asyncio
 async def test_preview_uses_force_setting_not_transient_light_state(devices):
     cm, api, _, light = devices
-    light.is_light_on = True
+    light_json = {"id": light.id, "isLightOn": True, "lightOnSettings": {"isLedForceOn": False}}
+    api.api_request = AsyncMock(return_value=light_json)
     result = await LightManager(cm).update_light(light.id, {"light_on": True})
     assert result["current_state"]["light_on"] is False
     assert result["proposed_changes"]["light_on"] is True

@@ -12,12 +12,17 @@ from datetime import datetime, timezone
 from typing import Any
 
 
+def adopted(rows: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+    """Leave out devices this console sees but has not adopted."""
+    return [row for row in rows or [] if row.get("isAdopted", True)]
+
+
 async def read_devices(client: Any, collection: str) -> list[dict[str, Any]]:
     """Return the adopted devices of one collection, such as ``cameras``."""
     rows = await client.api_request(collection, method="get")
     if not isinstance(rows, list):
         raise RuntimeError(f"Unexpected response reading {collection}")
-    return [row for row in rows if row.get("isAdopted", True)]
+    return adopted(rows)
 
 
 async def read_device(client: Any, collection: str, device_id: str) -> dict[str, Any]:
@@ -38,6 +43,20 @@ def iso_time(milliseconds: float | None) -> str | None:
     if milliseconds is None:
         return None
     return datetime.fromtimestamp(milliseconds / 1000, tz=timezone.utc).isoformat()
+
+
+def device_summary(row: dict[str, Any]) -> dict[str, Any]:
+    """The fields every Protect device reports."""
+    return {
+        "id": row["id"],
+        "name": row.get("name"),
+        "type": row.get("type"),
+        "model": row.get("marketName") or row.get("type"),
+        "state": row.get("state"),
+        "is_connected": row.get("isConnected"),
+        "firmware_version": row.get("firmwareVersion"),
+        "last_seen": iso_time(row.get("lastSeen")),
+    }
 
 
 def video_range(camera: dict[str, Any]) -> dict[str, str | None] | None:

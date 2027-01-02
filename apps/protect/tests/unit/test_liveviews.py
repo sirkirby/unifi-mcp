@@ -11,28 +11,6 @@ from unifi_core.exceptions import UniFiNotFoundError
 # ---------------------------------------------------------------------------
 
 
-def _make_slot(**overrides):
-    """Build a mock LiveviewSlot."""
-    slot = MagicMock()
-    slot.camera_ids = overrides.get("camera_ids", ["cam-001", "cam-002"])
-    slot.cycle_mode = overrides.get("cycle_mode", "none")
-    slot.cycle_interval = overrides.get("cycle_interval", 10)
-    return slot
-
-
-def _make_liveview(**overrides):
-    """Build a mock Liveview object."""
-    lv = MagicMock()
-    lv.id = overrides.get("id", "lv-001")
-    lv.name = overrides.get("name", "All Cameras")
-    lv.is_default = overrides.get("is_default", True)
-    lv.is_global = overrides.get("is_global", True)
-    lv.layout = overrides.get("layout", 4)
-    lv.owner_id = overrides.get("owner_id", "user-001")
-    lv.slots = overrides.get("slots", [_make_slot()])
-    return lv
-
-
 def _make_camera(**overrides):
     """Build a minimal mock Camera for validation."""
     cam = MagicMock()
@@ -52,32 +30,11 @@ def _make_bootstrap(liveviews=None, cameras=None):
 def mock_cm():
     """Create a mock ProtectConnectionManager with liveview data."""
     cm = MagicMock()
-    lv = _make_liveview()
     cam1 = _make_camera(id="cam-001", name="Front Door")
     cam2 = _make_camera(id="cam-002", name="Back Yard")
     cm.client.bootstrap = _make_bootstrap(
-        liveviews={"lv-001": lv},
+        liveviews={"lv-001": MagicMock()},
         cameras={"cam-001": cam1, "cam-002": cam2},
-    )
-    return cm
-
-
-@pytest.fixture
-def mock_cm_multiple():
-    """CM with multiple liveviews."""
-    cm = MagicMock()
-    lv1 = _make_liveview(id="lv-001", name="All Cameras")
-    lv2 = _make_liveview(
-        id="lv-002",
-        name="Front Only",
-        is_default=False,
-        is_global=False,
-        slots=[_make_slot(camera_ids=["cam-001"])],
-    )
-    cam1 = _make_camera(id="cam-001")
-    cm.client.bootstrap = _make_bootstrap(
-        liveviews={"lv-001": lv1, "lv-002": lv2},
-        cameras={"cam-001": cam1},
     )
     return cm
 
@@ -85,57 +42,6 @@ def mock_cm_multiple():
 # ===========================================================================
 # LiveviewManager tests
 # ===========================================================================
-
-
-class TestLiveviewManagerListLiveviews:
-    @pytest.mark.asyncio
-    async def test_empty(self):
-        from unifi_core.protect.managers.liveview_manager import LiveviewManager
-
-        cm = MagicMock()
-        cm.client.bootstrap = _make_bootstrap(liveviews={})
-        mgr = LiveviewManager(cm)
-        result = await mgr.list_liveviews()
-        assert result == []
-
-    @pytest.mark.asyncio
-    async def test_single_liveview(self, mock_cm):
-        from unifi_core.protect.managers.liveview_manager import LiveviewManager
-
-        mgr = LiveviewManager(mock_cm)
-        liveviews = await mgr.list_liveviews()
-        assert len(liveviews) == 1
-        lv = liveviews[0]
-        assert lv["id"] == "lv-001"
-        assert lv["name"] == "All Cameras"
-        assert lv["is_default"] is True
-        assert lv["is_global"] is True
-        assert lv["layout"] == 4
-        assert lv["slot_count"] == 1
-        assert lv["camera_count"] == 2
-
-    @pytest.mark.asyncio
-    async def test_multiple_liveviews(self, mock_cm_multiple):
-        from unifi_core.protect.managers.liveview_manager import LiveviewManager
-
-        mgr = LiveviewManager(mock_cm_multiple)
-        liveviews = await mgr.list_liveviews()
-        assert len(liveviews) == 2
-        names = [lv["name"] for lv in liveviews]
-        assert "All Cameras" in names
-        assert "Front Only" in names
-
-    @pytest.mark.asyncio
-    async def test_slot_details(self, mock_cm):
-        from unifi_core.protect.managers.liveview_manager import LiveviewManager
-
-        mgr = LiveviewManager(mock_cm)
-        liveviews = await mgr.list_liveviews()
-        slot = liveviews[0]["slots"][0]
-        assert "cam-001" in slot["camera_ids"]
-        assert "cam-002" in slot["camera_ids"]
-        assert slot["cycle_mode"] == "none"
-        assert slot["cycle_interval"] == 10
 
 
 class TestLiveviewManagerCreateLiveview:
@@ -170,16 +76,6 @@ class TestLiveviewManagerCreateLiveview:
 
 
 class TestLiveviewManagerDeleteLiveview:
-    @pytest.mark.asyncio
-    async def test_preview(self, mock_cm):
-        from unifi_core.protect.managers.liveview_manager import LiveviewManager
-
-        mgr = LiveviewManager(mock_cm)
-        result = await mgr.delete_liveview("lv-001")
-        assert result["liveview_id"] == "lv-001"
-        assert result["liveview_name"] == "All Cameras"
-        assert result["supported"] is False
-
     @pytest.mark.asyncio
     async def test_not_found(self, mock_cm):
         from unifi_core.protect.managers.liveview_manager import LiveviewManager

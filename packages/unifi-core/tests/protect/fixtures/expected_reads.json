@@ -815,6 +815,51 @@
       "camera_count": 3
     }
   ],
+  "device_previews": [
+    {
+      "light_id": "000000000000000000000006",
+      "light_name": "Path Light",
+      "current_state": {
+        "led_level": 6,
+        "sensitivity": 80,
+        "duration_seconds": 60,
+        "status_light": true,
+        "name": "Path Light",
+        "light_on": false
+      },
+      "proposed_changes": {
+        "led_level": 1,
+        "sensitivity": 10,
+        "duration_seconds": 30,
+        "status_light": false,
+        "name": "Renamed",
+        "light_on": false
+      }
+    },
+    {
+      "chime_id": "000000000000000000000019",
+      "chime_name": "Hall Chime",
+      "current_state": {
+        "volume": 60,
+        "repeat_times": 1,
+        "name": "Hall Chime"
+      },
+      "proposed_changes": {
+        "volume": 10,
+        "repeat_times": 3,
+        "name": "Renamed"
+      }
+    },
+    {
+      "liveview_id": "000000000000000000000018",
+      "liveview_name": "Overview",
+      "is_default": true,
+      "is_global": true,
+      "slot_count": 2,
+      "supported": false,
+      "message": "Liveview deletion is not directly supported by the uiprotect Python API. Liveviews can be deleted through the Protect web UI or the UniFi OS REST API."
+    }
+  ],
   "list_viewers": [
     {
       "id": "000000000000000000000320",
@@ -840,7 +885,7 @@
     "version": "7.4.0",
     "host": "192.0.2.1",
     "mac": "0200000000FF",
-    "uptime_seconds": null,
+    "uptime_seconds": 3600,
     "up_since": "2026-01-01T00:00:00+00:00",
     "is_updating": false,
     "storage": {
@@ -875,7 +920,7 @@
       "type": "raid"
     },
     "is_updating": false,
-    "uptime_seconds": null
+    "uptime_seconds": 3600
   },
   "get_firmware_status": {
     "nvr": {
