@@ -543,9 +543,10 @@ class ClientManager:
                     raise UniFiOperationError(
                         "Client update outcome uncertain. Re-read the client before retrying."
                     ) from None
-                return previous
-            self._connection._invalidate_cache(CACHE_PREFIX_CLIENTS)
-            await self._confirm_user_record(client_mac, changes)
+            else:
+                self._connection._invalidate_cache(CACHE_PREFIX_CLIENTS)
+                await self._confirm_user_record(client_mac, changes)
+            logger.info("Client update verified for [redacted]")
             return previous
         except Exception as e:
             logger.error("Error updating client [redacted]: %s", type(e).__name__)
