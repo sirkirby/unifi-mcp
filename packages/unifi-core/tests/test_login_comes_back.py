@@ -143,6 +143,22 @@ async def test_network_waits_longer_after_each_refusal_and_keeps_its_key(console
         await manager.close()
 
 
+async def test_network_pauses_too_when_the_try_after_a_refusal_gets_no_answer(console):
+    console = await console("network-key", login_status=403)
+    manager = network(console, key="fake-key")
+    try:
+        assert await manager.initialize()
+        console.login_status = 503
+        manager._reconnect_block_until = 0.0
+        sent = console.logins
+        for _ in range(3):
+            with pytest.raises(Exception, match="configured login did not work"):
+                await manager.request(BLOCK)
+        assert console.logins == sent + 1 and manager._reconnect_block_count == 1
+    finally:
+        await manager.close()
+
+
 async def test_network_logs_in_for_session_only_reads_too(console):
     console = await console("network-key", login_status=403)
     manager = network(console, key="fake-key")
@@ -178,6 +194,10 @@ class Doors:
     async def groups(self):
         return (await self._cm.proxy_request("GET", "door_groups"))["msg"]
 
+    async def names(self):
+        assert self._cm.has_api_client
+        return ["Front door"]
+
 
 async def test_access_sends_a_refused_login_again_for_a_call(console):
     async def connected(self):
@@ -196,8 +216,9 @@ async def test_access_sends_a_refused_login_again_for_a_call(console):
             assert console.logins == sent, "the pause after the refusal is not over"
             assert manager._login_failures == count
             manager._login_again_at = 0.0
+            assert await doors.names() and console.logins == sent, "the key is enough"
             with pytest.raises(Exception, match="rejected the configured username"):
-                await doors.groups()
+                await asyncio.gather(doors.groups(), doors.groups())
             sent += 1
             assert console.logins == sent
 

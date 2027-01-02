@@ -1146,10 +1146,7 @@ class ConnectionManager:
         self._late.refused("password")
         self._reconnect_block_error = connection_error
         self._reconnect_block_count += 1
-        cooldown = min(
-            _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),
-            _RECONNECT_BLOCK_MAX_SECONDS,
-        )
+        cooldown = self._reconnect_block_pause()
         self._reconnect_block_until = _time.monotonic() + cooldown
         self._initialized = False
         self._invalidate_cache()
@@ -1161,6 +1158,10 @@ class ConnectionManager:
             cooldown,
         )
         return connection_error
+
+    def _reconnect_block_pause(self) -> float:
+        """How long logins pause after as many refusals in a row as there were."""
+        return min(_RECONNECT_BLOCK_BASE_SECONDS * 2 ** (self._reconnect_block_count - 1), _RECONNECT_BLOCK_MAX_SECONDS)
 
     def _reconnect_block_active(self) -> Optional[str]:
         """Return the block error while the cool-down is running, else None."""
@@ -2201,6 +2202,9 @@ class ConnectionManager:
                     self._last_connection_error = self._last_connection_failure = None
                     self._key_mode = self._initialized = True
                     self._connected_event.set()
+                    if self._reconnect_block_error and not self._reconnect_block_active():
+                        # Refused before and not answered now: the next call waits as long as after the refusal.
+                        self._reconnect_block_until = _time.monotonic() + self._reconnect_block_pause()
             if regained and session is not None:
                 finishing = create_uncharged_task(self._close_after_reads(session), name="network-key-reads")
                 self._finishing_reads.add(finishing)

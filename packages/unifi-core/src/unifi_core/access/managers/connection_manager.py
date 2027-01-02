@@ -647,7 +647,7 @@ class AccessConnectionManager:
 
     @property
     def login_due(self) -> bool:
-        """Whether the next call sends a login again that did not work while the API key serves."""
+        """Whether the next call the API key cannot serve sends a login again that did not work."""
         return (
             self._login_failures > 0
             and not self.session_expected
@@ -658,7 +658,7 @@ class AccessConnectionManager:
         )
 
     async def log_in_when_due(self) -> None:
-        """Send a login that did not work once more, for a call.
+        """Send a login that did not work once more, for a call the API key cannot serve.
 
         Only a login the console had no room for is sent in the background. Any other may be wrong or ask a person
         for a second factor, and repeating it can lock the account.
@@ -1552,6 +1552,9 @@ def reconnects_on_demand(cls: _ManagerT) -> _ManagerT:
     without restarting the server.  While an attempt is already running the
     method waits on it within the attempt's bound instead.  The attempt runs
     before the operation sends anything, so no request is ever replayed.
+
+    While the API key serves, a login that did not work is sent again only for
+    a method that turns out to need it, never for one the key can serve.
     """
     for name, member in list(vars(cls).items()):
         if name.startswith("_") or not inspect.iscoroutinefunction(member):
@@ -1567,8 +1570,14 @@ def _with_reconnect(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awai
         # ``is True`` keeps test doubles, whose attributes are mocks, inert.
         if getattr(cm, "reconnect_due", None) is True or getattr(cm, "connect_in_progress", None) is True:
             await cm.reconnect()
-        elif getattr(cm, "login_due", None) is True:
-            await cm.log_in_when_due()
+        login_due = getattr(cm, "login_due", None) is True
+        try:
+            return await method(self, *args, **kwargs)
+        except AccessUnavailableError:
+            # Without a login, a method that needs one stops here before it sends anything.
+            if not login_due:
+                raise
+        await cm.log_in_when_due()
         return await method(self, *args, **kwargs)
 
     return wrapper
