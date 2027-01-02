@@ -298,7 +298,7 @@ Never keep a tool only because it exists. When a better design covers it, build 
 2. The old tool keeps working through a function both tools call. It never calls the other tool: each takes the write turn itself, so the inner one is refused. Its description becomes `Deprecated: use <tool>`, and every answer carries `deprecated` naming the replacement. Point other descriptions and docs to the new tool.
    - **Anchor:** `apps/network/src/unifi_network_mcp/tools/clients.py:rename_client`
    - A tool that never worked may have no replacement: its description becomes `Deprecated: no replacement. <what to do instead>`, and `deprecated` in its answers says the same.
-3. Say it in the release notes, and open an issue labelled `deprecation` with the replacement, the release that added it and the earliest removal date: 90 days after that release.
+3. Say it in the release notes, and open an issue labelled `deprecation` and `keeper` with the replacement, the release that added it and the earliest removal date, also in the title: 90 days after that release. Settings and API fields get one too. Keeper, our triage agent, flags it when the date has passed.
 4. Remove it in the first minor release after that date, when the plugin also pins a server that has the replacement. A removed tool is a breaking change for scripts, so say so in the release notes, then close the issue. Keep core methods and models that older supported server releases import.
 
 ### Add a configuration value
