@@ -28,6 +28,7 @@ from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.connection_failure import ControllerAuthFailed, ControllerConnectionFailed, connection_failure
 from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError
 from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
+from unifi_core.login_cookies import LoginCookieJar
 from unifi_core.protect.console_client import ConsoleClient
 from unifi_core.protect.errors import nvr_status
 from unifi_core.protect.managers.id_portability import IdPortabilityReport, compare_id_portability
@@ -523,7 +524,7 @@ class ProtectConnectionManager:
             # Same cookie jar uiprotect builds for its own private session.
             "session": aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(ssl=setting),
-                cookie_jar=aiohttp.CookieJar(unsafe=True),
+                cookie_jar=LoginCookieJar(),
                 middlewares=middlewares,
             ),
             "public_api_session": aiohttp.ClientSession(

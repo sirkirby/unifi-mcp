@@ -13,6 +13,7 @@ from unifi_core.drive.managers.connection_manager import DriveConnectionManager
 from unifi_core.login_cookies import LoginCookieJar
 from unifi_core.network.managers import connection_manager as network_module
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
 from yarl import URL
 
 CONSOLE = URL("https://127.0.0.1/")
@@ -72,13 +73,16 @@ async def test_the_jar_keeps_a_login_until_the_next_one():
     assert "first" not in str(ordinary.filter_cookies(CONSOLE)), "an ordinary jar would do by now"
 
 
-@pytest.mark.parametrize("product", ["network", "access", "drive"])
+@pytest.mark.parametrize("product", ["network", "access", "drive", "protect"])
 async def test_a_session_that_ends_under_several_reads_costs_one_login(console, product):
     console = await console(product)
     names = ["health", "device", "sta", "sysinfo"]
     if product == "network":
         manager = network(console)
         connect, read = manager.initialize, lambda name: manager.request(get(f"/stat/{name}"))
+    elif product == "protect":
+        manager = ProtectConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
+        connect, read = manager.initialize, lambda name: manager.client.api_request(name)
     elif product == "access":
         manager = AccessConnectionManager("127.0.0.1", FAKE_USERNAME, FAKE_PASSWORD, port=console.port)
         connect, read = manager.initialize, lambda name: manager.proxy_request("GET", name)

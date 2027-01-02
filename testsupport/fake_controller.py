@@ -119,7 +119,8 @@ class FakeController:
     hold logins open until it is set; ``login_started`` is set when one arrives.
     A login with another password than ``password`` is rejected, unless that is ``None``.
     With ``checks_session`` the Network, Access and Drive reads need the cookie of the newest login, and a 401
-    empties the cookie, as UniFi OS does. ``slow_refusals`` are path endings whose first 401 waits for the next login.
+    empties the cookie, as UniFi OS does. Protect reads need it too, and its 401 empties the cookie as well.
+    ``slow_refusals`` are path endings whose first 401 waits for the next login.
     Protect takes a request for ``/slow`` at once (``slow_taken``) and answers it when ``slow_answer`` is set.
     ``network_rows`` maps a Network path suffix (``"/stat/sta"``) to the rows
     that read returns instead of none.
@@ -200,7 +201,13 @@ class FakeController:
             return response
         if self.product == "protect":
             if request.cookies.get("TOKEN") not in self._issued_tokens:
-                return web.json_response({"error": "unauthorized"}, status=401)
+                if slow := next((end for end in self.slow_refusals if path.endswith(end)), None):
+                    self.slow_refusals.discard(slow)
+                    await self._logged_in_again.wait()
+                    await asyncio.sleep(0.1)  # The client has stored the new cookie by now.
+                refused = web.json_response({"error": "unauthorized"}, status=401)
+                refused.set_cookie("TOKEN", "", expires="Thu, 01 Jan 1970 00:00:00 GMT")
+                return refused
             if path.endswith("/bootstrap"):
                 return web.json_response(_PROTECT_BOOTSTRAP)
             if path.endswith("/slow"):
