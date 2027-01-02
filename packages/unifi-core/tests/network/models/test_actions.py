@@ -32,6 +32,7 @@ from unifi_core.network.models._actions import (
     SetSwitchPortProfileInput,
     UnauthorizeGuestInput,
     UnblockClientInput,
+    UpdateClientInput,
     UpgradeDeviceInput,
 )
 
@@ -621,6 +622,7 @@ def test_action_input_flag(model):
         (BlockClientInput, {}),
         (UnblockClientInput, {}),
         (RenameClientInput, {"name": "My Device"}),
+        (UpdateClientInput, {"note": "On the wall mount"}),
         (RenameClientInput, {"mac_address": "AA:BB:CC:DD:EE:FF"}),
         (ForceReconnectClientInput, {}),
         (ForgetClientInput, {}),

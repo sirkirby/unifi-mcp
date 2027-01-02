@@ -29,6 +29,7 @@ from unifi_core.write_verification import settle_readback, verify_write
 logger = logging.getLogger("unifi-network-mcp")
 
 CACHE_PREFIX_CLIENTS = "clients"
+CLIENT_NOTE_MAX_LENGTH = 1000  # The controller refuses a longer one (api.err.ClientNoteTooLong).
 
 # V2 active-client list as the Network UI requests it to include Thread end devices.
 MATTER_THREAD_ACTIVE_CLIENTS_PATH = "/clients/active?includeMatterThreadClients=true"
@@ -479,48 +480,64 @@ class ClientManager:
             raise
 
     async def rename_client(self, client_mac: str, name: str) -> bool:
-        """Rename a client device, creating its user record when it has none.
+        """Set a client's display name. See :meth:`update_client`."""
+        return await self.update_client(client_mac, name=name)
+
+    async def update_client(self, client_mac: str, name: Optional[str] = None, note: Optional[str] = None) -> bool:
+        """Set a client's display name, its note or both, creating its user record when it has none.
+
+        ``None`` leaves a field as it is and an empty string clears it.
 
         Raises:
+            ValueError: Neither field is given, or the note is too long.
             UniFiNotFoundError: If the client does not exist.
-            UniFiOperationError: A created record does not hold the name.
+            UniFiOperationError: The saved record does not hold the change.
         """
+        fields = {"name": name, "note": note}
+        changes = {field: value.strip() for field, value in fields.items() if value is not None}
+        if not changes:
+            raise ValueError("Give a name, a note or both.")
+        if len(changes.get("note", "")) > CLIENT_NOTE_MAX_LENGTH:
+            raise ValueError(f"A client's note can have at most {CLIENT_NOTE_MAX_LENGTH} characters.")
         client_mac = normalize_mac(client_mac) or client_mac
         try:
             client = await self.get_client_details(client_mac)  # raises on miss
             if await self.lacks_user_record(client_mac):
-                if not name:
-                    # Without a record there is no name to clear.
+                # Without a record there is nothing to clear.
+                changes = {field: value for field, value in changes.items() if value}
+                if not changes:
                     return True
-                await self._create_user_record(client_mac, name)
-                await self._confirm_user_record(client_mac, {"name": name})
-                return True
-            if "_id" not in client.raw:
-                logger.error("Cannot rename client [redacted]: missing _id in raw payload.")
+                await self._create_user_record(client_mac, changes.get("name"))
+                record = await self._confirm_user_record(client_mac, {k: v for k, v in changes.items() if k == "name"})
+                if "note" not in changes:
+                    return True
+                client_id = record.get("_id")
+            else:
+                client_id = client.raw.get("_id")
+            if not client_id:
+                logger.error("Cannot update client [redacted]: missing _id in raw payload.")
                 return False
-            client_id = client.raw["_id"]
 
             # Use REST endpoint (consistent with set_client_ip_settings).
             # Fall back to legacy /upd/user/ for older standalone controllers.
             try:
-                api_request = ApiRequest(
-                    method="put", path=f"/rest/user/{object_id(client_id, 'client')}", data={"name": name}
+                await self._connection.request(
+                    ApiRequest(method="put", path=f"/rest/user/{object_id(client_id, 'client')}", data=changes)
                 )
-                await self._connection.request(api_request)
             except Exception as e:
                 logger.debug(
-                    "REST endpoint failed for rename, falling back to legacy /upd/user/ for [redacted]: %s",
+                    "REST endpoint failed for the client update, falling back to legacy /upd/user/ for [redacted]: %s",
                     type(e).__name__,
                 )
-                api_request = ApiRequest(
-                    method="put", path=f"/upd/user/{object_id(client_id, 'client')}", data={"name": name}
+                await self._connection.request(
+                    ApiRequest(method="put", path=f"/upd/user/{object_id(client_id, 'client')}", data=changes)
                 )
-                await self._connection.request(api_request)
-            logger.info("Rename command sent for client [redacted] to '[redacted]'")
+            logger.info("Update sent for client [redacted]: %s", ", ".join(changes))
             self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
+            await self._confirm_user_record(client_mac, changes)
             return True
         except Exception as e:
-            logger.error("Error renaming client [redacted] to '[redacted]': %s", type(e).__name__)
+            logger.error("Error updating client [redacted]: %s", type(e).__name__)
             raise
 
     async def force_reconnect_client(self, client_mac: str) -> bool:
@@ -673,7 +690,10 @@ class ClientManager:
         """
 
         def verify(record: dict[str, Any]):
-            return verify_write(operation="update", requested=settings, after=record)
+            # A cleared name or note can be left out of the record altogether.
+            return verify_write(
+                operation="update", requested=settings, after=record, absent_value_defaults={"name": "", "note": ""}
+            )
 
         settled = await settle_readback(
             lambda: self._saved_user_record(client_mac),

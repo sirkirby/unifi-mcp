@@ -28,6 +28,7 @@ async def test_rename_logs_exclude_identifiers_and_exception_text(caplog, manage
     connection.request = AsyncMock(side_effect=RuntimeError(private) if fails else None)
     manager = manager_type(connection)
     setattr(manager, lookup, AsyncMock(return_value=SimpleNamespace(raw={"_id": "device-id"})))
+    manager._confirm_user_record = AsyncMock()  # Only the client manager reads its write back.
     with caplog.at_level(logging.DEBUG, logger="unifi-network-mcp"):
         if fails:
             with pytest.raises(RuntimeError):
