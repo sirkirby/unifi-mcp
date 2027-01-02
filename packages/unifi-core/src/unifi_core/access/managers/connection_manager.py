@@ -14,10 +14,12 @@ returns ``False`` and records :attr:`last_connection_error`.  Managers
 decorated with :func:`reconnects_on_demand` then make one rate-limited
 reconnect attempt before an operation while the controller stays
 unreachable, and an authentication rejection pauses those attempts on an
-escalating cool-down so repeated calls cannot lock the account out.  When both
-are available the caller can choose which path to use per-request (API client
-is generally preferred for supported endpoints; the proxy path covers
-everything else).
+escalating cool-down so repeated calls cannot lock the account out.  A console
+that takes no more logins for now is not such a rejection
+(:mod:`unifi_core.sign_ins`): the API key serves meanwhile, and the proxy
+session is regained in the background.  When both are available the caller can
+choose which path to use per-request (API client is generally preferred for
+supported endpoints; the proxy path covers everything else).
 """
 
 from __future__ import annotations
@@ -32,9 +34,11 @@ from typing import Any, Awaitable, Callable, Dict, TypeVar
 
 import aiohttp
 
+from unifi_core import sign_ins
 from unifi_core.auth import AuthenticationStatus, AuthMethod, api_key_variables
 from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError, UniFiRateLimitError
+from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.redaction import (
     append_exception_hint,
@@ -42,6 +46,7 @@ from unifi_core.redaction import (
     strip_origins_from_methods,
     strip_url_origins,
 )
+from unifi_core.request_budget import create_uncharged_task
 from unifi_core.request_paths import check_request_path
 from unifi_core.retry import RetryPolicy, retry_with_backoff
 from unifi_core.support_bundle import (
@@ -53,8 +58,11 @@ from unifi_core.support_bundle import (
     connection_attempt_succeeded,
     connectivity_http_outcome,
     connectivity_probe_result,
+    failure_label,
 )
 from unifi_core.support_transport import no_retry_support_request
+from unifi_core.targeting.identity import confirm_console_identity
+from unifi_core.targeting.model import ConsoleIdentity
 from unifi_core.tls import (
     CertificateVerificationError,
     SslSetting,
@@ -84,6 +92,11 @@ _RECONNECT_BLOCK_BASE_SECONDS = 60.0
 _RECONNECT_BLOCK_MAX_SECONDS = 900.0
 
 _PROXY_REJECTED_STATUSES = frozenset({401, 403})
+
+# The start-up identity check asks a console that did not answer on the same
+# schedule as the start-up connection's own back-off.
+_STARTUP_IDENTITY_ATTEMPTS = 4
+_STARTUP_IDENTITY_RETRY_DELAY_SECONDS = 2.0
 
 # A 403 names only the request; the caller cannot tell a missing role from an
 # outage. Fixed text: it never quotes the controller.
@@ -133,6 +146,10 @@ class AccessUnavailableError(UniFiConnectionError):
     """No auth path can serve the operation; carries the last connection failure."""
 
 
+class _IdentityRefused(Exception):
+    """The console could not be confirmed before a connection attempt; the failure is already recorded."""
+
+
 class AccessConnectionManager:
     """Manages the dual-path connection to the UniFi Access controller.
 
@@ -168,6 +185,16 @@ class AccessConnectionManager:
         Fixed text appended to the connection failure when the controller
         rejected the credentials or none are configured, and to no other
         failure. It is shown to callers verbatim, so it must not carry a secret.
+    console_identity:
+        The identity recorded when this console was set up. When given, every
+        connection, reconnection and proxy re-login first reads the console's
+        identity (no credentials sent) and stops if it differs or cannot be
+        read; see :mod:`unifi_core.targeting.identity`.
+    console_name:
+        The console's handle when a server reaches several; logs name the
+        console by it and never by its address.
+    late_secrets:
+        A ``password`` or ``api_key`` that is read when a connection is made.
     """
 
     def __init__(
@@ -183,6 +210,10 @@ class AccessConnectionManager:
         tls_env_prefix: str | None = None,
         api_ssl_fingerprint: str | None = None,
         auth_failure_hint: str | None = None,
+        *,
+        console_identity: ConsoleIdentity | None = None,
+        console_name: str | None = None,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         self.host = host
         self.username = username
@@ -193,6 +224,8 @@ class AccessConnectionManager:
         self.api_ssl_fingerprint = api_ssl_fingerprint
         self.tls_env_prefix = tls_env_prefix
         self.auth_failure_hint = auth_failure_hint
+        self.console_identity = console_identity
+        self.console_name = console_name
         # A malformed pin fails here, not on the first request.
         ssl_setting(verify_ssl, ssl_fingerprint)
         ssl_setting(verify_ssl, api_ssl_fingerprint)
@@ -200,6 +233,7 @@ class AccessConnectionManager:
         # Path 1: py-unifi-access (API key auth on dedicated port)
         self._api_client: Any | None = None  # UnifiAccessApiClient
         self._api_key = api_key
+        self._late = late_secrets or LateSecrets()
         self._api_port = api_port
         self._api_session: aiohttp.ClientSession | None = None
 
@@ -222,15 +256,19 @@ class AccessConnectionManager:
         self._reconnect_block_until = 0.0
         self._reconnect_block_count = 0
         self._reconnect_callbacks: list[Callable[[], Awaitable[None]]] = []
+        # Gets the proxy session back while the API key serves; see _regain_proxy_session().
+        self._regaining: asyncio.Task[None] | None = None
+        # Why there is no proxy session beside an API key that works (fixed text).
+        self._why_no_proxy: str | None = None
         self._closed = False
         self._initialize_attempted = False
         self._support_attempt = SafeConnectionAttempt().model_dump(mode="json")
         self._api_support_attempt = (
-            SafeConnectionAttempt().model_dump(mode="json") if api_key else connection_attempt_not_configured()
+            SafeConnectionAttempt().model_dump(mode="json") if self.has_api_key else connection_attempt_not_configured()
         )
         self._proxy_support_attempt = (
             SafeConnectionAttempt().model_dump(mode="json")
-            if username and password
+            if self._login_configured
             else connection_attempt_not_configured()
         )
 
@@ -325,15 +363,36 @@ class AccessConnectionManager:
             )
             self._record_connect_failure(error)
             return False
-
+        if not await self._read_secrets():
+            return False
         policy = RetryPolicy(
             max_retries=3,
             base_delay=2.0,
             max_delay=30.0,
             retryable_exceptions=(UniFiConnectionError,),
         )
+        attempts = 0
+
+        async def _confirmed_attempt() -> None:
+            # Every attempt confirms the console first: the address can reach
+            # another console during the back-off. The first is asked on the
+            # start-up schedule; a refusal is final and ends the back-off.
+            nonlocal attempts
+            attempts += 1
+            schedule = (
+                {"attempts": _STARTUP_IDENTITY_ATTEMPTS, "retry_delay": _STARTUP_IDENTITY_RETRY_DELAY_SECONDS}
+                if attempts == 1
+                else {}
+            )
+            if not await self._confirm_console_identity(**schedule):
+                raise _IdentityRefused
+            await self._connect_once()
+
         try:
-            await retry_with_backoff(self._connect_once, policy=policy)
+            await retry_with_backoff(_confirmed_attempt, policy=policy)
+        except _IdentityRefused:
+            # Recorded by the check; no login was attempted.
+            return False
         except Exception as exc:
             self._record_connect_failure(exc)
             return False
@@ -341,6 +400,11 @@ class AccessConnectionManager:
             self._last_attempt_at = time.monotonic()
         self._mark_connected()
         return True
+
+    def connect_on_demand(self) -> None:
+        """Let the first operation make the connection, instead of :meth:`initialize`."""
+        self._closed = False
+        self._initialize_attempted = True
 
     async def reconnect(self) -> bool:
         """Make one automatic reconnect attempt when one is due.
@@ -365,8 +429,10 @@ class AccessConnectionManager:
         async with self._reconnect_lock:
             if not self.reconnect_due:
                 return self.is_connected
-            logger.info("[access-cm] Attempting automatic reconnect to UniFi Access at %s", self.host)
+            logger.info("[access-cm] Attempting automatic reconnect to %s", self._console_label())
             self._support_attempt = connection_attempt_started()
+            if not await self._read_secrets() or not await self._confirm_console_identity():
+                return False
             try:
                 await self._connect_once()
             except Exception as exc:
@@ -387,8 +453,8 @@ class AccessConnectionManager:
     def reconnect_due(self) -> bool:
         """Whether an automatic reconnect attempt would run now.
 
-        Only a manager whose owner has called :meth:`initialize` reconnects;
-        one that was never started stays inert.
+        Only a manager whose owner has called :meth:`initialize` or
+        :meth:`connect_on_demand` connects; one that was never started stays inert.
         """
         if not self._initialize_attempted or self._closed or self.is_connected:
             return False
@@ -409,8 +475,66 @@ class AccessConnectionManager:
             except Exception as exc:
                 logger.error("[access-cm] Reconnect callback failed: %s", type(exc).__name__)
 
+    def _console_label(self) -> str:
+        """How logs name this console: its handle when it has one, never its address."""
+        return f"UniFi Access on console {self.console_name!r}" if self.console_name else "UniFi Access"
+
+    async def _check_console_identity(
+        self, attempts: int | None = None, retry_delay: float | None = None
+    ) -> str | None:
+        """``None`` when the console is confirmed (or has no recorded identity), else the fixed failure text."""
+        # Both paths log in to the same console: the proxy path's TLS settings check its identity.
+        return await confirm_console_identity(
+            self.host,
+            self.port,
+            self.console_identity,
+            verify_ssl=self.verify_ssl,
+            ssl_fingerprint=self.ssl_fingerprint,
+            attempts=attempts,
+            retry_delay=retry_delay,
+            product="access",
+            console_name=self.console_name,
+        )
+
+    async def _confirm_console_identity(self, *, attempts: int | None = None, retry_delay: float | None = None) -> bool:
+        """Whether a connection may log in: the console is still the one recorded for it.
+
+        Sends no credentials on either path. A failure is recorded as the
+        connection error, without opening the auth circuit (no login was
+        rejected), and spaces the next automatic reconnect like any failed attempt.
+        """
+        failure = await self._check_console_identity(attempts, retry_delay)
+        if failure is None:
+            return True
+        self._not_logging_in(failure)
+        return False
+
+    async def _read_secrets(self) -> bool:
+        """Read a login that is kept elsewhere. A failure is recorded as the connection error."""
+        try:
+            await self._late.settle("password", "api_key")
+        except SecretNotReadError as error:
+            self._not_logging_in(str(error))
+            logger.error("[access-cm] Not connecting to %s: %s", self._console_label(), error)
+            return False
+        self.password = self._late.get("password", self.password)
+        self._api_key = self._late.get("api_key", self._api_key)
+        return True
+
+    def _not_logging_in(self, failure: str) -> None:
+        """Record why no login was sent, in fixed text."""
+        self._support_attempt = connection_attempt_failed(UniFiConnectionError(failure))
+        self._last_connection_error = failure
+        self._initialized = False
+        self._last_attempt_at = time.monotonic()
+
     def _credentials_configured(self) -> bool:
-        return self.authentication_status.configured(AuthMethod.API_KEY_ONLY) or bool(self.username and self.password)
+        return self.authentication_status.configured(AuthMethod.API_KEY_ONLY) or self._login_configured
+
+    @property
+    def _login_configured(self) -> bool:
+        """Whether a username and password are set, read or not."""
+        return bool(self.username and (self.password or "password" in self._late))
 
     async def _connect_once(self) -> None:
         """Try every configured path once, bounded by the attempt timeout.
@@ -425,7 +549,7 @@ class AccessConnectionManager:
         try:
             async with asyncio.timeout(_CONNECT_ATTEMPT_TIMEOUT_SECONDS):
                 await self._try_api_client()
-                await self._try_proxy_session()
+            await self._try_proxy_in_turn()
         except asyncio.CancelledError:
             await self._discard_unavailable_sessions()
             raise
@@ -442,7 +566,78 @@ class AccessConnectionManager:
             return
         if any(self._is_rejected_login(failure) for failure in self._path_failures):
             raise UniFiAuthError(self._rejected_message())
+        if limit := self._sign_in_limit():
+            raise limit
         raise UniFiConnectionError(self._unreachable_message())
+
+    def _sign_in_limit(self) -> sign_ins.SignInLimitReached | None:
+        return next((one for one in self._path_failures if isinstance(one, sign_ins.SignInLimitReached)), None)
+
+    async def _try_proxy_in_turn(self) -> None:
+        """Log in to the proxy path once the console takes another login.
+
+        With the API client to serve meanwhile there is no wait: the login is regained later.
+        """
+        if not (self.username and self.password):
+            await self._try_proxy_session()
+            return
+        # The caller confirmed the console just now; after a wait it must be confirmed again.
+        confirmed_until = time.monotonic() + _CONNECT_ATTEMPT_TIMEOUT_SECONDS
+
+        async def attempt() -> None:
+            if time.monotonic() > confirmed_until and (failure := await self._check_console_identity()):
+                self._path_failures.append(UniFiConnectionError(failure))
+                return
+            async with asyncio.timeout(_CONNECT_ATTEMPT_TIMEOUT_SECONDS):
+                await self._try_proxy_session()
+
+        patience = 0.0 if self._api_client_available else sign_ins.WHILE_CONNECTING
+        try:
+            await sign_ins.when_free(self.host, self.port, attempt, patience=patience)
+        except sign_ins.SignInLimitReached as limit:
+            self._path_failures.append(limit)
+            logger.warning("[access-cm] Not logged in to %s: %s", self._console_label(), limit)
+
+    @property
+    def session_expected(self) -> bool:
+        """Whether the API key serves alone only until the console takes the login again."""
+        return self._regaining is not None and not self._regaining.done()
+
+    def _start_regaining_proxy_session(self) -> None:
+        if not self.session_expected:
+            self._regaining = create_uncharged_task(self._regain_proxy_session(), name="access-regain-session")
+
+    async def _regain_proxy_session(self) -> None:
+        """Log in again while the API key serves, until that works or the console refuses the login."""
+        pause = _RECONNECT_MIN_INTERVAL_SECONDS
+        while True:
+            await asyncio.sleep(sign_ins.seconds_until_free(self.host, self.port) or pause)
+            async with self._auth_lock:
+                if self._closed or self._proxy_available or not self._api_client_available:
+                    return
+                self._path_failures = []
+                if await self._check_console_identity() is None:
+                    try:
+                        async with asyncio.timeout(_CONNECT_ATTEMPT_TIMEOUT_SECONDS):
+                            await self._try_proxy_session()
+                    except (sign_ins.SignInLimitReached, TimeoutError):
+                        await self._discard_unavailable_sessions()
+                self._note_missing_proxy()
+                if self._proxy_available:
+                    logger.info("[access-cm] Logged in to %s again", self._console_label())
+                    return
+                if any(self._is_rejected_login(failure) for failure in self._path_failures):
+                    return
+            pause = min(pause * 2, _RECONNECT_BLOCK_MAX_SECONDS)
+
+    def _note_missing_proxy(self) -> None:
+        """Remember in fixed text why a configured login gave no proxy session."""
+        if self._proxy_available or not (self.username and self.password):
+            self._why_no_proxy = None
+        elif any(isinstance(failure, UniFiAuthError) for failure in self._path_failures):
+            self._why_no_proxy = "the console rejected the configured username and password."
+        else:
+            self._why_no_proxy = "the console could not be logged in to."
 
     async def _discard_unavailable_sessions(self) -> None:
         """Close sessions left behind by a path cancelled mid-attempt."""
@@ -462,9 +657,12 @@ class AccessConnectionManager:
         self._reconnect_block_until = 0.0
         self._reconnect_block_count = 0
         self._support_attempt = connection_attempt_succeeded()
+        self._note_missing_proxy()
+        if not self._proxy_available and self._sign_in_limit():
+            self._start_regaining_proxy_session()
         logger.info(
-            "[access-cm] Connected to UniFi Access at %s (api_client=%s, proxy=%s)",
-            self.host,
+            "[access-cm] Connected to %s (api_client=%s, proxy=%s)",
+            self._console_label(),
             self._api_client_available,
             self._proxy_available,
         )
@@ -473,12 +671,16 @@ class AccessConnectionManager:
         self._support_attempt = connection_attempt_failed(exc)
         self._last_connection_error = str(exc)
         self._initialized = False
+        if isinstance(exc, sign_ins.SignInLimitReached):
+            logger.warning("[access-cm] Not connected to UniFi Access yet: %s", exc)
+            return
         logger.error("[access-cm] Failed to connect to UniFi Access: %s", exc)
         if isinstance(exc, UniFiAuthError):
             self._block_automatic_reconnect()
 
     def _block_automatic_reconnect(self) -> None:
         """Open the auth circuit with an escalating cool-down (half-open after expiry)."""
+        self._late.refused("password", "api_key")
         self._reconnect_block_count += 1
         cooldown = min(
             _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),
@@ -491,6 +693,11 @@ class AccessConnectionManager:
             cooldown,
         )
 
+    @property
+    def reconnect_blocked(self) -> bool:
+        """Whether nothing connects since the console refused a login. The API key can go on working without one."""
+        return self._reconnect_block_count > 0 and not self.is_connected
+
     def _reconnect_block_remaining(self) -> float:
         return max(0.0, self._reconnect_block_until - time.monotonic())
 
@@ -501,7 +708,7 @@ class AccessConnectionManager:
 
     @staticmethod
     def _is_rejected_login(error: BaseException) -> bool:
-        if isinstance(error, (UniFiAuthError, UniFiRateLimitError)):
+        if isinstance(error, UniFiAuthError):
             return True
         try:
             from unifi_access_api import ApiAuthError, ApiForbiddenError, ApiRateLimitError
@@ -561,6 +768,11 @@ class AccessConnectionManager:
         callers see why Access is unavailable, plus when the next automatic
         reconnect may run.
         """
+        if self._attempt.in_progress or self.session_expected:
+            if limit := sign_ins.limit_text(self.host, self.port):
+                return AccessUnavailableError(f"{message}: {limit} This server then logs in by itself; try again.")
+        if self._attempt.in_progress and self._late.reading:
+            return AccessUnavailableError(f"{message}: {STILL_READING}")
         if self._attempt.in_progress:
             return AccessUnavailableError(
                 f"{message}: still connecting to UniFi Access, which has not answered yet. "
@@ -568,7 +780,7 @@ class AccessConnectionManager:
                 "background and a later call uses the connection once it succeeds."
             )
         if not self._last_connection_error:
-            note = self._certificate_failure_note()
+            note = self._certificate_failure_note() or self._why_no_proxy
             return AccessUnavailableError(f"{message}: {note}" if note else message)
         detail = f"{message}: {self._last_connection_error}"
         blocked = self._reconnect_block_remaining()
@@ -610,13 +822,16 @@ class AccessConnectionManager:
                 connector=connector, middlewares=self._session_middlewares(pin_variable=self._api_pin_variable)
             )
             self._api_client = UnifiAccessApiClient(
-                host=f"https://{self.host}:{self._api_port}",
+                host=f"{self._origin(self._api_port)}",
                 api_token=self._api_key,
                 session=self._api_session,
                 # Pinned: the SDK sends ssl=True per request and the session's
                 # connector applies the fingerprint (aiohttp checks a connector
                 # pin even when the request asks for no verification).
                 verify_ssl=not isinstance(context, ssl.SSLContext),
+                # Unchecked: hand the SDK this unverified context. Building its own,
+                # it logs a warning naming the host; startup has already warned without it.
+                ssl_context=context if isinstance(context, ssl.SSLContext) else None,
             )
             # Tools return the SDK's error text to callers; keep the controller's
             # address out of it and keep the class.
@@ -638,7 +853,7 @@ class AccessConnectionManager:
             # _unreachable_message() once every path has failed.
             logger.warning(
                 "[access-cm] API client auth failed (non-fatal, will try proxy): %s",
-                type(exc).__name__,
+                failure_label(exc),
             )
             # Clean up the failed session
             if self._api_session and not self._api_session.closed:
@@ -669,14 +884,18 @@ class AccessConnectionManager:
             await self._proxy_login()
             self._proxy_available = True
             self._proxy_support_attempt = connection_attempt_succeeded()
-            logger.info("[access-cm] Proxy session established via %s:%s", self.host, self.port)
+            logger.info("[access-cm] Proxy session established on port %s", self.port)
+        except sign_ins.SignInLimitReached as limit:
+            self._proxy_support_attempt = connection_attempt_failed(limit)
+            await self._discard_unavailable_sessions()
+            raise
         except Exception as exc:
             self._path_failures.append(exc)
             self._proxy_certificate_failure = self._path_certificate_failure(exc, None)
             self._proxy_support_attempt = connection_attempt_failed(exc)
             logger.warning(
                 "[access-cm] Proxy login failed (non-fatal if API client available): %s",
-                type(exc).__name__,
+                failure_label(exc),
             )
             if self._proxy_session and not self._proxy_session.closed:
                 await self._proxy_session.close()
@@ -684,11 +903,20 @@ class AccessConnectionManager:
             self._proxy_available = False
 
     async def _proxy_login(self) -> None:
+        """Send the proxy login, in turn with everything else that signs in to the console."""
+        await sign_ins.sign_in(
+            self.host,
+            self.port,
+            self._send_proxy_login,
+            is_limit=lambda error: isinstance(error, UniFiRateLimitError),
+        )
+
+    async def _send_proxy_login(self) -> None:
         """Authenticate to the UniFi OS Console and store the CSRF token.
 
         The session's cookie jar automatically stores the auth cookie.
         """
-        url = f"https://{self.host}:{self.port}/api/auth/login"
+        url = f"{self._origin(self.port)}/api/auth/login"
         payload = {"username": self.username, "password": self.password}
 
         async with self._proxy_session.post(url, json=payload) as resp:
@@ -740,7 +968,7 @@ class AccessConnectionManager:
             )
 
         check_request_path(path)
-        url = f"https://{self.host}:{self._api_port}/api/v1/developer/{path.lstrip('/')}"
+        url = f"{self._origin(self._api_port)}/api/v1/developer/{path.lstrip('/')}"
         headers = {
             "Accept": "application/json",
             "Content-Type": "application/json",
@@ -820,7 +1048,10 @@ class AccessConnectionManager:
         """
         try:
             return await self._proxy_request_with_reauth(method, url, label, **kwargs)
-        except (UniFiAuthError, UniFiRateLimitError):
+        except sign_ins.SignInLimitReached as limit:
+            await self._drop_limited_proxy_session(limit)
+            raise self.unavailable_error(f"{label} re-authentication is waiting") from None
+        except UniFiAuthError:
             await self._drop_rejected_proxy_session()
             raise self.unavailable_error(f"{label} re-authentication failed") from None
 
@@ -870,7 +1101,17 @@ class AccessConnectionManager:
                 raise self.unavailable_error(f"{label} re-authentication failed")
             if self._csrf_token == token_before:
                 logger.info("[access-cm] %s session expired, re-authenticating...", label)
-                await self._proxy_login()
+
+                async def confirmed_login() -> None:
+                    if self._closed or self._proxy_session is None:
+                        raise self.unavailable_error(f"{label} re-authentication failed: the connection was closed")
+                    failure = await self._check_console_identity()
+                    if failure is not None:
+                        await self._drop_unconfirmed_proxy_session(failure)
+                        raise self.unavailable_error(f"{label} re-authentication refused")
+                    await self._proxy_login()
+
+                await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
 
         retry_headers = {"X-CSRF-Token": self._csrf_token}
         async with write_request_bound():
@@ -883,6 +1124,13 @@ class AccessConnectionManager:
                 payload = await retry_resp.json()
                 self._raise_for_api_error(payload, method, self._safe_text(url), label)
                 return payload
+
+    def _origin(self, port: int) -> str:
+        """``https://<host>:<port>``, with an IPv6 address in brackets as a URL needs it."""
+        host = self.host
+        if ":" in host and not host.startswith("["):
+            host = f"[{host}]"
+        return f"https://{host}:{port}"
 
     def _hosts(self) -> tuple[str, ...]:
         """The configured console address, as error text may quote it bare."""
@@ -902,6 +1150,33 @@ class AccessConnectionManager:
         if status == 403:
             append_exception_hint(error, _PROXY_FORBIDDEN_HINT)
         return error
+
+    async def _drop_unconfirmed_proxy_session(self, failure: str) -> None:
+        """The console could not be confirmed before a re-login: drop the proxy session, send nothing.
+
+        No login was rejected, so the auth circuit stays closed; the next
+        automatic reconnect confirms the console again.
+        """
+        self._proxy_available = False
+        if self._proxy_session is not None and not self._proxy_session.closed:
+            await self._proxy_session.close()
+        self._proxy_session = None
+        if not self._api_client_available:
+            self._initialized = False
+        self._last_connection_error = failure
+        self._last_attempt_at = time.monotonic()
+
+    async def _drop_limited_proxy_session(self, limit: sign_ins.SignInLimitReached) -> None:
+        """The session expired while the console takes no more logins: log in again as soon as it does."""
+        self._proxy_available = False
+        if self._proxy_session is not None and not self._proxy_session.closed:
+            await self._proxy_session.close()
+        self._proxy_session = None
+        if self._api_client_available:
+            self._start_regaining_proxy_session()
+        else:
+            self._initialized = False
+            self._last_connection_error = str(limit)
 
     async def _drop_rejected_proxy_session(self) -> None:
         self._proxy_available = False
@@ -962,7 +1237,7 @@ class AccessConnectionManager:
             raise self.unavailable_error("Proxy session is not available")
 
         check_request_path(path)
-        url = f"https://{self.host}:{self.port}/proxy/access/api/v2/{path.lstrip('/')}"
+        url = f"{self._origin(self.port)}/proxy/access/api/v2/{path.lstrip('/')}"
         return await self._proxy_request_impl(method, url, "Proxy", **kwargs)
 
     async def proxy_request_ulp(self, method: str, path: str, **kwargs: Any) -> Dict[str, Any]:
@@ -996,7 +1271,7 @@ class AccessConnectionManager:
             raise self.unavailable_error("Proxy session is not available")
 
         check_request_path(path)
-        url = f"https://{self.host}:{self.port}/proxy/access/ulp-go/api/v2/{path.lstrip('/')}"
+        url = f"{self._origin(self.port)}/proxy/access/ulp-go/api/v2/{path.lstrip('/')}"
         return await self._proxy_request_impl(method, url, "ULP proxy", **kwargs)
 
     async def proxy_request_users(self, method: str, path: str, **kwargs: Any) -> Dict[str, Any]:
@@ -1029,7 +1304,7 @@ class AccessConnectionManager:
             raise self.unavailable_error("Proxy session is not available")
 
         check_request_path(path)
-        url = f"https://{self.host}:{self.port}/proxy/users/api/v2/{path.lstrip('/')}"
+        url = f"{self._origin(self.port)}/proxy/users/api/v2/{path.lstrip('/')}"
         return await self._proxy_request_impl(method, url, "Users proxy", **kwargs)
 
     # ------------------------------------------------------------------
@@ -1063,12 +1338,12 @@ class AccessConnectionManager:
     @property
     def has_api_key(self) -> bool:
         """Return whether an Access Developer API token is configured."""
-        return bool(self._api_key)
+        return bool(self._api_key) or "api_key" in self._late
 
     @property
     def authentication_status(self) -> AuthenticationStatus:
         return AuthenticationStatus(
-            session_configured=bool(self.username and self.password),
+            session_configured=self._login_configured,
             api_key_configured=self.has_api_key,
             session_available=self.has_proxy,
             api_key_available=self.has_api_client,
@@ -1113,7 +1388,7 @@ class AccessConnectionManager:
             # avoiding collection materialization for this connectivity check.
             request = (
                 self._api_session,
-                f"https://{self.host}:{self._api_port}/api/v1/developer/doors/settings/emergency",
+                f"{self._origin(self._api_port)}/api/v1/developer/doors/settings/emergency",
                 {"Authorization": f"Bearer {self._api_key}", "Accept": "application/json"},
             )
             path_context = self._api_ssl_context
@@ -1121,7 +1396,7 @@ class AccessConnectionManager:
             path_context = self._ssl_context
             request = (
                 self._proxy_session,
-                f"https://{self.host}:{self.port}/proxy/access/api/v2/access/info",
+                f"{self._origin(self.port)}/proxy/access/api/v2/access/info",
                 {"X-CSRF-Token": self._csrf_token},
             )
         if request is None:
@@ -1182,6 +1457,10 @@ class AccessConnectionManager:
     async def close(self) -> None:
         """Gracefully shut down both sessions and stop automatic reconnects."""
         self._closed = True
+        regaining, self._regaining = self._regaining, None
+        if regaining is not None:
+            regaining.cancel()
+            await asyncio.gather(regaining, return_exceptions=True)
         await self._attempt.cancel()
         if self._api_client is not None:
             try:

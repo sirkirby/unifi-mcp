@@ -25,6 +25,7 @@ SITE_ORIGIN = "https://unifimcp.com"
 REPOSITORY_URL = "https://github.com/sirkirby/unifi-mcp"
 
 PRODUCT_LINKS = {
+    "unifi-mcp-home": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/home",
     "unifi-api-server": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/api",
     "unifi-mcp-relay": "https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay",
     "unifi-mcp-worker": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker",
@@ -37,8 +38,7 @@ MCP_SERVER_LINKS = {
     "unifi-sitemanager-mcp": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/sitemanager",
 }
 
-# The InnerSpace and Drive servers are on the homepage once released, but the
-# download-stats snapshot and the site's package lists (app.js) do not cover them yet.
+# Kept apart from the servers above because each has its own release gate below.
 INNERSPACE_SERVER_LINKS = {
     "unifi-innerspace-mcp": "https://github.com/sirkirby/unifi-mcp/tree/main/apps/innerspace",
 }
@@ -115,6 +115,8 @@ SERVER_SURFACES = (
     Path("docs/privacy.html"),
     Path("docs/llms.txt"),
     Path("docs/README.md"),
+    Path("docs/configuration.md"),
+    Path("docs/connect-your-bot.md"),
     Path("docs/tool-index.md"),
     Path("docs/ARCHITECTURE.md"),
     Path("docs/agent-install.md"),
@@ -320,7 +322,7 @@ def pinned_counts(root: Path = Path(".")) -> dict[str, int]:
 
 
 def manifest_counts() -> dict[str, int]:
-    """Published tool counts: every manifest tool, except Site Manager, InnerSpace and Drive (domain tools only)."""
+    """The individual catalogs count entries, including helpers where the catalog lists them."""
     refs = _plugin_tool_refs()
     counts: dict[str, int] = {}
     for product, path in MANIFESTS.items():
@@ -598,7 +600,7 @@ class ResponsiveLayoutContractTests(unittest.TestCase):
             css,
         )
         self.assertIn(
-            ".safety-grid, .outcome-grid, .next-paths { grid-template-columns: 1fr; }",
+            ".safety-grid, .outcome-grid { grid-template-columns: 1fr; }",
             css,
         )
 
@@ -657,6 +659,7 @@ class PrivacyDataFlowContractTests(unittest.TestCase):
         required = (
             "google fonts",
             "github api",
+            "api.chriskirby.net",
             "pypi",
             "npm registry",
             "standard request metadata",
@@ -683,7 +686,7 @@ class PrivacyDataFlowContractTests(unittest.TestCase):
                 self.assertIn(phrase, self.privacy_lower)
 
     def test_privacy_has_current_revision_date(self):
-        self.assertIn("Last updated: November 12, 2026", self.privacy)
+        self.assertIn("Last updated: December 31, 2026", self.privacy)
 
     def test_privacy_discloses_site_manager_cloud_path(self):
         section = self.privacy.split('<h2 id="site-manager">', 1)[1].split("<h2", 1)[0].lower()
@@ -735,12 +738,48 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
             for _, attributes in parser.start_tags
             if "data-product" in attributes
         }
-        for product, count in manifest_counts().items():
+        catalog = json.loads(Path("docs/data/tools.json").read_text())
+        self.assertEqual(set(catalog), set(MANIFESTS))
+        self.assertEqual(set(product_elements), set(MANIFESTS))
+        for product, path in MANIFESTS.items():
+            manifest = json.loads(path.read_text())
+            count = len(manifest["module_map"])
+            self.assertCountEqual([t["name"] for t in catalog[product]], manifest["module_map"].keys())
             if product == "innerspace" and not INNERSPACE_RELEASED:
                 continue  # the homepage lists released servers only
             with self.subTest(product=product):
                 self.assertIn(product, product_elements)
                 self.assertEqual(product_elements[product], str(count))
+
+    def test_sponsorship_routes_and_commitments_are_preserved(self):
+        site = Path("docs/index.html").read_text()
+        sponsor = Path("docs/sponsor/index.html").read_text()
+        funding = Path(".github/FUNDING.yml").read_text()
+        readme = Path("README.md").read_text()
+        self.assertIn("https://unifimcp.com/sponsor/", funding)
+        self.assertIn("https://unifimcp.com/sponsor/", readme)
+        self.assertIn("sirkirby", funding)
+        for content in (site, sponsor, readme):
+            self.assertIn("https://github.com/sponsors/sirkirby", content)
+        for section in ("header", "main", "footer"):
+            self.assertIn('href="/sponsor/"', site.split("<" + section, 1)[1].split("</" + section + ">", 1)[0])
+        for commitment in ("No paywall", "No safety shortcuts", "No purchased feature queue"):
+            self.assertIn(commitment, sponsor)
+
+    def test_home_privacy_covers_storage_and_remote_access(self):
+        for path in (Path("PRIVACY.md"), Path("docs/privacy.html")):
+            policy = path.read_text().lower()
+            for fact in (
+                "docker volume",
+                "backups",
+                "public part of each passkey",
+                "session storage",
+                "two minutes or more",
+                "including console credentials, in transit",
+                "off by default",
+                "full control of home",
+            ):
+                self.assertIn(fact, policy)
 
     def test_discovery_files_exist(self):
         for path in DISCOVERY_FILES:
@@ -877,7 +916,7 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
         self.assertIn("defer", shared_scripts[0])
 
         app = Path("docs/app.js").read_text(encoding="utf-8")
-        self.assertIn("fetchJSON('/data/project-stats.json')", app)
+        self.assertNotIn("data-project-stats", Path("docs/sponsor/index.html").read_text(encoding="utf-8"))
         self.assertIn(
             "if (!document.querySelector('[data-pkg-version], [data-npm-version]')) return;",
             app,
@@ -899,27 +938,38 @@ class CapabilityAndDiscoveryTests(unittest.TestCase):
     def test_app_js_package_lists_include_every_published_python_server(self):
         app = Path("docs/app.js").read_text(encoding="utf-8")
         expected = re.search(r"var EXPECTED_PACKAGE_NAMES = \[(.*?)\];", app, flags=re.DOTALL).group(1)
-        refreshed = re.search(r"var pythonPackages = \[(.*?)\];", app, flags=re.DOTALL).group(1)
         expected_names = re.findall(r"'([^']+)'", expected)
-        refreshed_names = re.findall(r"'([^']+)'", refreshed)
 
         self.assertEqual(expected_names, sorted(expected_names))
-        self.assertEqual(set(expected_names), set(refreshed_names))
-        for name in MCP_SERVER_LINKS:
+        released = {**MCP_SERVER_LINKS, **DRIVE_SERVER_LINKS}
+        if INNERSPACE_RELEASED:
+            released |= INNERSPACE_SERVER_LINKS
+        for name in released:
             with self.subTest(package=name):
                 self.assertEqual(name in expected_names, SITEMANAGER_RELEASED or name != "unifi-sitemanager-mcp")
 
-    def test_app_js_tolerates_exactly_the_packages_the_snapshot_lacks(self):
-        app = Path("docs/app.js").read_text(encoding="utf-8")
-        expected = re.search(r"var EXPECTED_PACKAGE_NAMES = \[(.*?)\];", app, flags=re.DOTALL).group(1)
-        awaiting = re.search(r"var AWAITING_FIRST_STATS = \[(.*?)\];", app, flags=re.DOTALL).group(1)
-        expected_names = set(re.findall(r"'([^']+)'", expected))
-        awaiting_names = set(re.findall(r"'([^']+)'", awaiting))
+    def test_homepage_ships_dated_stats_without_javascript(self):
+        home = Path("docs/index.html").read_text(encoding="utf-8")
         snapshot = json.loads(Path("docs/data/project-stats.json").read_text(encoding="utf-8"))
+        for field, value in (
+            ("python", snapshot["python"]["total"]),
+            ("containers", snapshot["containers"]["total"]),
+            ("community", snapshot["community"]["merged_pull_requests"]),
+            ("contributors", snapshot["community"]["contributors"]),
+        ):
+            self.assertIn(f'data-stat="{field}">{value:,}<', home)
+            if field != "contributors":
+                self.assertIn(f'data-updated="{field}" datetime="{snapshot["generated_at"]}"', home)
 
-        for section in ("python", "containers"):
-            with self.subTest(section=section):
-                self.assertEqual(expected_names - set(snapshot[section]["packages"]), awaiting_names)
+    def test_header_links_keep_the_same_icons_and_spacing_across_pages(self):
+        home = Path("docs/index.html").read_text(encoding="utf-8")
+        header = home.split("<header>")[1].split("</header>")[0]
+        for label in ("Docs", "Get started"):
+            self.assertRegex(header, rf'>{label}\s*<svg [^>]*aria-hidden="true"')
+        for page in LINKED_HTML_PAGES:
+            with self.subTest(page=page):
+                html = page.read_text(encoding="utf-8")
+                self.assertEqual(html.split("<header>")[1].split("</header>")[0], header)
 
     def test_star_fallbacks_match_the_checked_in_snapshot(self):
         snapshot = json.loads(Path("docs/data/project-stats.json").read_text(encoding="utf-8"))
@@ -947,10 +997,42 @@ class ContentReconciliationTests(unittest.TestCase):
             for path in paths:
                 with self.subTest(product=product, path=path):
                     content = path.read_text(encoding="utf-8")
-                    self.assertTrue(
-                        states_count(content, counts[product]),
-                        f"{path} must state the current {product} tool count ({counts[product]})",
+                    expected = (
+                        len(json.loads(MANIFESTS[product].read_text())["module_map"])
+                        if path == Path("README.md")
+                        else counts[product]
                     )
+                    self.assertTrue(
+                        states_count(content, expected),
+                        f"{path} must state the current {product} tool count ({expected})",
+                    )
+
+    def test_app_pages_state_no_other_total(self):
+        """A page that states the right total once can still carry an old one elsewhere."""
+        counts = manifest_counts()
+        for product in ("network", "protect", "access"):
+            manifest = json.loads(MANIFESTS[product].read_text(encoding="utf-8"))
+            allowed = {counts[product], len(manifest["module_map"])}
+            for path in (Path(f"apps/{product}/README.md"), Path(f"apps/{product}/docs/tools.md")):
+                stated = {
+                    int(number)
+                    for number in re.findall(
+                        r"(?<![\d.,])(\d+) (?:[\w-]+ ){0,4}?tools\b", path.read_text(encoding="utf-8")
+                    )
+                }
+                # Categories hold far fewer tools than the server; anything near its size is a total.
+                totals = {number for number in stated if number > counts[product] // 2}
+                with self.subTest(path=path):
+                    self.assertLessEqual(totals, allowed)
+
+    def test_config_comments_list_exactly_the_tool_modules(self):
+        for product in ("network", "protect", "access"):
+            package = Path(f"apps/{product}/src/unifi_{product}_mcp")
+            config = (package / "config/config.yaml").read_text(encoding="utf-8")
+            listed = re.findall(r"^  #     - (\w+) +#", config, flags=re.MULTILINE)
+            modules = {path.stem for path in (package / "tools").glob("*.py") if not path.stem.startswith("_")}
+            with self.subTest(product=product):
+                self.assertCountEqual(listed, modules)
 
     def test_plugin_count_surfaces_match_the_pinned_server(self):
         counts = pinned_counts()
@@ -963,6 +1045,29 @@ class ContentReconciliationTests(unittest.TestCase):
                         f"{path} must state the tool count of the {product} release its plugin pins "
                         f"({counts[product]})",
                     )
+
+    def test_tool_catalogs_match_manifests(self):
+        # Only count entries, since a tool can also appear in examples and cross-references.
+        for product, prefix in (("network", "unifi"), ("protect", "protect"), ("access", "access")):
+            with self.subTest(product=product):
+                manifest = json.loads(MANIFESTS[product].read_text(encoding="utf-8"))
+                catalog = Path(f"apps/{product}/docs/tools.md").read_text(encoding="utf-8")
+                entry = re.compile(rf"^- `({prefix}_[a-z0-9_]+)`", re.MULTILINE)
+                expected = [tool["name"] for tool in manifest["tools"]]
+                self.assertCountEqual(entry.findall(catalog), expected)
+
+                # The module map contains only domain tools. Shared meta-tools register separately.
+                meta = set(expected) - set(manifest["module_map"])
+                sections = catalog.split("\n## ")
+                meta_section = next(part for part in sections if part.startswith("Meta-Tools\n"))
+                self.assertCountEqual(entry.findall(meta_section), meta)
+                if product == "protect":
+                    self.assertIn(f"including {len(meta)} meta-tools", sections[0])
+
+                for section in sections[1:]:
+                    heading, _, body = section.partition("\n")
+                    if count := re.search(r"\((\d+) tools?\)$", heading):
+                        self.assertEqual(len(entry.findall(body)), int(count[1]), heading)
 
     def test_network_traffic_route_catalog_matches_manifest(self):
         manifest = json.loads(MANIFESTS["network"].read_text(encoding="utf-8"))
@@ -981,7 +1086,7 @@ class ContentReconciliationTests(unittest.TestCase):
     def test_server_status_table_matches_manifests_and_current_stability(self):
         readme = Path("README.md").read_text(encoding="utf-8")
         homepage = Path("docs/index.html").read_text(encoding="utf-8")
-        counts = manifest_counts()
+        counts = {key: len(json.loads(path.read_text())["module_map"]) for key, path in MANIFESTS.items()}
 
         for product in ("Network", "Protect", "Access"):
             with self.subTest(product=product):
@@ -1012,16 +1117,59 @@ class ContentReconciliationTests(unittest.TestCase):
                 with self.subTest(path=path, product=product):
                     self.assertIn(url, content)
 
+    def test_readme_leads_with_bots_then_plugins_then_everything_else(self):
+        readme = Path("README.md").read_text(encoding="utf-8")
+        order = [
+            readme.index(heading)
+            for heading in (
+                "## Connect a bot",
+                "## Use it on your computer",
+                "## Servers",
+                "## More ways to set up",
+            )
+        ]
+        self.assertEqual(order, sorted(order))
+        bots = readme.split("## Connect a bot", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("npx unifi-mcp-worker connect", bots)
+        self.assertIn("docs/connect-your-bot.md", bots)
+        self.assertNotIn("UNIFI_", bots)
+
+    def test_older_readme_links_still_land(self):
+        readme = Path("README.md").read_text(encoding="utf-8")
+        for anchor in (
+            "quick-start",
+            "plugins",
+            "choose-an-integration",
+            "multi-controller-setups",
+            "secret-redaction",
+            "mcp-http-access",
+            "mcp-response-size",
+            "unifi-account-requirements",
+            "site-manager",
+            "innerspace",
+            "drive",
+            "openclaw",
+            "other-mcp-clients",
+            "usage-examples",
+            "architecture",
+            "development",
+        ):
+            with self.subTest(anchor=anchor):
+                self.assertIn(f'<a id="{anchor}"></a>', readme)
+        for heading in ("## Agent Skills", "### Configuration", "### Cloud Relay", "### REST + GraphQL API"):
+            with self.subTest(heading=heading):
+                self.assertIn(f"\n{heading}\n", readme)
+
     def test_discovery_docs_route_custom_apps_and_mcp_adapters_to_api(self):
         readme = Path("README.md").read_text(encoding="utf-8")
-        chooser = readme.split("## Choose an integration", 1)[1].split("\n## ", 1)[0]
-        api_section = readme.split("## REST + GraphQL API", 1)[1].split("\n## ", 1)[0]
+        chooser = readme.split("## More ways to set up", 1)[1].split("\n### ", 1)[0]
+        api_section = readme.split("### REST + GraphQL API", 1)[1].split("\n## ", 1)[0]
 
         self.assertRegex(
             chooser,
             r"(?is)custom application.*MCP adapter.*unifi-api-server",
         )
-        self.assertRegex(chooser, r"(?is)MCP adapter.*expose.*tools.*backend")
+        self.assertRegex(api_section, r"(?is)MCP adapter.*expose.*tools.*backend")
         self.assertIn("independent HTTP service", api_section)
         self.assertIn("does not proxy or require them", api_section)
 
@@ -1120,8 +1268,13 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_landing_page_keeps_three_product_paths(self):
         homepage = Path("docs/index.html").read_text(encoding="utf-8")
-        self.assertIn("<h2>Three product paths, built for different jobs.</h2>", homepage)
-        self.assertEqual(homepage.count('class="product-number"'), 3)
+        self.assertIn("<h2>How do you want to use UniFi?</h2>", homepage)
+        picker = homepage.split('<div class="path-picker"', 1)[1].split("</div>", 1)[0]
+        paths = [("relay", "Connect a bot"), ("install", "Use a local agent"), ("api", "Build an app")]
+        self.assertEqual(picker.count("<a "), 3)
+        self.assertEqual(re.findall(r'<a href="#([^"]+)"><strong>([^<]+)</strong>', picker), paths)
+        for path, _ in paths:
+            self.assertRegex(homepage, rf'<section [^>]*id="{path}"[^>]*>')
 
     def test_unreleased_site_manager_is_not_presented_as_installable(self):
         if SITEMANAGER_RELEASED:
@@ -1138,8 +1291,8 @@ class ContentReconciliationTests(unittest.TestCase):
         expected = {
             Path("README.md"): (
                 "img.shields.io/pypi/v/unifi-sitemanager-mcp",
-                "uvx unifi-sitemanager-mcp@latest",
-                "unifi-sitemanager@unifi-plugins",
+                "pypi.org/project/unifi-sitemanager-mcp",
+                "`unifi-sitemanager`",
             ),
             Path("QUICKSTART.md"): ("uvx unifi-sitemanager-mcp@latest", "unifi-sitemanager@unifi-plugins"),
             Path("SECURITY.md"): ("| unifi-sitemanager-mcp | Latest release (beta) |",),
@@ -1161,7 +1314,7 @@ class ContentReconciliationTests(unittest.TestCase):
         warning = "is set but not used: the host comes from UNIFI_{p}_HOST, which differs from UNIFI_HOST"
         surfaces = {
             Path("docs/credential-providers.md"): ("### Credentials follow the host", warning.format(p="PROTECT")),
-            Path("README.md"): ("Credentials follow the host.", "#credentials-follow-the-host"),
+            Path("docs/configuration.md"): ("Credentials follow the host.", "#credentials-follow-the-host"),
             **{
                 Path(f"apps/{app}/docs/configuration.md"): (
                     "**Credentials follow the host.**",
@@ -1178,7 +1331,8 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_site_manager_cloud_boundary_is_stated_where_servers_are_configured(self):
         surfaces = {
-            Path("README.md"): ("https://api.ui.com", "UNIFI_SITEMANAGER_API_KEY", "no shared fallback"),
+            Path("README.md"): ("https://api.ui.com", "read the whole UI account"),
+            Path("docs/configuration.md"): ("UNIFI_SITEMANAGER_API_KEY", "no shared fallback"),
             Path("QUICKSTART.md"): ("https://api.ui.com", "even when your client runs", "port 3003"),
             Path("SECURITY.md"): ("https://api.ui.com", "cannot be changed", "never sent to a console"),
             Path(".env.example"): (
@@ -1276,8 +1430,8 @@ class ContentReconciliationTests(unittest.TestCase):
         expected = {
             Path("README.md"): (
                 "img.shields.io/pypi/v/unifi-innerspace-mcp",
-                "uvx unifi-innerspace-mcp@latest",
-                "/plugin install unifi-innerspace@unifi-plugins",
+                "pypi.org/project/unifi-innerspace-mcp",
+                "`unifi-innerspace`",
             ),
             Path("QUICKSTART.md"): (
                 "uvx unifi-innerspace-mcp@latest",
@@ -1432,8 +1586,6 @@ class ContentReconciliationTests(unittest.TestCase):
         expected = {
             Path("README.md"): (
                 "img.shields.io/pypi/v/unifi-drive-mcp",
-                "uvx unifi-drive-mcp@latest",
-                "unifi-drive@unifi-plugins",
                 "| `unifi-drive` |",
             ),
             Path("QUICKSTART.md"): ("uvx unifi-drive-mcp@latest", "unifi-drive@unifi-plugins"),
@@ -1462,7 +1614,8 @@ class ContentReconciliationTests(unittest.TestCase):
 
     def test_drive_is_listed_where_the_products_are_enumerated(self):
         surfaces = {
-            Path("README.md"): ("unifi-drive-mcp", "apps/drive/docs/configuration.md", "port 3004"),
+            Path("README.md"): ("unifi-drive-mcp", "apps/drive/docs/configuration.md"),
+            Path("docs/configuration.md"): ("apps/drive/docs/configuration.md", "port 3004"),
             Path("QUICKSTART.md"): ("Drive", "unifi-drive-mcp", "port 3004"),
             Path("CONTRIBUTING.md"): ("apps/drive/", "drive/v*", "apps/drive/docs/troubleshooting.md"),
             Path("SECURITY.md"): ("UniFi Drive NAS Login", "UNIFI_DRIVE_SSL_FINGERPRINT", "port 3004"),

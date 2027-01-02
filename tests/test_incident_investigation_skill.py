@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from test_plugin_skill_contracts import DATA_NAMES, TOOL, structure_errors
+from test_plugin_skill_contracts import DATA_NAMES, GENERAL_TOOL, TOOL, structure_errors
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL_DIR = ROOT / "plugins/unifi-intelligence/skills/incident-investigation"
@@ -31,7 +31,7 @@ MAPPING_LOOKUPS = ("protect_get_camera", "unifi_get_client_details")
 LOOKUP_RULES = (
     "run them yourself, once the user has confirmed the inputs, for every requested camera ID, without asking again",
     "State each `product_inventory` mapping with the uplink field you compared and both values",
-    "never reach a lookup through `*_execute`",
+    "never reach a lookup through a general tool",
     "Ask the user for the mapping only when there is no proof",
     "Leave `summary` at its default, `false`",
     "write the camera MAC as six lowercase colon-separated pairs",
@@ -119,10 +119,10 @@ def lazy_direct_tools() -> set[str]:
 
 
 def read_only_errors(text: str, annotations: dict[str, bool]) -> list[str]:
-    """Every tool the text names must be annotated readOnlyHint: true."""
+    """Every tool the text names must be annotated readOnlyHint: true and called by its own name."""
     errors = []
     for name in sorted(set(re.findall(rf"\b{TOOL}\b", text)) - DATA_NAMES):
-        if not annotations.get(name, False):
+        if not annotations.get(name, False) or GENERAL_TOOL.fullmatch(name):
             errors.append(f"not a read-only tool: {name}")
     return errors
 
@@ -503,6 +503,7 @@ def test_example_matches_its_golden_case(title: str) -> None:
         'protect_reboot_camera(camera_id="cam-fixture-000a")',
         "`unifi_execute`",
         "`protect_batch`",
+        'unifi_read(tool="unifi_get_client_details")',
         "`unifi_no_such_tool`",
     ],
 )

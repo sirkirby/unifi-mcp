@@ -1,16 +1,15 @@
 // src/commands/upgrade.mjs
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { join, dirname } from "node:path";
 import prompts from "prompts";
 import chalk from "chalk";
 import { loadConfig, saveConfig } from "../lib/config.mjs";
 import { ensureWrangler, checkWranglerAuth } from "../lib/prerequisites.mjs";
-import { deploy, login } from "../lib/wrangler.mjs";
+import { checkRemoteOAuth } from "../lib/api.mjs";
+import { deploy, deploymentOptions, login } from "../lib/wrangler.mjs";
 import { showError } from "../lib/display.mjs";
 import { resolveCommand } from "../lib/command.mjs";
+import { VERSION } from "../lib/version.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -22,9 +21,7 @@ async function checkForUpdate() {
       ...npm.options,
     });
     const latest = stdout.trim();
-    const pkgPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "package.json");
-    const current = JSON.parse(readFileSync(pkgPath, "utf8")).version;
-    return { current, latest, needsUpdate: latest !== current };
+    return { current: VERSION, latest, needsUpdate: latest !== VERSION };
   } catch {
     return { current: null, latest: null, needsUpdate: false };
   }
@@ -92,11 +89,9 @@ export async function run(flags) {
   }
 
   try {
+    const target = await checkRemoteOAuth(config, flags, workerName);
     console.log(`\nUpgrading worker "${workerName}"...`);
-    await deploy(workerName, {
-      customDomain: config?.custom_domain,
-      observability: config?.observability || false,
-    });
+    await deploy(workerName, deploymentOptions(target));
 
     if (config) {
       config.last_upgraded = new Date().toISOString();

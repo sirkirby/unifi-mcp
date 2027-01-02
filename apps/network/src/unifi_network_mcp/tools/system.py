@@ -48,6 +48,7 @@ logger.info("System tools module loaded, server instance: %s", server)
 
 @server.tool(
     name="unifi_get_mdns_settings",
+    permission_action="read",
     auth="either",
     description="Get site-wide mDNS service settings and read-only network scope.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -78,7 +79,7 @@ async def get_mdns_settings() -> Dict[str, Any]:
     permission_category="system",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_mdns_settings(
     update_data: Annotated[
@@ -144,7 +145,7 @@ async def update_mdns_settings(
     permission_category="system",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_threat_management_settings(
     update_data: Annotated[Dict[str, Any], WithJsonSchema(threat_management_input_schema())],
@@ -184,6 +185,7 @@ async def update_threat_management_settings(
 
 @server.tool(
     name="unifi_get_threat_management_settings",
+    permission_action="read",
     auth="either",
     description="Get site-wide threat management (IDS/IPS) and traffic identification settings.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -207,6 +209,7 @@ async def get_threat_management_settings() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_list_ips_suppressions",
+    permission_action="read",
     auth="either",
     description=(
         "List IPS signature suppressions (one entry per signature and target, with scope global, source, "
@@ -265,7 +268,7 @@ def _preview_fields(request: IpsSuppressionCreate | IpsSuppressionDelete, prepar
     permission_category="system",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def create_ips_suppression(
     signature_id: Annotated[int, Field(gt=0, description=_CREATE_FIELDS["signature_id"].description)],
@@ -356,6 +359,7 @@ async def delete_ips_suppression(
 
 @server.tool(
     name="unifi_get_threat_posture",
+    permission_action="read",
     auth="local_only",
     description=(
         "Get CyberSecure threat posture for HOUR, DAY, WEEK, or MONTH, including allowlisted gateway signature status. "
@@ -381,6 +385,7 @@ async def get_threat_posture(period: str = "DAY") -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_system_info",
+    permission_action="read",
     auth="either",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
@@ -409,6 +414,7 @@ async def get_system_info() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_network_health",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns per-subsystem health for WAN, WWW, LAN, WLAN, and VPN: status, device counts "
@@ -442,6 +448,7 @@ async def get_network_health() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_site_settings",
+    permission_action="read",
     auth="either",
     description="Get current site settings: site identity, regulatory country code, timezone, "
     "connectivity monitor (enabled, uplink type) and NTP servers.",
@@ -479,6 +486,7 @@ def _error_detail(exc: BaseException) -> str:
 
 @server.tool(
     name="unifi_get_snmp_settings",
+    permission_action="read",
     auth="either",
     description="Get current SNMP settings for the site: v1/v2c enabled state and community string, "
     "SNMPv3 enabled state and user name. The two services are independent flags on one record. "
@@ -515,7 +523,7 @@ async def get_snmp_settings() -> Dict[str, Any]:
     permission_category="snmp",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_snmp_settings(
     enabled: Annotated[
@@ -601,6 +609,7 @@ async def update_snmp_settings(
 
 @server.tool(
     name="unifi_get_mgmt_settings",
+    permission_action="read",
     auth="either",
     description="Get the site's device management (mgmt) settings, read-only: device SSH state and user name, "
     "password-auth flag, authorised-key count, whether an SSH password, password hash, management key and API "
@@ -661,6 +670,7 @@ def _controller_failure(operation: str, error: Exception, guidance: str = _RETRY
 
 @server.tool(
     name="unifi_list_backups",
+    permission_action="read",
     description="List available backups on the controller. Returns filename, datetime, size, and version for each backup.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -763,6 +773,7 @@ async def delete_backup(
 
 @server.tool(
     name="unifi_get_autobackup_settings",
+    permission_action="read",
     auth="either",
     description="Get auto-backup settings (enabled state, schedule, retention count, cloud backup).",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -793,7 +804,7 @@ async def get_autobackup_settings() -> Dict[str, Any]:
     permission_action="update",
     risk="none",
     destructive_inputs=True,
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_autobackup_settings(
     update_data: Annotated[

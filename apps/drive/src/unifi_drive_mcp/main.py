@@ -4,13 +4,15 @@
 The server starts without contacting the NAS: the first tool call logs in.
 """
 
+import asyncio
+
 from unifi_drive_mcp.bootstrap import (
     UNIFI_TOOL_REGISTRATION_MODE,
     logger,
 )  # ensures logging/env setup early
 from unifi_drive_mcp.categories import DRIVE_CATEGORY_MAP, TOOL_MODULE_MAP, policy_gates, setup_lazy_loading
 from unifi_drive_mcp.jobs import get_job_status, start_async_tool
-from unifi_drive_mcp.runtime import config, connection_manager, get_operation_gate, server
+from unifi_drive_mcp.runtime import config, console_handles, for_console, get_operation_gate, server
 from unifi_drive_mcp.tool_index import register_tool, tool_index_handler
 from unifi_drive_mcp.utils.diagnostics import diagnostics_enabled, wrap_tool
 from unifi_mcp_shared.permissioned_tool import setup_permissioned_tool
@@ -97,7 +99,19 @@ async def main_async():
             else None,
         )
     finally:
-        await connection_manager.close()
+        # Every console's session is closed even when another's close fails or
+        # the shutdown is cancelled; a cancellation is re-raised once all ran.
+        cancelled: asyncio.CancelledError | None = None
+        for handle in console_handles():
+            try:
+                await for_console(handle, "connection_manager").close()
+            except asyncio.CancelledError as error:
+                cancelled = cancelled or error
+            except Exception as error:
+                where = f" of console {handle!r}" if handle else ""
+                logger.error("Failed to close the NAS connection%s: %s", where, type(error).__name__)
+        if cancelled is not None:
+            raise cancelled
 
 
 def main():

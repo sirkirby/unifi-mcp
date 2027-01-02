@@ -1,28 +1,28 @@
 # Tool Catalog
 
-The UniFi Protect MCP server exposes 72 tools (including 7 meta-tools), all prefixed with `protect_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Protect MCP server exposes 71 tools (including 6 meta-tools), all prefixed with `protect_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
-Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `protect_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_protect_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; executing a known domain tool lazily registers its module, so later index results can include those loaded tools.
+Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `protect_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_protect_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; running a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
 ## Meta-Tools
 
-These are always registered regardless of mode:
+By default, all registration modes include these tools.
 
 - `protect_tool_index` -- Discover tools (names+descriptions by default; use `category`/`search`/`include_schemas` to filter)
-- `protect_execute` -- Execute a tool by name (for lazy/meta_only modes)
-- `protect_batch` -- Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap
-- `protect_batch_status` -- Check batch job status
-- `protect_batch_cancel` -- Cancel batch jobs that are still queued
+- `protect_read` -- Run read-only tools by name, one `tool` or up to 25 in `calls`, together (marked read-only)
+- `protect_change` -- Run one ordinary create or edit tool by name
+- `protect_disrupt` -- Run one delete, or a tool that interrupts service or changes who gets in or what is protected (marked destructive)
+- `protect_get_support_bundle` -- Generate a sanitized [support bundle](../../../docs/support-bundles.md) for review. The default summary uses only local and cached data.
 
 In lazy mode, an additional meta-tool is available:
 
-- `protect_load_tools` -- Load a set of tools by category or name for direct calling
+- `protect_load_tools` -- Load named tools into `tools/list` for direct calls
 
 ## Cameras (14 tools)
 
 - `protect_list_cameras` -- List all cameras with name, model, state, recording mode
 - `protect_get_camera` -- Detailed camera info: firmware, IP, MAC, IR/HDR, smart detection, PTZ. Listed directly in lazy mode so read-only clients can read a camera's MAC.
-- `protect_get_snapshot` -- Fetch JPEG snapshot (base64 or resource reference)
+- `protect_get_snapshot` -- Fetch a live JPEG snapshot (the picture itself with `include_image=true`, or a resource reference), or with `timestamp` (ISO 8601, `include_image=true`, media-read permission) the recorded frame nearest that time, echoed back as `requested_timestamp`. Recorded frames are full size (often 1-2 MB); the NVR ignores `width`/`height` for them. `high_quality` (true/false, needs a Protect API key) fetches the live frame from the public API instead; true asks for the camera's full-HD frame. It does not fall back: a rejected key or a camera without full-HD support returns an error. Unset, the live snapshot is unchanged.
 - `protect_get_camera_streams` -- RTSP/RTSPS stream URLs by channel (High/Medium/Low)
 - `protect_get_camera_analytics` -- Motion and smart detection analytics with timestamps
 - `protect_list_camera_detection_areas` -- List a camera's crossing lines, smart-detect zones and loiter zones with id, name, kind, object types and line direction, read fresh from the NVR
@@ -39,7 +39,7 @@ In lazy mode, an additional meta-tool is available:
 
 - `protect_list_events` -- Query events from NVR with filters (time range, type, camera, limit)
 - `protect_get_event` -- Get single event details by ID
-- `protect_get_event_thumbnail` -- Get event thumbnail as base64 JPEG
+- `protect_get_event_thumbnail` -- Get an event's thumbnail picture
 - `protect_list_smart_detections` -- List smart detections (person, vehicle, animal, package) with confidence filter
 - `protect_detection_search_labels` -- List Find Anything filter labels accepted by this controller
 - `protect_search_detections` -- Search detections across cameras with Find Anything labels such as `vehicleType:truck` or `color:white`
@@ -58,7 +58,7 @@ In lazy mode, an additional meta-tool is available:
 - `protect_export_clip` -- Export video clip with metadata (max 2 hours, timelapse support)
 - `protect_delete_recording` -- Recording deletion info (not supported by uiprotect API)
 
-## Devices (6 tools)
+## Devices (7 tools)
 
 ### Lights
 
@@ -68,6 +68,7 @@ In lazy mode, an additional meta-tool is available:
 ### Sensors
 
 - `protect_list_sensors` -- List sensors with battery status, readings (temp, humidity, motion, leak)
+- `protect_update_sensor_settings` -- Change a sensor's name or detection settings (Protect API key and confirmation required)
 
 ### Chimes
 
@@ -109,12 +110,13 @@ The alarm-rule tools are version-agnostic. `protect_alarm_list_rules` / `protect
 - `protect_update_known_license_plate` -- Update Known License Plate metadata such as name, description, and notifications (confirm required)
 - `protect_delete_known_license_plate` -- Delete or remove a license-plate recognition group (confirm required)
 
-## System (4 tools)
+## System (9 tools)
 
 - `protect_get_system_info` -- NVR model, firmware, uptime, storage, device counts
 - `protect_get_health` -- CPU load/temp, memory usage, storage utilization
 - `protect_list_viewers` -- Connected Protect viewers (Viewport) with firmware and liveview
-- `protect_get_firmware_status` -- Firmware update availability for NVR and all devices
+- `protect_update_viewer` -- Rename a viewer or assign a liveview (Protect API key and confirmation required)
+- `protect_get_firmware_status` -- Firmware update availability for all devices, plus the Protect app and console firmware updates UniFi OS offers (`update_available` is null when UniFi OS cannot confirm it; `update_check_error` says why)
 - `protect_list_ai_devices` -- AI Keys and AI Ports (including virtual ones) with state, firmware, and AI Port camera pairing; read from the NVR's private bootstrap
 - `protect_list_ai_policies` -- NVR AI policies (object indexing, AI summary, speech to text, legacy license plate and face recognition, deep understanding) with enabled state and camera scope (empty list: NVR-wide; null: not reported)
 - `protect_update_ai_policy` -- Switch one NVR-wide AI policy on or off (preview/confirm, read back); refuses camera-scoped or unreported scope, and reports an unknown outcome if the read-back fails; private NVR endpoint

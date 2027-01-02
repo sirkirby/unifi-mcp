@@ -55,7 +55,17 @@ dependencies = [
     # A traffic-flow page marked truncated only when its rows stop early (not by a lower-bound
     # count with more pages after it) requires Core 0.4.113.
     # Creating a static DNS record enabled when `enabled` is left out requires Core 0.4.114.
-    "unifi-core[network,protect,access]>=0.4.117,<0.5",
+    # Keeping the console host out of the Access SDK's log requires Core 0.4.124.
+    # The firewall snapshot routes require Core 0.4.129.
+    # Creating a static route the controller accepts, and the Protect app and console updates
+    # in the firmware status, require Core 0.4.134.
+    # Opening a Protect event of a type uiprotect does not know requires Core 0.4.135.
+    # Telling a missing Protect event from a failed read requires Core 0.4.141.
+    # Paging the Network and Access event logs requires Core 0.4.142.
+    # Keeping the coverage note on empty Integration API client lists requires Core 0.4.145.
+    # Reading a login from a vault when connecting, and never showing what a vault hides as a username, require Core 0.4.153.
+    # Returning the values a client update replaced requires Core 0.4.155.
+    "unifi-core[network,protect,access]>=0.4.155,<0.5",
     # The API server is a deployable Network client too. Pin the authentication
     # transport exactly so a released API version has a reproducible login stack
     # even when installed from PyPI without the workspace uv.lock.
@@ -86,6 +96,16 @@ dependencies = [
     "python-dotenv>=1.2.2",
     "jsonschema>=4.23,<5",
 ]
+
+[project.optional-dependencies]
+# Reading logins from 1Password. Our image has it.
+onepassword = ["unifi-core[onepassword]"]
+
+[project.urls]
+Homepage = "https://unifimcp.com/"
+Documentation = "https://github.com/sirkirby/unifi-mcp/tree/main/apps/api"
+Repository = "https://github.com/sirkirby/unifi-mcp"
+Issues = "https://github.com/sirkirby/unifi-mcp/issues"
 
 [project.scripts]
 unifi-api-server = "unifi_api.cli:app"

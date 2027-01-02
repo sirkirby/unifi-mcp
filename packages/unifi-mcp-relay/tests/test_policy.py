@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import pytest
 from unifi_mcp_relay.policy import (
     RELAY_EXCLUDED_ERROR,
     RELAY_EXCLUDED_TOOL_SUFFIXES,
@@ -152,3 +153,19 @@ def test_nested_meta_tool_composition_is_rejected_while_direct_meta_calls_remain
 
     assert relay_call_rejection("unifi_tool_index", {}) is None
     assert relay_call_rejection("unifi_batch_status", {"jobId": "job"}) is None
+
+
+@pytest.mark.parametrize("wrapper", ["protect_read", "protect_change", "protect_disrupt"])
+def test_the_effect_dispatchers_run_domain_tools_only(wrapper):
+    assert relay_call_rejection(wrapper, {"tool": "protect_list_cameras"}) is None
+    assert relay_call_rejection(wrapper, {"tool": "protect_get_support_bundle"}) == RELAY_EXCLUDED_ERROR
+    for nested in ("protect_execute", "protect_disrupt", "protect_batch", "protect_batch_cancel"):
+        inner = {"tool": nested, "arguments": {"tool": "protect_reboot_camera"}}
+        assert relay_call_rejection(wrapper, inner) == RELAY_NESTED_META_ERROR
+
+
+def test_every_read_in_a_list_is_checked():
+    allowed = {"calls": [{"tool": "protect_list_cameras"}, {"tool": "protect_list_lights"}]}
+    assert relay_call_rejection("protect_read", allowed) is None
+    allowed["calls"].append({"tool": "protect_get_support_bundle"})
+    assert relay_call_rejection("protect_read", allowed) == RELAY_EXCLUDED_ERROR

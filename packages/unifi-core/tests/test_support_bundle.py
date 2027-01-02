@@ -72,6 +72,7 @@ from unifi_core.support_bundle import (
     count_bucket,
     extract_structural_shape,
     support_bundle_size,
+    transport_reason,
     validate_support_bundle,
 )
 
@@ -558,11 +559,13 @@ def test_classify_error_mro_and_transport_matrix(
 
     attempt = connection_attempt_failed(exc)
     serialized = json.dumps(attempt, sort_keys=True)
+    reason = transport_reason(exc)
     assert attempt == {
         "status": "failed",
         "error_category": expected_category.value,
         "http_status": expected_status,
         "remediation": expected_remediation.value,
+        **({"transport_reason": reason.value} if reason is not None else {}),
     }
     for canary in ("secret-token", "secret-host", "secret-body", "secret-header", "secret-payload"):
         assert canary not in serialized

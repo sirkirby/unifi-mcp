@@ -59,7 +59,22 @@ def env_map(value):
     return dict(value)
 
 
+# A secret itself, or what points to it: a file, a program, or its address in the person's vault.
+SPELLINGS = ("", "_FILE", "_COMMAND", "_REF")
+# Signs in to 1Password for every address, so it cannot be one.
+VAULT_TOKEN = "UNIFI_ONEPASSWORD_TOKEN"
+VAULT_TOKEN_KEYS = tuple(VAULT_TOKEN + suffix for suffix in SPELLINGS if suffix != "_REF")
+# Connects, and so reads the secrets, when a tool first needs the console.
+CONNECT_ON_FIRST_USE = "UNIFI_DEFER_CONTROLLER_INIT"
+
+
+def spellings(base):
+    return VAULT_TOKEN_KEYS if base == VAULT_TOKEN else tuple(base + suffix for suffix in SPELLINGS)
+
+
 def secret_base(key, product):
+    if key.startswith(VAULT_TOKEN):
+        return re.fullmatch(rf"({VAULT_TOKEN})(.*)", key)
     if product == "SITEMANAGER":
         return re.fullmatch(r"(UNIFI_SITEMANAGER_API_KEY)(.*)", key)
     if product == "DRIVE":
@@ -77,15 +92,15 @@ def raw_credential_key(key):
     """Whether a KEY=VALUE argument names a raw credential, which must come through --input-json."""
     if key in NOT_CREDENTIAL_KEYS:
         return False
-    return bool(re.search(r"(?:PASSWORD|API_KEY|TOKEN|SECRET)", key)) and not key.endswith(("_FILE", "_COMMAND"))
+    return bool(re.search(r"(?:PASSWORD|API_KEY|TOKEN|SECRET)", key)) and not key.endswith(SPELLINGS[1:])
 
 
 def validate_key(key, product):
     if not re.fullmatch(r"UNIFI_[A-Z][A-Z0-9_]*", key):
         refuse("Use uppercase UNIFI_ environment variable names; no settings were changed.")
     match = secret_base(key, product)
-    if match and match[2] not in ("", "_FILE", "_COMMAND"):
-        refuse("Unknown credential provider. Use the plain, _FILE or _COMMAND spelling.")
+    if match and key not in spellings(match[1]):
+        refuse("Unknown credential provider. Use the plain, _FILE, _COMMAND or _REF spelling; the token takes no _REF.")
 
 
 def validate_provider(key, value, product):
@@ -103,15 +118,23 @@ def validate_provider(key, value, product):
             refuse("Credential command providers need an absolute executable or a bare command name.")
         if not shutil.which(argv[0]):
             refuse("Credential provider executable is unavailable; install it or correct PATH and rerun.")
+    if key.endswith("_REF"):
+        # As the servers check it. Never quoted: someone may have put the password itself here.
+        parts = value.removeprefix("op://").split("/")
+        if not value.startswith("op://") or len(parts) not in (3, 4) or not all(part.strip() for part in parts):
+            refuse(key + " takes the address of a field in 1Password, op://vault/item/field; no settings were changed.")
 
 
 CLOUD_MIGRATION_ERROR = "Site Manager has no legacy console settings to migrate; configure its cloud API key instead."
-SITEMANAGER_KEYS = frozenset("UNIFI_SITEMANAGER_API_KEY" + suffix for suffix in ("", "_FILE", "_COMMAND"))
+SITEMANAGER_KEYS = frozenset((*spellings("UNIFI_SITEMANAGER_API_KEY"), *VAULT_TOKEN_KEYS, CONNECT_ON_FIRST_USE))
 
 
 def validate_cloud_keys(settings):
     if set(settings) - SITEMANAGER_KEYS:
-        refuse("Site Manager accepts only its cloud API key or one _FILE / _COMMAND provider; settings unchanged.")
+        refuse(
+            "Site Manager accepts only its cloud API key or one _FILE / _COMMAND / _REF provider, the 1Password token "
+            "and " + CONNECT_ON_FIRST_USE + "; settings unchanged."
+        )
 
 
 # The NAS is its own console: the Drive server reads its connection from UNIFI_DRIVE_* only and has no API key.
@@ -169,10 +192,11 @@ INNERSPACE_SECONDS = {
 INNERSPACE_READ_CONCURRENCY = "UNIFI_INNERSPACE_READ_CONCURRENCY"
 INNERSPACE_CONTENT_MODE = "UNIFI_INNERSPACE_MCP_CONTENT_MODE"
 INNERSPACE_KEYS = frozenset(
-    ["UNIFI_INNERSPACE_PASSWORD" + suffix for suffix in ("", "_FILE", "_COMMAND")]
+    [*spellings("UNIFI_INNERSPACE_PASSWORD"), *VAULT_TOKEN_KEYS, CONNECT_ON_FIRST_USE]
     + ["UNIFI_INNERSPACE_" + name for name in ("HOST", "USERNAME", "PORT", "VERIFY_SSL", "SSL_FINGERPRINT")]
     + ["UNIFI_TOOL_REGISTRATION_MODE", INNERSPACE_PERMISSION_MODE, *INNERSPACE_SWITCHES, *INNERSPACE_SECONDS]
     + [INNERSPACE_READ_CONCURRENCY, INNERSPACE_CONTENT_MODE]
+    + ["UNIFI_INNERSPACE_CONSOLE_NAME", "UNIFI_INNERSPACE_CONSOLE_IDENTITY"]
 )
 
 
@@ -183,8 +207,8 @@ def validate_innerspace_keys(settings):
     if unknown:
         # Names only: a key is not a value.
         refuse(
-            "InnerSpace setup does not take " + ", ".join(unknown) + ". It takes its console login and TLS "
-            "settings, the tool registration mode, its write gates, permission mode and switches, the "
+            "InnerSpace setup does not take " + ", ".join(unknown) + ". It takes its console login, TLS "
+            "settings and name, the tool registration mode, its write gates, permission mode and switches, the "
             "operation-gate budgets and the MCP content mode; settings unchanged."
         )
 
@@ -269,11 +293,11 @@ def merge_env(existing, patch, product, inherited=None):
             validate_provider(key, value, product)
     bases = {secret_base(key, product)[1] for key in patch if secret_base(key, product)}
     for base in bases:
-        selected = [k for k in (base, base + "_FILE", base + "_COMMAND") if patch.get(k)]
+        selected = [k for k in spellings(base) if patch.get(k)]
         if len(selected) > 1:
             refuse("Select exactly one spelling of each credential at each precedence level.")
         if selected:
-            for key in (base, base + "_FILE", base + "_COMMAND"):
+            for key in spellings(base):
                 merged.pop(key, None)
     for key, value in patch.items():
         if value is None:
@@ -308,13 +332,37 @@ def merge_env(existing, patch, product, inherited=None):
             else (f"UNIFI_{product}_{credential}", f"UNIFI_{credential}")
         )
         for base in levels:
-            selected = [key for key in (base, base + "_FILE", base + "_COMMAND") if effective.get(key)]
+            selected = [key for key in spellings(base) if effective.get(key)]
             if len(selected) > 1:
                 refuse("Credential providers conflict in the effective environment; keep one spelling per level.")
             if selected:
                 validate_provider(selected[0], effective[selected[0]], product)
+                if selected[0].endswith("_REF"):
+                    require_vault_token(selected[0], effective)
                 break
+    if sum(bool(effective.get(key)) for key in VAULT_TOKEN_KEYS) > 1:
+        refuse("Keep exactly one spelling of " + VAULT_TOKEN + ".")
+    if product in CONSOLE_PRODUCTS and any(key in patch for key in VAULT_TOKEN_KEYS):
+        if not any(effective.get(key) for key in VAULT_TOKEN_KEYS):
+            left = [
+                handle
+                for handle, settings in console_files(product).items()
+                if any(key.endswith("_REF") and value for key, value in settings.items())
+            ]
+            if left:
+                refuse(
+                    "The login of " + ", ".join(left) + " is read from 1Password with this token. Give each of these "
+                    "consoles another password, or remove it, before the token; no settings were changed."
+                )
     return merged
+
+
+def require_vault_token(key, settings):
+    if not any(settings.get(name) for name in VAULT_TOKEN_KEYS):
+        refuse(
+            key + " needs a 1Password service account. Save its token first: " + VAULT_TOKEN + ", or its _FILE or "
+            "_COMMAND spelling; no settings were changed."
+        )
 
 
 def client(command, environment, data=None):
@@ -453,6 +501,285 @@ def settings_path(product):
     return Path.home() / ".config" / "unifi-mcp" / (product.lower() + ".env")
 
 
+# More than one console --------------------------------------------------------
+# Products whose server can reach more than one console. The server's own console
+# keeps its settings where they are and gets a name; each further console is one
+# owner-only file, <handle>.env, in the product's console directory.
+CONSOLE_PRODUCTS = ("NETWORK", "PROTECT", "ACCESS", "DRIVE", "INNERSPACE")
+CONSOLE_HANDLE = re.compile(r"[a-z](?:[a-z0-9-]{0,30}[a-z0-9])?")
+RESERVED_CONSOLE_HANDLES = frozenset({"all", "any", "default", "none"})
+CONSOLE_CONNECTION_KEYS = ("UNIFI_HOST", "UNIFI_PORT", "UNIFI_USERNAME", "UNIFI_VERIFY_SSL", "UNIFI_SSL_FINGERPRINT")
+# Each product's console credentials and what else its server takes in a console file. The
+# Drive and InnerSpace servers log in with a password only and have no sites; Network also
+# takes a console's controller type, Access the pin of its developer API port.
+CONSOLE_SECRETS = {"DRIVE": ("UNIFI_PASSWORD",), "INNERSPACE": ("UNIFI_PASSWORD",)}
+CONSOLE_EXTRA_KEYS = {
+    "NETWORK": ("UNIFI_SITE", "UNIFI_CONTROLLER_TYPE"),
+    "PROTECT": ("UNIFI_SITE",),
+    "ACCESS": ("UNIFI_SITE", "UNIFI_API_SSL_FINGERPRINT"),
+}
+CONSOLE_PINS = ("UNIFI_SSL_FINGERPRINT", "UNIFI_API_SSL_FINGERPRINT")
+IDENTITY_TOKEN = re.compile(r"(?:mac|controller):[0-9a-z:.-]{1,64}")
+IDENTITY_SECONDS = 300  # The first run of a server version installs it.
+
+
+def console_secrets(product):
+    return CONSOLE_SECRETS.get(product, ("UNIFI_PASSWORD", "UNIFI_API_KEY"))
+
+
+def console_file_keys(product):
+    """What a console file of *product* may hold; its server refuses any other key in one."""
+    secrets = {key for base in console_secrets(product) for key in spellings(base)}
+    return frozenset(CONSOLE_CONNECTION_KEYS + CONSOLE_EXTRA_KEYS.get(product, ())) | secrets
+
+
+def valid_fingerprint(value):
+    """Whether *value* is a SHA-256 certificate fingerprint, read as the servers read one."""
+    text = value.strip()
+    if "=" in text:
+        text = text.split("=", 1)[1]
+    return bool(re.fullmatch(r"[0-9a-f]{64}", re.sub(r"[\s:]", "", text).lower()))
+
+
+def console_handle(value):
+    if not isinstance(value, str) or not CONSOLE_HANDLE.fullmatch(value) or value in RESERVED_CONSOLE_HANDLES:
+        refuse(
+            "A console name is 1-32 lower-case letters, digits and inner hyphens, starting with a letter, and not "
+            "all, any, default or none."
+        )
+    return value
+
+
+def consoles_dir(product):
+    """Where the server looks for extra console files (UNIFI_<PRODUCT>_CONSOLES_DIR overrides it)."""
+    override = os.environ.get("UNIFI_" + product + "_CONSOLES_DIR", "").strip()
+    if override:
+        path = Path(override).expanduser()
+        if not path.is_absolute():
+            refuse("UNIFI_" + product + "_CONSOLES_DIR must be an absolute path.")
+        return path
+    return Path.home() / ".config" / "unifi-mcp" / (product.lower() + ".d")
+
+
+def console_files(product):
+    """{handle: settings} for every console file; a file setup cannot read is refused, never skipped."""
+    directory = consoles_dir(product)
+    consoles = {}
+    if directory.is_dir():
+        for path in sorted(directory.glob("*.env")):
+            consoles[console_handle(path.stem)] = read_settings(path) or {}
+    return consoles
+
+
+def read_console_identity(root, name, host, port, verify_ssl, fingerprint):
+    """The console's identity token, read by the plugin's own server package. Sends no credentials."""
+    if not host:
+        refuse("The console has no host; set it first.")
+    command = [
+        "uvx",
+        "--python-preference",
+        "system",
+        "--from",
+        package_pin(root, name, bundled=True),
+        "python",
+        "-I",
+        "-m",
+        "unifi_core.targeting.read_identity",
+        "--host",
+        host,
+        "--port",
+        str(port or 443),
+    ]
+    if str(verify_ssl or "").strip().lower() in VERIFY_SSL_TRUE:
+        command.append("--verify-ssl")
+    if fingerprint:
+        command += ["--ssl-fingerprint", fingerprint]
+    environment = {key: os.environ[key] for key in CODEX_SERVER_ENV if os.environ.get(key)}
+    try:
+        result = subprocess.run(
+            command,
+            cwd=Path.home(),
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=IDENTITY_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        refuse("Could not run the plugin's server to read the console's identity; check uvx and rerun.")
+    token = result.stdout.decode("utf-8", "replace").strip()
+    if result.returncode != 0 or not IDENTITY_TOKEN.fullmatch(token):
+        # The identity reader names no address; uv's own errors carry no settings.
+        why = result.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["no reason given"]
+        refuse("Could not read the console's identity, so it cannot be added or renamed: " + why[0][:300])
+    return token
+
+
+def own_connection(settings, product):
+    """Host, port, verify_ssl and pin of the server's own console, as the server resolves them."""
+
+    def value(key):
+        return settings.get("UNIFI_" + product + "_" + key) or settings.get("UNIFI_" + key) or ""
+
+    return value("HOST"), value("PORT") or "443", value("VERIFY_SSL"), value("SSL_FINGERPRINT")
+
+
+def with_console_identity(before, patch, product, root, name, *, dry_run):
+    """*patch* plus the own console's identity, read again whenever its name or address changes.
+
+    Only setup records an identity: a patch that sets one is refused. Naming the
+    console (UNIFI_<PRODUCT>_CONSOLE_NAME) records it; clearing the name clears it.
+    """
+    name_key, identity_key = "UNIFI_" + product + "_CONSOLE_NAME", "UNIFI_" + product + "_CONSOLE_IDENTITY"
+    if identity_key in patch:
+        refuse("Setup records " + identity_key + " itself; set " + name_key + " to name this console.")
+    if product not in CONSOLE_PRODUCTS:
+        if name_key in patch:
+            refuse("This plugin's server reaches the UniFi cloud, not a console, so it has no console name.")
+        return patch
+    after = {**before, **{k: v for k, v in patch.items() if v is not None}}
+    for key, value in patch.items():
+        if value is None:
+            after.pop(key, None)
+    handle = after.get(name_key)
+    if not handle:
+        if name_key in patch and console_files(product):
+            refuse("Remove the other consoles first (--console-remove); a console name is required while they exist.")
+        return {**patch, identity_key: None} if before.get(identity_key) else patch
+    console_handle(handle)
+    if handle in console_files(product):
+        refuse("Another console is already named " + handle + "; choose another name.")
+    # Setting the name, even to the same value, reads the identity again: that is
+    # how a replaced console is re-pinned. Other changes keep the recorded one.
+    if own_connection(after, product) == own_connection(before, product) and before.get(identity_key):
+        if name_key not in patch:
+            return patch
+    if dry_run:
+        return patch
+    host, port, verify_ssl, fingerprint = own_connection(after, product)
+    return {**patch, identity_key: read_console_identity(root, name, host, port, verify_ssl, fingerprint)}
+
+
+def console_main(args, root, name, product, own):
+    """--console-list, --console-add and --console-remove. *own* is the client's saved settings."""
+    if product not in CONSOLE_PRODUCTS:
+        refuse("This plugin's server reaches the UniFi cloud, not a console, so it has no consoles to manage.")
+    name_key, identity_key = "UNIFI_" + product + "_CONSOLE_NAME", "UNIFI_" + product + "_CONSOLE_IDENTITY"
+    directory = consoles_dir(product)
+    consoles = console_files(product)
+    if args.console_list:
+        own_name = (own or {}).get(name_key)
+        print("This server's own console: " + (own_name or "not named (only needed once other consoles exist)"))
+        for handle, settings in consoles.items():
+            kind = settings.get("UNIFI_CONSOLE_IDENTITY", "").partition(":")[0] or "no identity"
+            print("Console " + handle + ": " + settings.get("UNIFI_HOST", "no host") + " (" + kind + ")")
+        if not consoles:
+            print("No other consoles; " + str(directory) + " holds none.")
+        return
+    if args.console_remove:
+        handle = console_handle(args.console_remove)
+        if handle not in consoles:
+            refuse("No console named " + handle + " in " + str(directory) + ".")
+        (directory / (handle + ".env")).unlink()
+        print("Removed console " + handle + ". Restart the server (start a new session) for it to take effect.")
+        if len(consoles) == 1:
+            print("No other consoles remain, so tool calls no longer take a console argument.")
+        return
+    handle = console_handle(args.console_add)
+    if not own or not own.get(name_key) or not own.get(identity_key):
+        refuse(
+            "Name this server's own console first: set " + name_key + " (for example home) with set-env, which "
+            "also records its identity. Then add other consoles."
+        )
+    if handle == own.get(name_key):
+        refuse("This server's own console is already named " + handle + "; choose another name.")
+    patch = json_object(sys.stdin.buffer.read().decode("utf-8-sig"))
+    existing = consoles.get(handle, {})
+    unknown = sorted(set(patch) - console_file_keys(product))
+    # Names only, never a value. A key another product's console takes gets its own reason.
+    unused = [key for key in unknown if any(key in console_file_keys(other) for other in CONSOLE_PRODUCTS)]
+    if unused:
+        refuse(
+            "This plugin's server does not use " + ", ".join(unused) + " for a console and would refuse a console "
+            "file that sets it; leave it out."
+        )
+    if unknown:
+        refuse(
+            "A console file holds only connection settings and credentials; not " + ", ".join(unknown) + ". Policy "
+            "and permission settings apply to every console and stay in this server's own settings."
+        )
+    settings = dict(existing)
+    for key, value in patch.items():
+        if value is not None and (not isinstance(value, str) or "\0" in value):
+            refuse("Console settings must be strings or null deletions, without NUL bytes.")
+        if key in settings or value is None:
+            settings.pop(key, None)
+        if value is not None:
+            settings[key] = value
+    secrets = console_secrets(product)
+    for base in secrets:
+        given = [k for k in spellings(base) if patch.get(k)]
+        if len(given) > 1:
+            refuse("Select exactly one spelling of each credential.")
+        if given:
+            for key in spellings(base):
+                if key != given[0]:
+                    settings.pop(key, None)
+            validate_provider(given[0].replace("UNIFI_", "UNIFI_" + product + "_", 1), patch[given[0]], product)
+            if given[0].endswith("_REF"):
+                require_vault_token(given[0], own)
+    if not any(settings.get(key) for base in secrets for key in spellings(base)):
+        if "UNIFI_API_KEY" in secrets:
+            refuse("The console needs a password or an API key (or a _FILE / _COMMAND / _REF provider for one).")
+        refuse(
+            "The console needs a password (or a _FILE / _COMMAND / _REF provider for it); this server takes no API key."
+        )
+    host, port = settings.get("UNIFI_HOST", ""), settings.get("UNIFI_PORT", "") or "443"
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        refuse("UNIFI_PORT must be a port number.")
+    for key in CONSOLE_PINS:
+        if settings.get(key) and not valid_fingerprint(settings[key]):
+            refuse(key + " must be the certificate's SHA-256 fingerprint: 64 hex digits, optionally colon-separated.")
+    if "UNIFI_CONTROLLER_TYPE" in settings:
+        # The server refuses to start on any other value; it reads them case-insensitively.
+        controller_type = settings["UNIFI_CONTROLLER_TYPE"].strip().lower()
+        if controller_type not in ("auto", "proxy", "direct"):
+            refuse("UNIFI_CONTROLLER_TYPE must be auto, proxy or direct.")
+        settings["UNIFI_CONTROLLER_TYPE"] = controller_type
+    if args.dry_run:
+        print("Validation passed; dry run made no changes and read no identity. Values are omitted.")
+        return
+    connection = (host, port, settings.get("UNIFI_VERIFY_SSL"), settings.get("UNIFI_SSL_FINGERPRINT"))
+    old = (existing.get("UNIFI_HOST", ""), existing.get("UNIFI_PORT", "") or "443")
+    old += (existing.get("UNIFI_VERIFY_SSL"), existing.get("UNIFI_SSL_FINGERPRINT"))
+    identity = existing.get("UNIFI_CONSOLE_IDENTITY")
+    if connection != old or not identity:
+        identity = read_console_identity(root, name, *connection)
+    taken = {own.get(identity_key): own.get(name_key)}
+    taken.update({s.get("UNIFI_CONSOLE_IDENTITY"): h for h, s in consoles.items() if h != handle})
+    if identity in taken:
+        refuse("That console is already configured, as " + str(taken[identity]) + ".")
+    settings["UNIFI_CONSOLE_IDENTITY"] = identity
+    lines = [
+        "# Console " + handle + " for the " + name + " server, written by the plugin's setup. Readable by you only.",
+        "# The identity was read from the console when it was added; rerun setup to change this console.",
+    ]
+    for key, value in settings.items():
+        if len(("|" + value + "|").splitlines()) != 1:
+            refuse("Console settings must be single lines; correct the value and rerun.")
+        lines.append(key + '="' + value + '"')
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    write_private(directory / (handle + ".env"), ("\n".join(lines) + "\n").encode("utf-8"))
+    print(
+        ("Updated" if existing else "Added")
+        + " console "
+        + handle
+        + " (identity "
+        + identity.partition(":")[0]
+        + " recorded). Restart the server (start a new session) to use it. Every tool call now names its console."
+    )
+
+
 def read_settings(path):
     """Parse the settings file as the server does, refusing anything it would skip."""
     if path.is_symlink():
@@ -531,7 +858,7 @@ def package_pin(root, name, *, bundled=False):
     for filename in files:
         if filename.exists():
             match = re.search(
-                r"unifi-(?:network|protect|access|sitemanager|drive|innerspace)-mcp==[0-9][A-Za-z0-9.+-]*",
+                r"unifi-(?:network|protect|access|sitemanager|drive|innerspace)-mcp(?:\[[a-z]+\])?==[0-9][A-Za-z0-9.+-]*",
                 filename.read_text(encoding="utf-8"),
             )
             if match:
@@ -790,7 +1117,7 @@ def unmigrated_shared_credentials(owned, shared, product, saved=None):
         return []
     names = []
     for credential in ("USERNAME", "PASSWORD", "API_KEY"):
-        suffixes = ("",) if credential == "USERNAME" else ("", "_FILE", "_COMMAND")
+        suffixes = ("",) if credential == "USERNAME" else SPELLINGS
         if not any(legacy.get(f"UNIFI_{product}_{credential}{suffix}") for suffix in suffixes):
             names += [f"UNIFI_{credential}{suffix}" for suffix in suffixes if legacy.get(f"UNIFI_{credential}{suffix}")]
     return names
@@ -806,9 +1133,8 @@ def legacy_patch(owned, shared, mapping, product, saved=None):
     for credential in ("PASSWORD", "API_KEY"):
         product_base = f"UNIFI_{product}_{credential}"
         for base in (product_base, f"UNIFI_{credential}") if reuse else (product_base,):
-            spellings = [base + suffix for suffix in ("", "_FILE", "_COMMAND")]
-            if any(legacy.get(key) for key in spellings):
-                for key in spellings:
+            if any(legacy.get(key) for key in spellings(base)):
+                for key in spellings(base):
                     if legacy.get(key):
                         patch[product_base + key[len(base) :]] = legacy[key]
                 break
@@ -990,6 +1316,7 @@ def claude_main(args, root, name, product):
     unsupported = sorted(key for key in patch if key not in mapping)
     if unsupported:
         refuse(no_claude_option_message(unsupported))
+    patch = with_console_identity(saved, patch, product, root, name, dry_run=args.dry_run)
     merged = merge_env(saved, patch, product, inherited)
     wanted = claude_values(merged, mapping, schema)
     before = claude_values(saved, mapping, schema)
@@ -1124,7 +1451,7 @@ def claude_main(args, root, name, product):
             if current[mapping[variable]] == KEYCHAIN:
                 # Claude Code kept the secret, so a provider beside it, saved now or by an
                 # interrupted earlier run, would stop the server: leave only the secret.
-                spellings = {
+                leftovers = {
                     o: ""
                     for o in mapping.values()
                     if credential_of(o) == variable and o != mapping[variable] and current[o] != ""
@@ -1133,16 +1460,16 @@ def claude_main(args, root, name, product):
                     [variable],
                     "Removing its provider was not confirmed; rerun setup with the provider set to null to remove it.",
                 )
-                if spellings:
+                if leftovers:
                     try:
-                        configure(spellings)
+                        configure(leftovers)
                         current = claude_values(claude_saved(plugin_id, environment, mapping, schema), mapping, schema)
                     except SetupError:
                         refuse(unconfirmed)
-                    if any(current[o] != "" for o in spellings):
+                    if any(current[o] != "" for o in leftovers):
                         refuse(unconfirmed)
-                removed = set(spellings) | {o for o in staged if staged[o] == "" and before[o] not in ("", KEYCHAIN)}
-                if not spellings and not staged:
+                removed = set(leftovers) | {o for o in staged if staged[o] == "" and before[o] not in ("", KEYCHAIN)}
+                if not leftovers and not staged:
                     outcome = "No settings were changed."
                 elif any(before[o] not in ("", KEYCHAIN) for o in removed):
                     outcome = (
@@ -1504,6 +1831,7 @@ def bundled_main(args, root, name, product, patch, client):
     # An empty file (a reset that deleted every key, or one made by hand) is a first setup too.
     if not saved and entry is None:
         patch = {**first_setup_defaults(product), **patch}
+    patch = with_console_identity(base, patch, product, root, name, dry_run=args.dry_run)
     merged = merge_env(base, patch, product)
     text = settings_text(merged, name).encode("utf-8")
     auto_notice = auto_confirm_notice(merged, product)
@@ -1591,6 +1919,10 @@ def main():
     parser.add_argument(
         "--replace", action="store_true", help="Let a migration replace differing options saved from another project"
     )
+    consoles = parser.add_mutually_exclusive_group()
+    consoles.add_argument("--console-list", action="store_true", help="List this server's consoles")
+    consoles.add_argument("--console-add", metavar="NAME", help="Add or update a console; settings as JSON on stdin")
+    consoles.add_argument("--console-remove", metavar="NAME", help="Remove a console")
     args = parser.parse_args()
     if sys.version_info < (3, 11):
         refuse("No usable setup interpreter; install uv (which supplies Python) and rerun.")
@@ -1613,6 +1945,17 @@ def main():
         refuse("uvx is required; install uv from https://astral.sh/uv/install.sh and rerun.")
     if not shutil.which(target):
         refuse("The selected client CLI is missing from PATH; install it and rerun.")
+    if args.console_list or args.console_add or args.console_remove:
+        if args.pairs or args.check or args.refresh or args.migrate:
+            refuse("Console commands take no other setup options except --dry-run.")
+        if target == "claude":
+            mapping, schema = claude_options(root)
+            environment = {k: v for k, v in os.environ.items() if not k.startswith("UNIFI_")}
+            own = claude_saved(claude_plugin_id(root, environment), environment, mapping, schema)
+        else:
+            own = read_settings(settings_path(product))
+        console_main(args, root, name, product, own)
+        return
     if target == "claude":
         claude_main(args, root, name, product)
         return

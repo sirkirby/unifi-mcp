@@ -16,6 +16,13 @@ This server talks to the InnerSpace application on one UniFi console, using
 that console's login session: a username and password. It never uses an API
 key, and a console API key must not be used for InnerSpace.
 
+When setup added other consoles, `innerspace_tool_index` lists them under
+`consoles`, and every tool takes a required `console` argument naming one. A
+read also accepts a list of names or `"*"` for every console, and returns one
+entry per console under `data.results`. A write names exactly one console,
+always previews first, and its confirm needs the `preview_token` from that
+preview. With one console, leave `console` out.
+
 InnerSpace site, project, floor plan, device and wall IDs are scoped to the
 InnerSpace tool family. Do not pass them to Network, Protect, Access or Site
 Manager tools, and do not translate between them by matching names.
@@ -28,7 +35,7 @@ installed or not running.
 
 ## Discover and read
 
-It provides 24 domain tools, plus 6 meta-tools.
+It provides 24 domain tools, plus 5 meta-tools.
 In default lazy mode the read-only tools are listed directly. Start with
 `innerspace_list_floor_plans` or `innerspace_get_project` for plan IDs, then
 `innerspace_list_walls`, `innerspace_list_placed_devices`,
@@ -41,11 +48,11 @@ returns rather than building one; the PNG resource refuses a JPEG plan.
 
 The writes are not listed directly. Find one with `innerspace_tool_index`,
 filtered by name or search, and request `include_schemas=True` for the
-intended tool. Call it through `innerspace_execute` with its `tool` and
-`arguments` fields, or load it with `innerspace_load_tools` in a client that
-handles tool-list changes. `innerspace_batch` runs several calls as jobs, reads
-side by side and writes one at a time; `innerspace_batch_status` and
-`innerspace_batch_cancel` follow and withdraw its jobs.
+intended tool. Its `run_with` field names the tool that runs it:
+`innerspace_change` to create or edit, `innerspace_disrupt` to remove something
+or replace a plan's scale. Pass `tool` and `arguments`, or load it with
+`innerspace_load_tools` in a client that handles tool-list changes.
+`innerspace_read` runs the lookups, several together in `calls`.
 
 Read [the tool reference](references/innerspace-tools.md) for every tool and
 its type before constructing a call.
@@ -78,8 +85,11 @@ preview tokens (`UNIFI_INNERSPACE_REQUIRE_PREVIEW_TOKEN`), send the preview's
 A write refused because the console is busy (another write holds its turn) or
 because its time budget ran out before the send returns `success: false` and
 `mutation_applied: false`: nothing was sent. Read the plan again, then retry
-after a short wait, or send the change through `innerspace_batch`, which waits
-its turn.
+after a short wait.
+
+`innerspace_set_plan_scale` is gated as a delete: it replaces the scale line
+every length on the plan is measured by, and placed devices shift on the image.
+Its preview counts them.
 
 Writes are refused, before anything is sent, while InnerSpace is not
 installed or not running. A confirmed write shows

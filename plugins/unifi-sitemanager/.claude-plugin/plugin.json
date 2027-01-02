@@ -1,6 +1,6 @@
 {
   "name": "unifi-sitemanager",
-  "version": "1.1.6",
+  "version": "1.5.0",
   "description": "UniFi Site Manager MCP server \u2014 read account-wide cloud inventory, ISP metrics and SD-WAN status",
   "author": {
     "name": "sirkirby",
@@ -21,12 +21,15 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-sitemanager-mcp==0.2.2"
+        "unifi-sitemanager-mcp[onepassword]==0.5.0"
       ],
       "env": {
         "UNIFI_SITEMANAGER_API_KEY_FILE": "${user_config.api_key_file}",
         "UNIFI_SITEMANAGER_API_KEY_COMMAND": "${user_config.api_key_command}",
-        "UNIFI_SITEMANAGER_API_KEY": "${user_config.api_key}"
+        "UNIFI_SITEMANAGER_API_KEY_REF": "${user_config.api_key_ref}",
+        "UNIFI_SITEMANAGER_API_KEY": "${user_config.api_key}",
+        "UNIFI_ONEPASSWORD_TOKEN": "${user_config.onepassword_token}",
+        "UNIFI_DEFER_CONTROLLER_INIT": "${user_config.connect_on_first_use}"
       }
     }
   },
@@ -41,11 +44,28 @@
       "title": "API key command",
       "description": "Executable and argv, run without a shell, that prints the Site Manager cloud key. This key sees the whole account. Set one key source only."
     },
+    "api_key_ref": {
+      "type": "string",
+      "title": "API key in 1Password",
+      "description": "Where the API key is in 1Password, op://vault/item/field. Setup lets you pick it from a list. Needs the 1Password token below. Set one API key source only"
+    },
     "api_key": {
       "type": "string",
       "title": "API key",
       "description": "Site Manager cloud key stored in the system keychain. This key sees the whole account. Prefer a file or command; set one key source only.",
       "sensitive": true
+    },
+    "onepassword_token": {
+      "type": "string",
+      "title": "1Password token",
+      "description": "Token of a 1Password service account that may only read the vault with your UniFi logins. Stored in the system keychain",
+      "sensitive": true
+    },
+    "connect_on_first_use": {
+      "type": "boolean",
+      "title": "Connect on first use",
+      "description": "Connect, and run a password or API key command, when a tool first needs it instead of when a session starts",
+      "default": false
     }
   },
   "hooks": {

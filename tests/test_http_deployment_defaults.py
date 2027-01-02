@@ -38,10 +38,22 @@ def test_compose_publishes_only_loopback_and_keeps_relay_reachable():
         assert any(f"http://unifi-{server}-mcp:{port}" in value for value in relay_env)
 
 
+def test_compose_runs_published_images_and_can_still_build():
+    compose = yaml.safe_load((ROOT / "docker/docker-compose.yml").read_text())
+    for name, service in compose["services"].items():
+        image = "unifi-api-server" if name == "unifi-api" else name
+        assert service["image"] == f"ghcr.io/sirkirby/{image}:latest"
+        assert (ROOT / service["build"]["dockerfile"]).is_file()
+
+
 SITEMANAGER_KEY_VARS = {
     "UNIFI_SITEMANAGER_API_KEY",
     "UNIFI_SITEMANAGER_API_KEY_FILE",
     "UNIFI_SITEMANAGER_API_KEY_COMMAND",
+    "UNIFI_SITEMANAGER_API_KEY_REF",
+    "UNIFI_ONEPASSWORD_TOKEN",
+    "UNIFI_ONEPASSWORD_TOKEN_FILE",
+    "UNIFI_ONEPASSWORD_TOKEN_COMMAND",
 }
 
 
@@ -86,6 +98,10 @@ INNERSPACE_CONNECTION_VARS = {
     "UNIFI_INNERSPACE_USERNAME",
     "UNIFI_INNERSPACE_PASSWORD",
     "UNIFI_INNERSPACE_PASSWORD_FILE",
+    "UNIFI_INNERSPACE_PASSWORD_REF",
+    "UNIFI_ONEPASSWORD_TOKEN",
+    "UNIFI_ONEPASSWORD_TOKEN_FILE",
+    "UNIFI_ONEPASSWORD_TOKEN_COMMAND",
     "UNIFI_INNERSPACE_PORT",
     "UNIFI_INNERSPACE_VERIFY_SSL",
     "UNIFI_INNERSPACE_SSL_FINGERPRINT",
@@ -133,6 +149,10 @@ DRIVE_CONNECTION_VARS = {
     "UNIFI_DRIVE_USERNAME",
     "UNIFI_DRIVE_PASSWORD",
     "UNIFI_DRIVE_PASSWORD_FILE",
+    "UNIFI_DRIVE_PASSWORD_REF",
+    "UNIFI_ONEPASSWORD_TOKEN",
+    "UNIFI_ONEPASSWORD_TOKEN_FILE",
+    "UNIFI_ONEPASSWORD_TOKEN_COMMAND",
     "UNIFI_DRIVE_PORT",
     "UNIFI_DRIVE_VERIFY_SSL",
     "UNIFI_DRIVE_SSL_FINGERPRINT",

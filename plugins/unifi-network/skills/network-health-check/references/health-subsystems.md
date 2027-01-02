@@ -2,14 +2,15 @@
 
 ## Subsystems
 
-`unifi_get_network_health` returns one object per subsystem.
+`unifi_get_network_health` returns one object per subsystem. Fields the controller does not report are left out.
 
 | Subsystem | Key Fields | What It Tells You |
 |-----------|-----------|-------------------|
-| `wan` | `status`, `num_gw`, latency, uptime, ISP info | Internet connectivity health |
-| `lan` | `status`, `num_sw`, port errors | Switch and wired network health |
-| `wlan` | `status`, `num_ap`, channel utilization | Wireless network health |
-| `vpn` | `status`, tunnel count | VPN tunnel connectivity |
+| `wan` | `status`, `num_gw`, `wan_ip`, `isp_name`, `gateways`, `uptime_stats` | Gateway and WAN link health; `uptime_stats` holds each WAN's connectivity-monitor availability and average latency, the closest thing to packet loss the controller reports |
+| `www` | `status`, `latency`, `drops`, `uptime`, `xput_up`, `xput_down` | Internet reachability and the last speed test |
+| `lan` | `status`, `num_sw`, `num_adopted`, `num_disconnected`, `num_pending`, `num_user` | Switch and wired network health |
+| `wlan` | `status`, `num_ap`, `num_adopted`, `num_disconnected`, `num_pending`, `num_user`, `num_guest` | Wireless network health |
+| `vpn` | `status`, `remote_user_enabled`, `remote_user_num_active`, `site_to_site_enabled`, `site_to_site_num_active`, `site_to_site_num_inactive` | VPN tunnel connectivity; a limited admin role may get no VPN details |
 
 ## Status Values
 
@@ -31,10 +32,10 @@ Always check in this order — upstream failures explain downstream symptoms:
 
 ## System Info Fields
 
-`unifi_get_system_info` returns a raw dict from `/stat/sysinfo`:
-- `version` — Controller firmware version
+`unifi_get_system_info` returns `system_info` with:
+- `version` — Controller version
 - `uptime` — Controller uptime (seconds)
-- Hostname, CPU/memory stats, update availability (controller-dependent)
+- `name`, `hostname`, `num_devices`, `num_clients`, `update_available`, `cpu_percent`, `memory_percent` (null when the controller does not report them)
 
 ## Quick Health Assessment
 

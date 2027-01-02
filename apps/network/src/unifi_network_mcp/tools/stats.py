@@ -32,6 +32,7 @@ _WINDOW_DESCRIPTION = (
 
 @server.tool(
     name="unifi_get_network_stats",
+    permission_action="read",
     description="Get network statistics from the Unifi Network controller",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -95,6 +96,7 @@ async def get_network_stats(
 
 @server.tool(
     name="unifi_get_client_stats",
+    permission_action="read",
     description=(
         "Get a client's traffic time-series from the controller's per-client report. "
         "summary.upload_bytes is what the client sent and summary.download_bytes what it received "
@@ -171,6 +173,7 @@ async def get_client_stats(
 
 @server.tool(
     name="unifi_get_device_stats",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns historical traffic time-series (rx/tx bytes, client counts) for one "
@@ -248,6 +251,7 @@ async def get_device_stats(
 
 @server.tool(
     name="unifi_get_top_clients",
+    permission_action="read",
     description=(
         "Rank clients by traffic inside a time window — the first call when working an upload or "
         "egress spike ('who sent data between 02:00 and 05:00?'). Sums the controller's per-client "
@@ -332,6 +336,7 @@ async def get_top_clients(
 
 @server.tool(
     name="unifi_get_dpi_stats",
+    permission_action="read",
     description=(
         "List the DPI restriction rules (per-application and per-category block or rate-limit rules) "
         "and the restriction groups that bundle them. Despite the name, this is configuration, not "
@@ -358,6 +363,7 @@ async def get_dpi_stats() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_alerts",
+    permission_action="read",
     description="Get recent alerts from the Unifi Network controller",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -388,6 +394,7 @@ async def get_alerts(
 
 @server.tool(
     name="unifi_get_gateway_stats",
+    permission_action="read",
     description="Get gateway WAN/LAN performance history including bandwidth, CPU, and memory utilization.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -436,6 +443,7 @@ async def get_gateway_stats(
 
 @server.tool(
     name="unifi_get_speedtest_results",
+    permission_action="read",
     description=(
         "Get historical speedtest results including download, upload (Mbps), and latency (ms). "
         "On a multi-WAN site each result names its uplink in wan_networkgroup (e.g. WAN, WAN2) and "
@@ -469,6 +477,7 @@ async def get_speedtest_results(
 
 @server.tool(
     name="unifi_get_site_dpi_traffic",
+    permission_action="read",
     description=(
         "Get actual DPI traffic data by application or category for the entire site. "
         "Shows real bandwidth usage per app/category, NOT restriction configuration. "
@@ -519,6 +528,7 @@ async def get_site_dpi_traffic(
 
 @server.tool(
     name="unifi_get_client_dpi_traffic",
+    permission_action="read",
     description=(
         "Get per-client DPI traffic data by application or category. "
         "On Network 9.x+ this reads the v2 traffic aggregate for the window (default: last 24h); "
@@ -574,6 +584,7 @@ async def get_client_dpi_traffic(
 
 @server.tool(
     name="unifi_get_ips_events",
+    permission_action="read",
     description=(
         "Get IPS/IDS security events (intrusion detection/prevention alerts). "
         "Reads the legacy IPS endpoint and, when it is empty or gone (Network 10.x), the SECURITY "
@@ -608,6 +619,7 @@ async def get_ips_events(
 
 @server.tool(
     name="unifi_get_client_sessions",
+    permission_action="read",
     description=(
         "Get client association sessions (connect time, disconnect time, duration, AP), "
         "newest first, for one client or all clients. "
@@ -651,6 +663,7 @@ async def get_client_sessions(
 
 @server.tool(
     name="unifi_get_dashboard",
+    permission_action="read",
     auth="either",
     description=(
         "Get the pre-aggregated site dashboard. Defaults to a compact summary that omits "
@@ -684,6 +697,7 @@ async def get_dashboard(
 
 @server.tool(
     name="unifi_get_anomalies",
+    permission_action="read",
     description="Get network anomaly detection events.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -711,6 +725,7 @@ async def get_anomalies(
 
 @server.tool(
     name="unifi_get_client_wifi_details",
+    permission_action="read",
     auth="either",
     description=(
         "Get detailed WiFi statistics for a single wireless client including signal, noise, "

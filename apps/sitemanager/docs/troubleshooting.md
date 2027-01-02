@@ -31,11 +31,11 @@ This is different from setup mode: with no key at all the server starts and list
 
 ### "rejected the API key" (401)
 
-The key is wrong, revoked or expired, or it is a console's local key rather than a Site Manager key. Create a new one at unifi.ui.com > Settings > API Keys.
+The key is wrong, revoked or expired, or it is a console's local key rather than a Site Manager key. Create a new one at unifi.ui.com > Settings > API Keys, with **Site Manager** ticked and **UniFi Applications** unticked.
 
 ### "refused this request" (403)
 
-The key lacks the Site Manager scope, or the account cannot read that resource.
+The key lacks the Site Manager scope, or the account cannot read that resource. A key created with only **UniFi Applications** ticked gets 403 on every Site Manager request: create one with **Site Manager** ticked and **UniFi Applications** unticked.
 
 ### A host or site is missing
 
@@ -96,15 +96,11 @@ Something between the server and `api.ui.com` answered with a redirect, such as 
 ### A tool is not in the client's tool list
 
 1. If only `sitemanager_setup_status` is listed, no key is set (see above).
-2. In `meta_only` mode the nine tools are not listed; reach them through `sitemanager_execute`, or switch to the default `lazy` mode.
+2. In `meta_only` mode the nine tools are not listed; reach them through `sitemanager_read`, or switch to the default `lazy` mode.
 3. In `eager` mode, `UNIFI_ENABLED_CATEGORIES` or `UNIFI_ENABLED_TOOLS` may be filtering them out.
 4. Some clients cache the tool list. Start a new session after changing the registration mode.
 
 `sitemanager_tool_index` lists every tool the server has, with `category`, `search` and `include_schemas` filters. See [tools.md](tools.md#meta-tools).
-
-### The client asks for approval for `sitemanager_execute`, or refuses it
-
-`sitemanager_execute` and `sitemanager_batch` are not marked read-only, because a dispatcher cannot promise what it will run. Call the tool by name instead; all nine are listed directly in the default lazy mode and are marked read-only. See [permissions.md](permissions.md#meta-tools-and-read-only-clients).
 
 ### No tools visible at all
 
@@ -114,7 +110,7 @@ Something between the server and `api.ui.com` answered with a redirect, such as 
 
 ## Docker
 
-The published image is `ghcr.io/sirkirby/unifi-sitemanager-mcp`. The Compose service builds the image from a checkout; see the [README](../README.md#docker-compose).
+The published image is `ghcr.io/sirkirby/unifi-sitemanager-mcp`. The Compose service runs it, or builds from your checkout with `--build`; see the [README](../README.md#docker-compose).
 
 ### The container exits immediately
 
@@ -130,7 +126,7 @@ The only credentials the Compose service takes from your shell are `UNIFI_SITEMA
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY="$(cat "$HOME/.config/unifi-mcp/sitemanager-api-key")"
-docker compose -f docker/docker-compose.yml --profile sitemanager up --build unifi-sitemanager-mcp
+docker compose -f docker/docker-compose.yml --profile sitemanager up unifi-sitemanager-mcp
 ```
 
 ### Cannot connect to port 3003

@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)  # Changed logger name for consistency
 
 @server.tool(
     name="unifi_list_port_forwards",
+    permission_action="read",
     description="List all port forwarding rules on your Unifi Network controller.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -91,6 +92,7 @@ async def list_port_forwards() -> Dict[str, Any]:  # Removed context, adjusted r
 
 @server.tool(
     name="unifi_get_port_forward",
+    permission_action="read",
     description="Get a specific port forwarding rule by ID from your Unifi Network controller.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -152,7 +154,7 @@ async def get_port_forward(
     permission_category="port_forwards",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_port_forward(
     port_forward_id: Annotated[
@@ -266,7 +268,7 @@ async def toggle_port_forward(
     permission_category="port_forwards",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_port_forward(
     port_forward_data: Annotated[
@@ -395,7 +397,7 @@ async def create_port_forward(
     permission_category="port_forwards",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_port_forward(
     port_forward_id: Annotated[
@@ -546,7 +548,7 @@ async def update_port_forward(
     permission_category="port_forwards",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_simple_port_forward(
     rule: Annotated[

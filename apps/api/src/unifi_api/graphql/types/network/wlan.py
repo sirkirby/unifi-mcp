@@ -70,6 +70,7 @@ class Wlan:
     roaming_assistant_6e_enabled: bool | None
     roaming_assistant_6e_rssi: int | None
     pmf_mode: str | None
+    wpa_mode: str | None
     wpa3_support: bool | None
     wpa3_transition: bool | None
     mac_filter_enabled: bool | None
@@ -141,6 +142,7 @@ class Wlan:
             roaming_assistant_6e_enabled=raw.get("roaming_assistant_6e_enabled"),
             roaming_assistant_6e_rssi=raw.get("roaming_assistant_6e_rssi"),
             pmf_mode=raw.get("pmf_mode"),
+            wpa_mode=raw.get("wpa_mode"),
             wpa3_support=raw.get("wpa3_support"),
             wpa3_transition=raw.get("wpa3_transition"),
             mac_filter_enabled=raw.get("mac_filter_enabled"),

@@ -23,10 +23,7 @@ DOMAIN_TOOLS = {
 }
 META_TOOLS = {
     "sitemanager_tool_index",
-    "sitemanager_execute",
-    "sitemanager_batch",
-    "sitemanager_batch_status",
-    "sitemanager_batch_cancel",
+    "sitemanager_read",
 }
 SETUP_TOOLS = {"sitemanager_setup_status"}
 
@@ -37,6 +34,8 @@ def _assert_setup_mode(run) -> None:
     assert "no API key is set" in run.instructions
     assert "UNIFI_SITEMANAGER_API_KEY" in run.instructions
     assert "does not use UNIFI_API_KEY" in run.instructions
+    assert "Keep Site Manager ticked and untick UniFi Applications" in run.instructions
+    assert "can't use Network or Protect on your consoles" in run.instructions
     assert run.network_attempts == ""
 
 
@@ -117,12 +116,12 @@ def test_eager_category_filter_registers_only_that_category(tmp_path, category, 
 
 
 def test_read_only_client_reaches_every_tool_in_the_default_mode(tmp_path):
-    """sitemanager_execute is not read-only, so lazy mode lists the tools directly."""
+    """Lazy mode lists every domain tool directly, and offers no dispatcher for changes it cannot make."""
     run = run_server(tmp_path, {"UNIFI_SITEMANAGER_API_KEY": KEY})
 
     read_only = {tool["name"] for tool in run.tools if (tool.get("annotations") or {}).get("readOnlyHint")}
     assert DOMAIN_TOOLS <= read_only
-    assert "sitemanager_execute" not in read_only
+    assert not {"sitemanager_change", "sitemanager_disrupt"} & {tool["name"] for tool in run.tools}
 
 
 def test_a_tool_call_reports_an_unreachable_api_without_the_key(tmp_path):
@@ -133,3 +132,26 @@ def test_a_tool_call_reports_an_unreachable_api_without_the_key(tmp_path):
     assert payload["error"].startswith("Failed to list hosts: ")
     assert KEY not in json.dumps(run.calls) + run.stderr
     assert "Traceback" not in run.stderr
+
+
+@pytest.mark.parametrize(
+    ("site", "field"),
+    [
+        ({"host_id": "host-1", "site_id": "site-1", "beginTimestamp": "2026-01-01T00:00:00Z"}, "beginTimestamp"),
+        ({"host_id": " ", "site_id": "site-1"}, "host_id"),
+        ({"host_id": "host-1", "site_id": "site-1", "end_timestamp": "later"}, "end_timestamp"),
+    ],
+)
+def test_query_isp_metrics_refuses_a_bad_site_entry_before_any_request(tmp_path, site, field):
+    run = run_server(
+        tmp_path,
+        {"UNIFI_SITEMANAGER_API_KEY": KEY},
+        calls=(("sitemanager_query_isp_metrics", {"sites": [site]}),),
+    )
+
+    assert run.calls[0]["isError"] is True
+    assert f"sites.0.{field}" in run.calls[0]["content"][0]["text"]
+    assert run.network_attempts == ""
+    listed = {tool["name"]: tool for tool in run.tools}
+    entry = json.dumps(listed["sitemanager_query_isp_metrics"]["inputSchema"])
+    assert '"additionalProperties": false' in entry and '"begin_timestamp"' in entry

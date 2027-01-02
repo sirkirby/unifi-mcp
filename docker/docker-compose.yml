@@ -1,5 +1,9 @@
+# Settings come from the .env file one folder above this one.
+# Runs the published images. `docker compose pull` fetches newer ones.
+# To run this checkout's code instead, add --build (or use `make docker-up`).
 services:
   unifi-network-mcp:
+    image: ghcr.io/sirkirby/unifi-network-mcp:latest
     build:
       context: ..
       dockerfile: apps/network/Dockerfile
@@ -19,6 +23,7 @@ services:
     container_name: unifi-network-mcp
 
   unifi-protect-mcp:
+    image: ghcr.io/sirkirby/unifi-protect-mcp:latest
     build:
       context: ..
       dockerfile: apps/protect/Dockerfile
@@ -38,6 +43,7 @@ services:
     container_name: unifi-protect-mcp
 
   unifi-access-mcp:
+    image: ghcr.io/sirkirby/unifi-access-mcp:latest
     build:
       context: ..
       dockerfile: apps/access/Dockerfile
@@ -64,6 +70,7 @@ services:
   # the image. For _FILE, mount the secret read-only and give its container
   # path; _COMMAND must name a helper installed in the image.
   unifi-sitemanager-mcp:
+    image: ghcr.io/sirkirby/unifi-sitemanager-mcp:latest
     build:
       context: ..
       dockerfile: apps/sitemanager/Dockerfile
@@ -71,6 +78,11 @@ services:
       - UNIFI_SITEMANAGER_API_KEY=${UNIFI_SITEMANAGER_API_KEY:-}
       - UNIFI_SITEMANAGER_API_KEY_FILE=${UNIFI_SITEMANAGER_API_KEY_FILE:-}
       - UNIFI_SITEMANAGER_API_KEY_COMMAND=${UNIFI_SITEMANAGER_API_KEY_COMMAND:-}
+      - UNIFI_SITEMANAGER_API_KEY_REF=${UNIFI_SITEMANAGER_API_KEY_REF:-}
+      # The 1Password service account that reads a _REF.
+      - UNIFI_ONEPASSWORD_TOKEN=${UNIFI_ONEPASSWORD_TOKEN:-}
+      - UNIFI_ONEPASSWORD_TOKEN_FILE=${UNIFI_ONEPASSWORD_TOKEN_FILE:-}
+      - UNIFI_ONEPASSWORD_TOKEN_COMMAND=${UNIFI_ONEPASSWORD_TOKEN_COMMAND:-}
       # Bearer token for the HTTP endpoint, passed through only when set in
       # the shell. Other containers on the Compose network can reach this
       # service, so set one before exposing account-wide inventory.
@@ -105,6 +117,7 @@ services:
   # inside the container, so it needs a read-only mount added in an override
   # file; the password variable needs none.
   unifi-innerspace-mcp:
+    image: ghcr.io/sirkirby/unifi-innerspace-mcp:latest
     build:
       context: ..
       dockerfile: apps/innerspace/Dockerfile
@@ -113,6 +126,10 @@ services:
       - UNIFI_INNERSPACE_USERNAME=${UNIFI_INNERSPACE_USERNAME:-}
       - UNIFI_INNERSPACE_PASSWORD=${UNIFI_INNERSPACE_PASSWORD:-}
       - UNIFI_INNERSPACE_PASSWORD_FILE=${UNIFI_INNERSPACE_PASSWORD_FILE:-}
+      - UNIFI_INNERSPACE_PASSWORD_REF=${UNIFI_INNERSPACE_PASSWORD_REF:-}
+      - UNIFI_ONEPASSWORD_TOKEN=${UNIFI_ONEPASSWORD_TOKEN:-}
+      - UNIFI_ONEPASSWORD_TOKEN_FILE=${UNIFI_ONEPASSWORD_TOKEN_FILE:-}
+      - UNIFI_ONEPASSWORD_TOKEN_COMMAND=${UNIFI_ONEPASSWORD_TOKEN_COMMAND:-}
       - UNIFI_INNERSPACE_PORT=${UNIFI_INNERSPACE_PORT:-443}
       - UNIFI_INNERSPACE_VERIFY_SSL=${UNIFI_INNERSPACE_VERIFY_SSL:-false}
       - UNIFI_INNERSPACE_SSL_FINGERPRINT=${UNIFI_INNERSPACE_SSL_FINGERPRINT:-}
@@ -150,6 +167,7 @@ services:
   # needs a read-only mount added in an override file; the password variable
   # needs none. Policy gates (UNIFI_POLICY_DRIVE_*) go in an override file too.
   unifi-drive-mcp:
+    image: ghcr.io/sirkirby/unifi-drive-mcp:latest
     build:
       context: ..
       dockerfile: apps/drive/Dockerfile
@@ -158,6 +176,10 @@ services:
       - UNIFI_DRIVE_USERNAME=${UNIFI_DRIVE_USERNAME:-}
       - UNIFI_DRIVE_PASSWORD=${UNIFI_DRIVE_PASSWORD:-}
       - UNIFI_DRIVE_PASSWORD_FILE=${UNIFI_DRIVE_PASSWORD_FILE:-}
+      - UNIFI_DRIVE_PASSWORD_REF=${UNIFI_DRIVE_PASSWORD_REF:-}
+      - UNIFI_ONEPASSWORD_TOKEN=${UNIFI_ONEPASSWORD_TOKEN:-}
+      - UNIFI_ONEPASSWORD_TOKEN_FILE=${UNIFI_ONEPASSWORD_TOKEN_FILE:-}
+      - UNIFI_ONEPASSWORD_TOKEN_COMMAND=${UNIFI_ONEPASSWORD_TOKEN_COMMAND:-}
       - UNIFI_DRIVE_PORT=${UNIFI_DRIVE_PORT:-443}
       - UNIFI_DRIVE_VERIFY_SSL=${UNIFI_DRIVE_VERIFY_SSL:-false}
       - UNIFI_DRIVE_SSL_FINGERPRINT=${UNIFI_DRIVE_SSL_FINGERPRINT:-}
@@ -183,6 +205,7 @@ services:
       - drive
 
   unifi-mcp-relay:
+    image: ghcr.io/sirkirby/unifi-mcp-relay:latest
     build:
       context: ..
       dockerfile: packages/unifi-mcp-relay/Dockerfile
@@ -193,6 +216,9 @@ services:
       - UNIFI_RELAY_TOKEN=${UNIFI_RELAY_TOKEN:-}
       - UNIFI_RELAY_LOCATION_NAME=${UNIFI_RELAY_LOCATION_NAME:-Home Lab}
       - UNIFI_RELAY_SERVERS=http://unifi-network-mcp:3000,http://unifi-protect-mcp:3001,http://unifi-access-mcp:3002
+      # Passed through only when set in the shell. Keep it out of the shared
+      # env file: every other container reads that.
+      - UNIFI_RELAY_SERVER_TOKENS
     depends_on:
       - unifi-network-mcp
       - unifi-protect-mcp
@@ -202,6 +228,7 @@ services:
       - relay
 
   unifi-api:
+    image: ghcr.io/sirkirby/unifi-api-server:latest
     build:
       context: ..
       dockerfile: apps/api/Dockerfile

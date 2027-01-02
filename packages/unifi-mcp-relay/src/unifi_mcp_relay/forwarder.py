@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from unifi_mcp_shared.meta_tools import is_meta_tool as _is_meta_tool
@@ -49,16 +52,32 @@ class ToolForwarder:
     The routing table maps tool names to server URLs derived from discovery results.
     """
 
-    def __init__(self, server_infos: list[ServerInfo], *, batch_jobs: RelayBatchJobs | None = None) -> None:
+    def __init__(
+        self,
+        server_infos: list[ServerInfo],
+        *,
+        batch_jobs: RelayBatchJobs | None = None,
+        tokens: dict[str, str] | None = None,
+    ) -> None:
         self._tool_to_url: dict[str, str] = {}
+        # server key -> (url, tools it serves): a call that names its server runs only there.
+        self._servers: dict[str, tuple[str, frozenset[str]]] = {}
+        # Keys of the servers that serve MCP resources: a resource read goes to one of them only.
+        self._resource_servers: set[str] = set()
         self._clients: dict[str, McpHttpClient] = {}
         self._lazy_load_tool_by_url: dict[str, str] = {}
         self._lazy_advertised_tools_by_url: dict[str, set[str]] = {}
         self._loaded_lazy_tools_by_url: dict[str, set[str]] = {}
         self._relay_batch_jobs: RelayBatchJobs = batch_jobs if batch_jobs is not None else {}
+        self._in_flight = 0
+        self._idle = asyncio.Event()
+        self._idle.set()
         for info in server_infos:
             for tool in filter_relay_tools(info.tools):
                 self._tool_to_url[tool.name] = info.url
+            self._servers[info.server_key] = (info.url, frozenset(tool.name for tool in filter_relay_tools(info.tools)))
+            if info.resources:
+                self._resource_servers.add(info.server_key)
             if info.lazy_load_tool_name:
                 self._lazy_load_tool_by_url[info.url] = info.lazy_load_tool_name
                 self._lazy_advertised_tools_by_url[info.url] = {
@@ -70,13 +89,24 @@ class ToolForwarder:
                     info.url,
                     session_id=info.session_id,
                     protocol_version=info.protocol_version,
+                    auth_token=(tokens or {}).get(info.url),
                 )
 
-    def get_server_url(self, tool_name: str) -> str | None:
-        """Return the server URL responsible for the given tool, or None if unknown."""
+    def get_server_url(self, tool_name: str, server: object = None) -> str | None:
+        """Return the server URL responsible for the given tool, or None if unknown.
+
+        With *server* (a key from registration) only that server is eligible,
+        and only when it serves the tool: a call the worker routed to one
+        console is never redirected to another server.
+        """
         if relay_call_rejection(tool_name, {}) is not None:
             return None
-        return self._tool_to_url.get(tool_name)
+        if server is None:
+            return self._tool_to_url.get(tool_name)
+        entry = self._servers.get(server) if isinstance(server, str) else None
+        if entry is None or tool_name not in entry[1]:
+            return None
+        return entry[0]
 
     async def open(self) -> None:
         """Open HTTP sessions for all managed clients."""
@@ -85,9 +115,27 @@ class ToolForwarder:
                 await client.open()
 
     async def close(self) -> None:
-        """Close HTTP sessions for all managed clients."""
+        """Close HTTP sessions for all managed clients.
+
+        A call still running on them fails; wait for :meth:`wait_idle` first to let it finish.
+        """
         for client in self._clients.values():
             await client.close()
+
+    async def wait_idle(self) -> None:
+        """Wait until no tool call or resource read is running."""
+        await self._idle.wait()
+
+    @contextmanager
+    def _running_call(self) -> Iterator[None]:
+        self._in_flight += 1
+        self._idle.clear()
+        try:
+            yield
+        finally:
+            self._in_flight -= 1
+            if not self._in_flight:
+                self._idle.set()
 
     async def _call(self, server_url: str, tool_name: str, arguments: dict) -> Any:
         """Send a tools/call request to a specific server and parse the response.
@@ -145,7 +193,7 @@ class ToolForwarder:
 
         raise RuntimeError(f"Failed to load lazy tool {tool_name} via {load_tool_name}: {result}")
 
-    async def forward(self, tool_name: str, arguments: dict) -> Any | None:
+    async def forward(self, tool_name: str, arguments: dict, *, server: object = None) -> Any | None:
         """Forward a tool call to the correct server.
 
         Args:
@@ -158,18 +206,19 @@ class ToolForwarder:
         Raises:
             Exception: Propagates any transport or protocol errors from the client.
         """
-        if self._call_rejection(tool_name, arguments) is not None:
+        url = self.get_server_url(tool_name, server)
+        if self._call_rejection(tool_name, arguments, url) is not None:
             return None
-        url = self.get_server_url(tool_name)
         if not url:
             logger.warning("[forwarder] Unknown tool: %s", tool_name)
             return None
-        await self._ensure_lazy_tool_loaded(url, tool_name)
-        result = await self._call(url, tool_name, arguments)
-        self._record_batch_jobs(tool_name, result)
+        with self._running_call():
+            await self._ensure_lazy_tool_loaded(url, tool_name)
+            result = await self._call(url, tool_name, arguments)
+        self._record_batch_jobs(tool_name, result, url)
         return result
 
-    async def forward_with_error(self, tool_name: str, arguments: dict) -> Any | str:
+    async def forward_with_error(self, tool_name: str, arguments: dict, *, server: object = None) -> Any | str:
         """Forward a tool call, returning an error string on any failure.
 
         Unlike ``forward()``, this method never raises. Unknown tools and
@@ -178,26 +227,51 @@ class ToolForwarder:
         Args:
             tool_name: The tool to invoke.
             arguments: Tool arguments dict.
+            server: The registered key of the server that must run it, or None.
 
         Returns:
             The tool result on success, or an error string on failure.
         """
-        rejection = self._call_rejection(tool_name, arguments)
+        url = self.get_server_url(tool_name, server)
+        rejection = self._call_rejection(tool_name, arguments, url)
         if rejection is not None:
             return rejection
-        url = self.get_server_url(tool_name)
         if not url:
-            return f"Unknown tool: {tool_name}"
+            return f"Unknown tool: {tool_name}" if server is None else f"Unknown tool on that server: {tool_name}"
         try:
-            await self._ensure_lazy_tool_loaded(url, tool_name)
-            result = await self._call(url, tool_name, arguments)
-            self._record_batch_jobs(tool_name, result)
+            with self._running_call():
+                await self._ensure_lazy_tool_loaded(url, tool_name)
+                result = await self._call(url, tool_name, arguments)
+            self._record_batch_jobs(tool_name, result, url)
             return result
         except Exception as e:
             logger.exception("[forwarder] Failed to forward %s to %s", tool_name, url)
             return str(e)
 
-    def _call_rejection(self, tool_name: str, arguments: dict) -> str | None:
+    async def read_resource(self, uri: str, server: str) -> dict | str:
+        """Read *uri* from the named server only; the server's result, or an error string.
+
+        Never raises. The URI is the one the server serves (the worker has
+        already named the console in it, or taken it out); it is not logged,
+        since some URIs carry identifiers.
+        """
+        entry = self._servers.get(server)
+        if entry is None or server not in self._resource_servers:
+            return "That server serves no resources through this relay."
+        client = self._clients.get(entry[0])
+        if client is None:
+            return "That server serves no resources through this relay."
+        try:
+            with self._running_call():
+                result = await client.request("resources/read", {"uri": uri})
+        except Exception as e:
+            logger.warning("[forwarder] Resource read on %s failed: %s", server, type(e).__name__)
+            return str(e) or type(e).__name__
+        if not isinstance(result, dict) or not isinstance(result.get("contents"), list):
+            return "The server answered a resource read without contents."
+        return result
+
+    def _call_rejection(self, tool_name: str, arguments: dict, url: str | None) -> str | None:
         rejection = relay_call_rejection(tool_name, arguments)
         if rejection is not None:
             return rejection
@@ -218,13 +292,12 @@ class ToolForwarder:
 
         # Jobs are recorded under the product's status tool; cancel shares that scope.
         status_name = f"{tool_name[: -len(suffix)]}_batch_status"
-        url = self.get_server_url(tool_name)
         known = self._relay_batch_jobs.get((url, status_name), {}) if url is not None else {}
         if any(not isinstance(job_id, str) or job_id not in known for job_id in job_ids):
             return _RELAY_JOB_TOOL_ERRORS[suffix]
         return None
 
-    def _record_batch_jobs(self, tool_name: str, result: Any) -> None:
+    def _record_batch_jobs(self, tool_name: str, result: Any, url: str | None) -> None:
         if not tool_name.endswith("_batch") or not isinstance(result, dict):
             return
         jobs = result.get("jobs")
@@ -232,7 +305,6 @@ class ToolForwarder:
             return
 
         status_name = f"{tool_name[: -len('_batch')]}_batch_status"
-        url = self.get_server_url(tool_name)
         if url is None:
             return
         known = self._relay_batch_jobs.setdefault((url, status_name), {})

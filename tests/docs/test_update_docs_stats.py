@@ -19,11 +19,6 @@ if SPEC is None or SPEC.loader is None:
 stats = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(stats)
 
-# Packages added to the map whose download totals the committed snapshot does not
-# hold yet. The next stats refresh, run once their first release is published,
-# adds them; the snapshot is never edited by hand.
-AWAITING_FIRST_SNAPSHOT = frozenset({"unifi-sitemanager-mcp"})
-
 
 class FixtureClient:
     def __init__(
@@ -63,30 +58,21 @@ class FixtureClient:
 
 
 class CollectorContractTests(unittest.TestCase):
-    def test_package_map_pairs_all_six_distribution_families(self):
-        self.assertEqual(
-            stats.PACKAGE_MAP,
-            {
-                "network": ("unifi-network-mcp", "unifi-network-mcp"),
-                "protect": ("unifi-protect-mcp", "unifi-protect-mcp"),
-                "access": ("unifi-access-mcp", "unifi-access-mcp"),
-                "sitemanager": ("unifi-sitemanager-mcp", "unifi-sitemanager-mcp"),
-                "api": ("unifi-api-server", "unifi-api-server"),
-                "relay": ("unifi-mcp-relay", "unifi-mcp-relay"),
-            },
-        )
+    def test_home_is_only_in_the_container_totals(self):
+        self.assertNotIn("unifi-mcp", stats.PYPI_PACKAGES)
+        self.assertEqual(set(stats.GHCR_IMAGES), {*stats.PYPI_PACKAGES, "unifi-mcp"})
 
     def test_site_validator_expects_the_same_packages_as_the_collector(self):
         app = Path("docs/app.js").read_text(encoding="utf-8")
         block = app.split("var EXPECTED_PACKAGE_NAMES = [", 1)[1].split("];", 1)[0]
         expected = sorted(name.strip().strip("'") for name in block.split(",") if name.strip())
 
-        self.assertEqual(expected, sorted(name for name, _ in stats.PACKAGE_MAP.values()))
+        self.assertEqual(expected, sorted(stats.PYPI_PACKAGES))
 
     def test_collect_snapshot_keeps_python_and_container_totals_separate(self):
         client = FixtureClient(
-            pypi={name: 1_000 for name, _ in stats.PACKAGE_MAP.values()},
-            ghcr={name: 10_000 for _, name in stats.PACKAGE_MAP.values()},
+            pypi={name: 1_000 for name in stats.PYPI_PACKAGES},
+            ghcr={name: 10_000 for name in stats.GHCR_IMAGES},
             stars=509,
             starred_at=["2026-07-01T00:00:00Z"],
             pull_requests=[
@@ -97,9 +83,9 @@ class CollectorContractTests(unittest.TestCase):
             npm_downloads=834,
         )
         result = stats.collect_snapshot(client, "token", datetime(2026, 7, 10, tzinfo=UTC))
-        self.assertEqual(result["python"]["total"], 6_000)
+        self.assertEqual(result["python"]["total"], 8_000)
         self.assertEqual(result["python"]["period"], "trailing_30_days")
-        self.assertEqual(result["containers"]["total"], 60_000)
+        self.assertEqual(result["containers"]["total"], 90_000)
         self.assertEqual(result["containers"]["period"], "lifetime")
         self.assertEqual(result["community"]["merged_pull_requests"], 1)
         self.assertEqual(result["community"]["contributors"], 1)
@@ -107,7 +93,7 @@ class CollectorContractTests(unittest.TestCase):
     def test_missing_pypi_package_aborts_collection(self):
         client = FixtureClient(
             pypi={},
-            ghcr={name: 1 for _, name in stats.PACKAGE_MAP.values()},
+            ghcr={name: 1 for name in stats.GHCR_IMAGES},
             stars=0,
             starred_at=[],
             pull_requests=[],
@@ -119,7 +105,7 @@ class CollectorContractTests(unittest.TestCase):
 
     def test_missing_ghcr_package_aborts_collection(self):
         client = FixtureClient(
-            pypi={name: 1 for name, _ in stats.PACKAGE_MAP.values()},
+            pypi={name: 1 for name in stats.PYPI_PACKAGES},
             ghcr={},
             stars=0,
             starred_at=[],
@@ -132,8 +118,8 @@ class CollectorContractTests(unittest.TestCase):
 
     def test_owner_and_bots_are_excluded_from_community_counts(self):
         client = FixtureClient(
-            pypi={name: 1 for name, _ in stats.PACKAGE_MAP.values()},
-            ghcr={name: 1 for _, name in stats.PACKAGE_MAP.values()},
+            pypi={name: 1 for name in stats.PYPI_PACKAGES},
+            ghcr={name: 1 for name in stats.GHCR_IMAGES},
             stars=0,
             starred_at=[],
             pull_requests=[
@@ -152,8 +138,8 @@ class CollectorContractTests(unittest.TestCase):
 
     def test_collect_snapshot_normalizes_malformed_repository_data(self):
         client = FixtureClient(
-            pypi={name: 1 for name, _ in stats.PACKAGE_MAP.values()},
-            ghcr={name: 1 for _, name in stats.PACKAGE_MAP.values()},
+            pypi={name: 1 for name in stats.PYPI_PACKAGES},
+            ghcr={name: 1 for name in stats.GHCR_IMAGES},
             stars="509",
             starred_at=[],
             pull_requests=[],
@@ -165,8 +151,8 @@ class CollectorContractTests(unittest.TestCase):
 
     def test_collect_snapshot_normalizes_malformed_pull_request_user(self):
         client = FixtureClient(
-            pypi={name: 1 for name, _ in stats.PACKAGE_MAP.values()},
-            ghcr={name: 1 for _, name in stats.PACKAGE_MAP.values()},
+            pypi={name: 1 for name in stats.PYPI_PACKAGES},
+            ghcr={name: 1 for name in stats.GHCR_IMAGES},
             stars=0,
             starred_at=[],
             pull_requests=[{"user": None}],
@@ -178,8 +164,8 @@ class CollectorContractTests(unittest.TestCase):
 
     def test_collect_snapshot_normalizes_malformed_stargazer_timestamp(self):
         client = FixtureClient(
-            pypi={name: 1 for name, _ in stats.PACKAGE_MAP.values()},
-            ghcr={name: 1 for _, name in stats.PACKAGE_MAP.values()},
+            pypi={name: 1 for name in stats.PYPI_PACKAGES},
+            ghcr={name: 1 for name in stats.GHCR_IMAGES},
             stars=0,
             starred_at=["not-a-timestamp"],
             pull_requests=[],
@@ -191,8 +177,8 @@ class CollectorContractTests(unittest.TestCase):
 
     def test_missing_site_manager_totals_abort_collection(self):
         client = FixtureClient(
-            pypi={name: 1 for name, _ in stats.PACKAGE_MAP.values() if name != "unifi-sitemanager-mcp"},
-            ghcr={name: 1 for _, name in stats.PACKAGE_MAP.values()},
+            pypi={name: 1 for name in stats.PYPI_PACKAGES if name != "unifi-sitemanager-mcp"},
+            ghcr={name: 1 for name in stats.GHCR_IMAGES},
             stars=0,
             starred_at=[],
             pull_requests=[],
@@ -214,13 +200,7 @@ class CollectorContractTests(unittest.TestCase):
     def test_committed_snapshot_passes_the_canonical_validator(self):
         snapshot_path = Path("docs/data/project-stats.json")
         snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
-        held = set(snapshot["python"]["packages"]) | set(snapshot["containers"]["packages"])
-        pending = {name for pair in stats.PACKAGE_MAP.values() for name in pair} - held
-
-        self.assertLessEqual(pending, AWAITING_FIRST_SNAPSHOT, "snapshot lacks a package that is not awaiting release")
-        package_map = {family: pair for family, pair in stats.PACKAGE_MAP.items() if not set(pair) & pending}
-        with mock.patch.object(stats, "PACKAGE_MAP", package_map):
-            stats.validate_snapshot(snapshot)
+        stats.validate_snapshot(snapshot)
 
 
 class FakeResponse:
@@ -472,14 +452,15 @@ class JsonClientTests(unittest.TestCase):
                 ):
                     stats.parse_package_downloads(html, "unifi-network-mcp")
 
-    def test_ghcr_package_totals_fetches_all_six_public_pages_without_auth(self):
-        pages = [f'<span>Total downloads</span><h3 title="{index}">{index}</h3>' for index in range(1, 7)]
-        expected_names = [name for _, name in stats.PACKAGE_MAP.values()]
+    def test_ghcr_package_totals_fetches_every_public_page_without_auth(self):
+        expected_names = stats.GHCR_IMAGES
+        totals = range(1, len(expected_names) + 1)
+        pages = [f'<span>Total downloads</span><h3 title="{index}">{index}</h3>' for index in totals]
         with mock.patch.object(stats, "request_text", side_effect=pages) as mocked_request:
             result = stats.JsonClient().ghcr_package_totals("secret-token")
 
-        self.assertEqual(result, dict(zip(expected_names, range(1, 7), strict=True)))
-        self.assertEqual(mocked_request.call_count, 6)
+        self.assertEqual(result, dict(zip(expected_names, totals, strict=True)))
+        self.assertEqual(mocked_request.call_count, len(expected_names))
         for call, package_name in zip(mocked_request.call_args_list, expected_names, strict=True):
             request = call.args[0]
             self.assertEqual(
@@ -602,8 +583,8 @@ class JsonClientTests(unittest.TestCase):
 
 class OutputTests(unittest.TestCase):
     def valid_snapshot(self, generated_at: str) -> dict[str, Any]:
-        python_packages = {name: 1 for name, _ in stats.PACKAGE_MAP.values()}
-        container_packages = {name: 2 for _, name in stats.PACKAGE_MAP.values()}
+        python_packages = {name: 1 for name in stats.PYPI_PACKAGES}
+        container_packages = {name: 2 for name in stats.GHCR_IMAGES}
         period_end = datetime.fromisoformat(generated_at.replace("Z", "+00:00"))
         period_start = (period_end - timedelta(days=90)).isoformat().replace("+00:00", "Z")
         return {

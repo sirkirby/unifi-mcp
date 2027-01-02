@@ -1,16 +1,20 @@
 # Quick Start
 
+This page is for running a server yourself, from any MCP client. There are two easier ways:
+
+- **An always-on bot** such as Grok Bot, Claude or ChatGPT: [Connect Your Bot](docs/connect-your-bot.md).
+- **Claude or Codex on your computer**: [install a plugin](README.md#use-it-on-your-computer).
+
 UniFi MCP ships independent MCP servers for Network, Protect, and Access, a
-read-only Site Manager server for a whole UniFi cloud account, a read-only
-InnerSpace server for a console's floor plans, a Drive server for the storage
-on a UniFi NAS, an HTTP API for custom
+read-only Site Manager server for a whole UniFi cloud account, an InnerSpace
+server for a console's floor plans that makes confirmed layout writes, a Drive
+server for the storage on a UniFi NAS, an HTTP API for custom
 applications, and optional Cloud Relay components for remote MCP clients.
 
-This guide starts with the MCP servers. If you are building software that
-integrates over HTTP, including an automation service or MCP adapter, start
-with the [`unifi-api-server` quickstart](apps/api/README.md#quickstart). If an
-MCP client needs remote access to local servers, use the Cloud Relay section
-below.
+If you are building software that integrates over HTTP, including an automation
+service or MCP adapter, start with the
+[`unifi-api-server` quickstart](apps/api/README.md#quickstart). If an MCP client
+needs remote access to servers you run yourself, use the Cloud Relay section below.
 
 For agent-guided setup, native plugin marketplaces, product-scoped
 `npx skills add` commands, OpenCode, Antigravity, Cursor, and Devin Desktop, see
@@ -39,18 +43,26 @@ export UNIFI_USERNAME=admin
 export UNIFI_PASSWORD=password
 ```
 
+Use a local UniFi account, not a Ubiquiti cloud login; see
+[UniFi accounts](docs/configuration.md#unifi-accounts). To keep the password in a
+file, set `UNIFI_PASSWORD_FILE` instead. The [configuration page](docs/configuration.md)
+has the rest.
+
 Lazy tool registration is the default. You normally do not need to set `UNIFI_TOOL_REGISTRATION_MODE`.
 
 ## Site Manager (cloud account)
 
-The Site Manager server is separate from the three console servers. It needs
+The Site Manager server is separate from the five console servers. It needs
 no console host or login: it reads every host, site and device on a UI account
 through Ubiquiti's cloud API at `https://api.ui.com`, using one Site Manager API
 key. Every request goes to that fixed cloud address, even when your client runs
 the server locally over stdio.
 
 Create an API key at [unifi.ui.com](https://unifi.ui.com) under Settings > API
-Keys, save it in a file only you can read, and run the server:
+Keys with **Site Manager** ticked and **UniFi Applications** unticked. The
+default also grants Network and Protect access to consoles you own through
+Ubiquiti's cloud, which this server never uses. Save the key in a file only you
+can read, and run the server:
 
 ```bash
 export UNIFI_SITEMANAGER_API_KEY_FILE="$HOME/.config/unifi-mcp/sitemanager-api-key"
@@ -132,6 +144,11 @@ Example Network server configuration:
 }
 ```
 
+For another server, change the name and the package, for example `unifi-protect`
+and `unifi-protect-mcp@latest`. The [Site Manager](apps/sitemanager/README.md),
+[InnerSpace](apps/innerspace/README.md) and [Drive](apps/drive/README.md) pages
+show their own settings.
+
 Then restart Claude Desktop and ask for your available UniFi tools or devices.
 
 ## Source Checkout
@@ -163,6 +180,9 @@ uv run --package unifi-innerspace-mcp unifi-innerspace-mcp
 
 ## Optional Cloud Relay
 
+`npx unifi-mcp-worker connect` sets up the relay and a ready-made home device for you; see
+[Connect Your Bot](docs/connect-your-bot.md). This section is for running the relay beside servers you already have.
+
 Use the relay when a cloud-hosted agent needs to reach MCP servers running on your local network without opening inbound ports. The relay does not include the Site Manager server unless you add it to `UNIFI_RELAY_SERVERS` yourself; a relay token for that location would then read the whole cloud account. It does not include the InnerSpace or Drive server by default either.
 
 Deploy the Cloudflare Worker gateway:
@@ -181,6 +201,18 @@ export UNIFI_RELAY_TOKEN=your-relay-token
 export UNIFI_RELAY_LOCATION_NAME="Home Lab"
 unifi-mcp-relay
 ```
+
+The relay reaches the local servers over HTTP. `UNIFI_RELAY_SERVERS` lists their
+URLs and defaults to `http://localhost:3000`, the Network server, and each
+server needs `UNIFI_MCP_HTTP_ENABLED=true`, plus `UNIFI_MCP_HTTP_FORCE=true`
+when it is not a container's main process; see
+[HTTP deployment](apps/network/docs/transports.md#http-deployment-security).
+
+Remote clients send MCP requests to the Worker's `/mcp` endpoint with an agent
+token. For ChatGPT and Claude connectors, `unifi-mcp-worker oauth enable` turns
+on OAuth sign-in at `/oauth/mcp`, and `unifi-mcp-worker oauth pair` prints the
+one-time code a client signs in with; see
+[Connecting ChatGPT and Claude](apps/worker/README.md#connecting-chatgpt-and-claude).
 
 See [apps/worker](apps/worker/) and [packages/unifi-mcp-relay](packages/unifi-mcp-relay/) for relay details.
 

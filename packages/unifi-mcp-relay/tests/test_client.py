@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import socket
+from http import HTTPStatus
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -251,8 +254,8 @@ async def test_client_reconnect_registers_latest_catalog(config, tools):
         )
 
     assert client._connect_and_register.await_count == 2
-    assert client._connect_and_register.await_args_list[0].args == (tools,)
-    assert client._connect_and_register.await_args_list[1].args == (updated_tools,)
+    assert client._connect_and_register.await_args_list[0].args == (tools, [])
+    assert client._connect_and_register.await_args_list[1].args == (updated_tools, [])
 
 
 async def test_client_stop(config):
@@ -411,3 +414,109 @@ async def test_client_tracks_pending_tool_call_tasks(config):
     await asyncio.gather(*client._pending_tasks)
     # Done callback should have removed it
     assert len(client._pending_tasks) == 0
+
+
+async def test_client_answers_a_resource_read_with_its_result(config):
+    from unifi_mcp_relay.protocol import ResourceReadMessage
+
+    client = RelayClient(config)
+    seen = []
+
+    async def handler(uri: str, server: str):
+        seen.append((uri, server))
+        return {"contents": [{"uri": uri, "text": "[]"}]}, None
+
+    client._resource_read_handler = handler
+    mock_ws = AsyncMock()
+    msg = ResourceReadMessage(call_id="r-1", uri="access://events/stream", server="unifi-access-mcp")
+    await client._handle_resource_read(msg, mock_ws)
+
+    assert seen == [("access://events/stream", "unifi-access-mcp")]
+    sent = json.loads(mock_ws.send.call_args[0][0])
+    assert sent == {
+        "type": "resource_result",
+        "call_id": "r-1",
+        "result": {"contents": [{"uri": "access://events/stream", "text": "[]"}]},
+    }
+
+
+async def test_client_reports_a_resource_read_error_or_a_missing_handler(config):
+    from unifi_mcp_relay.protocol import ResourceReadMessage
+
+    client = RelayClient(config)
+    mock_ws = AsyncMock()
+    msg = ResourceReadMessage(call_id="r-2", uri="access://events/stream", server="unifi-access-mcp")
+    await client._handle_resource_read(msg, mock_ws)
+    assert json.loads(mock_ws.send.call_args[0][0])["error"] == "This relay serves no resources"
+
+    async def failing(uri: str, server: str):
+        return None, "Unknown resource"
+
+    client._resource_read_handler = failing
+    await client._handle_resource_read(msg, mock_ws)
+    assert json.loads(mock_ws.send.call_args[0][0]) == {
+        "type": "resource_result",
+        "call_id": "r-2",
+        "error": "Unknown resource",
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_status_file_follows_the_connection(tmp_path, monkeypatch):
+    """Connected, then dropped, then refused, by a real WebSocket server."""
+    status = tmp_path / "relay.json"
+    seen: list[str] = []
+    refuse = False
+
+    def answer(connection, request):
+        return connection.respond(HTTPStatus.UNAUTHORIZED, "") if refuse else None
+
+    async def accept(ws):
+        nonlocal refuse
+        await ws.recv()
+        await ws.send(json.dumps({"type": "registered", "location_id": "loc-1", "location_name": "Home"}))
+        while json.loads(status.read_text())["state"] != "connected":
+            await asyncio.sleep(0.01)
+        refuse = True
+        await ws.close(1001)
+
+    server = await websockets.serve(accept, "127.0.0.1", 0, process_request=answer, subprotocols=["unifi-relay-v1"])
+    port = server.sockets[0].getsockname()[1]
+    client = RelayClient(
+        RelayConfig(
+            relay_url=f"http://127.0.0.1:{port}",
+            relay_token="SENTINEL",
+            location_name="Home",
+            reconnect_max_delay=1,
+            status_file=str(status),
+        )
+    )
+    report = client._report
+    monkeypatch.setattr(client, "_report", lambda state: (seen.append(state), report(state)))
+    task = asyncio.create_task(client.run([], AsyncMock()))
+    try:
+        async with asyncio.timeout(10):
+            while "refused" not in seen:
+                await asyncio.sleep(0.02)
+    finally:
+        await client.stop()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        server.close()
+    assert seen[:4] == ["connecting", "connected", "offline", "refused"]
+    assert json.loads(status.read_text()) == {"state": "refused", "pid": os.getpid()}
+
+
+@pytest.mark.asyncio
+async def test_no_internet_is_one_line_and_not_a_stack_trace(caplog):
+    client = RelayClient(RelayConfig(relay_url="https://relay.example", relay_token="t", location_name="Home"))
+    error = socket.gaierror(-2, "Name or service not known")
+    with patch("unifi_mcp_relay.client.websockets.connect", AsyncMock(side_effect=error)):
+        task = asyncio.create_task(client.run([], AsyncMock()))
+        async with asyncio.timeout(5):
+            while "Cannot reach the relay" not in caplog.text:
+                await asyncio.sleep(0.01)
+        await client.stop()
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert "Traceback" not in caplog.text

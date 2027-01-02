@@ -2,13 +2,13 @@
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import ValidationError
-from unifi_core.sitemanager.models.connections import SiteManagerConnectionCreate, SiteManagerConnectionPatch
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
 from unifi_api.routes.admin._common import render
 from unifi_api.routes.sitemanager_connections import manage
 from unifi_api.services.sitemanager_errors import SiteManagerAPIError, map_error
+from unifi_api.services.sitemanager_inputs import SiteManagerConnectionCreate, SiteManagerConnectionPatch
 
 router = APIRouter()
 secured = APIRouter(prefix="/admin/sitemanager", dependencies=[Depends(require_scope(Scope.ADMIN))])
@@ -32,18 +32,22 @@ async def connection(request: Request):
 
 @secured.get("/_new_form", include_in_schema=False)
 async def new_form(request: Request):
-    return render(request, "sitemanager/_form.html", {"mode": "new"})
+    return render(
+        request, "sitemanager/_form.html", {"mode": "new", "signed_in": request.app.state.login_vault.signed_in}
+    )
 
 
 @secured.get("/_edit_form", include_in_schema=False)
 async def edit_form(request: Request):
     data = (await manage(request, "get")).data
-    return render(request, "sitemanager/_form.html", {"mode": "edit", "connection": data})
+    signed_in = request.app.state.login_vault.signed_in
+    return render(request, "sitemanager/_form.html", {"mode": "edit", "connection": data, "signed_in": signed_in})
 
 
 async def _input(request: Request, *, patch: bool):
     form = await request.form()
-    data = dict(form)
+    # The list of items is only for choosing; what it chose is the address.
+    data = {name: value for name, value in form.items() if name != "vault_item"}
     key = data.get("site_manager_api_key", "")
     if patch and isinstance(key, str) and not key.strip():
         data.pop("site_manager_api_key", None)

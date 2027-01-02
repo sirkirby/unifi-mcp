@@ -12,6 +12,7 @@ generated at build time, allowing full tool discovery without runtime imports.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import re
@@ -20,8 +21,18 @@ from pathlib import Path
 from typing import Any, Dict
 
 from unifi_core.policy_gate import DESTRUCTIVE_GATE_ACTION, RISK_ERASES_DATA
+from unifi_core.targeting import TargetRefused, operation_for
 
+from unifi_mcp_shared.console_targeting import (
+    active_console_registry,
+    add_console_property,
+    multi_console,
+    published_consoles,
+    targeted_operation,
+)
+from unifi_mcp_shared.effect_limit import LIMIT_MEANING, OVER_LIMIT, effect_limit, within_limit
 from unifi_mcp_shared.preview_token import add_preview_token_property, preview_token_mode_enabled, takes_preview_token
+from unifi_mcp_shared.tool_effect import ToolEffect, tool_effect
 
 logger = logging.getLogger(__name__)
 
@@ -250,7 +261,10 @@ def get_tool_index(
         name: Exact, case-sensitive tool name. Cannot be combined with category or search.
 
     Returns:
-        Dictionary with "tools", "count", and "categories" keys.
+        Dictionary with "tools", "count", and "categories" keys. A server that
+        publishes its consoles (see
+        :func:`~unifi_mcp_shared.console_targeting.published_consoles`) lists
+        them under "consoles": handle, recorded identity and default site.
     """
     if name is not None and (category is not None or search is not None):
         return {"success": False, "error": "Tool index name cannot be combined with category or search."}
@@ -263,6 +277,8 @@ def get_tool_index(
             all_tools = manifest.get("tools", [])
             if preview_token_mode_enabled():
                 all_tools = [_with_preview_token(tool) for tool in all_tools]
+            if multi_console():
+                all_tools = [_with_console(tool) for tool in all_tools]
         else:
             all_tools = _tools_from_registry()
     else:
@@ -298,11 +314,15 @@ def get_tool_index(
                 "auth_method": t.get("auth_method", "local_only"),
                 **({"risk": t["risk"]} if t.get("risk") else {}),
                 **({"destructive_gate": t["destructive_gate"]} if t.get("destructive_gate") else {}),
+                # Classification is not schema: every tier says whether a tool reads or writes.
+                **({"permission_category": t["permission_category"]} if t.get("permission_category") else {}),
+                **({"permission_action": t["permission_action"]} if t.get("permission_action") else {}),
+                **_run_with(t),
             }
             for t in all_tools
         ]
     else:
-        tools_out = all_tools
+        tools_out = [{**t, **_run_with(t)} for t in all_tools]
 
     result: Dict[str, Any] = {
         "tools": tools_out,
@@ -311,7 +331,57 @@ def get_tool_index(
     }
     if category or search or name is not None:
         result["filtered"] = True
+    limit = effect_limit()
+    if limit != "disrupt":
+        result["limit"] = f"This server is set to {LIMIT_MEANING[limit]}. Tools marked over_limit are refused."
+    consoles = published_consoles()
+    if consoles is not None:
+        result["consoles"] = consoles
     return result
+
+
+def _run_with(tool: Dict[str, Any]) -> Dict[str, Any]:
+    """Name the dispatcher that runs a domain tool; meta-tools declare no action and are called directly.
+
+    A tool this server's limit refuses says so.
+    """
+    action = tool.get("permission_action")
+    if not action:
+        return {}
+    prefix = str(tool["name"]).split("_", 1)[0]
+    effect = tool_effect(tool.get("annotations"), action, tool.get("risk"))
+    return {
+        "run_with": f"{prefix}_{effect}",
+        **({} if within_limit(effect, effect_limit()) else {OVER_LIMIT: True}),
+    }
+
+
+def load_package_manifest(base_package: str) -> frozenset[ToolEffect]:
+    """Read the manifest a server ships, so its tools are known before any module or the index is loaded.
+
+    Returns the effects its domain tools have; empty when it ships no manifest.
+    """
+    effects: set[ToolEffect] = set()
+    package = importlib.util.find_spec(base_package.split(".", 1)[0])
+    for location in (package.submodule_search_locations or []) if package else []:
+        path = Path(location) / "tools_manifest.json"
+        manifest = _load_manifest_cached(path) if path.is_file() else None
+        for tool in (manifest or {}).get("tools") or []:
+            if isinstance(tool, dict) and tool.get("permission_action"):
+                effects.add(tool_effect(tool.get("annotations"), tool["permission_action"], tool.get("risk")))
+    return frozenset(effects)
+
+
+def registered_tool_effect(name: str) -> ToolEffect | None:
+    """The effect of a tool this server has, loaded or not; None when it has no such tool."""
+    meta = TOOL_REGISTRY.get(name)
+    if meta is not None:
+        return tool_effect(meta.annotations, meta.permission_action, meta.risk)
+    for manifest in _MANIFEST_CACHE.values():
+        for tool in manifest.get("tools") or []:
+            if isinstance(tool, dict) and tool.get("name") == name:
+                return tool_effect(tool.get("annotations"), tool.get("permission_action"), tool.get("risk"))
+    return None
 
 
 def _load_manifest_cached(manifest_path: Path) -> Dict[str, Any] | None:
@@ -386,6 +456,35 @@ def _with_preview_token(tool: Any) -> Any:
     return {**tool, "schema": {**tool["schema"], "input": add_preview_token_property(input_schema)}}
 
 
+def _with_console(tool: Any) -> Any:
+    """Add the required ``console`` argument to a manifest entry, as registration does.
+
+    The committed manifest is generated for one console. With more than one,
+    every classified tool takes ``console``, and every write also takes the
+    ``preview_token`` its confirmed call needs. Tools with no declared action
+    (the meta-tools) are dispatchers and take no console of their own, except
+    one registered to report on a console, such as the support bundle.
+    """
+    registry = active_console_registry()
+    if registry is None or not isinstance(tool, dict) or not isinstance(tool.get("schema"), dict):
+        return tool
+    input_schema = tool["schema"].get("input")
+    properties = input_schema.get("properties") if isinstance(input_schema, dict) else None
+    if not isinstance(properties, dict):
+        return tool
+    # A meta-tool that reports on one console (the support bundle) is registered
+    # as targeted with its own operation; domain tools carry theirs in the manifest.
+    operation = targeted_operation(str(tool.get("name")))
+    if operation is None:
+        try:
+            operation = operation_for(tool.get("permission_action"), tool.get("risk"))
+        except TargetRefused:
+            return tool
+    if operation == "write" and "confirm" in properties:
+        input_schema = add_preview_token_property(input_schema)
+    return {**tool, "schema": {**tool["schema"], "input": add_console_property(input_schema, registry, operation)}}
+
+
 def _tools_from_registry() -> list:
     """Build tool list from the runtime TOOL_REGISTRY (fallback for non-lazy mode)."""
     return [
@@ -399,6 +498,8 @@ def _tools_from_registry() -> list:
                 **({"output": meta.output_schema} if meta.output_schema else {}),
             },
             **({"annotations": meta.annotations} if meta.annotations is not None else {}),
+            **({"permission_category": meta.permission_category} if meta.permission_category is not None else {}),
+            **({"permission_action": meta.permission_action} if meta.permission_action is not None else {}),
             **({"risk": meta.risk} if meta.risk is not None else {}),
             **({"destructive_gate": meta.destructive_gate} if meta.destructive_gate else {}),
         }

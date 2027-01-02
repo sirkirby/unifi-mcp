@@ -11,13 +11,15 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 from unifi_core.network.models.clients import _is_online, _stringify_dt, client_from_controller
 from unifi_core.network.models.devices import normalize_radio_channel
+from unifi_core.network.models.events import affected_devices_from_controller, threat_event_log_from_controller
 from unifi_core.network.models.firewall import SELECTOR_ACTIVATION, _activator_matches, activator_is_known
 from unifi_core.network.models.firewall import from_controller as firewall_policy_from_controller
 from unifi_core.network.models.networks import from_controller as network_from_controller
+from unifi_core.network.models.system import alarm_from_controller
 from unifi_core.network.models.vouchers import voucher_from_controller
 
 LEGACY_ENGINE_HINT = (
@@ -349,8 +351,10 @@ def shape_client_inventory(
         return shape_thread_client_list(
             inventory.get("thread_clients") or [], site=site, search=search, limit=limit, fields=fields
         )
+    # An empty PublicInventory still identifies the limited Integration API source.
+    clients = inventory.get("clients")
     result = shape_client_list(
-        inventory.get("clients") or [],
+        clients if clients is not None else [],
         site=site,
         filter_type=filter_type,
         search=search,
@@ -573,6 +577,17 @@ def _radio_power_summary(device: dict[str, Any], radio: dict[str, Any]) -> dict[
     return summary
 
 
+def _switch_poe_power(device: dict[str, Any]) -> Any:
+    """Total PoE draw of a switch, in watts.
+
+    Switches report it as ``total_used_power``; the device object carries no
+    ``poe_power`` key (that name is per port, in ``port_table``). The old key
+    is still read first in case a firmware sends it.
+    """
+    power = device.get("poe_power")
+    return power if power is not None else device.get("total_used_power")
+
+
 def _add_device_details(device: dict[str, Any], target: dict[str, Any], *, summary: bool) -> None:
     if device.get("source_api") == "integration":
         return
@@ -613,7 +628,7 @@ def _add_device_details(device: dict[str, Any], target: dict[str, Any], *, summa
                 "ports_up": sum(1 for port in port_table if port.get("up", False)),
                 "ports_poe_enabled": sum(1 for port in port_table if port.get("poe_enable", False)),
                 "num_clients": device.get("user-num_sta", 0) + device.get("guest-num_sta", 0),
-                "poe_power": device.get("poe_power"),
+                "poe_power": _switch_poe_power(device),
                 "poe_voltage": device.get("poe_voltage"),
             }
         )
@@ -651,7 +666,7 @@ def _add_device_details(device: dict[str, Any], target: dict[str, Any], *, summa
                 "num_clients": device.get("user-num_sta", 0) + device.get("guest-num_sta", 0),
                 "poe_info": {
                     "poe_current": device.get("poe_current"),
-                    "poe_power": device.get("poe_power"),
+                    "poe_power": _switch_poe_power(device),
                     "poe_voltage": device.get("poe_voltage"),
                 },
             }
@@ -1177,10 +1192,19 @@ def shape_firewall_policy_list(
     enabled_only: bool = False,
     limit: int = 50,
     summary: bool = True,
+    include_predefined: bool = True,
 ) -> dict[str, Any]:
-    """Apply firewall policy filters and curated/full projection."""
+    """Apply firewall policy filters and curated/full projection.
+
+    Pass every policy the controller returned and leave predefined ones out with
+    ``include_predefined=False``: only then can the note tell a zone-based site
+    without user-defined policies from one that returned no policies at all.
+    """
     raw = [_raw(policy) for policy in policies]
     controller_policy_count = len(raw)
+    if not include_predefined:
+        raw = [policy for policy in raw if not policy.get("predefined", False)]
+    listed_policy_count = len(raw)
     if enabled_only:
         raw = [policy for policy in raw if policy.get("enabled", False)]
     if action and action.strip():
@@ -1240,6 +1264,11 @@ def shape_firewall_policy_list(
     }
     if controller_policy_count == 0:
         response["note"] = LEGACY_ENGINE_HINT
+    elif listed_policy_count == 0:
+        response["note"] = (
+            f"No user-defined firewall policies. Predefined policies left out: {controller_policy_count}. "
+            "Set include_predefined=true to list them."
+        )
     return response
 
 
@@ -1296,6 +1325,35 @@ def shape_rogue_ap_list(
         "has_more": next_offset is not None,
         "rogue_aps": formatted,
     }
+
+
+def shape_system_log(
+    records: list[dict[str, Any]],
+    *,
+    source_view: Literal["events", "alarms"],
+    include_affected_devices: bool = False,
+    compact_events: bool = True,
+) -> list[dict[str, Any]]:
+    """Project each view independently. An event and an alarm can share an ID and timestamp."""
+    rows = []
+    for raw in records:
+        if source_view == "alarms":
+            row = alarm_from_controller(raw).model_dump()
+            # Keep the original alarm keys even when null, but omit absent actor fields.
+            for field in ("mac", "ip", "severity"):
+                if row[field] is None:
+                    del row[field]
+        else:
+            row = threat_event_log_from_controller(raw).model_dump(exclude_none=compact_events)
+            # The typed API keeps null event fields except for severity.
+            if row.get("severity") is None:
+                row.pop("severity", None)
+        row["source_view"] = source_view
+        group = affected_devices_from_controller(raw, include_devices=include_affected_devices)
+        if group is not None:
+            row.update(group.model_dump(exclude_none=True))
+        rows.append(row)
+    return rows
 
 
 def shape_alerts(

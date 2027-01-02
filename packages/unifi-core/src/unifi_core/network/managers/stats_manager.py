@@ -3,20 +3,32 @@ from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any, Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from aiounifi.errors import Forbidden, RequestError
+from aiounifi.errors import Forbidden, RequestError, ResponseError
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.dpi_restriction_app import DPIRestrictionApp  # Import DPIApp model
 from aiounifi.models.dpi_restriction_group import (
     DPIRestrictionGroup,
 )  # Import DPIGroup model
 
-from unifi_core.exceptions import UniFiMalformedResponseError
-from unifi_core.mac import mac_equal, normalize_mac
+from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, read_event_history
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiOperationError, UniFiValidationError, http_status
+from unifi_core.mac import canonical_mac, mac_equal, normalize_mac
 from unifi_core.network import stats_series
 from unifi_core.network.managers.client_manager import ClientManager  # Needed for get_top_clients
 from unifi_core.network.managers.connection_manager import ConnectionManager, response_status
 from unifi_core.network.managers.device_manager import DeviceManager
-from unifi_core.network.managers.event_manager import _V2_ENVELOPE_KEYS, _v2_page, safe_request_error
+from unifi_core.network.managers.event_manager import (
+    _LEGACY_EVENTS_CAP,
+    _V2_ENVELOPE_KEYS,
+    _v2_has_more,
+    _v2_page,
+    _V2Page,
+    event_position,
+    read_legacy_history,
+    read_system_log_batch,
+    safe_request_error,
+)
+from unifi_core.source_page import SourcePage
 
 logger = logging.getLogger("unifi-network-mcp")
 
@@ -115,6 +127,13 @@ class StatsPermissionError(RequestError):
 
     def __init__(self) -> None:
         super().__init__(_STATS_FORBIDDEN)
+
+
+class PortHistoryUnavailableError(RequestError):
+    """The controller cannot provide historical per-port samples."""
+
+    def __init__(self) -> None:
+        super().__init__("Port history requires Network 11 with the portBySiteByDevice.byPort statistics schema.")
 
 
 class AnomaliesUnavailableError(RequestError):
@@ -231,32 +250,45 @@ _IPS_V2_MAX_PAGES = 10
 _LOG_ROW_FIELDS = frozenset({"category", "subcategory", "event", "key"})
 
 
-def _system_log_page(response: Any) -> tuple[List[Dict[str, Any]], int]:
+def _system_log_page(response: Any) -> _V2Page:
     """Unwrap a v2 system-log page, which arrives as a dict, a one-element list or a bare list.
 
-    Returns the dict rows and the page's raw row count, so a junk row doesn't make a
-    full page look short.
+    Junk rows stay in place, so they don't make a full page look short or shift the
+    position of the rows after them.
     """
     if isinstance(response, list) and response and isinstance(response[0], dict):
         if _V2_ENVELOPE_KEYS.intersection(response[0]):
             if len(response) != 1:
                 raise UniFiMalformedResponseError("Unexpected response shape from /system-log/all")
             response = response[0]
-    data: Any = response
     if isinstance(response, dict):
         # Share count-only empty-envelope handling with event/alarm reads.
-        data = _v2_page(response, "/system-log/all").rows
-    if not isinstance(data, list):
+        page = _v2_page(response, "/system-log/all")
+    elif isinstance(response, list):
+        page = _V2Page(rows=response, total_elements=None, total_pages=None)
+    else:
         raise UniFiMalformedResponseError("Unexpected response shape from /system-log/all")
-    rows = [row for row in data if isinstance(row, dict) and _LOG_ROW_FIELDS.intersection(row)]
-    if data and not rows:
+    if page.rows and not any(isinstance(row, dict) and _LOG_ROW_FIELDS.intersection(row) for row in page.rows):
         raise UniFiMalformedResponseError("Unreadable rows in response from /system-log/all")
-    return rows, len(data)
+    return page
 
 
-def _is_ips_event(row: Dict[str, Any]) -> bool:
+def _is_ips_event(row: Any) -> bool:
     """True for intrusion-prevention rows; the SECURITY category also holds firewall blocks."""
-    return row.get("subcategory") == _IPS_SUBCATEGORY
+    return isinstance(row, dict) and row.get("subcategory") == _IPS_SUBCATEGORY
+
+
+def _legacy_ips_page(rows: List[Dict[str, Any]], limit: int, start: int) -> SourcePage:
+    """A legacy IPS page, which carries no totals: only a short one shows the events ran out."""
+    has_more = False if len(rows) < max(min(limit, _LEGACY_EVENTS_CAP), 1) else None
+    return SourcePage(
+        rows=rows,
+        has_more=has_more,
+        offset=start,
+        cap=limit,
+        next_offset=None if has_more is False else start + len(rows),
+        api_path="legacy",
+    )
 
 
 def _v2_traffic_payload(response: Any) -> Dict[str, Any]:
@@ -458,6 +490,8 @@ class StatsManager:
             response = await self._connection.request(stats_series.StatsApiRequest(method="get", path=path))
         except Forbidden:
             raise StatsPermissionError() from None
+        if schema == stats_series.PORT_SCHEMA:
+            stats_series.check_port_rows(response)
         rows = stats_series.series_rows(response)
         if not rows:
             return []
@@ -656,6 +690,63 @@ class StatsManager:
             start_ms=start_ms,
             end_ms=end_ms,
         )
+
+    async def get_port_history(
+        self,
+        device_mac: str,
+        port_indices: List[int],
+        *,
+        start_ms: Optional[int] = None,
+        end_ms: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Read the requested device's native five-minute port samples on this site."""
+        mac = canonical_mac(device_mac)
+        if mac is None:
+            raise UniFiValidationError("A valid device MAC address is required.")
+        if (
+            not isinstance(port_indices, list)
+            or not port_indices
+            or any(type(idx) is not int or idx <= 0 for idx in port_indices)
+        ):
+            raise UniFiValidationError("port_indices must contain positive integer port numbers.")
+        if len(set(port_indices)) != len(port_indices):
+            raise UniFiValidationError("Specify each port index only once.")
+        try:
+            start, end = _window_ms(1, start_ms, end_ms)
+        except ValueError:
+            raise UniFiValidationError("Port history start must be before end.") from None
+        if end - start > 24 * 3_600_000:
+            raise UniFiValidationError("Port history covers at most 24 hours per call. Split longer windows.")
+
+        source = await self._stats_source()
+        if source == _STATS_SOURCE_FORBIDDEN:
+            raise StatsPermissionError()
+        if source is None:
+            raise RequestError("Could not determine the statistics engine. Retry the call.")
+        if source != stats_series.STATS_SOURCE_MODERN:
+            raise PortHistoryUnavailableError()
+        try:
+            schemas = await self._connection.request(stats_series.StatsApiRequest(method="get", path="/schemas"))
+            if not stats_series.supports_port_history(schemas):
+                raise PortHistoryUnavailableError()
+            rows = await self._series_site_rows(
+                stats_series.PORT_SCHEMA, start, end, device_mac=mac, projection="nested(byPort)"
+            )
+        except Forbidden:
+            raise StatsPermissionError() from None
+        except ResponseError as exc:
+            if http_status(exc) == 403:
+                raise StatsPermissionError() from None
+            if http_status(exc) in (404, 405):
+                raise PortHistoryUnavailableError() from None
+            raise
+        return {
+            "site": self._connection.site,
+            "device_mac": mac,
+            "start_ms": start,
+            "end_ms": end,
+            "ports": stats_series.port_history(rows, mac, port_indices, start, end),
+        }
 
     async def get_device_stats(
         self,
@@ -1255,15 +1346,29 @@ class StatsManager:
             logger.error("Client DPI traffic read failed: %s", type(e).__name__)
             raise RequestError(f"Client DPI traffic read failed ({type(e).__name__}).") from None
 
-    async def get_ips_events(self, duration_hours: int = 24, limit: int = 50) -> List[Dict[str, Any]]:
+    async def get_ips_events(self, duration_hours: int = 24, limit: int = 50, start: int = 0) -> List[Dict[str, Any]]:
         """Get IPS/IDS events.
 
         Args:
             duration_hours: Number of hours to look back.
             limit: Maximum number of events to return.
+            start: Offset for pagination (default 0).
         """
+        return (await self.get_ips_events_page(duration_hours, limit, start)).rows
+
+    async def get_ips_events_page(self, duration_hours: int = 24, limit: int = 50, start: int = 0) -> SourcePage:
+        """Read IPS/IDS events with what a caller needs to read on.
+
+        One call reads a bounded part of the log, so it can return fewer events than
+        ``limit``, or none, while older ones remain. ``next_offset`` is the ``start`` that
+        continues the read, and ``None`` once the log ran out. Events logged between two
+        calls push older ones back, so a later page can repeat a row.
+        """
+        start = max(start, 0)
         cache_key = f"{CACHE_PREFIX_STATS_IPS}_{duration_hours}_{limit}_{self._connection.site}"
-        cached_data = self._connection.get_cached(cache_key, timeout=300)  # 5 minute cache
+        # Only the first page is cached. An older cached page behind a newer first one
+        # would hide the events that moved from one to the other.
+        cached_data = self._connection.get_cached(cache_key, timeout=300) if start == 0 else None  # 5 minute cache
         if cached_data is not None:
             return cached_data
 
@@ -1278,6 +1383,7 @@ class StatsManager:
                     "start": start_time,
                     "end": end_time,
                     "_limit": limit,
+                    **({"_start": start} if start else {}),
                 },
             )
             try:
@@ -1286,23 +1392,22 @@ class StatsManager:
                 logger.debug(
                     "Legacy IPS endpoint failed, falling back to v2 security logs: %s", type(legacy_error).__name__
                 )
-                response, complete = await self._get_security_events_v2(start_time, end_time, limit)
-                if not complete:
-                    return response
+                page, complete = await self._get_security_events_v2(start_time, end_time, limit, start)
             else:
                 # A controller that has moved IPS events to the v2 system log answers
                 # this endpoint 200 with an empty list rather than failing, so the
                 # fallback above never fires on the versions it exists for.
-                if not isinstance(response, list) or not response:
+                rows = response if isinstance(response, list) else []
+                if rows or (start and await self._legacy_has_ips_events(start_time, end_time)):
+                    page, complete = _legacy_ips_page(rows, limit, start), True
+                else:
                     logger.debug("Legacy IPS endpoint returned no events, trying v2 security logs")
                     # Empty legacy data is inconclusive on controllers using v2.
                     # A failed fallback must remain an unavailable read, not "no threats".
-                    response, complete = await self._get_security_events_v2(start_time, end_time, limit)
-                    if not complete:
-                        return response
-            result = response if isinstance(response, list) else []
-            self._connection._update_cache(cache_key, result, timeout=300)
-            return result
+                    page, complete = await self._get_security_events_v2(start_time, end_time, limit, start)
+            if complete and start == 0:
+                self._connection._update_cache(cache_key, page, timeout=300)
+            return page
         except UniFiMalformedResponseError as e:
             logger.error("Error getting IPS events: malformed response")
             raise e from None
@@ -1310,14 +1415,71 @@ class StatsManager:
             logger.error("Error getting IPS events: %s", type(e).__name__)
             raise safe_request_error("IPS events", e) from None
 
+    async def ips_events_history(self, *, limit: int, before: Optional[EventPosition] = None) -> EventHistoryPage:
+        """Read IPS/IDS events a page at a time, newest first, as far back as the controller keeps them.
+
+        A controller that still answers the legacy endpoint has no end bound to
+        continue from, so there the history is the last 24 hours in one read.
+        """
+
+        async def read(until_ms: Optional[int], size: int) -> EventBatch:
+            return await read_system_log_batch(
+                self._connection,
+                until_ms,
+                size,
+                unwrap=_system_log_page,
+                categories=["SECURITY"],
+                subcategories=[_IPS_SUBCATEGORY],
+            )
+
+        try:
+            legacy = await self._legacy_ips_events()
+            if legacy:
+                return await read_legacy_history(legacy, limit=limit, before=before)
+            return await read_event_history(
+                read, position=event_position, limit=limit, before=before, keep=_is_ips_event
+            )
+        except UniFiMalformedResponseError as e:
+            logger.error("Error reading the IPS event history: malformed response")
+            raise e from None
+        except UniFiOperationError:
+            raise
+        except Exception as e:
+            logger.error("Error reading the IPS event history: %s", type(e).__name__)
+            raise safe_request_error("IPS events", e) from None
+
+    async def _legacy_ips_events(self) -> List[Any]:
+        """The last 24 hours from the legacy endpoint; empty where IPS events are in the v2 log.
+
+        A controller that moved them answers with an error or an empty list.
+        """
+        now_ms = int(datetime.now().timestamp() * 1000)
+        window = {"start": now_ms - 24 * 3600 * 1000, "end": now_ms, "_limit": _LEGACY_EVENTS_CAP}
+        try:
+            response = await self._connection.request(ApiRequest(method="post", path="/stat/ips/event", data=window))
+        except Exception as legacy_error:
+            logger.debug("Legacy IPS endpoint failed, using the v2 log: %s", type(legacy_error).__name__)
+            return []
+        return response if isinstance(response, list) else []
+
+    async def _legacy_has_ips_events(self, start_time: int, end_time: int) -> bool:
+        """Whether the legacy endpoint serves this window, so an empty later page is its end."""
+        response = await self._connection.request(
+            ApiRequest(method="post", path="/stat/ips/event", data={"start": start_time, "end": end_time, "_limit": 1})
+        )
+        return isinstance(response, list) and bool(response)
+
     async def _get_security_events_v2(
-        self, start_time: int, end_time: int, limit: int
-    ) -> tuple[List[Dict[str, Any]], bool]:
+        self, start_time: int, end_time: int, limit: int, start: int
+    ) -> tuple[SourcePage, bool]:
         """Fallback for controllers where legacy IPS events no longer exist.
 
         Returns the events and whether the read was complete. It is incomplete when the
         page bound stopped it before the log or the limit ran out; callers must not
         cache that as the answer for the window.
+
+        Offsets count log rows, not threats, so a controller that ignores the
+        subcategory filter still pages without gaps.
         """
         # Threat blocks are logged with show_on_dashboard=false, so the
         # dashboard-only /system-log/critical view never contains them; the
@@ -1327,9 +1489,11 @@ class StatsManager:
         # (the singular key is ignored), and rows are narrowed again here in case
         # a controller ignores the filter, reading further pages if firewall rows
         # still crowd threats out.
-        events: List[Dict[str, Any]] = []
+        limit = max(limit, 0)
+        events: List[tuple[int, Dict[str, Any]]] = []  # each with its offset in the log
         seen_ids: set[Any] = set()
-        for page_number in range(_IPS_V2_MAX_PAGES):
+        first_page = start // _IPS_V2_PAGE_SIZE
+        for page_number in range(first_page, first_page + _IPS_V2_MAX_PAGES):
             api_request = ApiRequestV2(
                 method="post",
                 path="/system-log/all",
@@ -1342,9 +1506,9 @@ class StatsManager:
                     "pageSize": _IPS_V2_PAGE_SIZE,
                 },
             )
-            rows, page_size = _system_log_page(await self._connection.request(api_request))
-            for row in rows:
-                if not _is_ips_event(row):
+            page = _system_log_page(await self._connection.request(api_request))
+            for offset, row in enumerate(page.rows, page_number * _IPS_V2_PAGE_SIZE):
+                if offset < start or not _is_ips_event(row):
                     continue
                 # New events shift rows between page reads, so a row can repeat.
                 row_id = row.get("id")
@@ -1352,11 +1516,29 @@ class StatsManager:
                     if row_id in seen_ids:
                         continue
                     seen_ids.add(row_id)
-                events.append(row)
-            if len(events) >= limit or page_size < _IPS_V2_PAGE_SIZE:
-                return events[:limit], True
-        logger.warning("IPS events read stopped after %d pages; the result may be incomplete", _IPS_V2_MAX_PAGES)
-        return events[:limit], False
+                events.append((offset, row))
+            complete = len(events) >= limit or len(page.rows) < _IPS_V2_PAGE_SIZE
+            if complete:
+                break
+        else:
+            logger.warning("IPS events read stopped after %d pages; the result may be incomplete", _IPS_V2_MAX_PAGES)
+        if len(events) > limit:
+            has_more, next_offset = True, events[limit][0]
+        else:
+            has_more = _v2_has_more(page, page_number, _IPS_V2_PAGE_SIZE)
+            next_offset = None if has_more is False else (page_number + 1) * _IPS_V2_PAGE_SIZE
+        return (
+            SourcePage(
+                rows=[row for _, row in events[:limit]],
+                has_more=has_more,
+                offset=start,
+                cap=limit,
+                next_offset=next_offset,
+                api_path="v2",
+                submitted_window_ms=(start_time, end_time),
+            ),
+            complete,
+        )
 
     async def get_client_sessions(
         self,

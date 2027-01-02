@@ -357,11 +357,11 @@ async def test_list_events_happy_path(tmp_path, monkeypatch) -> None:
     ]
 
     async def fake_list(self, *a, **kw):
-        return fake_events
+        return EventHistoryPage(fake_events, None)
 
-    from unifi_core.protect.managers.event_manager import EventManager
+    from unifi_core.protect.managers.event_manager import EventHistoryPage, EventManager
 
-    monkeypatch.setattr(EventManager, "list_events", fake_list)
+    monkeypatch.setattr(EventManager, "events_history", fake_list)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.get(

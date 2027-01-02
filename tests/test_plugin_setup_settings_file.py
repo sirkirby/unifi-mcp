@@ -1392,3 +1392,69 @@ def test_openclaw_load_notice_holds_for_a_rerun_as_well_as_a_first_setup(product
     assert "keeps the unconfigured server." not in notice
     assert "new OpenClaw session" in notice and "openclaw gateway restart" in notice
     assert "already open keeps the server it started with, unconfigured or on its earlier settings" in notice
+
+
+ADDRESS = "op://home/console/password"
+TOKEN = "UNIFI_ONEPASSWORD_TOKEN"
+SECRET_OF = {product: "API_KEY" if product == "sitemanager" else "PASSWORD" for product in PRODUCTS}
+
+
+@pytest.fixture(params=PRODUCTS)
+def secret(request):
+    """Setup of one product and the setting that holds its login or key."""
+    return load_setup_config(request.param), f"UNIFI_{request.param.upper()}_{SECRET_OF[request.param]}"
+
+
+def merged(module, base, before, patch):
+    return module.merge_env(before, patch, base.split("_")[1], inherited={})
+
+
+def test_an_address_in_the_vault_replaces_a_typed_secret_and_the_other_way_round(secret):
+    module, base = secret
+    typed = {base: "hunter2", TOKEN: "ops_t"}
+    picked = merged(module, base, typed, {base + "_REF": ADDRESS})
+    assert picked == {base + "_REF": ADDRESS, TOKEN: "ops_t"}
+    assert merged(module, base, picked, {base: "hunter2"}) == typed
+    assert merged(module, base, picked, {base + "_REF": None}) == {TOKEN: "ops_t"}
+
+
+def test_an_address_needs_the_token_that_reads_it(secret, tmp_path):
+    module, base = secret
+    with pytest.raises(module.SetupError, match="needs a 1Password service account"):
+        merged(module, base, {}, {base + "_REF": ADDRESS})
+    with pytest.raises(module.SetupError, match="needs a 1Password service account"):
+        merged(module, base, {base + "_REF": ADDRESS, TOKEN: "ops_t"}, {TOKEN: None})
+    file = tmp_path / "token"
+    file.write_text("ops_t\n", encoding="utf-8")
+    both = merged(module, base, {TOKEN: "ops_old"}, {base + "_REF": ADDRESS, TOKEN + "_FILE": str(file)})
+    assert both == {base + "_REF": ADDRESS, TOKEN + "_FILE": str(file)}
+
+
+@pytest.mark.parametrize("value", ["SENTINEL", "op://home/console", "op://home//password", "op://a/b/c/d/e"])
+def test_what_is_no_address_is_refused_and_not_quoted(secret, value):
+    module, base = secret
+    with pytest.raises(module.SetupError, match="takes the address of a field") as refused:
+        merged(module, base, {TOKEN: "ops_t"}, {base + "_REF": value})
+    assert value not in str(refused.value)
+
+
+def test_the_token_is_never_an_argument_and_an_address_may_be(secret):
+    module, base = secret
+    assert module.raw_credential_key(TOKEN)
+    assert not module.raw_credential_key(base + "_REF")
+    with pytest.raises(module.SetupError, match="Unknown credential provider"):
+        module.validate_key(TOKEN + "_REF", base.split("_")[1])
+
+
+def test_setup_and_the_servers_agree_on_what_an_address_is(secret):
+    from unifi_mcp_shared.secret_settings import check_reference
+
+    module, base = secret
+    for value in (ADDRESS, "op://v/i/section/field", "op://", "op://v/i", "op://v/ /f", "https://v/i/f", "op://v/i/f/"):
+        try:
+            module.validate_provider(base + "_REF", value, base.split("_")[1])
+            takes = True
+        except module.SetupError:
+            takes = False
+        said = check_reference(base + "_REF", value, "ops_t") or ""
+        assert takes is ("not a complete address" not in said), value

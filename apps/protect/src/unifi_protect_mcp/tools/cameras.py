@@ -6,13 +6,14 @@ snapshots, stream URLs, settings, recording, PTZ control, and reboots.
 
 import base64
 import logging
+from datetime import datetime
 from typing import Annotated, Any, Dict, Literal, Optional
 
 from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError
 
 from unifi_core.confirmation import preview_response
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiPermissionError
 from unifi_core.protect.models._actions import (
     PtzMoveInput,
     PtzPresetInput,
@@ -22,6 +23,7 @@ from unifi_core.protect.models._actions import (
     ToggleRecordingInput,
     ToggleRtspInput,
 )
+from unifi_core.protect.models._validators import parse_snapshot_timestamp
 from unifi_core.protect.models.cameras import (
     from_controller as camera_from_controller,
 )
@@ -29,6 +31,7 @@ from unifi_core.protect.models.cameras import (
     to_controller_update as camera_to_controller_update,
 )
 from unifi_core.redaction import redact_sensitive_fields
+from unifi_mcp_shared.console_resources import resource_uri_for_call
 from unifi_protect_mcp.runtime import camera_manager, server, should_redact_sensitive_fields
 
 logger = logging.getLogger(__name__)
@@ -41,6 +44,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_list_cameras",
+    permission_action="read",
     description=(
         "Lists all cameras adopted by the Protect NVR with their name, model, "
         "connection state, recording mode, and whether they are currently recording. "
@@ -62,6 +66,7 @@ async def protect_list_cameras() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_get_camera",
+    permission_action="read",
     description=(
         "Returns detailed information for a single camera including firmware, "
         "IP address, MAC, mic/speaker settings, IR/HDR mode, stream channels, "
@@ -86,6 +91,7 @@ async def protect_get_camera(
 
 @server.tool(
     name="protect_list_camera_detection_areas",
+    permission_action="read",
     description=(
         "Lists a camera's crossing lines, smart-detect zones and loiter zones, read fresh "
         "from the NVR. Each area has its id, name, kind (line, zone or loiter_zone), "
@@ -111,10 +117,11 @@ async def protect_list_camera_detection_areas(
 
 @server.tool(
     name="protect_get_snapshot",
+    permission_action="read",
     description=(
-        "Fetches a JPEG snapshot from a camera. When include_image is True, "
-        "returns the image as a base64-encoded string. When False (default), "
-        "returns a reference URL. Optionally specify width and height to resize."
+        "Fetches a JPEG snapshot from a camera. Set include_image=true to see the "
+        "picture. When false (default), returns a resource URI instead. "
+        "Pass a timestamp for a recorded frame."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -122,44 +129,91 @@ async def protect_get_snapshot(
     camera_id: Annotated[str, Field(description="Camera UUID (from protect_list_cameras)")],
     include_image: Annotated[
         bool,
-        Field(
-            description="When true, returns base64-encoded JPEG image data in the response. When false (default), returns a resource URI."
-        ),
+        Field(description="When true, the answer includes the picture. When false (default), returns a resource URI."),
     ] = False,
     width: Annotated[
         Optional[int],
         Field(
-            description="Resize the snapshot to this width in pixels. Aspect ratio is preserved if only width or height is set."
+            description=(
+                "Requested width in pixels for a live snapshot. The controller decides the final "
+                "resolution and may ignore it. Not applied to a recorded frame (timestamp) or a "
+                "public API snapshot (high_quality)."
+            )
         ),
     ] = None,
     height: Annotated[
         Optional[int],
         Field(
-            description="Resize the snapshot to this height in pixels. Aspect ratio is preserved if only width or height is set."
+            description=(
+                "Requested height in pixels for a live snapshot. The controller decides the final "
+                "resolution and may ignore it. Not applied to a recorded frame (timestamp) or a "
+                "public API snapshot (high_quality)."
+            )
+        ),
+    ] = None,
+    timestamp: Annotated[
+        Optional[str],
+        Field(
+            description=(
+                "Fetch the recorded frame nearest this time instead of the live view. ISO 8601, "
+                "e.g. '2026-01-15T14:30:00Z' or '2026-01-15T14:30:00+01:00'; a time without an "
+                "offset is read as UTC. Must not be in the future. Approximate (+/- a few seconds). "
+                "Requires include_image=true and the media-read permission on the camera. Recorded "
+                "frames come back full size (often 1-2 MB) and the controller ignores width and "
+                "height for them. The result echoes the requested time as requested_timestamp."
+            )
+        ),
+    ] = None,
+    high_quality: Annotated[
+        Optional[bool],
+        Field(
+            description=(
+                "Live snapshot from the Protect public API instead of the default endpoint; needs "
+                "include_image=true and a Protect API key. true asks for the camera's full-HD frame "
+                "(several times larger), false for its standard frame. Leave unset for the default "
+                "live snapshot. Not used with timestamp. There is no fallback: if the public API "
+                "refuses the request or returns no image, the tool returns an error naming the "
+                "likely cause (a rejected API key, or a camera without full-HD support)."
+            )
         ),
     ] = None,
 ) -> Dict[str, Any]:
-    """Get a snapshot from a camera."""
+    """Get a snapshot from a camera, live or (with ``timestamp``) from the recording."""
     logger.info("protect_get_snapshot tool called for %s (include_image=%s)", camera_id, include_image)
+    dt: Optional[datetime] = None
+    try:
+        if timestamp is not None:
+            dt = parse_snapshot_timestamp(timestamp, include_image=include_image)
+        if high_quality is not None and not include_image:
+            raise ValueError(
+                "high_quality requires include_image=true; the snapshot resource URI serves the default live image."
+            )
+    except ValueError as e:
+        return {"success": False, "error": f"Failed to get snapshot: {e}"}
     try:
         if include_image:
-            snapshot_bytes = await camera_manager.get_snapshot(camera_id, width=width, height=height)
-            return {
-                "success": True,
-                "data": {
-                    "image_base64": base64.b64encode(snapshot_bytes).decode(),
-                    "content_type": "image/jpeg",
-                },
+            extra: Dict[str, Any] = {}
+            if dt is not None:
+                extra["dt"] = dt
+            if high_quality is not None:
+                extra["high_quality"] = high_quality
+            snapshot_bytes = await camera_manager.get_snapshot(camera_id, width=width, height=height, **extra)
+            data = {
+                "image_base64": base64.b64encode(snapshot_bytes).decode(),
+                "content_type": "image/jpeg",
             }
+            if dt is not None:
+                data["requested_timestamp"] = dt.isoformat()
+            return {"success": True, "data": data}
         else:
             # Return a reference URL; snapshot resources handle actual delivery
             return {
                 "success": True,
                 "data": {
-                    "snapshot_url": f"protect://cameras/{camera_id}/snapshot",
+                    "snapshot_url": resource_uri_for_call(f"protect://cameras/{camera_id}/snapshot"),
                 },
             }
-    except (UniFiNotFoundError, ValueError) as e:
+    except (UniFiNotFoundError, UniFiPermissionError, UniFiOperationError, ValueError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error getting snapshot for camera %s: %s", camera_id, e, exc_info=True)
@@ -168,6 +222,7 @@ async def protect_get_snapshot(
 
 @server.tool(
     name="protect_get_camera_streams",
+    permission_action="read",
     description=(
         "Returns RTSP/RTSPS stream URLs for a camera organized by channel "
         "(High, Medium, Low). Includes resolution, FPS, and bitrate for each stream. "
@@ -195,6 +250,7 @@ async def protect_get_camera_streams(
 
 @server.tool(
     name="protect_get_camera_analytics",
+    permission_action="read",
     description=(
         "Returns motion and smart detection analytics for a camera including "
         "current detection state, last-detected timestamps for each type "
@@ -232,7 +288,7 @@ async def protect_get_camera_analytics(
         "Supported keys: ir_led_mode, hdr_mode, mic_enabled, mic_volume, "
         "status_light_on, speaker_volume, name, motion_detection."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",
@@ -362,7 +418,7 @@ async def protect_toggle_recording(
         "alias; the RTSP/RTSPS URLs are returned. Choose the channel with "
         "quality (high, medium, low; default high). Requires confirm=True to apply."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",
@@ -512,7 +568,7 @@ async def protect_rename_camera_detection_area(
         "Requires confirm=True to execute. Use protect_ptz_zoom for zoom movement. "
         "Only works on PTZ-capable cameras."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",
@@ -578,7 +634,7 @@ async def protect_ptz_move(
         "Zooms a PTZ camera using normalized zoom speed. "
         "Requires confirm=True to execute. This is separate from optical zoom settings."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",
@@ -640,7 +696,7 @@ async def protect_ptz_zoom(
         "Returns available presets for the camera. Requires confirm=True to execute. "
         "Only works on PTZ-capable cameras."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="camera",
     permission_action="update",
     risk="none",

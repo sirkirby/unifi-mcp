@@ -66,6 +66,18 @@ def test_tool_absent_from_pinned_release_fails(repo: Path) -> None:
         refs.check(repo)
 
 
+def test_the_vault_list_passes_once_the_shared_release_has_it(repo: Path) -> None:
+    write(repo, SKILL, "Call `unifi_setup_list_vault` first.\n")
+    release(repo, "shared/v0.7.6")
+    with pytest.raises(ValueError, match="unifi_setup_list_vault"):
+        refs.check(repo)
+    write(repo, refs.VAULT_LIST_SOURCE, "")
+    with pytest.raises(ValueError, match="unifi_setup_list_vault"):
+        refs.check(repo)  # Written, but not released.
+    release(repo, "shared/v0.7.7")
+    assert refs.check(repo) == 1
+
+
 def test_tool_passes_once_the_pinned_release_has_it(repo: Path) -> None:
     write(repo, SKILL, "Call `unifi_list_routes` first.\n")
     release_manifest(repo, "unifi_list_clients", "unifi_list_routes")
@@ -103,17 +115,40 @@ def test_meta_tools_and_non_tool_identifiers_are_recognised(repo: Path) -> None:
     write(
         repo,
         SKILL,
-        "`unifi_tool_index`, `unifi_execute`, `unifi_batch`, `unifi_batch_status`, `unifi_load_tools`.\n"
+        "`unifi_tool_index`, `unifi_load_tools`.\n"
         "Import unifi_network_mcp; ignore `access_granted`, `access_denial` and `protect_camera_id`.\n"
         "Also x_unifi_secret and unifi_list_clients-like words.\n",
     )
     write(repo, "apps/network/src/unifi_network_mcp/__init__.py", "")
-    assert refs.check(repo) == 5
+    assert refs.check(repo) == 2
+
+
+@pytest.mark.parametrize("name", ["unifi_execute", "unifi_batch"])
+def test_a_retired_dispatcher_is_rejected(repo: Path, name: str) -> None:
+    write(repo, SKILL, f"Call `{name}`.\n")
+    with pytest.raises(ValueError, match=f"{name} is not a tool"):
+        refs.check(repo)
 
 
 WORKER_TOOLS = "apps/worker/worker/src/relay-object.ts"
 TIMELINE_TS = 'const TIMELINE: ToolInfo = {\n  name: "unifi_location_timeline",\n  title: "Timeline",\n};\n'
 TIMELINE_JSON = json.dumps({"name": "unifi_location_timeline", "title": "Timeline"}, indent=2)
+
+
+def test_tool_named_without_its_product_prefix_is_reported(repo: Path) -> None:
+    write(repo, SKILL, "Call `unifi_list_clients`, then `delete_firewall_rule`. Pass `update_data`.\n")
+    with pytest.raises(ValueError, match=r"SKILL.md:1: delete_firewall_rule has no product prefix") as error:
+        refs.check(repo)
+    assert "update_data" not in str(error.value) and "list_clients" not in str(error.value)
+
+
+def test_unprefixed_names_in_a_generated_block_are_the_servers_own_text(repo: Path) -> None:
+    block = "<!-- AUTO:tools:clients -->\n`unifi_list_clients`: takes `list_names`\n<!-- /AUTO:tools:clients -->\n"
+    write(repo, SKILL, block)
+    assert refs.check(repo) == 1
+    write(repo, SKILL, block + "Then `get_names`.\n")
+    with pytest.raises(ValueError, match=r"SKILL.md:4: get_names has no product prefix"):
+        refs.check(repo)
 
 
 def test_product_bundle_cannot_name_worker_tools(repo: Path) -> None:
@@ -180,7 +215,7 @@ def test_sitemanager_domain_and_meta_tools_resolve_from_own_pin(cloud_repo: Path
     write(
         cloud_repo, skill, "`sitemanager_list_hosts`\n" + "\n".join(f"`sitemanager_{name}`" for name in refs.META_TOOLS)
     )
-    assert refs.check(cloud_repo) == 6
+    assert refs.check(cloud_repo) == 3
     assert refs.pinned_tool_count(cloud_repo, "sitemanager") == 9
 
 
@@ -263,7 +298,7 @@ def test_innerspace_domain_and_meta_tools_resolve_from_own_pin(innerspace_repo: 
     # InnerSpace counts its domain tools; the meta-tools, support bundle included, are the rest.
     assert refs.pinned_tool_count(innerspace_repo, "innerspace") == len(manifest["module_map"])
     meta = {name for name in names if name not in manifest["module_map"]}
-    assert {f"innerspace_{name}" for name in refs.META_TOOLS} <= meta
+    assert {f"innerspace_{name}" for name in ("tool_index", "read", "change", "disrupt", "load_tools")} <= meta
 
 
 @pytest.mark.parametrize("name", ["innerspace_list_wallz", "innerspace_list_clients", "innerspace_create_plan"])

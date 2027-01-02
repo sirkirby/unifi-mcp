@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_list_ai_devices",
+    permission_action="read",
     description=(
         "List the AI Keys and AI Ports adopted by Protect: connection state, firmware, "
         "and for AI Ports the paired cameras and capacity."
@@ -39,6 +40,7 @@ async def protect_list_ai_devices() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_get_ai_settings",
+    permission_action="read",
     description=(
         "Get the NVR's AI feature settings: each feature's switch and camera scope, plus the smart-detection flags."
     ),
@@ -57,6 +59,7 @@ async def protect_get_ai_settings() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_list_ai_policies",
+    permission_action="read",
     description="List the AI policies the NVR reports, with each policy's switch and camera scope.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
 )
@@ -79,7 +82,7 @@ async def protect_list_ai_policies() -> Dict[str, Any]:
         "Camera-scoped policies are refused; an 'outcome unknown' error means check "
         "protect_list_ai_policies before retrying."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="ai",
     permission_action="update",
     risk="none",

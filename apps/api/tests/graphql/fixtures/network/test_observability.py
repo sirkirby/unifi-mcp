@@ -18,9 +18,12 @@
 from __future__ import annotations
 
 import pytest
+from unifi_core.event_history import EventHistoryPage
+from unifi_core.network.managers.event_manager import event_position
 
 from tests.graphql.fixtures._helpers import (
     bootstrap,
+    event_history,
     graphql_query,
     stub_managers,
 )
@@ -31,10 +34,13 @@ from tests.graphql.fixtures._helpers import (
     [
         pytest.param(
             {
-                ("network", "event_manager", "get_events"): [
-                    {"_id": "ev-1", "key": "EVT_AP_Connected", "msg": "AP connected", "time": 1000},
-                    {"_id": "ev-2", "key": "EVT_AP_Disconnected", "msg": "AP disconnected", "time": 2000},
-                ]
+                ("network", "event_manager", "events_history"): EventHistoryPage(
+                    [
+                        {"_id": "ev-2", "key": "EVT_AP_Disconnected", "msg": "AP disconnected", "time": 2000},
+                        {"_id": "ev-1", "key": "EVT_AP_Connected", "msg": "AP connected", "time": 1000},
+                    ],
+                    None,
+                )
             },
             '{ network { eventLog(controller: "CONTROLLER_ID", limit: 10) { items { id key msg } } } }',
             "eventLog",
@@ -83,9 +89,9 @@ async def test_ips_events(tmp_path, monkeypatch):
     stub_managers(
         monkeypatch,
         {
-            ("network", "stats_manager", "get_ips_events"): [
-                {"_id": "ips-1", "key": "IDS_THREAT", "msg": "Threat detected"},
-            ],
+            ("network", "stats_manager", "ips_events_history"): EventHistoryPage(
+                [{"_id": "ips-1", "key": "IDS_THREAT", "msg": "Threat detected"}], None
+            ),
         },
     )
     body = await graphql_query(
@@ -100,6 +106,33 @@ async def test_ips_events(tmp_path, monkeypatch):
     assert body.get("errors") is None, body
     items = body["data"]["network"]["ipsEvents"]["items"]
     assert len(items) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "manager", "method"),
+    [("eventLog", "event_manager", "events_history"), ("ipsEvents", "stats_manager", "ips_events_history")],
+)
+async def test_event_logs_page_past_the_newest_hundred(tmp_path, monkeypatch, field, manager, method):
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await bootstrap(tmp_path, product="network")
+    rows = [{"id": f"n{n:04}", "key": "K", "timestamp": 1700000000000 + n // 3} for n in range(330)]
+    stub_managers(monkeypatch, {("network", manager, method): event_history(rows, event_position)})
+
+    seen, cursor = [], ""
+    while cursor is not None:
+        body = await graphql_query(
+            app,
+            key,
+            f'{{ network {{ {field}(controller: "{cid}", limit: 80, cursor: "{cursor}") '
+            "{ items { id } nextCursor } } }",
+        )
+        assert body.get("errors") is None, body
+        page = body["data"]["network"][field]
+        cursor = page["nextCursor"]
+        assert len(page["items"]) == (80 if cursor else 10)
+        seen += [item["id"] for item in page["items"]]
+    assert seen == [row["id"] for row in rows[::-1]]
 
 
 @pytest.mark.asyncio

@@ -48,7 +48,7 @@ def test_category_map_is_the_seven_tool_modules():
         "wall_types": "wall_types",
         "attenuation": "attenuation",
     }
-    # Lazy mode lists only the read tools directly; every write is reached through innerspace_execute.
+    # Lazy mode lists only the read tools directly; every write is reached through innerspace_change or innerspace_disrupt.
     assert set(LAZY_DIRECT_TOOLS) < set(TOOL_MODULE_MAP)
     assert len(TOOL_MODULE_MAP) - len(LAZY_DIRECT_TOOLS) == 15
 

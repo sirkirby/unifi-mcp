@@ -11,11 +11,11 @@ import base64
 import json
 
 import pytest
-from unifi_api.services.access_event_key import event_sort_key
 from unifi_api.services.pagination import Cursor
-from unifi_core.access.models.events import with_event_identity
+from unifi_core.access.models.events import event_position, with_event_identity
+from unifi_core.event_history import EventHistoryPage
 
-from tests.graphql.fixtures._helpers import bootstrap, graphql_query, stub_managers
+from tests.graphql.fixtures._helpers import bootstrap, event_history, graphql_query, stub_managers
 
 
 def _legacy_event_key(row: dict) -> tuple:
@@ -67,10 +67,13 @@ async def test_access_events_list(tmp_path, monkeypatch):
     stub_managers(
         monkeypatch,
         {
-            ("access", "event_manager", "list_events"): [
-                {"id": "evt1", "type": "ACCESS_GRANTED", "timestamp": 1000, "door_id": "door1"},
-                {"id": "evt2", "type": "ACCESS_DENIED", "timestamp": 2000, "door_id": "door1"},
-            ],
+            ("access", "event_manager", "events_history"): EventHistoryPage(
+                [
+                    {"id": "evt1", "type": "ACCESS_GRANTED", "timestamp": 1000, "door_id": "door1"},
+                    {"id": "evt2", "type": "ACCESS_DENIED", "timestamp": 2000, "door_id": "door1"},
+                ],
+                None,
+            ),
         },
     )
     body = await graphql_query(
@@ -96,7 +99,10 @@ async def test_access_events_resume_legacy_cursor(tmp_path, monkeypatch, timesta
     rows, legacy_target = _migration_rows(timestamp_format)
     stub_managers(
         monkeypatch,
-        {("access", "event_manager", "list_events"): rows},
+        {
+            ("access", "event_manager", "events_history"): event_history(rows, event_position),
+            ("access", "event_manager", "list_events"): rows,
+        },
     )
     cursor = _legacy_cursor(legacy_target)
 
@@ -137,7 +143,10 @@ async def test_access_events_encoded_cursor_traversal(tmp_path, monkeypatch):
     rows = [with_event_identity(row) for row in raw_rows]
     stub_managers(
         monkeypatch,
-        {("access", "event_manager", "list_events"): rows},
+        {
+            ("access", "event_manager", "events_history"): event_history(rows, event_position),
+            ("access", "event_manager", "list_events"): rows,
+        },
     )
 
     seen: list[str] = []
@@ -168,7 +177,7 @@ async def test_access_events_encoded_cursor_traversal(tmp_path, monkeypatch):
         assert payload["version"] == 2
         assert payload["topic"] == "admin"
 
-    expected = [row["id"] for row in sorted(rows, key=event_sort_key, reverse=True)]
+    expected = [row["id"] for row in sorted(rows, key=event_position, reverse=True)]
     assert cursor is None, "traversal did not terminate"
     assert seen == expected
     assert len(seen) == len(rows)
@@ -335,14 +344,17 @@ async def test_access_events_expose_the_controller_message(tmp_path, monkeypatch
     stub_managers(
         monkeypatch,
         {
-            ("access", "event_manager", "list_events"): [
-                {
-                    "id": "evt1",
-                    "type": "access.door.unlock",
-                    "message": "Access Granted (Face)",
-                    "timestamp": "2026-08-18T12:00:00+00:00",
-                },
-            ],
+            ("access", "event_manager", "events_history"): EventHistoryPage(
+                [
+                    {
+                        "id": "evt1",
+                        "type": "access.door.unlock",
+                        "message": "Access Granted (Face)",
+                        "timestamp": "2026-08-18T12:00:00+00:00",
+                    },
+                ],
+                None,
+            ),
         },
     )
     body = await graphql_query(
@@ -371,20 +383,23 @@ async def test_access_events_project_the_real_system_log_shape(tmp_path, monkeyp
     stub_managers(
         monkeypatch,
         {
-            ("access", "event_manager", "list_events"): [
-                {
-                    "id": "",
-                    "log_key": "access.door.unlock",
-                    "event_type": "access.door.unlock",
-                    "message": "Access Granted (Face)",
-                    "published": 1787054400000,
-                    "result": "ACCESS",
-                    "metadata": {
-                        "actor": {"id": "person-uuid", "type": "user", "display_name": "Test Person"},
-                        "door": {"id": "door-uuid", "type": "door", "display_name": "Test Door"},
+            ("access", "event_manager", "events_history"): EventHistoryPage(
+                [
+                    {
+                        "id": "",
+                        "log_key": "access.door.unlock",
+                        "event_type": "access.door.unlock",
+                        "message": "Access Granted (Face)",
+                        "published": 1787054400000,
+                        "result": "ACCESS",
+                        "metadata": {
+                            "actor": {"id": "person-uuid", "type": "user", "display_name": "Test Person"},
+                            "door": {"id": "door-uuid", "type": "door", "display_name": "Test Door"},
+                        },
                     },
-                },
-            ],
+                ],
+                None,
+            ),
         },
     )
     body = await graphql_query(

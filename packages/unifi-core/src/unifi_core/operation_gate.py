@@ -876,10 +876,27 @@ class GateKey:
             raise ValueError("controller_id must be a non-empty string")
         return cls("controller", controller_id.strip(), _normalise_product(product))
 
+    @classmethod
+    def for_console(cls, identity: Any, product: str) -> GateKey:
+        """Key a console by the identity recorded for it, whichever surface reaches it.
+
+        The MCP servers and the API server both derive this from the same
+        :class:`~unifi_core.targeting.ConsoleIdentity`, so one console reached
+        through both shares one gate. Takes the identity or its stored
+        ``<kind>:<value>`` text.
+        """
+        from unifi_core.targeting.model import ConsoleIdentity
+
+        if isinstance(identity, str):
+            identity = ConsoleIdentity.parse(identity)
+        if not isinstance(identity, ConsoleIdentity):
+            raise ValueError("identity must be a ConsoleIdentity or its <kind>:<value> text")
+        return cls("console", identity.token, _normalise_product(product))
+
     @property
     def log_name(self) -> str:
-        """A name for logs and errors that never carries the host."""
-        return self.product if self.scope == "host" else f"{self.product} ({self.identity})"
+        """A name for logs and errors that never carries the host or the console's address."""
+        return self.product if self.scope in ("host", "console") else f"{self.product} ({self.identity})"
 
 
 class GateRegistry:

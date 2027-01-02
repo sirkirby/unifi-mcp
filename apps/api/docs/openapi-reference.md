@@ -171,6 +171,9 @@ DoorManager.get_door_status raises UniFiNotFoundError on miss → 404.
 ### `GET /v1/sites/{site_id}/access/events` — List Access Events
 
 
+List one topic of the Access log, newest first, as far back as the controller keeps it.
+
+
 **Parameters:**
 
 - `site_id` (path) (required)
@@ -204,6 +207,10 @@ a buffer-snapshot REST surface, not a tailing stream. Mirrors PR3's
 protect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.
 ``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring
 buffer read).
+
+Only the Access API key feeds the buffer. Without that connection, and with
+nothing unexpired buffered, the answer is 501 ``api_key_required`` rather
+than an empty list that reads as no activity.
 
 
 **Parameters:**
@@ -1091,6 +1098,48 @@ Returns the user-defined firewall policy ordering for a source/destination zone 
 
 
 **Returns:** `Detail_FirewallRuleModel_`
+
+### `POST /v1/sites/{site_id}/firewall/snapshots` — Save Firewall Snapshot
+
+
+Read the whole firewall fresh (policies, zones, firewall groups, legacy rules) and keep it in this server's memory as a snapshot. Returns its snapshot_id and counts, not the records. Snapshots last 24 hours, up to 20 per controller, and none survive a restart.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `controller` (query)
+
+### `GET /v1/sites/{site_id}/firewall/snapshots/{snapshot_id}` — Get Firewall Snapshot
+
+
+A saved firewall snapshot's ID, counts and lifetime. The records stay on the server.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `snapshot_id` (path) (required)
+- `controller` (query)
+
+
+**Returns:** `Detail_dict_`
+
+### `GET /v1/sites/{site_id}/firewall/snapshots/{snapshot_id}/changes` — Compare Firewall Snapshots
+
+
+What changed from the `since` snapshot to this one: records added and removed (whole), and for changed records just the fields that differ. Both snapshots must come from the same console and site.
+
+
+**Parameters:**
+
+- `site_id` (path) (required)
+- `snapshot_id` (path) (required)
+- `since` (query) (required)
+- `controller` (query)
+
+
+**Returns:** `Detail_dict_`
 
 ### `GET /v1/sites/{site_id}/firewall/zones` — List Firewall Zones
 
@@ -2416,6 +2465,13 @@ raises 404 via UniFiNotFoundError if the camera is unknown.
 **Returns:** `object`
 
 ### `GET /v1/sites/{site_id}/smart-detections` — List Smart Detections
+
+
+List smart detections, most recent first.
+
+A page can hold fewer items than the limit, or none, while ``next_cursor``
+is set: detections below ``min_confidence`` are left out after the console
+answers. The list ends when ``next_cursor`` is null.
 
 
 **Parameters:**

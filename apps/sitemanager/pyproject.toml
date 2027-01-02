@@ -8,11 +8,17 @@ dependencies = [
     # Isolated API-key lookup, API-key setup guidance and the sitemanager
     # icon family require Shared 0.6.40.
     # Reading tool modules as UTF-8 regardless of the system locale requires Shared 0.6.41.
-    "unifi-mcp-shared>=0.6.53,<0.7",
+    # The read, change and disrupt dispatchers require Shared 0.7.0.
+    # Answering the deprecated tool names with more than one console requires Shared 0.7.1.
+    # Refusing tools above UNIFI_MAX_EFFECT requires Shared 0.7.4; an older one ignores the setting.
+    # Reading the login when connecting, from 1Password or a program, requires Shared 0.7.6.
+    "unifi-mcp-shared>=0.7.6,<0.8",
     # Key scrubbing in errors and the validated read inputs require Core 0.4.90.
     # Keeping Literal choices (enum/const) in inferred tool input schemas requires Core 0.4.99.
     # The shared operation gate it runs on requires Core 0.4.103.
-    "unifi-core>=0.4.117,<0.5",
+    # Shared 0.7.0 requires Core 0.4.126.
+    # Shared 0.7.6 (reading the login when connecting) requires Core 0.4.152.
+    "unifi-core>=0.4.153,<0.5",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
     # floors explicit so upgrades cannot retain vulnerable installed versions.
@@ -32,9 +38,17 @@ dependencies = [
     "typing-extensions>=4.16.0",
 ]
 
+[project.urls]
+Homepage = "https://unifimcp.com/"
+Documentation = "https://github.com/sirkirby/unifi-mcp/tree/main/apps/sitemanager"
+Repository = "https://github.com/sirkirby/unifi-mcp"
+Issues = "https://github.com/sirkirby/unifi-mcp/issues"
+
 [project.optional-dependencies]
 # OTLP trace export, enabled by OTEL_EXPORTER_OTLP_ENDPOINT; the container image installs it.
 otel = ["unifi-mcp-shared[otel]"]
+# Reading the login from 1Password with a service account; the container image installs it.
+onepassword = ["unifi-core[onepassword]"]
 
 [tool.uv.sources]
 unifi-mcp-shared = { workspace = true }

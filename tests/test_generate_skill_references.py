@@ -131,8 +131,8 @@ def test_sitemanager_reference_uses_multiword_title_and_domain_count(cloud_repo:
     assert path.read_text().startswith("# Site Manager Server Tool Reference (14 tools)")
     assert generator.run(cloud_repo, check_mode=False) == 0
     text = path.read_text()
-    assert text.startswith("# Site Manager Server Tool Reference (9 read-only domain tools, plus 6 meta-tools)\n")
-    assert skill.read_text() == "It provides 9 read-only domain tools, plus 6 meta-tools.\n"
+    assert text.startswith("# Site Manager Server Tool Reference (9 read-only domain tools, plus 3 meta-tools)\n")
+    assert skill.read_text() == "It provides 9 read-only domain tools, plus 3 meta-tools.\n"
     manifest = json.loads((ROOT / sys.modules["plugin_tool_refs"].manifest_path("sitemanager")).read_text())
     expected_names = set(manifest["module_map"])
     assert len(expected_names) == 9
@@ -194,7 +194,7 @@ def test_sitemanager_counts_are_derived_from_pinned_module_map(
     path = cloud_reference(tmp_path, ["hosts"])
     skill = generator.skill_dir(tmp_path, "sitemanager") / "SKILL.md"
     meta_text = "\n".join(f"`{name}`" for name in meta_names)
-    skill.write_text("It provides 9 read-only domain tools, plus 5 meta-tools.\n" + meta_text)
+    skill.write_text("It provides 9 read-only domain tools, plus 3 meta-tools.\n" + meta_text)
     assert generator.run(tmp_path, check_mode=False) == 0
     phrase = f"{domain_count} read-only domain tools, plus {meta_count} meta-tools"
     assert path.read_text().startswith(f"# Site Manager Server Tool Reference ({phrase})\n")

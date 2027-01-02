@@ -206,6 +206,16 @@ def test_active_route_list_serializer_shape() -> None:
     assert ActiveRoute.render_hint("list")["kind"] == "list"
 
 
+def test_active_route_keeps_the_routing_table_as_text() -> None:
+    from unifi_api.graphql.types.network.route import ActiveRoute
+
+    main = ActiveRoute.from_manager_output({"pfx": "0.0.0.0/0", "nh": [], "metric": 200})
+    numbered = ActiveRoute.from_manager_output({"pfx": "0.0.0.0/0", "nh": [], "table": 251})
+    named = ActiveRoute.from_manager_output({"pfx": "0.0.0.0/0", "nh": [], "table": "net-wan2"})
+
+    assert [route.to_dict()["table"] for route in (main, numbered, named)] == [None, "251", "net-wan2"]
+
+
 # ---- Traffic routes ----
 
 

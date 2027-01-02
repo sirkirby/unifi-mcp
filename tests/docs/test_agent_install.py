@@ -14,7 +14,7 @@ SETUP_SKILLS = (
 def test_readme_agent_prompt_points_to_canonical_guide() -> None:
     readme = README.read_text(encoding="utf-8")
 
-    assert "## Quick Start\n\n### Install with your agent" in readme
+    assert "### Install with your agent" in readme
     assert "https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md" in readme
     assert "Do not ask me to paste a password or API key into chat" in readme
     assert "Wait for my confirmation" in readme

@@ -31,16 +31,19 @@ server:
   # enabled_categories: Only load tools from these categories (module names in src/tools/)
   #   Valid values:
   #     - clients        # Client listing, blocking, guest auth
-  #     - config         # Configuration management
   #     - devices        # Device listing, radio config, reboot, locate, upgrade
+  #     - dynamic_dns    # Dynamic DNS provider entries
   #     - events         # Events and alarms
   #     - acl            # MAC ACL rules (Policy Engine, Layer 2 access control)
   #     - client_groups  # Client groups (network member groups for OON policies)
   #     - content_filtering  # Content filtering profiles (DNS blocking, safe search)
+  #     - dns            # Local DNS records
   #     - dpi            # DPI application/category lookup (requires API key)
   #     - firewall       # Firewall rules and groups
   #     - oon            # OON policies (internet scheduling, app blocking, QoS, routing)
+  #     - gateway_settings  # Gateway security, NAT/UPnP and connection-tracking settings
   #     - hotspot        # Vouchers for guest network
+  #     - incident_evidence  # Bounded evidence for one device incident
   #     - matter         # Matter nodes and Thread networks (Network 11+)
   #     - network        # Network/VLAN management
   #     - nat            # V2 NAT rule reads
@@ -48,7 +51,9 @@ server:
   #     - qos            # QoS/traffic shaping rules
   #     - routing        # Static routes (V1 API)
   #     - stats          # Statistics and metrics
+  #     - switch         # Switch ports, port profiles and port overrides
   #     - system         # System info, health, settings
+  #     - traffic_flows  # Traffic Flows (gateway flow records)
   #     - traffic_routes # Policy-based routing (V2 API)
   #     - usergroups     # Bandwidth profiles/user groups
   #     - vpn            # VPN servers and clients

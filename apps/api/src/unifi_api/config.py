@@ -101,7 +101,7 @@ def load_config(yaml_path: Path) -> ApiConfig:
         http=HttpConfig(
             host=str(container.get("http", {}).get("host", "0.0.0.0")),
             port=int(container.get("http", {}).get("port", 8080)),
-            cors_origins=tuple(container.get("http", {}).get("cors_origins", []) or []),
+            cors_origins=_cors_origins(container.get("http", {}).get("cors_origins")),
         ),
         logging=LoggingConfig(
             level=str(container.get("logging", {}).get("level", "INFO")),
@@ -116,6 +116,14 @@ def load_config(yaml_path: Path) -> ApiConfig:
         ),
         gate=_gate_config(container.get("gate") or {}),
     )
+
+
+def _cors_origins(raw: object) -> tuple[str, ...]:
+    """Origins from the YAML list, or from ``UNIFI_API_HTTP_CORS_ORIGINS`` as one comma-separated string."""
+    if raw is None:
+        return ()
+    items = raw if isinstance(raw, list) else str(raw).split(",")
+    return tuple(origin for item in items if (origin := str(item).strip()))
 
 
 def _gate_config(section: dict) -> GateConfig:

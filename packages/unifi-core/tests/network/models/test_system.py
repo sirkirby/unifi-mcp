@@ -420,6 +420,34 @@ class TestNetworkHealthFromController:
 
 
 class TestAlarmFromController:
+    def test_legacy_alarm_wins_over_template_and_preserves_archived(self) -> None:
+        alarm = alarm_from_controller(
+            {
+                "event_type": "EVT_AP_Lost_Contact",
+                "message": "Legacy alarm",
+                "archived": True,
+                "message_raw": "{DEVICE} went offline.",
+                "parameters": {"DEVICE": {"name": "Switch"}},
+            }
+        )
+        assert alarm.key == "EVT_AP_Lost_Contact"
+        assert alarm.msg == "Legacy alarm"
+        assert alarm.archived is True
+
+    def test_v2_alarm_preserves_unknown_placeholders_and_pairs_actor_addresses(self) -> None:
+        alarm = alarm_from_controller(
+            {
+                "message_raw": "{SRC_CLIENT} contacted {UNKNOWN}.",
+                "parameters": {
+                    "SRC_CLIENT": {"id": "aa:bb:cc:00:00:01", "name": "Camera"},
+                    "DEVICE": {"id": "aa:bb:cc:00:00:02", "ip": "192.0.2.2"},
+                },
+            }
+        )
+        assert alarm.msg == "Camera contacted {UNKNOWN}."
+        assert alarm.mac == "aa:bb:cc:00:00:01"
+        assert alarm.ip is None
+
     @pytest.mark.parametrize(
         "raw, expected",
         [

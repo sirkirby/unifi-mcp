@@ -31,22 +31,22 @@ logger = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).parent.parent if Path(__file__).parent.name == "scripts" else Path(__file__).parent
 
 # Controller env vars (every app that connects to a console needs these)
+# Leave "isRequired" out when it is false: the registry drops it, and would then refuse a
+# repeated publish of the same version as changed content.
 _SHARED_ENV_VARS = [
     {"name": "UNIFI_HOST", "description": "Controller IP/hostname", "isRequired": True},
     {"name": "UNIFI_USERNAME", "description": "Admin username", "isRequired": True, "isSecret": True},
     {"name": "UNIFI_PASSWORD", "description": "Admin password", "isRequired": True, "isSecret": True},
-    {"name": "UNIFI_API_KEY", "description": "API key (optional, experimental)", "isRequired": False, "isSecret": True},
-    {"name": "UNIFI_PORT", "description": "Controller HTTPS port", "isRequired": False, "default": "443"},
+    {"name": "UNIFI_API_KEY", "description": "API key (optional, experimental)", "isSecret": True},
+    {"name": "UNIFI_PORT", "description": "Controller HTTPS port", "default": "443"},
     {
         "name": "UNIFI_VERIFY_SSL",
         "description": "SSL certificate verification",
-        "isRequired": False,
         "default": "false",
     },
     {
         "name": "UNIFI_SSL_FINGERPRINT",
         "description": "SHA-256 fingerprint pinning the controller certificate (overrides UNIFI_VERIFY_SSL)",
-        "isRequired": False,
     },
 ]
 
@@ -57,7 +57,7 @@ APP_CONFIGS = {
         "description": "Manage UniFi Network devices, clients, firewall, VLANs, VPNs, and more via MCP.",
         "tag_prefixes": ["network/v", "v"],
         "extra_env_vars": [
-            {"name": "UNIFI_SITE", "description": "UniFi site name", "isRequired": False, "default": "default"},
+            {"name": "UNIFI_SITE", "description": "UniFi site name", "default": "default"},
         ],
     },
     "protect": {
@@ -74,7 +74,6 @@ APP_CONFIGS = {
             {
                 "name": "UNIFI_ACCESS_API_SSL_FINGERPRINT",
                 "description": "SHA-256 fingerprint pinning the developer API port's certificate",
-                "isRequired": False,
             },
         ],
     },
@@ -97,10 +96,7 @@ APP_CONFIGS = {
     },
     "innerspace": {
         "title": "UniFi InnerSpace MCP",
-        "description": (
-            "Read UniFi InnerSpace floor plans, walls and placed devices, and edit plan layouts with a preview "
-            "first, via MCP."
-        ),
+        "description": "Read UniFi InnerSpace floor plans, walls and devices; edit layouts, preview first, via MCP.",
         # No bare "v" fallback: plain v* tags are Network's legacy releases.
         "tag_prefixes": ["innerspace/v"],
         # InnerSpace uses the console login session only, so it must never be
@@ -129,17 +125,15 @@ APP_CONFIGS = {
                 "isRequired": True,
                 "isSecret": True,
             },
-            {"name": "UNIFI_DRIVE_PORT", "description": "NAS HTTPS port", "isRequired": False, "default": "443"},
+            {"name": "UNIFI_DRIVE_PORT", "description": "NAS HTTPS port", "default": "443"},
             {
                 "name": "UNIFI_DRIVE_VERIFY_SSL",
                 "description": "SSL certificate verification",
-                "isRequired": False,
                 "default": "false",
             },
             {
                 "name": "UNIFI_DRIVE_SSL_FINGERPRINT",
                 "description": "SHA-256 fingerprint pinning the NAS certificate (overrides UNIFI_DRIVE_VERIFY_SSL)",
-                "isRequired": False,
             },
         ],
     },

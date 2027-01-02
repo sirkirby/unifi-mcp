@@ -86,6 +86,7 @@ def _sanitize_alarm_response(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 @server.tool(
     name="protect_alarm_list_profiles",
+    permission_action="read",
     description=(
         "Lists all configured UniFi Protect Alarm Manager profiles with their id, "
         "name, state, state_set_at timestamp, activation delay, schedule count, "
@@ -123,6 +124,7 @@ async def protect_alarm_list_profiles() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_alarm_get_status",
+    permission_action="read",
     description=(
         "Returns the current armed/disarmed state of the UniFi Protect Alarm "
         "Manager, including the active profile, raw status string, armed-at "
@@ -221,7 +223,7 @@ async def protect_alarm_arm(
         "the controller state; legacy consoles use POST arm/disable system-wide. "
         "Requires confirm=True to apply — otherwise returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
     risk="none",
@@ -270,6 +272,7 @@ async def protect_alarm_disarm(
 
 @server.tool(
     name="protect_alarm_get_catalog",
+    permission_action="read",
     description=(
         "Returns the triggers and actions a UniFi OS Alarm Manager (Global-mode) "
         "console accepts in alarm rules, read from the Alarm Manager manifest. Each "
@@ -317,7 +320,7 @@ async def protect_alarm_get_catalog(
         "UNIFI_PROTECT_API_KEY, or UNIFI_API_KEY on the UNIFI_HOST console. "
         "Requires confirm=True to apply — otherwise returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
     risk="none",
@@ -364,6 +367,7 @@ async def protect_alarm_fire_webhook(
 
 @server.tool(
     name="protect_alarm_list_rules",
+    permission_action="read",
     description=(
         "Lists every UniFi Protect alarm rule, including AI-powered alarms "
         "(e.g. AI Natural Language). Each rule is normalized to id, title, "
@@ -387,6 +391,7 @@ async def protect_alarm_list_rules() -> Dict[str, Any]:
 
 @server.tool(
     name="protect_alarm_get_rule",
+    permission_action="read",
     description=(
         "Fetches a single UniFi Protect alarm rule by id (normalized: id, title, "
         "enabled, triggers, actions, scope, stats), including AI-powered alarms."
@@ -424,7 +429,7 @@ async def protect_alarm_get_rule(
         "title, enabled, triggers, actions, and scope. Requires confirm=True to apply — "
         "otherwise returns a preview of the proposed changes."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="alarm",
     permission_action="update",
     risk="none",
@@ -492,7 +497,7 @@ async def protect_alarm_update_rule(
         "be opened in the Protect UI. "
         "Requires confirm=True to apply — otherwise returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="alarm",
     permission_action="create",
     risk="none",

@@ -7,7 +7,8 @@ export const TOOL_INDEX_META_TOOL: ToolInfo = {
     "Discover available UniFi tools. Returns names and descriptions by default. " +
     "Use 'category' to filter by area (e.g. clients, firewall, devices), " +
     "'search' for keyword matching, 'name' for exact lookup, or 'include_schemas' for full parameter schemas. " +
-    "Use this to discover tools before calling unifi_execute.",
+    "Use this before running a tool: each result's run_with names the tool that runs it " +
+    "(unifi_read, unifi_change or unifi_disrupt).",
   inputSchema: {
     type: "object",
     properties: {

@@ -42,6 +42,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="protect_list_lights",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect floodlight devices with their name, connection "
         "state, brightness level, PIR motion sensitivity, and paired camera. "
@@ -142,6 +143,7 @@ async def protect_update_light(
 
 @server.tool(
     name="protect_list_sensors",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect sensor devices (motion, door/window, temperature, "
         "humidity, light level, leak detection). Shows connection state, battery "
@@ -173,7 +175,7 @@ async def protect_list_sensors() -> Dict[str, Any]:
         "arm_profile_ids, has_custom_sensitivity_when_armed. Use snake_case inside nested settings, for example "
         "motion_settings.sensitivity_when_armed or light_settings.low_threshold."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="sensor",
     permission_action="update",
     risk="none",
@@ -228,6 +230,7 @@ async def protect_update_sensor_settings(
 
 @server.tool(
     name="protect_list_chimes",
+    permission_action="read",
     description=(
         "Lists all UniFi Protect chime devices with their name, connection state, "
         "volume, ring settings per camera, and available ringtones/tracks. "

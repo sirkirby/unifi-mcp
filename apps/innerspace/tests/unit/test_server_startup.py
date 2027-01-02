@@ -1,6 +1,6 @@
 """The registered tool set per registration mode: the read and write tools, the meta-tools, nothing else.
 
-Lazy mode lists only the read tools directly; the write tools are reached through innerspace_execute (or
+Lazy mode lists only the read tools directly; the write tools are reached through innerspace_change and innerspace_disrupt (or
 innerspace_load_tools), and in meta_only mode every tool is, writes behind their confirm.
 """
 
@@ -54,10 +54,9 @@ WRITE_TOOLS = {
 DOMAIN_TOOLS = READ_TOOLS | set(WRITE_TOOLS)
 META_TOOLS = {
     "innerspace_tool_index",
-    "innerspace_execute",
-    "innerspace_batch",
-    "innerspace_batch_status",
-    "innerspace_batch_cancel",
+    "innerspace_read",
+    "innerspace_change",
+    "innerspace_disrupt",
 }
 
 
@@ -179,7 +178,7 @@ async def test_execute_reaches_a_write_and_previews_without_confirm(monkeypatch,
             "wall_ids": ["00000000-0000-4000-8000-000000000008"],
         }
         results.append(
-            await server.call_tool("innerspace_execute", {"tool": "innerspace_remove_walls", "arguments": arguments})
+            await server.call_tool("innerspace_disrupt", {"tool": "innerspace_remove_walls", "arguments": arguments})
         )
 
     try:

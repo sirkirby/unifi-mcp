@@ -11,6 +11,7 @@ import re
 from typing import Any
 
 from graphql import GraphQLError
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.operation_gate import ControllerBusyError
 
 from unifi_api.graphql.permissions import ScopeDenied
@@ -18,6 +19,7 @@ from unifi_api.services.access_event_key import InvalidAccessEventCursor, Invali
 from unifi_api.services.console_product import ConsoleProductAPIError
 from unifi_api.services.controllers import ControllerNotFound
 from unifi_api.services.incident_evidence import ControllerCapabilityError, IncidentRequestError
+from unifi_api.services.managers import ControllerConsoleRefused, ControllerLoginNotRead
 from unifi_api.services.pagination import InvalidCursor
 from unifi_api.services.sitemanager_errors import SiteManagerAPIError
 from unifi_api.services.traffic_flow_query import InvalidTrafficFlowFilter, TrafficFlowQueryRejected
@@ -37,6 +39,9 @@ EXPECTED_ERRORS = (
     TrafficFlowQueryRejected,
     ScopeDenied,
     ControllerBusyError,
+    ControllerConsoleRefused,
+    ControllerLoginNotRead,
+    SecretNotReadError,
 )
 
 # graphql-core quotes a rejected argument or variable value in these messages.
@@ -94,6 +99,11 @@ def _classify(error: GraphQLError) -> str:
         return "BAD_REQUEST"
     if isinstance(orig, ScopeDenied):
         return "FORBIDDEN"
+    if isinstance(orig, ControllerConsoleRefused):
+        # Nothing was sent; the message is fixed text naming at most the record's own name.
+        return "CONSOLE_NOT_CONFIRMED"
+    if isinstance(orig, (ControllerLoginNotRead, SecretNotReadError)):
+        return "LOGIN_NOT_READ"
     if isinstance(orig, ControllerBusyError):
         # Nothing was sent; the message is fixed text and the client may retry.
         return "CONTROLLER_BUSY"

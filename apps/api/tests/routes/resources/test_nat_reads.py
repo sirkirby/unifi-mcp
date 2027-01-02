@@ -109,6 +109,7 @@ async def test_nat_read_actions_dispatch_to_core_manager():
                 category="nat",
                 manager="nat_manager",
                 method=method,
+                permission_action="read",
                 read_only_hint=True,
                 input_schema={"type": "object", "properties": {"rule_id": {"type": "string"}}},
             )
@@ -151,6 +152,7 @@ async def test_nat_http_read_actions_project_and_follow_response_policy(tmp_path
                 category="nat",
                 manager="nat_manager",
                 method=method,
+                permission_action="read",
                 read_only_hint=True,
                 input_schema={"type": "object", "properties": {"rule_id": {"type": "string"}}},
             )
@@ -219,6 +221,7 @@ async def test_nat_http_actions_keep_controller_text_and_ids_out_of_audit(tmp_pa
             category="nat",
             manager="nat_manager",
             method=method,
+            permission_action="read",
             read_only_hint=True,
             input_schema={
                 "type": "object",

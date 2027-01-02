@@ -46,6 +46,29 @@ def test_env_override_takes_precedence(tmp_path: Path, monkeypatch) -> None:
     assert cfg.http.port == 9000
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://app.example.com", ("https://app.example.com",)),
+        ("https://a.example.com, https://b.example.com,", ("https://a.example.com", "https://b.example.com")),
+        ("", ()),
+    ],
+)
+def test_cors_origins_from_the_environment_are_whole_origins(tmp_path: Path, monkeypatch, value, expected) -> None:
+    yaml_path = tmp_path / "config.yaml"
+    yaml_path.write_text("http:\n  cors_origins: []\n")
+    monkeypatch.setenv("UNIFI_API_HTTP_CORS_ORIGINS", value)
+
+    assert load_config(yaml_path).http.cors_origins == expected
+
+
+def test_cors_origins_from_yaml_stay_a_list(tmp_path: Path) -> None:
+    yaml_path = tmp_path / "config.yaml"
+    yaml_path.write_text("http:\n  cors_origins:\n    - https://a.example.com\n    - https://b.example.com\n")
+
+    assert load_config(yaml_path).http.cors_origins == ("https://a.example.com", "https://b.example.com")
+
+
 def test_global_redaction_env_override_applies_to_api_policy(tmp_path: Path, monkeypatch) -> None:
     yaml_path = tmp_path / "config.yaml"
     yaml_path.write_text("")

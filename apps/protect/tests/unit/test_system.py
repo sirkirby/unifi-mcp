@@ -1,12 +1,13 @@
 """Tests for SystemManager and system tools."""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from uiprotect.exceptions import BadRequest
+from uiprotect.exceptions import BadRequest, NotAuthorized, NvrError, PublicOnlyModeError
 
 from unifi_core.exceptions import UniFiNotFoundError
 
@@ -133,11 +134,64 @@ def _make_bootstrap(
     return bs
 
 
+def _unifi_os_apps(protect_version="4.0.10", update_available=None):
+    """A UniFi OS ``GET /api/apps`` body with an installed Protect controller."""
+    return {
+        "apps": [{"name": "users", "version": "1.0.0", "isInstalled": True}],
+        "controllers": [
+            {"name": "access", "version": "4.0.0", "isInstalled": True, "updateAvailable": "4.0.1"},
+            {
+                "name": "protect",
+                "version": protect_version,
+                "isInstalled": True,
+                "installState": "installed",
+                "updateAvailable": update_available,
+            },
+        ],
+    }
+
+
+def _unifi_os_firmware(major=4, minor=0, patch=10):
+    """A UniFi OS ``GET /api/firmware/update`` body for the latest console firmware."""
+    return {
+        "channel": "release",
+        "version": f"v{major}.{minor}.{patch}+abc1234",
+        "version_major": major,
+        "version_minor": minor,
+        "version_patch": patch,
+    }
+
+
+_HANG = object()  # a UniFi OS read that never answers
+
+
+def _mock_unifi_os(cm, apps=None, firmware=None):
+    """Route ``client.api_request`` UniFi OS reads; a value that is an exception is raised."""
+    responses = {
+        "apps": _unifi_os_apps() if apps is None else apps,
+        "firmware/update": _unifi_os_firmware() if firmware is None else firmware,
+    }
+
+    async def api_request(url, method="get", api_path=None, **kwargs):
+        assert api_path == "/api/"
+        assert method == "get"
+        value = responses[url]
+        if value is _HANG:
+            await asyncio.Event().wait()
+        if isinstance(value, BaseException):
+            raise value
+        return value
+
+    cm.client.api_request = AsyncMock(side_effect=api_request)
+    return cm
+
+
 @pytest.fixture
 def mock_cm():
     """Create a mock ProtectConnectionManager with a mocked client.bootstrap."""
     cm = MagicMock()
     cm.client.bootstrap = _make_bootstrap()
+    _mock_unifi_os(cm)
     return cm
 
 
@@ -440,6 +494,7 @@ class TestSystemManagerGetFirmwareStatus:
         bs = _make_bootstrap(cameras={"c1": cam})
         cm = MagicMock()
         cm.client.bootstrap = bs
+        _mock_unifi_os(cm)
 
         mgr = SystemManager(cm)
         status = await mgr.get_firmware_status()
@@ -458,6 +513,7 @@ class TestSystemManagerGetFirmwareStatus:
         bs = _make_bootstrap(cameras={"c1": cam})
         cm = MagicMock()
         cm.client.bootstrap = bs
+        _mock_unifi_os(cm)
 
         mgr = SystemManager(cm)
         status = await mgr.get_firmware_status()
@@ -473,12 +529,325 @@ class TestSystemManagerGetFirmwareStatus:
         del bs.doorlocks
         cm = MagicMock()
         cm.client.bootstrap = bs
+        _mock_unifi_os(cm)
 
         mgr = SystemManager(cm)
         status = await mgr.get_firmware_status()
 
         assert status["total_devices"] == 1
         assert status["devices"][0]["type"] == "camera"
+
+    @pytest.mark.asyncio
+    async def test_nvr_reports_protect_update_offered_by_unifi_os(self):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        # The bootstrap flag says "not updatable" while UniFi OS offers a newer Protect.
+        cm = MagicMock()
+        cm.client.bootstrap = _make_bootstrap(nvr=_make_nvr(firmware_version="4.0.10", version="5.1.2"))
+        _mock_unifi_os(cm, apps=_unifi_os_apps(protect_version="5.1.2", update_available="5.1.3"))
+
+        status = await SystemManager(cm).get_firmware_status()
+
+        nvr = status["nvr"]
+        assert nvr["latest_version"] == "5.1.3"
+        assert nvr["protect_update_available"] is True
+        assert nvr["latest_firmware"] == "4.0.10"
+        assert nvr["os_update_available"] is False
+        assert nvr["update_available"] is True
+        assert "update_check_error" not in nvr
+        assert nvr["is_protect_updatable"] is False
+
+    @pytest.mark.asyncio
+    async def test_nvr_up_to_date(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["latest_version"] == "4.0.10"
+        assert nvr["protect_update_available"] is False
+        assert nvr["latest_firmware"] == "4.0.10"
+        assert nvr["os_update_available"] is False
+        assert nvr["update_available"] is False
+        assert "update_check_error" not in nvr
+
+    @pytest.mark.asyncio
+    async def test_nvr_reports_unifi_os_firmware_update(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, firmware=_unifi_os_firmware(4, 1, 2))
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["latest_firmware"] == "4.1.2"
+        assert nvr["os_update_available"] is True
+        assert nvr["protect_update_available"] is False
+        assert nvr["update_available"] is True
+
+    @pytest.mark.asyncio
+    async def test_older_offered_firmware_is_not_an_update(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, firmware=_unifi_os_firmware(3, 9, 0))
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["latest_firmware"] == "3.9.0"
+        assert nvr["os_update_available"] is False
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "error, reason",
+        [
+            (NotAuthorized("Request failed: https://192.0.2.1/api/apps - Status: 403"), "refused"),
+            (PublicOnlyModeError("API key only"), "username and password"),
+            (NvrError("Request failed: https://192.0.2.1/api/apps - Status: 500"), "failed"),
+            (TimeoutError(), "failed"),
+        ],
+    )
+    async def test_unreadable_app_updates_are_unknown_not_false(self, mock_cm, error, reason):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, apps=error)
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["latest_version"] is None
+        assert nvr["protect_update_available"] is None
+        assert nvr["update_available"] is None
+        assert nvr["os_update_available"] is False
+        assert reason in nvr["update_check_error"]
+        assert "192.0.2.1" not in nvr["update_check_error"]
+
+    @pytest.mark.asyncio
+    async def test_unreadable_firmware_is_unknown(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, firmware=NvrError("Request failed - Status: 404"))
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["latest_firmware"] is None
+        assert nvr["os_update_available"] is None
+        assert nvr["protect_update_available"] is False
+        assert nvr["update_available"] is None
+        assert "firmware" in nvr["update_check_error"]
+
+    @pytest.mark.asyncio
+    async def test_one_known_update_is_enough(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(
+            mock_cm,
+            apps=_unifi_os_apps(update_available="4.0.11"),
+            firmware=NvrError("Request failed - Status: 404"),
+        )
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["protect_update_available"] is True
+        assert nvr["os_update_available"] is None
+        assert nvr["update_available"] is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "apps",
+        [
+            {"controllers": [{"name": "access", "version": "4.0.0"}]},
+            {"unexpected": True},
+            [],
+        ],
+    )
+    async def test_app_list_without_protect_is_unknown(self, mock_cm, apps):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, apps=apps)
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["protect_update_available"] is None
+        assert nvr["latest_version"] is None
+        assert "Protect" in nvr["update_check_error"]
+
+    @pytest.mark.asyncio
+    async def test_unparseable_firmware_is_unknown(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, firmware={"channel": "release"})
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["latest_firmware"] is None
+        assert nvr["os_update_available"] is None
+        assert "firmware" in nvr["update_check_error"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("firmware_version", ["4.0.10-beta", "4.0", None])
+    async def test_unparseable_installed_firmware_is_unknown(self, firmware_version):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        cm = MagicMock()
+        cm.client.bootstrap = _make_bootstrap(nvr=_make_nvr(firmware_version=firmware_version))
+        _mock_unifi_os(cm)
+
+        nvr = (await SystemManager(cm).get_firmware_status())["nvr"]
+
+        assert nvr["latest_firmware"] is None
+        assert nvr["os_update_available"] is None
+        assert nvr["update_available"] is None
+        assert "firmware" in nvr["update_check_error"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "controllers",
+        [
+            [{"name": "protect", "isInstalled": False, "version": "", "updateAvailable": None}],
+            [{"name": "protect", "updateAvailable": "4.0.11"}],
+        ],
+    )
+    async def test_protect_entry_without_version_is_unknown(self, mock_cm, controllers):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, apps={"controllers": controllers})
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["protect_update_available"] is None
+        assert nvr["latest_version"] is None
+        assert "Protect" in nvr["update_check_error"]
+
+    @pytest.mark.asyncio
+    async def test_non_object_controller_entries_are_skipped(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        controllers = [None, "protect", {"name": "protect", "version": "4.0.10", "updateAvailable": "4.0.11"}]
+        _mock_unifi_os(mock_cm, apps={"controllers": controllers})
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["protect_update_available"] is True
+        assert nvr["latest_version"] == "4.0.11"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("firmware", [[], "v4.0.10", None])
+    async def test_non_object_firmware_body_is_unknown(self, mock_cm, firmware):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm)
+        if firmware is None:
+            mock_cm.client.api_request.side_effect = None
+            mock_cm.client.api_request.return_value = None
+        else:
+            _mock_unifi_os(mock_cm, firmware=firmware)
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["os_update_available"] is None
+        assert "firmware" in nvr["update_check_error"]
+
+    @pytest.mark.asyncio
+    async def test_firmware_read_timeout_is_unknown(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, firmware=TimeoutError())
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["os_update_available"] is None
+        assert nvr["protect_update_available"] is False
+        assert nvr["update_check_error"] == "UniFi OS firmware update unknown: the UniFi OS request failed"
+
+    @pytest.mark.asyncio
+    async def test_both_reads_failing_reports_both(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, apps=NotAuthorized("403"), firmware=NvrError("500"))
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["update_available"] is None
+        assert nvr["protect_update_available"] is None
+        assert nvr["os_update_available"] is None
+        assert nvr["update_check_error"] == (
+            "Protect app update unknown: UniFi OS refused the request for the configured account; "
+            "UniFi OS firmware update unknown: the UniFi OS request failed"
+        )
+
+    @pytest.mark.asyncio
+    async def test_os_update_with_unknown_app_update_is_an_update(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, apps=NvrError("500"), firmware=_unifi_os_firmware(4, 0, 11))
+
+        nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["protect_update_available"] is None
+        assert nvr["os_update_available"] is True
+        assert nvr["update_available"] is True
+
+    @pytest.mark.asyncio
+    async def test_unanswered_unifi_os_reads_time_out_as_unknown(self, mock_cm):
+        from unifi_core.protect.managers import system_manager
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, apps=_HANG, firmware=_HANG)
+
+        with patch.object(system_manager, "_UNIFI_OS_TIMEOUT_S", 0.05):
+            status = await asyncio.wait_for(SystemManager(mock_cm).get_firmware_status(), timeout=2)
+
+        nvr = status["nvr"]
+        assert nvr["update_available"] is None
+        assert nvr["update_check_error"] == (
+            "Protect app update unknown: the UniFi OS request failed; "
+            "UniFi OS firmware update unknown: the UniFi OS request failed"
+        )
+
+    @pytest.mark.asyncio
+    async def test_unifi_os_errors_log_only_the_exception_class(self, mock_cm, caplog):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(
+            mock_cm,
+            apps=NotAuthorized("Request failed: https://192.0.2.1/api/apps - Status: 403"),
+            firmware=NvrError("Request failed: https://192.0.2.1/api/firmware/update - Status: 500"),
+        )
+
+        await SystemManager(mock_cm).get_firmware_status()
+
+        assert "NotAuthorized" in caplog.text
+        assert "NvrError" in caplog.text
+        assert "192.0.2.1" not in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_connection_reset_is_unknown(self, mock_cm):
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm, apps=ConnectionResetError("reset"))
+
+        status = await SystemManager(mock_cm).get_firmware_status()
+
+        assert status["nvr"]["protect_update_available"] is None
+        assert status["nvr"]["update_check_error"] == "Protect app update unknown: the UniFi OS request failed"
+
+    @pytest.mark.asyncio
+    async def test_unifi_os_reads_run_concurrently(self, mock_cm):
+        from unifi_core.protect.managers import system_manager
+        from unifi_core.protect.managers.system_manager import SystemManager
+
+        _mock_unifi_os(mock_cm)
+        answer = mock_cm.client.api_request.side_effect
+        both_started = asyncio.Barrier(2)
+
+        async def api_request(url, **kwargs):
+            await both_started.wait()  # each read answers only once the other has started
+            return await answer(url, **kwargs)
+
+        mock_cm.client.api_request.side_effect = api_request
+
+        with patch.object(system_manager, "_UNIFI_OS_TIMEOUT_S", 0.5):
+            nvr = (await SystemManager(mock_cm).get_firmware_status())["nvr"]
+
+        assert nvr["update_available"] is False
+        assert "update_check_error" not in nvr
 
 
 # ===========================================================================

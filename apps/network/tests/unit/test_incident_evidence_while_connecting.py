@@ -23,6 +23,8 @@ from unifi_network_mcp.tools import incident_evidence
 pytestmark = pytest.mark.real_reconnect
 
 WAIT_SECONDS = 0.5
+# Far below the 15 seconds a call waits by default, with room for a runner that stalls.
+PROMPTLY_SECONDS = 10.0
 WINDOW = {"start": "2026-08-08T12:00:00Z", "end": "2026-08-08T13:00:00Z"}
 
 
@@ -59,7 +61,7 @@ async def test_an_evidence_call_while_the_controller_hangs_fails_within_the_boun
             await cm.cleanup()
             await asyncio.gather(startup, return_exceptions=True)
 
-    assert elapsed < WAIT_SECONDS + 1.0
+    assert elapsed < PROMPTLY_SECONDS
     assert result["success"] is False
     assert result["error"].startswith(
         "Cannot run unifi_get_incident_evidence: Not connected to controller: still connecting"

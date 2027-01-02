@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from mcp.server.mcpserver import Context
+from mcp.server.mcpserver.exceptions import ResourceNotFoundError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from unifi_mcp_shared.protocol import get_request_protocol_revision
+from unifi_mcp_shared.console_resources import unrouted_resource_refusal
+from unifi_mcp_shared.protocol import get_request_protocol_revision, request_is_from_relay
 from unifi_mcp_shared.response_policy import MCPContentMode
 from unifi_mcp_shared.response_serialization import serialize_call_tool_result
 from unifi_mcp_shared.strict_dispatch import StrictKwargFastMCP
@@ -25,9 +29,59 @@ class UniFiMCPServer(StrictKwargFastMCP):
         **kwargs: Any,
     ) -> None:
         transport_security = kwargs.pop("transport_security", None)
+        self._unlisted_tools: set[str] = set()
         super().__init__(*args, **kwargs)
         self._mcp_content_mode = mcp_content_mode
         self.transport_security = _normalize_transport_security(transport_security)
+
+    def unlist_tool(self, name: str) -> None:
+        """Keep answering a registered tool by name without offering it in tools/list."""
+        self._unlisted_tools.add(name)
+        self.accept_unmanifested(name)
+
+    def accept_unmanifested(self, name: str) -> None:
+        """Answer a registered tool that the manifest leaves out, checking its arguments by the tool itself.
+
+        Without them, strict dispatch would refuse the call when more than one console is configured.
+        """
+        tool = self._tool_manager.get_tool(name)
+        if tool is None:
+            raise ValueError(f"{name} must be registered first")
+        self._allowed_kwargs.setdefault(name, frozenset(tool.parameters.get("properties", {})))
+
+    def list_again(self, name: str) -> None:
+        """Offer a tool in tools/list that :meth:`unlist_tool` took out of it."""
+        self._unlisted_tools.discard(name)
+
+    @contextmanager
+    def registering_unlisted(self) -> Iterator[None]:
+        """Unlist every tool registered inside the block.
+
+        The block must not await: a tool that another task registers meanwhile
+        would be unlisted with them.
+        """
+        before = self._registered_tools()
+        try:
+            yield
+        finally:
+            for name in self._registered_tools() - before:
+                self.unlist_tool(name)
+
+    def _registered_tools(self) -> set[str]:
+        return {tool.name for tool in self._tool_manager.list_tools()}
+
+    async def list_tools(self) -> list[Any]:
+        return [tool for tool in await super().list_tools() if tool.name not in self._unlisted_tools]
+
+    async def read_resource(self, uri: Any, context: Context | None = None) -> Any:
+        """Read a resource; a miss with several consoles is refused with Core's code when it can be."""
+        try:
+            return await super().read_resource(uri, context)
+        except ResourceNotFoundError:
+            refusal = unrouted_resource_refusal(str(uri))
+            if refusal is None:
+                raise
+            raise refusal from None
 
     async def call_tool(
         self,
@@ -41,6 +95,8 @@ class UniFiMCPServer(StrictKwargFastMCP):
             mode=self._mcp_content_mode,
             protocol_revision=get_request_protocol_revision(context),
             tool_name=name,
+            # The relay's worker does that, as the last one before the bot.
+            attach_pictures=not request_is_from_relay(context),
         )
 
 

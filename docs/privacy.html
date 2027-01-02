@@ -5,7 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy Policy — UniFi MCP</title>
   <meta name="description" content="UniFi MCP privacy and data-flow details for local-first MCP servers, the cloud-backed Site Manager server, the self-hosted API, optional Cloud Relay, and the documentation site.">
-  <meta name="theme-color" content="#0a0e1a">
+  <meta name="theme-color" content="#080f14">
+  <script src="/appearance.js"></script>
   <link rel="canonical" href="https://unifimcp.com/privacy.html">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="UniFi MCP">
@@ -22,148 +23,56 @@
   <meta name="twitter:image" content="https://unifimcp.com/assets/hero-readme.jpg">
   <meta name="twitter:image:alt" content="UniFi MCP privacy and local data-flow overview">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
   <style>
-    :root {
-      --blue: #006FFF;
-      --blue-text: #3388FF;
-      --teal: #00D4AA;
-      --bg-deep: #0a0e1a;
-      --bg-card: #111827;
-      --text: #e2e8f0;
-      --text-muted: #9ca3af;
-      --border: #1e293b;
-    }
-
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-    body {
-      background: var(--bg-deep);
-      color: var(--text);
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      line-height: 1.7;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    .container {
-      max-width: 800px;
-      margin: 0 auto;
-      padding: 3rem 1.5rem;
-    }
-
-    .back-link {
-      display: inline-block;
-      color: var(--blue-text);
-      text-decoration: none;
-      margin-bottom: 2rem;
-      font-size: 0.9rem;
-    }
-    .back-link:hover { text-decoration: underline; }
-
-    h1 {
-      font-size: 2.2rem;
-      font-weight: 700;
-      margin-bottom: 0.5rem;
-    }
-
-    .updated {
-      color: var(--text-muted);
-      font-size: 0.9rem;
-      margin-bottom: 2.5rem;
-    }
-
-    .summary {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 1.5rem;
-      margin-bottom: 2.5rem;
-      font-size: 1.05rem;
-    }
-
-    h2 {
-      font-size: 1.4rem;
-      font-weight: 600;
-      margin-top: 2.5rem;
-      margin-bottom: 1rem;
-      color: var(--teal);
-    }
-
-    h3 {
-      font-size: 1.1rem;
-      font-weight: 600;
-      margin-top: 1.5rem;
-      margin-bottom: 0.5rem;
-    }
-
-    p, li { margin-bottom: 0.75rem; }
-
-    ul {
-      padding-left: 1.5rem;
-      margin-bottom: 1rem;
-    }
-
-    li { color: var(--text); }
-    li strong { color: #fff; }
-
-    code {
-      background: var(--bg-card);
-      padding: 0.2em 0.5em;
-      border-radius: 4px;
-      font-size: 0.9em;
-      font-family: 'SF Mono', 'Fira Code', monospace;
-    }
-
-    pre {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 1rem 1.25rem;
-      overflow-x: auto;
-      margin: 1rem 0;
-      font-size: 0.85rem;
-      line-height: 1.6;
-    }
-    pre code { background: none; padding: 0; }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 1rem 0;
-      font-size: 0.9rem;
-    }
-    th, td {
-      text-align: left;
-      padding: 0.75rem 1rem;
-      border-bottom: 1px solid var(--border);
-    }
-    th {
-      color: var(--teal);
-      font-weight: 600;
-      font-size: 0.85rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-    }
-
-    a { color: var(--blue-text); text-decoration: underline; }
-    a:hover { text-decoration: underline; }
-
-    .footer {
-      margin-top: 4rem;
-      padding-top: 2rem;
-      border-top: 1px solid var(--border);
-      text-align: center;
-      color: var(--text-muted);
-      font-size: 0.85rem;
-    }
-    .footer a { color: var(--blue-text); }
+    p a, .footer a { text-decoration: underline; }
   </style>
 </head>
-<body>
-  <main class="container">
+<body class="privacy">
+<!-- BEGIN generated header -->
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <div class="wrap nav">
+    <a href="/" class="brand"><svg viewBox="0 0 36 32" fill="none" stroke="currentColor" stroke-width="3.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 16 13 5l11 11-11 11zM22 5l11 11-11 11"/></svg>UniFi MCP</a>
+    <button class="menu" aria-expanded="false" aria-controls="primary" aria-label="Menu" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+    <nav aria-label="Primary" id="primary">
+      <a href="/#tools">Tools</a>
+      <a href="/#api">API</a>
+      <a href="/#relay">Connect a bot</a>
+      <a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Docs<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+      <a class="mobile-link" href="https://github.com/sirkirby/unifi-mcp">GitHub ↗</a>
+      <a class="mobile-link" href="/sponsor/">Sponsor</a>
+    </nav>
+    <a class="git" href="https://github.com/sirkirby/unifi-mcp"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.6.1.8-.3.8-.6V20c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1a2.6 2.6 0 0 1 .8-1.6c-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.2-3.2 0 0 1-.3 3.2 1.2a11.6 11.6 0 0 1 5.9 0C17.3 4.3 18.3 4.6 18.3 4.6c.7 1.7.3 2.9.2 3.2.7.8 1.2 1.9 1.2 3.2 0 4.5-2.8 5.5-5.4 5.8.5.4.8 1.1.8 2.2v3.8c0 .3.2.7.8.6A11.7 11.7 0 0 0 12 .6Z"/></svg>GitHub <span data-stars>★ 1,567</span></a>
+    <script>
+      // Restore the last live count while parsing the header, before deferred scripts run.
+      try {
+        const stars = JSON.parse(localStorage.getItem('unifimcp.githubStars'));
+        if (Number.isSafeInteger(stars) && stars >= 0) {
+          document.querySelector('[data-stars]').textContent = '★ ' + stars.toLocaleString();
+        }
+      } catch { /* Storage may be disabled. Keep the static count. */ }
+    </script>
+    <a class="fund" href="/sponsor/" aria-label="Sponsor UniFi MCP" title="Sponsor UniFi MCP"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21C10 19 2 14.4 2 8.3A5.5 5.5 0 0 1 12 5a5.5 5.5 0 0 1 10 3.3C22 14.4 14 19 12 21Z"/></svg><span>Sponsor</span></a>
+    <label class="appearance" title="Appearance">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <g class="system"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4M7 21h10"/></g>
+        <g class="light"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g>
+        <path class="dark" d="M21 14A9 9 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z"/>
+      </svg>
+      <svg viewBox="0 0 12 8" aria-hidden="true"><path d="m1 1 5 5 5-5"/></svg>
+      <select aria-label="Appearance" autocomplete="off"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    </label>
+    <a href="/#products" class="btn sm">Get started<svg class="nav-arrow" aria-hidden="true" viewBox="0 0 16 16"><path d="M1.5 8h13M9 2.5 14.5 8 9 13.5"/></svg></a>
+  </div>
+</header>
+<!-- END generated header -->
+<main id="main">
+<div class="policy-text wrap">
     <a href="/" class="back-link">&larr; Back to UniFi MCP</a>
 
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated: November 12, 2026</p>
+    <p class="updated">Last updated: December 31, 2026</p>
 
     <div class="summary">
       UniFi MCP has several independently operated surfaces. Local MCP servers can keep controller traffic on infrastructure you control. The Site Manager server always sends its requests to Ubiquiti's cloud API. The optional self-hosted API stores operator-managed state, the optional Cloud Relay passes tool traffic through Cloudflare and stores routing metadata, and this documentation site makes limited third-party requests.
@@ -173,7 +82,7 @@
     <p>UniFi MCP includes local <a href="https://modelcontextprotocol.io/">Model Context Protocol</a> servers, a cloud-backed Site Manager server, an independent self-hosted API, and an optional Cloud Relay. These paths are not interchangeable and do not have the same storage or network boundaries.</p>
 
     <h2>Local MCP Servers</h2>
-    <p>The Network, Protect, and Access MCP servers run on an operator-controlled machine and connect directly to configured UniFi controllers. With stdio or local HTTP and no Cloud Relay, the project does not route tool-call payloads through a hosted UniFi MCP service.</p>
+    <p>The Network, Protect, Access, InnerSpace, and Drive MCP servers run on an operator-controlled machine and connect directly to configured UniFi consoles (for Drive, the UniFi NAS). With stdio or local HTTP and no Cloud Relay, the project does not route tool-call payloads through a hosted UniFi MCP service.</p>
 
     <pre><code>MCP client &lt;--stdio or local HTTP--&gt; MCP server &lt;--local network--&gt; UniFi controller</code></pre>
 
@@ -182,6 +91,7 @@
       <li>The MCP server applications do not include a database for controller records. Operators can enable diagnostics and choose how local process logs are retained.</li>
       <li>Your MCP client or agent provider may receive prompts, tool arguments, and tool results under that product's own privacy and retention terms.</li>
       <li>Known secret-bearing response fields are redacted by default at the project response boundary, but operators remain responsible for credential scope, configuration, and log access.</li>
+      <li>Redaction does not mask hardware and layout data. InnerSpace results describe a building (floor plans, device placements, MAC addresses, serial numbers), and Drive results describe a NAS's storage (disk serial numbers, shared drive names, NFS client addresses). Review them before sharing.</li>
     </ul>
 
     <h2 id="site-manager">Site Manager Server (Ubiquiti Cloud)</h2>
@@ -206,15 +116,22 @@
       <li>An administrator can also add one Site Manager cloud connection. Its key is stored encrypted in the same database and is never returned. The API then sends that key to Ubiquiti's <code>api.ui.com</code> for Site Manager reads, and any API key with the read scope can read the whole account through it.</li>
     </ul>
 
+    <h2 id="home">Home and its control page</h2>
+    <p>The Home container publishes its control page on port 8443 by default. Keep it on a trusted network. The private Docker volume holds console logins, API keys, the relay token and page settings. Protect backups like the volume itself. Turning off an app keeps its login. Removing a console deletes its saved credentials from Home but leaves existing backups intact.</p>
+    <p>Away from home is off by default. Enabling it gives registered devices full control of Home through your Cloudflare Worker. Home stores the public part of each passkey and checks it locally. The browser keeps the session in session storage. Signing out ends the session. The page requires sign-in again after 30 minutes of inactivity or 12 hours total. Home can resume the same remote session after a brief relay interruption without extending those limits. If the connection is down for two minutes or more, you need your passkey again.</p>
+    <p>The Worker forwards management requests and responses while the page is connected. It processes what you enter there, including console credentials, in transit. It does not store controller credentials. Anyone who controls the Worker deployment can change how it handles this traffic. You can remove a registered device or disable remote access under Sign-in. Bot credentials cannot open the page.</p>
+    <p>For pairing codes and grants issued through Home, the Worker records a hash of the issuing relay token to bind access to that home.</p>
+
     <h2>Cloud Relay (Optional)</h2>
     <p>The Cloud Relay pairs a Cloudflare Worker gateway with a Relay sidecar on the operator's network. Tool-call arguments and results pass through Cloudflare in transit before reaching the sidecar and local MCP server, then return through the same path.</p>
 
     <pre><code>Remote MCP client &lt;--HTTPS--&gt; Worker gateway &lt;--outbound WebSocket--&gt; Relay sidecar &lt;--HTTP--&gt; local MCP server</code></pre>
 
-    <p>The Worker uses Durable Object SQLite for operational routing state. Persisted records include location metadata (location ID, name, creation time, and last-seen time), hashed relay tokens, and tool catalogs containing tool names, descriptions, input schemas, annotations, and server-origin metadata.</p>
+    <p>The Worker uses Durable Object SQLite for operational routing state. Persisted records include location metadata (location ID, name, creation time, and last-seen time), hashed relay tokens, hashed agent tokens with their names and permissions, and tool catalogs containing tool names, descriptions, input schemas, annotations, and server-origin metadata.</p>
     <ul>
       <li>The Worker does not store controller credentials. Controller authentication remains with the local MCP servers.</li>
       <li>Application code does not persist tool-call arguments or results. It keeps pending calls in memory while forwarding a request and resolving its response.</li>
+      <li>OAuth for remote connectors is off by default. When an operator enables it, the Worker also stores hashed single-use pairing codes, grant records (client ID, label, allowed locations, write permission, and creation, last-use, and end times), hashed refresh tokens, and hashed client IP addresses for rate limiting; the OAuth provider keeps client registrations and hashed token identifiers in Workers KV. A grant lasts while its client uses it and ends after 30 days without use, or when the operator revokes it. Refresh token hashes are kept as long as the grant, and ended grant records for 90 days. See the <a href="https://github.com/sirkirby/unifi-mcp/blob/main/PRIVACY.md#optional-oauth-connections">repository privacy policy</a> for the full list.</li>
       <li>Relay traffic uses HTTPS and WSS/TLS. Transport encryption does not change the fact that Cloudflare handles the payload in transit.</li>
       <li>Cloudflare's own platform logging, retention, and privacy behavior is outside this application's storage code. Operators should review the <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare Privacy Policy</a> and their <a href="https://developers.cloudflare.com/workers/observability/logs/">Workers logging and observability settings</a>.</li>
     </ul>
@@ -223,7 +140,7 @@
     <p>The MCP servers can export the MCP SDK's trace spans over OTLP. They do so only when the operator sets an OTLP endpoint (<code>OTEL_EXPORTER_OTLP_ENDPOINT</code>), and only to that collector; without an endpoint, no spans leave the server process. Retention follows the collector's settings.</p>
     <ul>
       <li>A span records the MCP method, the tool name, the JSON-RPC request ID, and the timing, not tool arguments or results.</li>
-      <li>A call through the meta tools (<code>unifi_execute</code>, <code>unifi_batch</code>, and their Protect and Access counterparts), which the <code>lazy</code> and <code>meta_only</code> registration modes rely on, carries the meta tool's name, not the name of the tool it runs.</li>
+      <li>A call through the meta tools (<code>unifi_read</code>, <code>unifi_change</code>, <code>unifi_disrupt</code>, and their Protect and Access counterparts), which the <code>lazy</code> and <code>meta_only</code> registration modes rely on, carries the meta tool's name, not the name of the tool it runs.</li>
       <li>A failed request records its error message in the span status. For <code>resources/read</code>, the SDK's message contains the requested resource URI, so a failed Protect camera snapshot read records the camera ID (<code>Error creating resource from template protect://cameras/&lt;camera_id&gt;/snapshot</code>).</li>
       <li>Tools return their errors as results. If an exception escapes a request handler anyway, the SDK also records its type, message, and stack trace on the span.</li>
     </ul>
@@ -238,15 +155,16 @@
         <tr><td>GitHub Pages</td><td>When a documentation page is loaded</td><td>Static-site hosting</td></tr>
         <tr><td>Google Fonts</td><td>When the homepage or sponsor page loads</td><td>Font stylesheets and font files</td></tr>
         <tr><td>GitHub API</td><td>When the homepage or sponsor page loads with JavaScript</td><td>Best-effort current repository star count</td></tr>
+        <tr><td>api.chriskirby.net (Cloudflare)</td><td>When the homepage loads with JavaScript</td><td>Public download, container pull and community counts. The request omits cookies and the page referrer.</td></tr>
         <tr><td>PyPI</td><td>When a page includes live Python version labels</td><td>Best-effort Python package version metadata</td></tr>
         <tr><td>npm registry</td><td>When a page includes a live Worker version label</td><td>Best-effort Worker package version metadata</td></tr>
       </tbody>
     </table>
 
-    <p>The committed project-statistics snapshot is loaded from this site. Live star and package-version requests are optional enhancements; blocking them leaves the static page and snapshot usable. Following external links, installing packages, or using GitHub Sponsors contacts those providers under their own policies.</p>
+    <p>The homepage includes dated statistics that remain visible if the live request fails. The homepage and sponsor page save the last public GitHub star count in your browser’s local storage so they can display it immediately on your next visit. If you choose Light or Dark, this site also saves that preference in your browser. Choose System to remove it. The privacy and error pages can display this saved count without contacting GitHub. Both pages work if you block storage or live requests. Following external links, installing packages, or using GitHub Sponsors contacts those providers under their own policies.</p>
 
     <h2>Operator Choices and Retention</h2>
-    <p>Retention depends on which components an operator enables. A local MCP-only deployment does not create the API or Worker databases; running the Site Manager server sends requests to Ubiquiti's cloud but stores nothing locally. Enabling the API creates local SQLite state and any configured logs. Enabling Cloud Relay creates Worker routing/catalog records and sends tool traffic through Cloudflare. Operators can remove API state volumes, revoke API keys, rotate relay tokens, destroy the Worker deployment, change audit retention, and disable optional components they do not need.</p>
+    <p>Home settings persist in the Docker volume until changed or removed. Deleting the container leaves that volume and any backups intact. A local MCP-only deployment does not create the API or Worker databases; running the Site Manager server sends requests to Ubiquiti's cloud but stores nothing locally. Enabling the API creates local SQLite state and any configured logs. Enabling Cloud Relay creates Worker routing/catalog records and sends tool traffic through Cloudflare. Operators can remove API state volumes, revoke API keys, rotate relay tokens, destroy the Worker deployment, change audit retention, and disable optional components they do not need.</p>
 
     <h2>Changes to This Policy</h2>
     <p>Policy changes are dated here and committed to the <a href="https://github.com/sirkirby/unifi-mcp">repository</a>. The repository history is the record of changes to these project-specific descriptions.</p>
@@ -254,9 +172,48 @@
     <h2>Contact</h2>
     <p>For privacy questions, reach the maintainer via the <a href="https://github.com/sirkirby/unifi-mcp">GitHub repository</a> or the email listed on the <a href="https://github.com/sirkirby">maintainer's profile</a>.</p>
 
-    <div class="footer">
-      <a href="/">UniFi MCP</a> &middot; <a href="https://github.com/sirkirby/unifi-mcp">GitHub</a> &middot; MIT License &copy; 2025-2026
     </div>
-  </main>
+</main>
+<!-- BEGIN generated footer -->
+<footer class="site-footer">
+  <div class="wrap footer-grid">
+    <div class="footer-about">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8 L6 4 L10 8 L6 12 Z"></path><path d="M14 8 L10 4 M14 8 L10 12"></path></svg></span>
+        <span>UniFi MCP</span>
+      </a>
+      <p>Open-source interfaces for agents and applications working with UniFi infrastructure.</p>
+    </div>
+    <div><h2>MCP servers</h2>
+      <ul>
+        <li><a href="https://pypi.org/project/unifi-network-mcp/">Network</a></li>
+        <li><a href="https://pypi.org/project/unifi-protect-mcp/">Protect</a></li>
+        <li><a href="https://pypi.org/project/unifi-access-mcp/">Access</a></li>
+        <li><a href="https://pypi.org/project/unifi-sitemanager-mcp/">Site Manager</a></li>
+        <li><a href="https://pypi.org/project/unifi-innerspace-mcp/">InnerSpace</a></li>
+        <li><a href="https://pypi.org/project/unifi-drive-mcp/">Drive</a></li>
+      </ul>
+    </div>
+    <div><h2>Applications</h2>
+      <ul>
+        <li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/api">API server</a></li>
+        <li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay">Relay sidecar</a></li>
+        <li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/home">Home</a></li>
+        <li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/apps/worker">Worker gateway</a></li>
+      </ul>
+    </div>
+    <div><h2>Project</h2>
+      <ul>
+        <li><a href="https://github.com/sirkirby/unifi-mcp/tree/main/docs">Documentation</a></li>
+        <li><a href="https://github.com/sirkirby/unifi-mcp">GitHub</a></li>
+        <li><a href="/sponsor/" class="foot-heart">♥ Sponsor</a></li>
+        <li><a href="/privacy.html">Privacy</a></li>
+        <li><a href="/llms.txt">llms.txt</a></li>
+      </ul>
+    </div>
+  </div>
+  <div class="wrap footer-bottom"><span>MIT License · © 2025–2026 contributors</span><span>Independent project. Not affiliated with Ubiquiti Inc. UniFi is a trademark of its respective owner.</span></div>
+</footer>
+<!-- END generated footer -->
 </body>
 </html>

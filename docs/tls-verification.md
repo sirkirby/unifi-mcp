@@ -16,6 +16,8 @@ A fingerprint takes precedence over `UNIFI_VERIFY_SSL`.
 
 Each variable has a per-server spelling that overrides the shared one: `UNIFI_NETWORK_SSL_FINGERPRINT`, `UNIFI_PROTECT_SSL_FINGERPRINT` and `UNIFI_ACCESS_SSL_FINGERPRINT`. A pin matches one certificate, so use the per-server spellings if your servers connect to different consoles.
 
+A server that serves more than one console reads each added console's `UNIFI_VERIFY_SSL` and `UNIFI_SSL_FINGERPRINT` from that console's own settings file (`~/.config/unifi-mcp/<product>.d/<console>.env`, written by setup's `--console-add`), so pin each console separately.
+
 ## Pin a certificate
 
 Read the fingerprint from a machine on a network you trust, replacing `<console>` with your console's address:

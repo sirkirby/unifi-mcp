@@ -31,6 +31,7 @@ from unifi_core.exceptions import (
     UniFiPermissionError,
 )
 from unifi_core.network.managers.connection_manager import ConnectionManager
+from unifi_core.targeting.model import url_host
 from unifi_core.tls import CertificateVerificationError, certificate_failure, is_certificate_error
 
 logger = logging.getLogger("unifi-network-mcp")
@@ -113,7 +114,7 @@ class DpiManager:
             logger.warning("The DPI catalog needs a Network API key and none is configured.")
             raise UniFiAuthError(_missing_key_message(self._connection.tls_env_prefix))
 
-        base_url = f"https://{self._connection.host}:{self._connection.port}"
+        base_url = f"https://{url_host(self._connection.host)}:{self._connection.port}"
         url = f"{base_url}/proxy/network/integration{path}"
 
         cert_failure: CertificateVerificationError | None = None
@@ -167,38 +168,43 @@ class DpiManager:
         Returns:
             Dict with 'data', 'totalCount', 'offset', 'limit' keys.
         """
-        # When searching, fetch all apps so client-side filter works correctly.
-        # Otherwise use the requested limit/offset for pagination.
         if search:
-            fetch_limit = 2500
-            fetch_offset = 0
-        else:
-            fetch_limit = limit
-            fetch_offset = offset
-
-        cache_key = f"{CACHE_PREFIX_DPI_APPS}_{fetch_limit}_{fetch_offset}_{self._connection.site}"
-        if not search:
-            cached_data = self._connection.get_cached(cache_key)
-            if cached_data is not None:
-                return cached_data
-
-        params = {"limit": str(fetch_limit), "offset": str(fetch_offset)}
-        result = await self._request_integration_api("/v1/dpi/applications", params)
-
-        # Client-side search filtering (API doesn't support text search)
-        if search and result.get("data"):
+            applications = (await self.get_full_dpi_catalog())["applications"]
             search_lower = search.lower()
-            filtered = [a for a in result["data"] if search_lower in a.get("name", "").lower()]
-            result = {
+            filtered = [a for a in applications if search_lower in a.get("name", "").lower()]
+            return {
                 "data": filtered,
                 "totalCount": len(filtered),
                 "offset": 0,
                 "limit": len(filtered),
-                "filtered_from": result.get("totalCount", 0),
+                "filtered_from": len(applications),
             }
-        elif not search:
-            self._connection._update_cache(cache_key, result)
+        return await self._get_page("applications", CACHE_PREFIX_DPI_APPS, limit, offset)
 
+    async def _get_page(self, resource: str, cache_prefix: str, limit: int, offset: int) -> Dict[str, Any]:
+        """Return one page of a DPI collection, of any size.
+
+        The controller caps a request at 200 entries without an error, so a
+        larger page is cut from the complete catalogue.
+        """
+        if limit > _DPI_CATALOG_PAGE_SIZE:
+            entries = (await self.get_full_dpi_catalog())[resource]
+            offset = max(offset, 0)  # The controller reads a negative offset as 0 too.
+            return {
+                "data": entries[offset : offset + limit],
+                "totalCount": len(entries),
+                "offset": offset,
+                "limit": limit,
+            }
+
+        cache_key = f"{cache_prefix}_{limit}_{offset}_{self._connection.site}"
+        cached_data = self._connection.get_cached(cache_key)
+        if cached_data is not None:
+            return cached_data
+        result = await self._request_integration_api(
+            f"/v1/dpi/{resource}", {"limit": str(limit), "offset": str(offset)}
+        )
+        self._connection._update_cache(cache_key, result)
         return result
 
     async def _get_all_integration_pages(self, path: str, resource: str) -> list[dict[str, Any]]:
@@ -279,13 +285,4 @@ class DpiManager:
         Returns:
             Dict with 'data', 'totalCount', 'offset', 'limit' keys.
         """
-        cache_key = f"{CACHE_PREFIX_DPI_CATEGORIES}_{limit}_{offset}_{self._connection.site}"
-        cached_data = self._connection.get_cached(cache_key)
-        if cached_data is not None:
-            return cached_data
-
-        params = {"limit": str(limit), "offset": str(offset)}
-        result = await self._request_integration_api("/v1/dpi/categories", params)
-
-        self._connection._update_cache(cache_key, result)
-        return result
+        return await self._get_page("categories", CACHE_PREFIX_DPI_CATEGORIES, limit, offset)

@@ -77,7 +77,7 @@ async def drive_get_rsync_settings() -> Dict[str, Any]:
         "connection list, so it applies again when NFS is turned back on. "
         "Requires confirm=true to execute; without it, returns a preview."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="file_service",
     permission_action="update",
     risk="none",

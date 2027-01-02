@@ -14,6 +14,9 @@ class UniFiAuthError(UniFiError):
 class UniFiConnectionError(UniFiError):
     """Connection to controller failed."""
 
+    never_arrived = False
+    """Set by whoever raises this without its cause: there was no connection to send the request over."""
+
 
 class UniFiRateLimitError(UniFiError):
     """Rate limit exceeded."""

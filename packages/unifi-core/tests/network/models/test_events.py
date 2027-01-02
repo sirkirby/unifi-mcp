@@ -8,10 +8,12 @@ Covers both controller shapes:
 import json
 from pathlib import Path
 
+import pytest
 from unifi_core.network.models.events import (
     MUTABLE_FIELDS,
     EventLog,
     ThreatEventLog,
+    affected_devices_from_controller,
     event_log_from_controller,
     threat_event_log_from_controller,
 )
@@ -236,3 +238,72 @@ def test_legacy_projector_retains_published_api_constructor_contract():
     record = {"id": "event", "category": "SECURITY", "parameters": {"SRC_IP": {"id": "192.0.2.1"}}}
     assert set(event_log_from_controller(record).model_dump()) == {"id", "key", "msg", "time", "mac", "ip", "severity"}
     assert threat_event_log_from_controller(record).src_ip == "192.0.2.1"
+
+
+def test_group_includes_missing_primary_once_and_ignores_client_roles():
+    raw = {
+        "parameters": {
+            "SRC_CLIENT": {"id": "aa:bb:cc:00:00:01"},
+            "DEVICE": {"id": "aa:bb:cc:00:00:02", "name": "Switch"},
+            "DEVICES": {
+                "devices": [
+                    {"mac": "aa:bb:cc:00:00:03", "name": "AP", "extra": "private"},
+                    {"mac": "AA:BB:CC:00:00:03"},
+                ]
+            },
+        }
+    }
+    group = affected_devices_from_controller(raw, include_devices=True)
+    assert group.model_dump(exclude_none=True) == {
+        "affected_device_count": 2,
+        "affected_device_count_partial": False,
+        "affected_devices": [
+            {"mac": "aa:bb:cc:00:00:02", "name": "Switch"},
+            {"mac": "aa:bb:cc:00:00:03", "name": "AP"},
+        ],
+        "affected_devices_truncated": False,
+    }
+
+
+@pytest.mark.parametrize("devices", [None, {}, "bad"])
+def test_missing_or_malformed_group_is_not_a_zero_count(devices):
+    assert affected_devices_from_controller({"parameters": {"DEVICES": {"devices": devices}}}) is None
+
+
+def test_unreadable_member_marks_a_partial_count_without_leaking_parameters():
+    devices = [None, {"mac": "bad"}, {"mac": "aa:bb:cc:00:00:01", "name": {"extra": "private"}}]
+    group = affected_devices_from_controller({"parameters": {"DEVICES": {"devices": devices}}}, include_devices=True)
+    assert group.model_dump(exclude_none=True) == {
+        "affected_device_count": 1,
+        "affected_device_count_partial": True,
+        "affected_devices": [{"mac": "aa:bb:cc:00:00:01"}],
+        "affected_devices_truncated": True,
+    }
+
+
+@pytest.mark.parametrize("size", [0, 25, 26, 1000, 1001])
+def test_group_count_and_list_have_independent_bounds(size):
+    devices = [{"mac": f"02:00:00:00:{i // 256:02x}:{i % 256:02x}"} for i in range(size)]
+    record = {"parameters": {"DEVICES": {"devices": devices}}}
+    summary = affected_devices_from_controller(record)
+    assert summary.model_dump(exclude_none=True) == {
+        "affected_device_count": min(size, 1000),
+        "affected_device_count_partial": size > 1000,
+    }
+    detail = affected_devices_from_controller(record, include_devices=True)
+    assert detail.affected_device_count == min(size, 1000)
+    assert len(detail.affected_devices) == min(size, 25)
+    assert detail.affected_devices_truncated is (size > 25)
+
+
+def test_duplicate_entries_of_a_device_complete_each_other():
+    raw = {
+        "parameters": {
+            "DEVICE": {"id": "aa:bb:cc:00:00:01", "name": "Switch"},
+            "DEVICES": {
+                "devices": [{"mac": "AA:BB:CC:00:00:01", "name": "Other name", "ip": "192.0.2.1", "model": "USW"}]
+            },
+        }
+    }
+    (device,) = affected_devices_from_controller(raw, include_devices=True).affected_devices
+    assert device.model_dump() == {"mac": "aa:bb:cc:00:00:01", "name": "Switch", "ip": "192.0.2.1", "model": "USW"}

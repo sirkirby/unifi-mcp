@@ -46,7 +46,7 @@ The Monorepo Layout table below and the Development Workflow section are the fas
 ## Prerequisites
 
 - Python 3.13+
-- Node.js 22+ for the Cloudflare Worker app
+- Node.js 22+ for the Cloudflare Worker app and documentation site tests
 - [uv](https://docs.astral.sh/uv/) (package manager)
 
 ## Setup
@@ -70,9 +70,42 @@ This installs all Python workspace packages in development mode plus the self-co
 | `apps/sitemanager/` | Site Manager MCP server (cloud account, read-only) | `make test`, `make lint`, `make manifest` |
 | `apps/innerspace/` | InnerSpace MCP server (console login, layout reads and writes) | `make test`, `make lint`, `make manifest` |
 | `apps/drive/` | Drive MCP server (NAS login, preview-first writes) | `make test`, `make lint`, `make manifest` |
+| `apps/api/` | REST + GraphQL API server | `make test`, `make lint` |
 | `apps/worker/` | Cloudflare Worker gateway + npm CLI | `make check` |
 | `packages/unifi-core/` | Shared connectivity | Tested via root `make core-test` |
 | `packages/unifi-mcp-shared/` | Shared MCP patterns | Tested via root `make shared-test` |
+| `packages/unifi-mcp-relay/` | Cloud Relay sidecar | Tested via root `make relay-test` |
+| `plugins/` | Claude Code, Codex and OpenClaw plugin bundles | Root `make check-plugin-versions`, `make check-plugin-tool-refs` |
+
+## Website and package documentation
+
+GitHub Pages serves the static files in `docs/`. Preview them from the repository root with
+`python3 -m http.server 8766 --bind 127.0.0.1 --directory docs`. Check the homepage,
+`/sponsor/`, `/privacy.html` and `/404.html` at desktop and phone widths.
+
+Edit the shared navigation and footer in `scripts/site/header.html` and
+`scripts/site/footer.html`. Run `make site-catalog` and commit the regenerated
+pages. The marked blocks in each HTML file come from these templates. The header
+uses the star count from `docs/data/project-stats.json` as its static fallback.
+
+The homepage reads [project statistics](https://api.chriskirby.net/v1/projects/unifi-mcp)
+on load. Each metric keeps its dated HTML fallback until a newer, complete
+reading arrives. Edit the markup in `scripts/site/metrics.html`. To refresh
+the fallback, run `python3 scripts/update_docs_stats.py` and `make site-catalog`.
+The homepage accepts additional packages, but requires every listed one.
+When adding a distribution, check its repository link and the API response
+before adding it to the required lists in the collector and `docs/app.js`.
+Home counts only toward container pulls.
+
+Root `make manifest` also runs `make site-catalog`. Commit the resulting
+`docs/data/tools.json`, homepage counts and README table with tool changes.
+These count the operations in each manifest's `module_map`. The explorer lists
+exact counts and the headline rounds down to the nearest ten. Discovery helpers
+are counted separately in the Network example. Plugins follow their pinned releases.
+
+Use absolute GitHub links in Python package READMEs so PyPI can resolve them.
+Run `make docs-test check-site-catalog` to check the guides and generated files,
+and `make check-doc-packages` to verify the descriptions in locally built wheels.
 
 ## Root Makefile
 
@@ -80,12 +113,12 @@ The root Makefile delegates to app/package Makefiles:
 
 ```bash
 make test              # Run ALL tests (core + shared + relay + worker + apps)
-make check             # Run format check + lint + generated drift checks + tests
+make check             # Run format check + lint + generated drift checks + tests + worker typecheck
 make build             # Build deployable artifacts, including the worker typecheck
 make sync              # Install Python workspace + worker npm dependencies
 make lint              # Lint all packages
 make format            # Format all packages
-make pre-commit        # Format + lint + test
+make pre-commit        # Plugin checks + format + generate + lint + test + drift checks + worker typecheck
 
 # Individual packages
 make core-test         # Run unifi-core tests
@@ -113,7 +146,7 @@ make manifest     # Regenerate tools_manifest.json
 make run-lazy     # Run in lazy mode (default)
 make run-eager    # Run in eager mode
 make run-meta     # Run in meta_only mode
-make pre-commit   # Format + lint + test
+make pre-commit   # Format, manifests, lint and test
 ```
 
 The protect and access servers have the same targets:
@@ -128,7 +161,7 @@ make run-lazy     # Run in lazy mode (default)
 make run-eager    # Run in eager mode
 make run-meta     # Run in meta_only mode
 make console      # Start interactive dev console
-make pre-commit   # Format + lint + test
+make pre-commit   # Format, manifests, lint and test
 ```
 
 ```bash
@@ -141,11 +174,12 @@ make run-lazy     # Run in lazy mode (default)
 make run-eager    # Run in eager mode
 make run-meta     # Run in meta_only mode
 make console      # Start interactive dev console
-make pre-commit   # Format + lint + test
+make pre-commit   # Format, manifests, lint and test
 ```
 
-The Site Manager server has a smaller set: it has no dev console, and `make run`
-starts it in lazy mode.
+The Site Manager server has the same targets except the dev console, and
+`make run` starts it in lazy mode (`make run-lazy`, `make run-eager` and
+`make run-meta` pick a mode).
 
 ```bash
 cd apps/sitemanager
@@ -181,7 +215,7 @@ Managers live in `unifi-core`, not in the app. A manager change ships in a
 
 1. Add the manager method in `packages/unifi-core/src/unifi_core/network/managers/<domain>_manager.py`, with tests in `packages/unifi-core/tests/network/`
 2. Add the tool function in `apps/network/src/unifi_network_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/network/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/network/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
    - The lazy-loading tool map is built from the tool modules and the manifest; no manual map update needed
 4. Add tests in `apps/network/tests/`
 5. Commit code + manifest + tests together
@@ -190,7 +224,7 @@ Managers live in `unifi-core`, not in the app. A manager change ships in a
 
 1. Add the manager method in `packages/unifi-core/src/unifi_core/protect/managers/<domain>_manager.py`, with tests in `packages/unifi-core/tests/protect/`
 2. Add the tool function in `apps/protect/src/unifi_protect_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/protect/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/protect/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
    - The manifest auto-discovers tools from `@server.tool()` decorators; no manual map update needed
 4. Add tests in `apps/protect/tests/`
 5. Commit code + manifest + tests together
@@ -199,7 +233,7 @@ Managers live in `unifi-core`, not in the app. A manager change ships in a
 
 1. Add the manager method in `packages/unifi-core/src/unifi_core/access/managers/<domain>_manager.py`, with tests in `packages/unifi-core/tests/access/`
 2. Add the tool function in `apps/access/src/unifi_access_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/access/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/access/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. Add tests in `apps/access/tests/`
 5. Commit code + manifest + tests together
 
@@ -211,7 +245,7 @@ in [AGENTS.md](AGENTS.md) before adding a tool.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/sitemanager/managers/`, with tests in `packages/unifi-core/tests/sitemanager/`
 2. Add the tool function in `apps/sitemanager/src/unifi_sitemanager_mcp/tools/<category>.py`
-3. Run `make manifest` from `apps/sitemanager/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/sitemanager/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. Add tests in `apps/sitemanager/tests/`
 5. Commit code + manifest + tests together
 
@@ -224,7 +258,7 @@ not yet listed there needs a live test on the console first: open an issue.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/innerspace/managers/`; a write adds a `preview_*`/`apply_*` pair on the shared write layer (`_writes.py`, `_layout.py`)
 2. Add the tool function in `apps/innerspace/src/unifi_innerspace_mcp/tools/<category>.py` with `auth="local_only"`. A read carries `ToolAnnotations(readOnlyHint=True, ...)` and `permission_action="read"`. A write takes `confirm`, returns `write_preview` without it and `write_result` with it, passes `input_schema=input_schema(...)`, and carries `permission_action` `create`, `update` or `delete`, `readOnlyHint=False` and `destructiveHint=True` for a removal
-3. Run `make manifest` from `apps/innerspace/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/innerspace/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. If the tool should also be served by `unifi-api-server`, add its REST route and GraphQL field in the same pull request and regenerate the action catalog
 5. Add tests in `apps/innerspace/tests/`
 6. Commit code + manifest + tests together
@@ -237,7 +271,7 @@ disk or deletes a pool or shared drive.
 
 1. Add the manager method under `packages/unifi-core/src/unifi_core/drive/managers/`, with tests in `packages/unifi-core/tests/drive/`
 2. Add the tool function in `apps/drive/src/unifi_drive_mcp/tools/<category>.py`; a write previews with `confirm=false`, reads back after writing, and declares `permission_category` and `permission_action`
-3. Run `make manifest` from `apps/drive/` (or `make manifest` from the repo root to regenerate every app)
+3. Run `make manifest` from `apps/drive/`, then `make site-catalog` at the repo root (root `make manifest` runs both)
 4. Add tests in `apps/drive/tests/`
 5. Commit code + manifest + tests together
 
@@ -252,7 +286,7 @@ disk or deletes a pool or shared drive.
 Before committing:
 
 ```bash
-make pre-commit   # Format + lint + all tests
+make pre-commit   # Plugin checks, format, generate, lint, all tests, drift checks
 ```
 
 Or from the app directory:
@@ -342,6 +376,13 @@ the authorship credit.
     not add your own write lock.
   - State any remaining race in the docstring, such as another client editing
     the same controller.
+- **Every tool says what it does.** Every non-meta tool declares
+  `permission_action`, `"read"` included, so console targeting can tell reads
+  from changes. Every create, update or delete tool also declares its risk
+  class (`risk="erases_data"`, `"reachability"` or `"none"`) at registration and
+  in its server's `RISK_CLASSES` map in `categories.py`.
+  `tests/test_manifest_risk_classification.py` fails on a write tool nobody
+  classified. See [permissions](docs/permissions.md).
 - **Typed tools, not passthroughs.** One tool per setting or resource, with
   validation. Generic "read or write any setting" accessors are declined.
 - **One ID family per tool.** V2 and Integration IDs never mix in one tool, and
@@ -370,7 +411,8 @@ the authorship credit.
 2. Create a feature branch: `git checkout -b feat/my-feature`
 3. Make changes, run `make pre-commit`
 4. Push and open a PR against `main`
-5. All PRs require passing CI (lint + test)
+5. All PRs require passing CI: lint, the tests for each package touched, and
+   the pin-alignment, skill-reference and security-audit checks
 
 **Do not push directly to `main`.**
 
@@ -397,9 +439,9 @@ cd apps/innerspace && make test-cov
 cd apps/drive && make test-cov
 
 # Specific test file
-uv run --package unifi-network-mcp pytest apps/network/tests/unit/test_permissions.py -v
-uv run --package unifi-protect-mcp pytest apps/protect/tests/unit/test_camera_tools.py -v
-uv run --package unifi-access-mcp pytest apps/access/tests/unit/test_door_tools.py -v
+uv run --package unifi-network-mcp pytest apps/network/tests/unit/test_firewall_snapshot_tools.py -v
+uv run --package unifi-protect-mcp pytest apps/protect/tests/unit/test_cameras.py -v
+uv run --package unifi-access-mcp pytest apps/access/tests/unit/test_doors.py -v
 ```
 
 Tests use `pytest-asyncio` for async support and `aioresponses` for HTTP mocking.
@@ -457,9 +499,26 @@ and silently replaces an installed marketplace copy with the same manifest name:
 `claude plugin list` still shows the marketplace plugin as enabled, and only a
 `--debug` session logs that `--plugin-dir` overrode it. Managed settings that lock
 the plugin take precedence over `--plugin-dir`. Local loading does not exercise the
-marketplace path, where the installed copy under
+GitHub marketplace path, where the installed copy under
 `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/` changes only when the
 version changes, so the release is verified from `main` after merge.
+
+To use the plugins every day straight from your checkout, add the checkout as the
+marketplace in each client, install the plugins you want, then run `make dogfood`:
+
+```bash
+claude plugin marketplace add "$PWD"
+codex plugin marketplace add "$PWD"
+make dogfood
+```
+
+Claude Code reads the folder at the start of each session. Codex runs a copy, which
+`make dogfood` replaces. The command also pulls `main` and installs a git hook that
+refreshes Codex after every later pull, and it names servers that open sessions still
+run at an older version. Keep this checkout on `main` and do branch work in a
+`git worktree`, because new Claude Code sessions load whatever is checked out. The
+plugins start the published server releases, so this does not test server changes that
+are not released yet.
 
 ## Questions?
 

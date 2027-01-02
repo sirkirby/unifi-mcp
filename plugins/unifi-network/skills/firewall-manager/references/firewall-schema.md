@@ -1,6 +1,6 @@
 # Firewall Policy Schema Reference (V2 Zone-Based)
 
-Complete schema reference for creating firewall policies via `unifi_create_firewall_policy`. The UniFi controller's V2 zone-based firewall API is the canonical and only supported create surface — the legacy V1 `ruleset`-based path was removed in #210.
+Complete schema reference for creating firewall policies via `unifi_create_firewall_policy`. The UniFi controller's V2 zone-based firewall API is the only supported create surface; the server has no write path for the legacy `ruleset`-based rules.
 
 The V2 model targets traffic by **zone** (a controller-defined grouping of networks/interfaces such as Internal, External, DMZ, Hotspot, Gateway, VPN) and refines that with `matching_target` selectors. Use `unifi_list_firewall_zones` to discover the zone IDs available on a controller — never hardcode them.
 

@@ -36,12 +36,11 @@ async def prune_audit(
         current = (await session.execute(select(func.count(AuditLog.id)))).scalar_one()
         if current > max_rows:
             excess = current - max_rows
-            ids_to_delete = (
-                (await session.execute(select(AuditLog.id).order_by(AuditLog.ts.asc()).limit(excess))).scalars().all()
-            )
-            if ids_to_delete:
-                cap_result = await session.execute(delete(AuditLog).where(AuditLog.id.in_(ids_to_delete)))
-                pruned += cap_result.rowcount or 0
+            # Select the rows inside the DELETE: passing their ids as parameters
+            # fails above SQLite's bound-variable limit (32,766 by default).
+            oldest = select(AuditLog.id).order_by(AuditLog.ts.asc()).limit(excess)
+            cap_result = await session.execute(delete(AuditLog).where(AuditLog.id.in_(oldest)))
+            pruned += cap_result.rowcount or 0
 
         await session.commit()
 

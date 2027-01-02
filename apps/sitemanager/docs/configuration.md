@@ -4,13 +4,14 @@ Configuration comes from the server's process environment. The server never load
 
 ## The API key
 
-Create a key at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys, then give it to the server in exactly one of these ways:
+Create a key at [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys. When you create it, keep **Site Manager** ticked and untick **UniFi Applications**. By default the key also gets Network and Protect on all sites, which Ubiquiti describes as retrieving data and managing settings, and it can use them on consoles you own through Ubiquiti's cloud. This server never uses that access, so leave it off: a leaked key then can't use Network or Protect on your consoles. Then give it to the server in exactly one of these ways:
 
 | Variable | Use |
 |---|---|
 | `UNIFI_SITEMANAGER_API_KEY` | The key itself |
 | `UNIFI_SITEMANAGER_API_KEY_FILE` | Path to a file holding the key |
 | `UNIFI_SITEMANAGER_API_KEY_COMMAND` | A command that prints the key |
+| `UNIFI_SITEMANAGER_API_KEY_REF` | The key's address in [1Password](../../../docs/credential-providers.md#1password), read with the token in `UNIFI_ONEPASSWORD_TOKEN` |
 
 The key is read from these variables and nowhere else:
 
@@ -24,8 +25,8 @@ The key covers every console the account can see. Treat it accordingly.
 ### How the key is resolved
 
 - An empty `UNIFI_SITEMANAGER_API_KEY` counts as unset.
-- Setting more than one of the three variables refuses startup and names the variables that conflict. Keep exactly one.
-- A `_FILE` or `_COMMAND` value that cannot be read, resolves to an empty value, or holds more than one line refuses startup. Trailing newlines are dropped.
+- Setting more than one of these variables refuses startup and names the variables that conflict. Keep exactly one.
+- A `_FILE` or `_COMMAND` value that cannot be read at startup, resolves to an empty value, or holds more than one line refuses startup. Trailing newlines are dropped.
 - `_FILE` takes a path. A leading `~` is expanded; otherwise give an absolute path. A file other users can read logs a warning; use `chmod 600`.
 - `_COMMAND` is split like a shell command line but run without a shell. Give the helper's absolute path or a bare name found on `PATH`; a relative path is refused. The command must finish within 30 seconds.
 
@@ -64,6 +65,7 @@ Requests go to `https://api.ui.com`. This is fixed and cannot be changed by conf
 | `UNIFI_ENABLED_CATEGORIES` | all | Eager mode only: see [Tool categories](#tool-categories) |
 | `UNIFI_ENABLED_TOOLS` | all | Eager mode only: specific tool names |
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Log level (logs go to stderr) |
+| `UNIFI_DEFER_CONTROLLER_INIT` | `false` | This server always connects with the first tool call. Set `true` to run a `_COMMAND` program that prints the key only then too ([details](../../../docs/credential-providers.md#when-a-program-runs)) |
 | `UNIFI_SETTINGS_FILE` | none | [Per-user settings file](#per-user-settings-file), such as `~/.config/unifi-mcp/sitemanager.env` |
 
 Settings are read once at startup. Restart the server, or start a new client session, after changing any of them.
@@ -82,7 +84,7 @@ There are no operation-gate settings either. The other servers run confirmed wri
 | `compat` | Always the full JSON in `content`. Use it for a client that reads results only from `content`, whatever revision it advertises. |
 | `compact` | Always the short text plus the full result in `structuredContent`. |
 
-The meta-tools (`sitemanager_tool_index`, `sitemanager_execute`, `sitemanager_batch`, `sitemanager_batch_status`, `sitemanager_batch_cancel` and `sitemanager_load_tools`) return their result in `content` in every mode. For a tool run through `sitemanager_execute` or `sitemanager_batch_status`, `content` holds one JSON payload.
+The meta-tools (`sitemanager_tool_index`, `sitemanager_read` and `sitemanager_load_tools`) return their result in `content` in every mode. For a tool run through `sitemanager_read`, `content` holds one JSON payload.
 
 ## HTTP transport
 
@@ -131,7 +133,7 @@ The MCP SDK records a span for every MCP message and continues a W3C trace conte
 | `OTEL_SERVICE_NAME` | `unifi-sitemanager-mcp` | Service name on exported spans |
 | `OTEL_SDK_DISABLED` | `false` | `true` turns export off |
 
-A span records the MCP method, the tool name, the JSON-RPC request id and the timing, not tool arguments or results. A call through `sitemanager_execute` or `sitemanager_batch` carries the meta-tool's name, not the name of the tool it runs.
+A span records the MCP method, the tool name, the JSON-RPC request id and the timing, not tool arguments or results. A call through `sitemanager_read` carries the meta-tool's name, not the name of the tool it runs.
 
 ## Permissions
 
@@ -159,9 +161,9 @@ UNIFI_TOOL_REGISTRATION_MODE=eager UNIFI_ENABLED_CATEGORIES=hosts,sites
 |---|---|
 | `lazy` (default) | The meta-tools and all nine tools |
 | `eager` | The meta-tools except `sitemanager_load_tools`, and all nine tools (or the enabled subset) |
-| `meta_only` | The meta-tools only; reach tools through `sitemanager_execute` |
+| `meta_only` | The meta-tools only; reach tools through `sitemanager_read` |
 
-Lazy mode lists every tool directly because `sitemanager_execute` is not marked read-only, and a client that permits only read-only tools would otherwise reach nothing. Clients discover tools through the standard `tools/list`; `sitemanager_tool_index` is an extra, filterable view. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
+Lazy mode lists every tool directly, so a client can call each by name. `sitemanager_read` is marked read-only and runs them too. Clients discover tools through the standard `tools/list`; `sitemanager_tool_index` is an extra, filterable view. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 
 ## YAML config
 

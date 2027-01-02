@@ -1,6 +1,6 @@
 # Tools — InnerSpace Server
 
-24 domain tools (without the six meta-tools) over a console's UniFi InnerSpace application: nine reads and 15 [writes](#writes). To install the server, see the [README](../README.md#install). Every read returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`; the writes return a preview or a verified result, described [below](#writes).
+24 domain tools (excluding meta-tools) over a console's UniFi InnerSpace application: nine reads and 15 [writes](#writes). To install the server, see the [README](../README.md#install). Every read returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`; the writes return a preview or a verified result, described [below](#writes).
 
 The examples use made-up ids and values. Responses leave out any single value the console did not send, so a real response may have fewer fields than shown.
 
@@ -228,7 +228,7 @@ This is geometry only. It does not show that a device is where the plan says it 
 
 ## The plan image resources
 
-Two resource templates return a plan's image, one per image type, since a template declares one MIME type: `innerspace://plans/{plan_id}/image` (`image/png`) and `innerspace://plans/{plan_id}/image.jpg` (`image/jpeg`). `innerspace_get_plan_asset` returns the right URI for each plan. They are fetched on demand and do not support subscriptions. The plan's metadata is read once, and a plan whose image is the other type is refused with fixed text naming the template that serves it, and its image is never downloaded.
+Two resource templates return a plan's image, one per image type, since a template declares one MIME type: `innerspace://plans/{plan_id}/image` (`image/png`) and `innerspace://plans/{plan_id}/image.jpg` (`image/jpeg`). `innerspace_get_plan_asset` returns the right URI for each plan. With [more than one console](configuration.md#more-than-one-console) each URI names its console after the scheme (`innerspace://consoles/<console>/plans/{plan_id}/image`) and is read from that console only. They are fetched on demand and do not support subscriptions. The plan's metadata is read once, and a plan whose image is the other type is refused with fixed text naming the template that serves it, and its image is never downloaded.
 
 The image is capped at 8,000,000 bytes. A larger image, or a response that is not an image of the type the plan's address promises (checked by content type and file header), is refused with fixed text rather than returned. Only the plan's own image address is ever requested, and only when it matches the console's asset address pattern and the plan's map in the project; no file name comes from the caller. Each read takes a read slot at the console's operation gate, like a tool call.
 
@@ -236,7 +236,7 @@ The resources are registered only beside `innerspace_get_plan_asset`: in eager m
 
 ## Meta-tools
 
-Besides the 24 domain tools the server registers six meta-tools, `innerspace_tool_index`, `innerspace_execute`, `innerspace_batch`, `innerspace_batch_status`, `innerspace_batch_cancel` and `innerspace_load_tools`, as the other servers do. They are not counted among the 24 and are not all read-only; see [permissions.md](permissions.md#meta-tools-and-read-only-clients) and [MCP discovery and meta-tools](../../../docs/tool-index.md). In the default lazy mode the nine reads are listed directly and the writes are reached through `innerspace_execute`, or listed after `innerspace_load_tools`.
+Besides the 24 domain tools the server registers five meta-tools, `innerspace_tool_index`, `innerspace_read`, `innerspace_change`, `innerspace_disrupt` and `innerspace_load_tools`, as the other servers do. They are not counted among the 24 and are not all read-only; see [permissions.md](permissions.md#meta-tools-and-read-only-clients) and [MCP discovery and meta-tools](../../../docs/tool-index.md). In the default lazy mode the nine reads are listed directly and the writes are reached through `innerspace_change` or `innerspace_disrupt`, or listed after `innerspace_load_tools`.
 
 ## Errors
 

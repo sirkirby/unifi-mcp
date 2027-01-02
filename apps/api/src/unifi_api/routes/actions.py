@@ -9,8 +9,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field, ValidationError
 from unifi_core.core_model import CoreModel, describe_validation_failure
 from unifi_core.drive.managers.connection_manager import DriveWriteNotSent, DriveWriteOutcomeUnknown
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.operation_gate import ControllerBusyError, WriteRequestTimeout
 from unifi_core.redaction import collect_secret_values, redact_sensitive_fields, scrub_secret_values
+from unifi_core.targeting import PREVIEW_REFUSAL_CODE
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -19,9 +21,12 @@ from unifi_api.serializers._registry import SerializerRegistryError
 from unifi_api.services import actions as actions_svc
 from unifi_api.services.action_results import ShapedReadResult
 from unifi_api.services.audit import write_audit
+from unifi_api.services.console_identity import controller_count
 from unifi_api.services.controllers import ControllerNotFound, get_controller
+from unifi_api.services.managers import ControllerConsoleRefused, ControllerLoginNotRead
 from unifi_api.services.manifest import ToolNotFound
 from unifi_api.services.preview_tokens import PreviewTokenRejected
+from unifi_api.services.read_errors import ReadUnavailable
 
 router = APIRouter()
 
@@ -211,6 +216,10 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
         return {"success": False, "error": actions_svc.INCLUDE_SENSITIVE_UNSUPPORTED_ERROR}
 
     async with sm() as session:
+        # With more than one controller, every change confirms only with the
+        # token from its own preview, so a preview for one controller is never
+        # confirmed on another.
+        several_controllers = await controller_count(session) > 1
         try:
             controller = await get_controller(session, body.controller)
         except ControllerNotFound:
@@ -244,6 +253,7 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             preview_tokens=request.app.state.preview_tokens,
             preview_token=body.preview_token,
             key_id=key_prefix,
+            every_change_needs_preview=several_controllers,
         )
         redact_sensitive = request.app.state.config.policy.response.redact_sensitive_fields
         if isinstance(result, actions_svc.MutationPreview):
@@ -333,7 +343,16 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             outcome="denied",
             error_kind="preview_token",
         )
-        raise HTTPException(status_code=428, detail={"kind": "preview_required", "message": str(e)})
+        # The targeting contract's refusal: nothing was sent, so nothing changed.
+        raise HTTPException(
+            status_code=428,
+            detail={
+                "kind": PREVIEW_REFUSAL_CODE,
+                "refused": PREVIEW_REFUSAL_CODE,
+                "mutation_applied": False,
+                "message": str(e),
+            },
+        )
     except actions_svc.CoreRefusal as e:
         await _write_audit_row(
             sm,
@@ -345,6 +364,27 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             detail=_audit_detail(e, body.args),
         )
         raise HTTPException(status_code=409, detail={"kind": "core_refusal", "message": str(e)})
+    except ControllerConsoleRefused as e:
+        # Nothing was sent: the console is not the one recorded for this controller.
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="error",
+            error_kind="console_not_confirmed",
+        )
+        raise HTTPException(status_code=409, detail={"kind": "console_not_confirmed", "message": str(e)})
+    except (ControllerLoginNotRead, SecretNotReadError) as e:
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="error",
+            error_kind="login_not_read",
+        )
+        raise HTTPException(status_code=503, detail={"kind": "login_not_read", "message": str(e)})
     except ControllerBusyError as e:
         await _write_audit_row(
             sm,
@@ -393,6 +433,17 @@ async def post_action(request: Request, tool_name: str, body: ActionIn) -> dict:
             "error": f"Failed to execute action: {e}",
             "mutation_applied": False if not_sent else None,
         }
+    except ReadUnavailable as e:
+        await _write_audit_row(
+            sm,
+            key_id_prefix=key_prefix,
+            controller=body.controller,
+            target=tool_name,
+            outcome="error",
+            error_kind=e.error_kind,
+            detail=_audit_detail(e, body.args),
+        )
+        return {"success": False, "error": f"Failed to execute action: {e}"}
     except actions_svc.CapabilityMismatch:
         await _write_audit_row(
             sm,

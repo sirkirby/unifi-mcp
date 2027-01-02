@@ -21,6 +21,7 @@ from typing import Any
 
 from unifi_mcp_shared.manifest_helpers import get_tool_annotations
 from unifi_mcp_shared.meta_tools import register_load_tools, register_meta_tools
+from unifi_mcp_shared.tool_effect import EFFECTS, tool_effect
 from unifi_mcp_shared.tool_loader import auto_load_tools
 
 
@@ -87,34 +88,12 @@ def _generate_manifest(
     logger.info("   Setting up permissioned tool decorator...")
     importlib.import_module(f"{package}.main")
 
-    logger.info("   Registering shared meta-tool schemas...")
     categories_mod = importlib.import_module(f"{package}.categories")
     jobs_mod = importlib.import_module(f"{package}.jobs")
     runtime_mod = importlib.import_module(f"{package}.runtime")
 
     server = runtime_mod.server
     tool_decorator = getattr(server, "_original_tool", server.tool)
-
-    register_meta_tools(
-        server=server,
-        tool_decorator=tool_decorator,
-        tool_index_handler=tool_index_mod.tool_index_handler,
-        start_async_tool=jobs_mod.start_async_tool,
-        get_job_status=jobs_mod.get_job_status,
-        register_tool=tool_index_mod.register_tool,
-        support_bundle_handler=_manifest_support_bundle_handler if support_bundle else None,
-        prefix=meta_prefix,
-        server_label=server_label,
-    )
-    register_load_tools(
-        server=server,
-        tool_decorator=tool_decorator,
-        lazy_loader=_ManifestLazyLoader(),
-        register_tool=tool_index_mod.register_tool,
-        tool_module_map=categories_mod.TOOL_MODULE_MAP,
-        prefix=meta_prefix,
-        server_label=server_label,
-    )
 
     logger.info("   Loading all tools in eager mode to extract schemas...")
     try:
@@ -140,6 +119,35 @@ def _generate_manifest(
             "note": "Fallback manifest with minimal schemas due to loading error.",
             "error": str(e),
         }
+
+    # Registered after the domain tools: which dispatchers a server offers depends on what its tools do.
+    logger.info("   Registering shared meta-tool schemas...")
+    effects = {
+        tool_effect(meta.annotations, meta.permission_action, meta.risk)
+        for meta in tool_registry.values()
+        if meta.permission_action
+    }
+    register_meta_tools(
+        server=server,
+        tool_decorator=tool_decorator,
+        tool_index_handler=tool_index_mod.tool_index_handler,
+        start_async_tool=jobs_mod.start_async_tool,
+        get_job_status=jobs_mod.get_job_status,
+        register_tool=tool_index_mod.register_tool,
+        support_bundle_handler=_manifest_support_bundle_handler if support_bundle else None,
+        prefix=meta_prefix,
+        server_label=server_label,
+        effects=("read",) if effects == {"read"} else EFFECTS,
+    )
+    register_load_tools(
+        server=server,
+        tool_decorator=tool_decorator,
+        lazy_loader=_ManifestLazyLoader(),
+        register_tool=tool_index_mod.register_tool,
+        tool_module_map=categories_mod.TOOL_MODULE_MAP,
+        prefix=meta_prefix,
+        server_label=server_label,
+    )
 
     annotations_map = get_tool_annotations(server)
     if annotations_map:

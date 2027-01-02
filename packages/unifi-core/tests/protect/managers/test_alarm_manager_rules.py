@@ -312,3 +312,97 @@ async def test_preview_delete_rule_shows_target() -> None:
     assert preview["rule_id"] == "rule-001"
     assert preview["current_name"] == "To Be Deleted"
     assert preview["proposed_changes"] == {"deleted": True}
+
+
+# -- rule_id path validation -------------------------------------------------
+#
+# ``rule_id`` is interpolated into ``automations/{rule_id}`` for update/delete.
+# An id containing ``/``, ``.`` or ``%`` (e.g. ``../cameras/<id>`` or its
+# percent-encoded form) must be rejected before any request is sent, so the
+# call cannot be re-targeted at a different Protect resource family than the
+# one the permission category authorized. This mirrors the Network/Access
+# managers, which route caller-supplied ids through
+# ``unifi_core.request_paths.object_id``.
+
+_MALICIOUS_RULE_IDS = [
+    "../cameras/abc123",
+    "..",
+    "a/b",
+    "%2e%2e%2fcameras%2fabc123",
+    "a%2fb",
+    "a.b",
+    "a\\b",
+    "a?x=1",
+    "a#fragment",
+    "a b",
+    "",
+    "   ",
+]
+
+
+@pytest.mark.parametrize("rule_id", _MALICIOUS_RULE_IDS)
+@pytest.mark.asyncio
+async def test_get_rule_rejects_path_like_id_without_request(rule_id: str) -> None:
+    mgr = _make_manager()
+    mgr._cm.client.api_request = AsyncMock(return_value=[_raw_rule("rule-001")])
+
+    with pytest.raises(ValueError):
+        await mgr.get_rule(rule_id)
+
+    mgr._cm.client.api_request.assert_not_awaited()
+
+
+@pytest.mark.parametrize("rule_id", _MALICIOUS_RULE_IDS)
+@pytest.mark.asyncio
+async def test_update_rule_rejects_path_like_id_without_request(rule_id: str) -> None:
+    mgr = _make_manager()
+    mgr._cm.client.api_request = AsyncMock(return_value=_raw_rule())
+
+    with pytest.raises(ValueError):
+        await mgr.update_rule(rule_id, _raw_rule())
+
+    mgr._cm.client.api_request.assert_not_awaited()
+
+
+@pytest.mark.parametrize("rule_id", _MALICIOUS_RULE_IDS)
+@pytest.mark.asyncio
+async def test_delete_rule_rejects_path_like_id_without_request(rule_id: str) -> None:
+    mgr = _make_manager()
+    mgr._cm.client.api_request_raw = AsyncMock(return_value=None)
+
+    with pytest.raises(ValueError):
+        await mgr.delete_rule(rule_id)
+
+    mgr._cm.client.api_request_raw.assert_not_awaited()
+
+
+@pytest.mark.parametrize("rule_id", _MALICIOUS_RULE_IDS)
+@pytest.mark.asyncio
+async def test_preview_rules_reject_path_like_id_without_request(rule_id: str) -> None:
+    mgr = _make_manager()
+    mgr._cm.client.api_request = AsyncMock(return_value=[_raw_rule("rule-001")])
+
+    with pytest.raises(ValueError):
+        await mgr.preview_update_rule(rule_id, _raw_rule())
+    with pytest.raises(ValueError):
+        await mgr.preview_delete_rule(rule_id)
+
+    mgr._cm.client.api_request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_uuid_rule_id_still_accepted_for_update_and_delete() -> None:
+    """A normal controller id (UUID shape) passes validation unchanged."""
+    mgr = _make_manager()
+    rule_id = "3f9c2a1e-1234-4abc-9def-0123456789ab"
+    mgr._cm.client.api_request = AsyncMock(return_value=_raw_rule(rule_id))
+    mgr._cm.client.api_request_raw = AsyncMock(return_value=None)
+
+    await mgr.update_rule(rule_id, _raw_rule(rule_id))
+    result = await mgr.delete_rule(rule_id)
+
+    mgr._cm.client.api_request.assert_awaited_once_with(
+        f"automations/{rule_id}", method="patch", json=_raw_rule(rule_id)
+    )
+    mgr._cm.client.api_request_raw.assert_awaited_once_with(f"automations/{rule_id}", method="delete")
+    assert result == {"deleted": True, "rule_id": rule_id}

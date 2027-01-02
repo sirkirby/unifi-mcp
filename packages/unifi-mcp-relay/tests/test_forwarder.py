@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from unittest.mock import AsyncMock, patch
 
@@ -573,3 +574,87 @@ async def test_batch_cancel_is_never_lazy_loaded_even_on_an_older_shared(server_
         fwd = ToolForwarder(server_infos)
 
     assert "unifi_batch_cancel" not in fwd._lazy_advertised_tools_by_url["http://localhost:3000"]
+
+
+def _with_resources(server_infos):
+    from unifi_mcp_relay.protocol import ResourceInfo
+
+    server_infos[1].resources = (ResourceInfo(uri="protect://events/stream", name="Events"),)
+    return ToolForwarder(server_infos)
+
+
+async def test_a_resource_read_goes_to_the_named_server_only(server_infos):
+    fwd = _with_resources(server_infos)
+    protect = fwd._clients["http://localhost:3001"]
+    network = fwd._clients["http://localhost:3000"]
+    with (
+        patch.object(protect, "request", new_callable=AsyncMock) as protect_request,
+        patch.object(network, "request", new_callable=AsyncMock) as network_request,
+    ):
+        protect_request.return_value = {"contents": [{"uri": "protect://events/stream", "text": "[]"}]}
+        result = await fwd.read_resource("protect://events/stream", "unifi-protect-mcp")
+
+    assert result == {"contents": [{"uri": "protect://events/stream", "text": "[]"}]}
+    protect_request.assert_awaited_once_with("resources/read", {"uri": "protect://events/stream"})
+    network_request.assert_not_awaited()
+
+
+@pytest.mark.parametrize("server", ["unifi-network-mcp", "unifi-access-mcp"])
+async def test_a_resource_read_on_a_server_with_no_resources_is_refused_unsent(server_infos, server):
+    fwd = _with_resources(server_infos)
+    with patch.object(fwd._clients["http://localhost:3000"], "request", new_callable=AsyncMock) as request:
+        result = await fwd.read_resource("protect://events/stream", server)
+    assert isinstance(result, str)
+    request.assert_not_awaited()
+
+
+async def test_a_failed_resource_read_is_an_error_string(server_infos):
+    fwd = _with_resources(server_infos)
+    protect = fwd._clients["http://localhost:3001"]
+    with patch.object(protect, "request", new_callable=AsyncMock) as request:
+        request.side_effect = RuntimeError("MCP error: Unknown resource")
+        assert await fwd.read_resource("protect://events/x", "unifi-protect-mcp") == "MCP error: Unknown resource"
+        request.side_effect = None
+        request.return_value = {"nothing": True}
+        assert "without contents" in await fwd.read_resource("protect://events/stream", "unifi-protect-mcp")
+
+
+@pytest.mark.parametrize("kind", ["tool call", "resource read"])
+async def test_wait_idle_ends_once_every_running_request_has_ended(server_infos, kind):
+    """Finished, failed or cancelled: each request is counted out, and the last one ends the wait."""
+    fwd = _with_resources(server_infos)
+
+    async def start() -> asyncio.Task:
+        reached = asyncio.Event()
+        reached_by.append(reached)
+        coroutine = (
+            fwd.forward_with_error("protect_list_cameras", {})
+            if kind == "tool call"
+            else fwd.read_resource("protect://events/stream", "unifi-protect-mcp")
+        )
+        task = asyncio.create_task(coroutine)
+        await reached.wait()
+        return task
+
+    reached_by: list[asyncio.Event] = []
+    answers = [asyncio.get_running_loop().create_future() for _ in range(3)]
+
+    async def request(*_args):
+        index = len(reached_by) - 1
+        reached_by[index].set()
+        return await answers[index]
+
+    with patch.object(fwd._clients["http://localhost:3001"], "request", request):
+        finished, failed, cancelled = [await start() for _ in range(3)]
+        idle = asyncio.create_task(fwd.wait_idle())
+
+        answers[0].set_result({"contents": [], "structuredContent": {}})
+        await finished
+        answers[1].set_exception(RuntimeError("Server disconnected"))
+        assert await failed == "Server disconnected"
+        await asyncio.sleep(0)
+        assert not idle.done()
+
+        cancelled.cancel()
+        await asyncio.gather(cancelled, return_exceptions=True)
+        await asyncio.wait_for(idle, timeout=1)

@@ -62,6 +62,27 @@ class TestDeepMerge:
         deep_merge(base, {"config": {"a": 99}})
         assert base["config"] == original_config
 
+    def test_result_shares_no_mutable_state_with_base_or_updates(self):
+        base = {
+            "secure": {"apps": [{"id": "streaming"}]},
+            "qos": {"mode": "OFF"},
+        }
+        updates = {
+            "secure": {"internet_access_enabled": False},
+            "members": ["aa:bb:cc:dd:ee:01"],
+        }
+        result = deep_merge(base, updates)
+
+        result["secure"]["apps"].append({"id": "social_media"})
+        result["qos"]["mode"] = "ON"
+        result["members"].append("aa:bb:cc:dd:ee:02")
+
+        assert base == {
+            "secure": {"apps": [{"id": "streaming"}]},
+            "qos": {"mode": "OFF"},
+        }
+        assert updates["members"] == ["aa:bb:cc:dd:ee:01"]
+
     def test_scalar_replaces_dict(self):
         """When update provides a scalar where base had a dict, replace."""
         base = {"config": {"nested": True}}

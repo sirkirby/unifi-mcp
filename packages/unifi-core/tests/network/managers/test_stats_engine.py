@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from aiounifi.errors import Forbidden, RequestError, ResponseError
+from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
 from unifi_core.network import stats_series
 from unifi_core.network.managers.stats_manager import AnomaliesUnavailableError, StatsManager
 
@@ -167,6 +168,188 @@ async def test_forbidden_probe_is_not_cached_so_a_granted_role_applies_on_the_ne
 
 
 # --- modern reads ---------------------------------------------------------------------
+
+
+PORT_SCHEMAS = [
+    {
+        "name": "portBySiteByDevice",
+        "nested": [{"name": "byPort", "keys": ["portIdx"], "values": ["rxBytes", "txBytes"]}],
+    }
+]
+
+
+@pytest.mark.asyncio
+async def test_port_history_is_scoped_and_distinguishes_zero_missing_and_partial() -> None:
+    start = END - 720_000
+    peer = {"portIdx": 2, "rxBytes": 13.75}
+    uplink = {
+        "portIdx": 1,
+        "rxBytes": 40.5,
+        "txBytes": 0,
+        "rxPackets": 3.25,
+        "txPackets": 0,
+        "rxErrorPackets": 0.125,
+        "txErrorPackets": 0,
+        "rxDroppedPackets": 1,
+        "txDroppedPackets": 2,
+        "maxPoePowerW": 30,
+    }
+    points = [
+        {"timestamp": start + 600_000, "duration": 120_000, "byPort": [peer]},
+        {"timestamp": start - 300_000, "duration": 300_000, "byPort": [uplink]},
+        {"timestamp": start, "duration": 300_000, "byPort": [uplink, peer, {"portIdx": 3, "rxBytes": 999}]},
+        {"timestamp": start + 300_000, "duration": 300_000, "byPort": [uplink]},
+        {"timestamp": END, "duration": 300_000, "byPort": [uplink]},
+    ]
+    series = [
+        {"siteId": OTHER_SITE, "deviceMac": GW_MAC, "series": points},
+        {"siteId": SITE, "deviceMac": AP_MAC, "series": points},
+        {"siteId": SITE, "deviceMac": GW_MAC, "series": points},
+    ]
+    manager, connection = _manager({"/source": ["MODERN"], "/schemas": PORT_SCHEMAS, "/recent/series": series})
+    result = await manager.get_port_history(GW_MAC.upper(), [1, 2], start_ms=start, end_ms=END)
+
+    assert _paths(connection) == [
+        "/source",
+        "/schemas",
+        f"/recent/series?schema=portBySiteByDevice&period=HOUR&end={END}&filter=deviceMac.eq('{GW_MAC}')"
+        "&projection=nested(byPort)",
+        "/self",
+    ]
+    assert result["device_mac"] == GW_MAC and result["site"] == "default"
+    assert (result["start_ms"], result["end_ms"]) == (start, END)
+    one, two = result["ports"]
+    assert one["port_idx"] == 1 and one["covered_ms"] == 600_000
+    assert one["gaps"] == [{"start_ms": start + 600_000, "end_ms": END}]
+    assert one["samples"] == [
+        {
+            "timestamp_ms": t,
+            "duration_ms": 300_000,
+            "partial": False,
+            "rx_bytes": 40.5,
+            "tx_bytes": 0,
+            "rx_packets": 3.25,
+            "tx_packets": 0,
+            "rx_errors": 0.125,
+            "tx_errors": 0,
+            "rx_dropped": 1,
+            "tx_dropped": 2,
+        }
+        for t in (start, start + 300_000)
+    ]
+    assert two == {
+        "port_idx": 2,
+        "covered_ms": 420_000,
+        "gaps": [{"start_ms": start + 300_000, "end_ms": start + 600_000}],
+        "samples": [
+            {"timestamp_ms": start, "duration_ms": 300_000, "partial": False, "rx_bytes": 13.75},
+            {"timestamp_ms": start + 600_000, "duration_ms": 120_000, "partial": True, "rx_bytes": 13.75},
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_port_history_missing_series_is_one_gap() -> None:
+    manager, connection = _manager({"/source": ["MODERN"], "/schemas": PORT_SCHEMAS, "/recent/series": []})
+    result = await manager.get_port_history(GW_MAC, [1], start_ms=END - 24 * HOUR)
+    (path,) = _series_paths(connection)
+    assert "period=DAY" in path
+    assert result["ports"] == [
+        {"port_idx": 1, "covered_ms": 0, "samples": [], "gaps": [{"start_ms": END - 24 * HOUR, "end_ms": END}]}
+    ]
+
+
+def test_port_history_counts_only_observed_time_without_prorating_counters() -> None:
+    points = [
+        {"timestamp": END - 900_000, "duration": 300_000, "byPort": [{"portIdx": 1, "txBytes": None}]},
+        {"timestamp": END - 600_000, "duration": 300_000, "byPort": [{"portIdx": 1, "txBytes": 0}]},
+        {"timestamp": END, "duration": 300_000, "byPort": [{"portIdx": 1, "txBytes": 23.5}]},
+    ]
+    rows = [{"deviceMac": GW_MAC, "series": points}]
+    (port,) = stats_series.port_history(rows, GW_MAC, [1], END - 900_000, END + 60_000)
+    assert port["covered_ms"] == 360_000
+    assert port["gaps"] == [
+        {"start_ms": END - 900_000, "end_ms": END - 600_000},
+        {"start_ms": END - 300_000, "end_ms": END},
+    ]
+    assert port["samples"] == [
+        {"timestamp_ms": END - 600_000, "duration_ms": 300_000, "partial": False, "tx_bytes": 0},
+        {"timestamp_ms": END, "duration_ms": 300_000, "partial": True, "tx_bytes": 23.5},
+    ]
+
+
+def test_port_history_rejects_ambiguous_overlapping_series() -> None:
+    points = _points(END - 300_000, 1, byPort=[{"portIdx": 1, "txBytes": 10}])
+    rows = [{"deviceMac": GW_MAC, "unitId": unit, "series": points} for unit in (1, 2)]
+    with pytest.raises(UniFiMalformedResponseError, match="Overlapping"):
+        stats_series.port_history(rows, GW_MAC, [1], END - HOUR, END)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mac, ports, span",
+    [
+        ("bad'filter", [1], HOUR),
+        (GW_MAC, [0], HOUR),
+        (GW_MAC, [True], HOUR),
+        (GW_MAC, [1, 1], HOUR),
+        (GW_MAC, [], HOUR),
+        (GW_MAC, [1], 0),
+        (GW_MAC, [1], 24 * HOUR + 1),
+    ],
+)
+async def test_bad_port_history_request_never_contacts_the_controller(mac, ports, span) -> None:
+    manager, connection = _manager({})
+    with pytest.raises(UniFiValidationError):
+        await manager.get_port_history(mac, ports, start_ms=END - span)
+    connection.request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "override, message",
+    [
+        ({"/source": ["LEGACY"]}, "portBySiteByDevice"),
+        ({"/source": Forbidden("403")}, "Full Admin"),
+        ({"/schemas": Forbidden("403")}, "Full Admin"),
+        ({"/schemas": [{"name": "portBySiteByDevice", "nested": []}]}, "portBySiteByDevice"),
+        (
+            {
+                "/schemas": [
+                    {
+                        "name": "portBySiteByDevice",
+                        "nested": [{"name": "byPort", "keys": ["portIdx"], "values": ["maxPoePowerW"]}],
+                    }
+                ]
+            },
+            "portBySiteByDevice",
+        ),
+        ({"/recent/series": ResponseError({"errorCode": 404})}, "portBySiteByDevice"),
+        ({"/recent/series": Forbidden("403")}, "Full Admin"),
+        ({"/source": RequestError("timeout")}, "Retry"),
+    ],
+)
+async def test_unavailable_port_history_does_not_succeed_with_a_gap(override, message) -> None:
+    manager, _ = _manager({"/source": ["MODERN"], "/schemas": PORT_SCHEMAS, **override})
+    with pytest.raises(RequestError, match=message):
+        await manager.get_port_history(GW_MAC, [1])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"error": "bad"},
+        ["bad"],
+        [{"deviceMac": GW_MAC, "series": []}],
+        [{"siteId": SITE, "series": []}],
+        [{"siteId": SITE, "deviceMac": None, "series": []}],
+    ],
+)
+async def test_port_history_malformed_series_is_not_a_gap(response) -> None:
+    manager, _ = _manager({"/source": ["MODERN"], "/schemas": PORT_SCHEMAS, "/recent/series": response})
+    with pytest.raises(UniFiMalformedResponseError, match="series"):
+        await manager.get_port_history(GW_MAC, [1])
 
 
 @pytest.mark.asyncio

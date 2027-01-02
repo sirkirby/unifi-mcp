@@ -12,7 +12,9 @@ from typing import Any, Literal
 from pydantic import ConfigDict, Field, field_validator, model_validator
 
 from unifi_core.core_model import CoreModel
+from unifi_core.exceptions import UniFiValidationError
 from unifi_core.sitemanager.models._coerce import as_dict, as_list, number, text, timestamp
+from unifi_core.sitemanager.validation import DURATIONS, rfc3339
 
 MAX_PERIODS = 720
 DEFAULT_PERIOD_LIMIT = 12
@@ -143,9 +145,6 @@ class SiteManagerMetricsSiteInput(CoreModel):
     @classmethod
     def timestamp_input(cls, value):
         if value is not None:
-            from unifi_core.exceptions import UniFiValidationError
-            from unifi_core.sitemanager.managers.inventory_manager import rfc3339
-
             try:
                 return rfc3339(value, "timestamp")
             except UniFiValidationError:
@@ -165,10 +164,6 @@ class SiteManagerMetricsGetInput(CoreModel):
 
     @model_validator(mode="after")
     def window(self):
-        from unifi_core.exceptions import UniFiValidationError
-        from unifi_core.sitemanager.managers.inventory_manager import rfc3339
-        from unifi_core.sitemanager.managers.isp_metrics_manager import DURATIONS
-
         has_range = self.begin_timestamp is not None or self.end_timestamp is not None
         if has_range:
             if self.duration is not None or self.begin_timestamp is None or self.end_timestamp is None:

@@ -131,10 +131,17 @@ async def serve_setup_required(
     """
     from unifi_mcp_shared import bootstrap
     from unifi_mcp_shared.transport import resolve_http_auth_token, resolve_http_config, run_transports
+    from unifi_mcp_shared.vault_list import register_vault_list, vault_list_name, vault_list_offered
 
     if message is None:
         message = setup_required_message(
             plugin_name=plugin_name, env_prefix=env_prefix, report=bootstrap._SETTINGS_REPORT
+        )
+    lists_vault = vault_list_offered(config.server)
+    if lists_vault:
+        message += (
+            f"\n\nA 1Password token is set. {vault_list_name(tool_prefix)} lists the logins it can read, so the user "
+            "can choose one during setup."
         )
     for line in message.splitlines():
         logger.warning("[setup] %s", line)
@@ -158,6 +165,9 @@ async def serve_setup_required(
             "success": True,
             "data": {"configured": False, "settings_file": settings_state, "message": message},
         }
+
+    if lists_vault:
+        register_vault_list(server.tool, tool_prefix)
 
     http_enabled, http_transport, host, port = resolve_http_config(
         config.server, default_port=default_port, logger=logger

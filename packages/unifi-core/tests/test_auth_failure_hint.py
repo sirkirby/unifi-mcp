@@ -27,7 +27,7 @@ from unifi_core.tls import CertificateVerificationError
 
 HINT = (
     "UNIFI_PASSWORD is set but not used: the host comes from UNIFI_TEST_HOST, "
-    "which differs from UNIFI_HOST; set UNIFI_TEST_PASSWORD (or its _FILE/_COMMAND form)."
+    "which differs from UNIFI_HOST; set UNIFI_TEST_PASSWORD (or its _FILE/_COMMAND/_REF form)."
 )
 
 

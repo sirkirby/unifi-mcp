@@ -23,7 +23,9 @@ from strawberry.fastapi import GraphQLRouter
 from strawberry.http import GraphQLHTTPResponse
 from strawberry.types import ExecutionResult
 from unifi_core.core_model import value_free_errors
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.operation_gate import BUSY_RETRY_AFTER_SECONDS, ControllerBusyError, GateSettings
+from unifi_core.request_paths import InvalidRequestPathError
 
 from unifi_api._version import __version__ as _api_version
 from unifi_api.auth.cache import ArgonVerifyCache
@@ -50,6 +52,7 @@ from unifi_api.routes.admin import keys as admin_keys_routes
 from unifi_api.routes.admin import logs as admin_logs_routes
 from unifi_api.routes.admin import settings as admin_settings_routes
 from unifi_api.routes.admin import sitemanager as admin_sitemanager_routes
+from unifi_api.routes.admin import vault as admin_vault_routes
 from unifi_api.routes.resources.access import (
     credentials as access_credentials_routes,
 )
@@ -128,6 +131,7 @@ from unifi_api.routes.resources.network import (
 from unifi_api.routes.resources.network import (
     firewall_rules as net_firewall_routes,
 )
+from unifi_api.routes.resources.network import firewall_snapshots as net_firewall_snapshots_routes
 from unifi_api.routes.resources.network import (
     firewall_zones as net_firewall_zones_routes,
 )
@@ -265,7 +269,8 @@ from unifi_api.services.capability_cache import CapabilityCache
 from unifi_api.services.console_product import ConsoleProductAPIError
 from unifi_api.services.controllers import list_controllers
 from unifi_api.services.log_reader import LogReader
-from unifi_api.services.managers import ManagerFactory
+from unifi_api.services.login_vault import LoginVault
+from unifi_api.services.managers import ControllerConsoleRefused, ControllerLoginNotRead, ManagerFactory
 from unifi_api.services.manifest import ManifestRegistry
 from unifi_api.services.operation_gate import configure_gate_settings, hold_controller_read_slots
 from unifi_api.services.preview_tokens import PreviewTokenStore
@@ -511,6 +516,22 @@ def create_app(config: ApiConfig) -> FastAPI:
             headers={"Retry-After": str(exc.retry_after)},
         )
 
+    @app.exception_handler(InvalidRequestPathError)
+    async def _invalid_object_id(request: Request, exc: InvalidRequestPathError):
+        """An id in the URL is not one a controller could hold: nothing was sent. The text never quotes it."""
+        return JSONResponse(status_code=400, content={"detail": {"kind": "invalid_id", "message": str(exc)}})
+
+    @app.exception_handler(ControllerConsoleRefused)
+    async def _console_refused(request: Request, exc: ControllerConsoleRefused):
+        """The controller's console is not the one recorded for it (or cannot be confirmed): nothing was sent."""
+        return JSONResponse(status_code=409, content={"detail": {"kind": "console_not_confirmed", "message": str(exc)}})
+
+    @app.exception_handler(SecretNotReadError)
+    @app.exception_handler(ControllerLoginNotRead)
+    async def _login_not_read(request: Request, exc: ControllerLoginNotRead | SecretNotReadError):
+        """The controller's login could not be read from the vault: nothing was sent."""
+        return JSONResponse(status_code=503, content={"detail": {"kind": "login_not_read", "message": str(exc)}})
+
     @app.exception_handler(ServiceUnavailable)
     async def _controller_unavailable(request: Request, exc: ServiceUnavailable):
         """The controller's application answered 503 (restarting or busy): a retryable 503.
@@ -622,7 +643,8 @@ def create_app(config: ApiConfig) -> FastAPI:
     app.state.sessionmaker = get_sessionmaker(engine)
 
     cipher = ColumnCipher(derive_key(db_key))
-    app.state.sitemanager_factory = SiteManagerFactory(app.state.sessionmaker, cipher)
+    app.state.login_vault = LoginVault.from_environment()
+    app.state.sitemanager_factory = SiteManagerFactory(app.state.sessionmaker, cipher, app.state.login_vault)
     app.state.cipher = cipher
     app.state.subscriber_pool = SubscriberPool()
     configure_gate_settings(
@@ -633,7 +655,10 @@ def create_app(config: ApiConfig) -> FastAPI:
         )
     )
     app.state.manager_factory = ManagerFactory(
-        app.state.sessionmaker, cipher, on_manager_discard=app.state.subscriber_pool.disconnect_manager
+        app.state.sessionmaker,
+        cipher,
+        on_manager_discard=app.state.subscriber_pool.disconnect_manager,
+        login_vault=app.state.login_vault,
     )
     app.state.argon_cache = ArgonVerifyCache()
     app.state.capability_cache = CapabilityCache()
@@ -716,6 +741,7 @@ def create_app(config: ApiConfig) -> FastAPI:
         net_threat_management_routes,
         net_threat_posture_routes,
         net_incident_evidence_routes,
+        net_firewall_snapshots_routes,
         # Cluster 6: stats / events / system. The network events router owns
         # the bare /events path for both products via a capability-aware
         # dispatcher; it must be included before protect_events_routes so the
@@ -789,6 +815,7 @@ def create_app(config: ApiConfig) -> FastAPI:
     app.include_router(admin_dashboard_routes.router)
     app.include_router(admin_keys_routes.router)
     app.include_router(admin_controllers_routes.router)
+    app.include_router(admin_vault_routes.router)
     app.include_router(admin_audit_routes.router)
     app.include_router(admin_logs_routes.router)
     app.include_router(admin_settings_routes.router)

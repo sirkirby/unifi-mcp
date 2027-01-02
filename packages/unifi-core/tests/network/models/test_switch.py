@@ -182,6 +182,53 @@ class TestBuildCreatePayload:
         assert payload["tagged_networkconf_ids"] == []
 
 
+class TestLinkFields:
+    """A profile can pin the link of the ports that use it: autoneg off plus a speed and duplex."""
+
+    PINNED = {"autoneg": False, "speed": 1000, "full_duplex": True}
+
+    def test_from_controller_reads_link_fields(self) -> None:
+        profile = from_controller({"_id": "pp-1", "name": "Trunk 1G", **self.PINNED})
+        assert_fields(profile, self.PINNED)
+
+    @pytest.mark.parametrize("stored", ("", "auto", None))
+    def test_a_stored_speed_that_is_not_a_number_reads_as_unset(self, stored: object) -> None:
+        assert from_controller({"_id": "pp-1", "name": "Trunk", "speed": stored}).speed is None
+
+    @pytest.mark.parametrize("link", ({"autoneg": False}, {"speed": 1000}, {"autoneg": True, "speed": 1000}))
+    def test_create_rejects_a_link_that_pins_nothing(self, link: dict) -> None:
+        with pytest.raises(ValueError, match="autoneg=false"):
+            build_create_payload(name="P", forward="all", **link)
+
+    def test_create_accepts_the_controllers_own_unpinned_default(self) -> None:
+        link = {"autoneg": True, "full_duplex": True}
+        assert build_create_payload(name="P", forward="all", **link).items() >= link.items()
+
+    def test_create_rejects_half_duplex_without_a_pin(self) -> None:
+        with pytest.raises(ValueError, match="full_duplex=false"):
+            build_create_payload(name="P", forward="all", autoneg=True, full_duplex=False)
+
+    def test_update_filter_preserves_link_fields(self) -> None:
+        assert to_controller_update(self.PINNED) == self.PINNED
+
+    def test_create_payload_sends_link_fields_only_when_supplied(self) -> None:
+        assert build_create_payload(name="P", forward="all", **self.PINNED).items() >= self.PINNED.items()
+        assert not set(self.PINNED) & set(build_create_payload(name="P", forward="all"))
+
+    @pytest.mark.parametrize("change", ({"speed": "1000"}, {"speed": True}, {"speed": 0}, {"autoneg": "false"}))
+    def test_invalid_link_values_are_rejected(self, change: dict) -> None:
+        with pytest.raises(ValueError):
+            to_controller_update(change)
+
+
+@pytest.mark.parametrize("field", ("flow_control_enabled", "lldpmed_enabled"))
+def test_flow_control_and_lldp_med_round_trip(field: str) -> None:
+    assert getattr(from_controller({"_id": "pp-1", "name": "Trunk", field: False}), field) is False
+    assert to_controller_update({field: False}) == {field: False}
+    assert build_create_payload(name="P", forward="all", **{field: True})[field] is True
+    assert field not in build_create_payload(name="P", forward="all")
+
+
 class TestStormControlFields:
     STORMCTRL_FIELDS = (
         "stormctrl_bcast_enabled",

@@ -15,7 +15,14 @@ dependencies = [
     # Naming ignored shared credentials in the login error requires Shared 0.6.45.
     # Auto-confirming a write in bypass mode when the caller omits confirm requires Shared 0.6.48.
     # Reporting a write cut off at its hold budget requires Shared 0.6.49.
-    "unifi-mcp-shared>=0.6.53,<0.7",
+    # One refusal code and fan-out counts on every surface, console-named log lines, and refusals that never connect require Shared 0.6.58.
+    # Resources read from the console their URI names (console_resource) require Shared 0.6.59.
+    # The read, change and disrupt dispatchers require Shared 0.7.0.
+    # Answering the deprecated tool names with more than one console requires Shared 0.7.1.
+    # Keeping the tool list as it was when a tool runs requires Shared 0.7.3.
+    # Refusing tools above UNIFI_MAX_EFFECT requires Shared 0.7.4; an older one ignores the setting.
+    # Reading the login when connecting, from 1Password or a program, requires Shared 0.7.6.
+    "unifi-mcp-shared>=0.7.6,<0.8",
     # Network managers in unifi-core import aiounifi; the [network] extra
     # declares the compatibility floor for library consumers. This deployable
     # app also pins the auth client exactly so one MCP release always resolves
@@ -61,7 +68,13 @@ dependencies = [
     # A traffic-flow page marked truncated only when its rows stop early (not by a lower-bound
     # count with more pages after it) requires Core 0.4.113.
     # Creating a static DNS record enabled when `enabled` is left out requires Core 0.4.114.
-    "unifi-core[network]>=0.4.117,<0.5",
+    # Shared 0.6.59 (resources read from the console their URI names) requires Core 0.4.126.
+    # Saving and comparing firewall snapshots requires Core 0.4.129.
+    # Reading the event log a page at a time requires Core 0.4.142.
+    # Keeping the coverage note on empty Integration API client lists requires Core 0.4.145.
+    # Shared 0.7.6 (reading the login when connecting) requires Core 0.4.152.
+    # Returning the values a client update replaced requires Core 0.4.155.
+    "unifi-core[network]>=0.4.155,<0.5",
     "aiounifi==95",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
@@ -82,9 +95,17 @@ dependencies = [
     "typing-extensions>=4.16.0",
 ]
 
+[project.urls]
+Homepage = "https://unifimcp.com/"
+Documentation = "https://github.com/sirkirby/unifi-mcp/tree/main/apps/network"
+Repository = "https://github.com/sirkirby/unifi-mcp"
+Issues = "https://github.com/sirkirby/unifi-mcp/issues"
+
 [project.optional-dependencies]
 # OTLP trace export, enabled by OTEL_EXPORTER_OTLP_ENDPOINT; the container image installs it.
 otel = ["unifi-mcp-shared[otel]"]
+# Reading the login from 1Password with a service account; the container image installs it.
+onepassword = ["unifi-core[onepassword]"]
 
 [tool.uv.sources]
 unifi-mcp-shared = { workspace = true }
@@ -97,6 +118,7 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 source = "vcs"
 raw-options.root = "../.."
+raw-options.dist_name = "unifi-network-mcp"
 raw-options.tag_regex = "^(?:network/v|v)(?P<version>\\d+(?:\\.\\d+)*)(?:\\S*)$"
 raw-options.git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "network/v*"]
 raw-options.fallback_version = "0.0.0"

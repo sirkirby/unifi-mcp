@@ -39,11 +39,26 @@ whole-hour offset. Older days can only be as exact as the 8-hour blocks.
 from __future__ import annotations
 
 from datetime import datetime, timezone, tzinfo
+from math import isfinite
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from aiounifi.models.api import ApiRequestV2
 
+from unifi_core.exceptions import UniFiMalformedResponseError
+from unifi_core.mac import mac_equal
+
 STATS_SOURCE_MODERN = "MODERN"
+PORT_SCHEMA = "portBySiteByDevice"
+_PORT_COUNTERS = {
+    "rxBytes": "rx_bytes",
+    "txBytes": "tx_bytes",
+    "rxPackets": "rx_packets",
+    "txPackets": "tx_packets",
+    "rxErrorPackets": "rx_errors",
+    "txErrorPackets": "tx_errors",
+    "rxDroppedPackets": "rx_dropped",
+    "txDroppedPackets": "tx_dropped",
+}
 
 _HOUR_MS = 3_600_000
 _PERIODS = (("HOUR", _HOUR_MS), ("DAY", 24 * _HOUR_MS), ("WEEK", 7 * 24 * _HOUR_MS), ("MONTH", 30 * 24 * _HOUR_MS))
@@ -108,6 +123,102 @@ def series_rows(response: Any, *, site_id: Optional[str] = None) -> List[Dict[st
     return rows
 
 
+def supports_port_history(schemas: Any) -> bool:
+    """A device-wide traffic schema alone cannot answer per-port queries."""
+    if not isinstance(schemas, list):
+        raise UniFiMalformedResponseError("Invalid statistics schema list.")
+    for schema in schemas:
+        if not isinstance(schema, dict) or schema.get("name") != PORT_SCHEMA:
+            continue
+        for group in schema.get("nested") or []:
+            if isinstance(group, dict) and group.get("name") == "byPort":
+                return "portIdx" in (group.get("keys") or []) and bool(
+                    _PORT_COUNTERS.keys() & (group.get("values") or [])
+                )
+    return False
+
+
+def check_port_rows(response: Any) -> None:
+    """Refuse a port series response with a row that cannot be placed.
+
+    A row without its site or device would be filtered out as another one's, and
+    the port would then report a gap where the controller sent data.
+    """
+    if not isinstance(response, list) or not all(
+        isinstance(row, dict) and isinstance(row.get("siteId"), str) and isinstance(row.get("deviceMac"), str)
+        for row in response
+    ):
+        raise UniFiMalformedResponseError("Invalid port statistics series response.")
+
+
+def port_history(
+    rows: Iterable[Mapping[str, Any]], device_mac: str, port_indices: List[int], start_ms: int, end_ms: int
+) -> List[Dict[str, Any]]:
+    """Keep native per-port samples and the uncovered ranges in [start_ms, end_ms).
+
+    The aggregate report reducer rounds counters and folds points into buckets.
+    Here a missing port, even on a point reporting its peers, must leave a gap.
+    """
+    samples: Dict[int, List[Dict[str, Any]]] = {idx: [] for idx in port_indices}
+    for row in rows:
+        # The controller-wide query filter alone is not a scope guarantee.
+        if not mac_equal(row.get("deviceMac"), device_mac):
+            continue
+        if not isinstance(row.get("series"), list):
+            raise UniFiMalformedResponseError("Missing port statistics series.")
+        for point in row["series"]:
+            timestamp = point.get("timestamp") if isinstance(point, dict) else None
+            if type(timestamp) is not int:
+                raise UniFiMalformedResponseError("Invalid port sample timestamp.")
+            if not start_ms <= timestamp < end_ms:
+                continue
+            duration = point.get("duration")
+            ports = point.get("byPort")
+            if ports is None:
+                continue
+            if not isinstance(ports, list):
+                raise UniFiMalformedResponseError("Invalid nested port statistics.")
+            for port in ports:
+                idx = port.get("portIdx") if isinstance(port, dict) else None
+                if type(idx) is not int or idx not in samples:
+                    continue
+                counters = {
+                    name: value
+                    for key, name in _PORT_COUNTERS.items()
+                    if type(value := port.get(key)) in (int, float) and isfinite(value)
+                }
+                if not counters:
+                    continue
+                if type(duration) is not int or duration <= 0:
+                    raise UniFiMalformedResponseError("Invalid port sample duration.")
+                samples[idx].append(
+                    {
+                        "timestamp_ms": timestamp,
+                        "duration_ms": duration,
+                        "partial": duration < _BUCKET_MS["5minutes"] or timestamp + duration > end_ms,
+                        **counters,
+                    }
+                )
+
+    result = []
+    for idx, points in samples.items():
+        points.sort(key=lambda p: p["timestamp_ms"])
+        cursor = start_ms
+        gaps = []
+        for sample in points:
+            timestamp = sample["timestamp_ms"]
+            if timestamp < cursor:
+                raise UniFiMalformedResponseError("Overlapping port samples cannot be attributed unambiguously.")
+            if timestamp > cursor:
+                gaps.append({"start_ms": cursor, "end_ms": timestamp})
+            cursor = timestamp + sample["duration_ms"]
+        if cursor < end_ms:
+            gaps.append({"start_ms": cursor, "end_ms": end_ms})
+        covered = end_ms - start_ms - sum(g["end_ms"] - g["start_ms"] for g in gaps)
+        result.append({"port_idx": idx, "covered_ms": covered, "gaps": gaps, "samples": points})
+    return result
+
+
 def _reducer(field: str) -> Callable[[List[Tuple[float, float]]], float]:
     """How ``(value, duration)`` points of one metric combine into a coarser bucket.
 
@@ -123,10 +234,14 @@ def _reducer(field: str) -> Callable[[List[Tuple[float, float]]], float]:
     return lambda points: sum(value * weight for value, weight in points) / sum(weight for _, weight in points)
 
 
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and isfinite(value)
+
+
 def _point_weight(point: Mapping[str, Any]) -> float:
     """A point's duration, the weight of its averages; 1 when it reports none."""
     duration = point.get("duration")
-    if isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration > 0:
+    if _is_finite_number(duration) and duration > 0:
         return duration
     return 1
 
@@ -145,7 +260,7 @@ def _point_values(point: Mapping[str, Any], fields: Mapping[str, str], nested: O
     """Yield ``(legacy name, series name, value)`` for each metric of one series point."""
     for source, target in fields.items():
         value = point.get(source)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if _is_finite_number(value):
             yield target, source, value
     if nested:
         group, key = nested
@@ -154,7 +269,7 @@ def _point_values(point: Mapping[str, Any], fields: Mapping[str, str], nested: O
                 continue
             for source, target in fields.items():
                 value = entry.get(source)
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                if _is_finite_number(value):
                     yield f"{entry[key]}-{target}", source, value
 
 
@@ -180,7 +295,7 @@ def legacy_rows(
     for row in rows:
         for point in row.get("series") or []:
             timestamp = point.get("timestamp") if isinstance(point, dict) else None
-            if not isinstance(timestamp, int) or not start_ms <= timestamp < end_ms:
+            if type(timestamp) is not int or not start_ms <= timestamp < end_ms:
                 continue
             bucket = collected.setdefault(_bucket_start(timestamp, granularity, tz), {})
             weight = _point_weight(point)
@@ -227,7 +342,7 @@ def _row_identity(row: Mapping[str, Any]) -> Tuple[Tuple[str, Any], ...]:
 
 
 def _timestamps(points: Iterable[Any]) -> List[int]:
-    return [p["timestamp"] for p in points if isinstance(p, dict) and isinstance(p.get("timestamp"), int)]
+    return [p["timestamp"] for p in points if isinstance(p, dict) and type(p.get("timestamp")) is int]
 
 
 def refine_rows(coarse: Iterable[Mapping[str, Any]], fine: Iterable[Mapping[str, Any]]) -> List[Dict[str, Any]]:
@@ -264,7 +379,7 @@ def refine_rows(coarse: Iterable[Mapping[str, Any]], fine: Iterable[Mapping[str,
         series = [
             point
             for point in coarse_points
-            if isinstance(point, dict) and isinstance(point.get("timestamp"), int) and point["timestamp"] < cut
+            if isinstance(point, dict) and type(point.get("timestamp")) is int and point["timestamp"] < cut
         ]
         series += [point for point in _unique_by_timestamp(fine_points or []) if point["timestamp"] >= cut]
         refined.append({**row, "series": series})
@@ -279,7 +394,7 @@ def _unique_by_timestamp(points: Iterable[Any]) -> List[Any]:
     unique = []
     for point in points:
         stamp = point.get("timestamp") if isinstance(point, dict) else None
-        if isinstance(stamp, int) and stamp not in seen:
+        if type(stamp) is int and stamp not in seen:
             seen.add(stamp)
             unique.append(point)
     return unique

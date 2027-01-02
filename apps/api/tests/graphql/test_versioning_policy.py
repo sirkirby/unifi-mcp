@@ -2,8 +2,8 @@
 
 Compares the live schema against the checked-in SDL artifact (`schema.graphql`).
 Any Query field present in the artifact but absent from the live schema must
-have been marked `@strawberry.deprecated(...)` in the artifact (i.e., the
-artifact records its deprecation_reason).
+have been declared with `strawberry.field(deprecation_reason=...)` first, so
+that the artifact marks it `@deprecated`.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def test_no_breaking_change_without_deprecated_marker() -> None:
     breaking_removals = [name for name in removed if not artifact_fields[name]]
     assert not breaking_removals, (
         f"Breaking change(s): {breaking_removals} removed without prior "
-        f"@strawberry.deprecated marker. See apps/api/docs/graphql-versioning.md."
+        f"strawberry.field(deprecation_reason=...). See apps/api/docs/graphql-versioning.md."
     )
 
 

@@ -1,0 +1,40 @@
+[
+  {
+    "name": "one picture",
+    "result": {"success": true, "data": {"image_base64": "QUFB", "content_type": "image/jpeg", "requested_timestamp": "2026-01-15T14:30:00+00:00"}},
+    "attached": {"success": true, "data": {"attached_image": 1, "content_type": "image/jpeg", "requested_timestamp": "2026-01-15T14:30:00+00:00"}},
+    "images": [["QUFB", "image/jpeg"]]
+  },
+  {
+    "name": "several reads in one answer are numbered in order",
+    "result": {"success": true, "data": {"results": [
+      {"tool": "protect_get_snapshot", "result": {"success": true, "data": {"image_base64": "QUFB", "content_type": "image/jpeg"}}},
+      {"tool": "protect_list_cameras", "result": {"success": true, "data": []}},
+      {"tool": "protect_get_event_thumbnail", "result": {"success": true, "data": {"event_id": "e1", "image_base64": "QkJC", "content_type": "image/png"}}}
+    ], "total": 3}},
+    "attached": {"success": true, "data": {"results": [
+      {"tool": "protect_get_snapshot", "result": {"success": true, "data": {"attached_image": 1, "content_type": "image/jpeg"}}},
+      {"tool": "protect_list_cameras", "result": {"success": true, "data": []}},
+      {"tool": "protect_get_event_thumbnail", "result": {"success": true, "data": {"event_id": "e1", "attached_image": 2, "content_type": "image/png"}}}
+    ], "total": 3}},
+    "images": [["QUFB", "image/jpeg"], ["QkJC", "image/png"]]
+  },
+  {
+    "name": "a result without a picture is unchanged",
+    "result": {"success": true, "data": {"event_id": "e1", "thumbnail_available": false, "message": "Thumbnail not yet available"}},
+    "attached": {"success": true, "data": {"event_id": "e1", "thumbnail_available": false, "message": "Thumbnail not yet available"}},
+    "images": []
+  },
+  {
+    "name": "an empty picture, one of no known type, and one that is not an image stay as they are",
+    "result": {"data": [{"image_base64": "", "content_type": "image/jpeg"}, {"image_base64": "QUFB"}, {"image_base64": "QUFB", "content_type": "text/plain"}, {"image_base64": null, "content_type": "image/jpeg"}]},
+    "attached": {"data": [{"image_base64": "", "content_type": "image/jpeg"}, {"image_base64": "QUFB"}, {"image_base64": "QUFB", "content_type": "text/plain"}, {"image_base64": null, "content_type": "image/jpeg"}]},
+    "images": []
+  },
+  {
+    "name": "an error text",
+    "result": "Unknown tool: protect_get_snapshot",
+    "attached": "Unknown tool: protect_get_snapshot",
+    "images": []
+  }
+]

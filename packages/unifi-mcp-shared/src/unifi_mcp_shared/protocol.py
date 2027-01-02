@@ -23,6 +23,8 @@ from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
+# How the relay has always named itself to the servers it connects to.
+RELAY_CLIENT_NAME = "unifi-mcp-relay"
 DEFAULT_MCP_PROTOCOL_REVISION = "2025-11-25"
 FUTURE_MCP_PROTOCOL_REVISION = "2026-07-28"
 STRUCTURED_CONTENT_PROTOCOL_REVISION = "2025-06-18"
@@ -98,6 +100,14 @@ def get_request_protocol_revision(context: Any | None) -> str | None:
         return str(revision) if revision else None
     except (AttributeError, LookupError, RuntimeError, ValueError):
         return None
+
+
+def request_is_from_relay(context: Any | None) -> bool:
+    """Whether the relay asks, which passes the answer on to a bot rather than reading it."""
+    try:
+        return context.session.client_params.client_info.name == RELAY_CLIENT_NAME  # type: ignore[union-attr]
+    except (AttributeError, LookupError, RuntimeError, ValueError):
+        return False
 
 
 def create_mcp_tool_adapter(

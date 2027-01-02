@@ -39,12 +39,14 @@ from unifi_core.network.read_views import shape_network_details, shape_network_l
 from unifi_core.redaction import redact_sensitive_fields
 from unifi_core.write_verification import format_tool_payload
 from unifi_network_mcp.runtime import network_manager, server, should_redact_sensitive_fields
+from unifi_network_mcp.utils.arguments import COMMA_SEPARATED
 
 logger = logging.getLogger(__name__)
 
 
 @server.tool(
     name="unifi_list_networks",
+    permission_action="read",
     auth="either",
     description=(
         "Returns configured networks (LAN, WAN, VLAN-only) with name, purpose, "
@@ -83,6 +85,7 @@ async def list_networks(
                 "Example: fields='_id,name,vlan,purpose' returns only those fields."
             )
         ),
+        COMMA_SEPARATED,
     ] = None,
 ) -> Dict[str, Any]:
     """Lists all networks configured on the UniFi Network controller for the current site using the V1 API structure.
@@ -159,6 +162,7 @@ async def list_networks(
 
 @server.tool(
     name="unifi_get_network_details",
+    permission_action="read",
     auth="either",
     description=(
         "Get details for a specific network by ID. By default (summary=false) returns the full raw "
@@ -180,6 +184,7 @@ async def get_network_details(
                 "Sections: basic, dhcp, ipv6, vpn, wan, all."
             )
         ),
+        COMMA_SEPARATED,
     ] = "basic",
     summary: Annotated[
         bool,
@@ -632,7 +637,7 @@ async def delete_network(
     permission_category="networks",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_network(
     network_data: Annotated[
@@ -765,6 +770,7 @@ async def create_network(
 
 @server.tool(
     name="unifi_list_wlans",
+    permission_action="read",
     auth="either",
     description=(
         "List configured Wireless LANs (WLANs) on the Unifi Network controller.\n\n"
@@ -839,6 +845,7 @@ async def list_wlans(
 
 @server.tool(
     name="unifi_get_wlan_details",
+    permission_action="read",
     auth="either",
     description="Get details for a specific WLAN by ID.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -907,10 +914,10 @@ async def get_wlan_details(
     "Pass only the fields you want to change — current values are automatically preserved. "
     "Every WLAN field below is a key inside the update_data dict, not a top-level argument, e.g. "
     "update_data={'enabled': false, 'hide_ssid': true}. Unknown keys are rejected. "
-    "Basic: name (str), security ('open'/'wpapsk'/'wpa2-psk'), x_passphrase (str), "
+    "Basic: name (str), security ('open'/'wpapsk'), x_passphrase (str), "
     "enabled (bool), hide_ssid (bool), guest_policy (controller-dependent bool; may be reported as dropped), "
     "usergroup_id (str), networkconf_id (str). "
-    "Security: wpa3_support (bool), wpa3_transition (bool), pmf_mode ('disabled'/'optional'/'required'), "
+    "Security: wpa_mode ('wpa2', also with WPA3), wpa3_support (bool), wpa3_transition (bool, WPA2 and WPA3), pmf_mode ('disabled'/'optional'/'required'), "
     "fast_roaming_enabled (bool), group_rekey (int seconds, 0=disabled). "
     "Roaming: rrm_enabled (bool, 802.11k neighbour reports), "
     "roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), "
@@ -930,7 +937,7 @@ async def get_wlan_details(
     permission_category="wlans",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_wlan(
     wlan_id: Annotated[str, Field(description="Unique identifier (_id) of the WLAN to update (from unifi_list_wlans)")],
@@ -1040,13 +1047,13 @@ async def update_wlan(
     permission_category="wlans",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_wlan(
     wlan_data: Annotated[
         Dict[str, Any],
         Field(
-            description="WLAN configuration dict. Required: name (SSID string), security ('open'/'wpa-psk'/'wpa2-psk'). Required if security != 'open': x_passphrase (password). Optional: enabled (bool, default true), hide_ssid (bool), guest_policy (controller-dependent; current versions may silently ignore it and report it as dropped), usergroup_id, networkconf_id (network to associate). Roaming: rrm_enabled (bool, 802.11k neighbour reports), roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), roaming_assistant_6e_enabled (bool), roaming_assistant_6e_rssi (int dBm, 6GHz kick threshold e.g. -88). Scheduling: schedule_enabled (bool), schedule_reversed (bool), schedule (list[str]), schedule_with_duration (list of objects with duration_minutes, optional name, start_days_of_week, start_hour, start_minute)"
+            description="WLAN configuration dict. Required: name (SSID string), security ('open', or 'wpapsk' for any WPA version). Required if security != 'open': x_passphrase (password). Optional: wpa3_support (bool), wpa3_transition (bool, WPA2 and WPA3), wpa_mode (default 'wpa2', also with WPA3), enabled (bool, default true), hide_ssid (bool), guest_policy (controller-dependent; current versions may silently ignore it and report it as dropped), usergroup_id, networkconf_id (network to associate). Roaming: rrm_enabled (bool, 802.11k neighbour reports), roaming_assistant_na_enabled (bool), roaming_assistant_na_rssi (int dBm, 5GHz kick threshold e.g. -77), roaming_assistant_6e_enabled (bool), roaming_assistant_6e_rssi (int dBm, 6GHz kick threshold e.g. -88). Scheduling: schedule_enabled (bool), schedule_reversed (bool), schedule (list[str]), schedule_with_duration (list of objects with duration_minutes, optional name, start_days_of_week, start_hour, start_minute)"
         ),
     ],
     confirm: Annotated[
@@ -1062,7 +1069,7 @@ async def create_wlan(
 
     Required parameters in wlan_data:
     - name (string): Name of the wireless network (SSID)
-    - security (string): Security protocol ("open", "wpa-psk", "wpa2-psk", etc.)
+    - security (string): Security protocol ("open", or "wpapsk" for any WPA version)
 
     If security is not "open":
     - x_passphrase (string): Password for the wireless network
@@ -1211,7 +1218,7 @@ async def delete_wlan(
     permission_category="wlans",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def toggle_wlan(
     wlan_id: Annotated[
@@ -1272,6 +1279,7 @@ async def toggle_wlan(
 
 @server.tool(
     name="unifi_list_ap_groups",
+    permission_action="read",
     auth="either",
     description=(
         "List all AP groups configured on the controller. "
@@ -1298,6 +1306,7 @@ async def list_ap_groups() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_ap_group_details",
+    permission_action="read",
     auth="either",
     description="Get details of a specific AP group by ID, including member APs and WLANs.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
@@ -1329,7 +1338,7 @@ async def get_ap_group_details(
     permission_category="wlans",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_ap_group(
     group_data: Annotated[
@@ -1389,7 +1398,7 @@ async def create_ap_group(
     permission_category="wlans",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_ap_group(
     group_id: Annotated[

@@ -16,4 +16,7 @@ async def no_retry_support_request(
     try:
         return await handler(request)
     except (aiohttp.ClientOSError, aiohttp.ServerDisconnectedError):
-        raise aiohttp.ClientConnectionError("Support connectivity transport failed") from None
+        pass
+    # Raised outside the handler: inside it, the original error (which names the
+    # host) would stay attached as this one's context.
+    raise aiohttp.ClientConnectionError("Support connectivity transport failed") from None

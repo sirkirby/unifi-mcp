@@ -250,3 +250,141 @@ async def test_console_rejects_cloud_products(tmp_path, monkeypatch, change):
         rejected = await client.patch(url, headers=headers, json=change)
         assert rejected.status_code == 422
         assert (await client.get(url, headers=headers)).json()["product_kinds"] == ["network"]
+
+
+PIN = "AB:" * 31 + "AB"
+BODY = {"name": "Home", "base_url": "https://192.0.2.1", "username": "u", "password": "p", "product_kinds": ["network"]}
+
+
+async def _set_identity(app, cid: str, token: str | None) -> None:
+    from unifi_api.db.models import Controller
+
+    async with app.state.sessionmaker() as session:
+        row = await session.get(Controller, cid)
+        row.console_identity = token
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_identity_is_reported_and_cleared_only_by_an_address_change_or_a_reset(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key = await _bootstrap_app(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        body = BODY
+        r = await c.post("/v1/controllers", headers=headers, json={**body, "tls_fingerprint": PIN})
+        assert r.status_code == 201, r.text
+        cid = r.json()["id"]
+        assert r.json()["tls_pinned"] is True and r.json()["identity_recorded"] is False
+        assert "console_identity" not in r.json() and "tls_fingerprint" not in r.json()
+
+        await _set_identity(app, cid, "mac:02:00:00:00:00:01")
+        r = await c.patch(f"/v1/controllers/{cid}", headers=headers, json={"name": "House"})
+        assert r.json()["identity_recorded"] is True
+        r = await c.patch(f"/v1/controllers/{cid}", headers=headers, json={"base_url": "https://192.0.2.1"})
+        assert r.json()["identity_recorded"] is True  # same address
+        r = await c.patch(f"/v1/controllers/{cid}", headers=headers, json={"base_url": "https://192.0.2.9"})
+        assert r.json()["identity_recorded"] is False
+
+        await _set_identity(app, cid, "mac:02:00:00:00:00:01")
+        r = await c.patch(f"/v1/controllers/{cid}", headers=headers, json={"reset_identity": True})
+        assert r.json()["identity_recorded"] is False
+
+        r = await c.patch(f"/v1/controllers/{cid}", headers=headers, json={"tls_fingerprint": ""})
+        assert r.json()["tls_pinned"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["post", "patch"])
+async def test_a_malformed_certificate_pin_is_refused_without_echoing_it(tmp_path, monkeypatch, method) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key = await _bootstrap_app(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    body = BODY
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        if method == "post":
+            r = await c.post("/v1/controllers", headers=headers, json={**body, "tls_fingerprint": "not-a-pin-zz"})
+        else:
+            cid = (await c.post("/v1/controllers", headers=headers, json=body)).json()["id"]
+            r = await c.patch(f"/v1/controllers/{cid}", headers=headers, json={"tls_fingerprint": "not-a-pin-zz"})
+        assert r.status_code == 422
+        assert "not-a-pin-zz" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_a_console_that_moved_is_a_409_and_nothing_is_sent(tmp_path, monkeypatch) -> None:
+    from unifi_core.targeting import ConsoleIdentityMismatch
+
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key = await _bootstrap_app(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        cid = (await c.post("/v1/controllers", headers=headers, json=BODY)).json()["id"]
+        await _set_identity(app, cid, "mac:02:00:00:00:00:01")
+
+        async def _moved(profile, **_):
+            raise ConsoleIdentityMismatch("Console 'console' now answers as a different console.")
+
+        monkeypatch.setattr("unifi_core.targeting.identity.verify_console_identity", _moved)
+        r = await c.get(f"/v1/sites/default/networks?controller={cid}", headers=headers)
+        assert r.status_code == 409
+        assert r.json()["detail"]["kind"] == "console_not_confirmed"
+        assert "different console" in r.json()["detail"]["message"]
+        assert "192.0.2" not in r.text
+
+
+async def _moved_console(app, c, headers, monkeypatch, products):
+    from unifi_core.targeting import ConsoleIdentityMismatch
+
+    cid = (await c.post("/v1/controllers", headers=headers, json={**BODY, "product_kinds": products})).json()["id"]
+    await _set_identity(app, cid, "mac:02:00:00:00:00:01")
+
+    async def _moved(profile, **_):
+        raise ConsoleIdentityMismatch("Console 'console' now answers as a different console.")
+
+    monkeypatch.setattr("unifi_core.targeting.identity.verify_console_identity", _moved)
+    return cid
+
+
+@pytest.mark.asyncio
+async def test_a_moved_console_is_a_409_for_actions_and_is_audited(tmp_path, monkeypatch) -> None:
+    from sqlalchemy import select
+    from unifi_api.db.models import AuditLog
+
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key = await _bootstrap_app(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        cid = await _moved_console(app, c, headers, monkeypatch, ["network"])
+        body = {"site": "default", "controller": cid, "args": {"wlan_id": "w-1"}, "confirm": True}
+        r = await c.post("/v1/actions/unifi_toggle_wlan", headers=headers, json=body)
+        assert r.status_code == 409
+        assert r.json()["detail"]["kind"] == "console_not_confirmed"
+    async with app.state.sessionmaker() as session:
+        kinds = (await session.execute(select(AuditLog.error_kind))).scalars().all()
+    assert "console_not_confirmed" in kinds
+
+
+@pytest.mark.asyncio
+async def test_a_moved_console_is_a_409_for_drive_reads(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key = await _bootstrap_app(tmp_path)
+    headers = {"Authorization": f"Bearer {key}"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        cid = await _moved_console(app, c, headers, monkeypatch, ["drive"])
+        r = await c.get(f"/v1/sites/default/drive/storage-pools?controller={cid}", headers=headers)
+        assert r.status_code == 409
+        assert r.json()["detail"]["kind"] == "console_not_confirmed"
+        assert "192.0.2" not in r.text
+
+
+def test_graphql_names_a_console_refusal() -> None:
+    from graphql import GraphQLError
+    from unifi_api.graphql.errors import format_graphql_error
+    from unifi_api.services.managers import ControllerConsoleRefused
+
+    refused = ControllerConsoleRefused("Failed to initialize network controller connection: The console moved.")
+    error = GraphQLError(refused.args[0], path=["network"], original_error=refused)
+    formatted = format_graphql_error(error)
+    assert formatted["extensions"]["code"] == "CONSOLE_NOT_CONFIRMED"
+    assert "The console moved." in formatted["message"]

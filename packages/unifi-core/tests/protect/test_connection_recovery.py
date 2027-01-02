@@ -126,8 +126,14 @@ async def test_rejected_login_is_classified_and_later_success_decodes_bootstrap(
 @pytest.mark.asyncio
 async def test_sdk_wrapped_timeout_keeps_timeout_classification(monkeypatch):
     class TimeoutClient:
+        async def request(self, method, url, **kwargs):
+            raise AssertionError("no request expected")
+
         def __init__(self, **kwargs):
             pass
+
+        async def authenticate(self):
+            raise AssertionError("no login expected")
 
         async def update(self):
             raise NvrError(PRIVATE) from TimeoutError(PRIVATE)
@@ -153,9 +159,15 @@ async def test_concurrent_acquisition_owns_one_client_and_one_refresh_task(monke
     clients = []
 
     class HeldClient:
+        async def request(self, method, url, **kwargs):
+            raise AssertionError("no request expected")
+
         def __init__(self, **kwargs):
             self.closed = False
             clients.append(self)
+
+        async def authenticate(self):
+            raise AssertionError("no login expected")
 
         async def update(self):
             entered.set()

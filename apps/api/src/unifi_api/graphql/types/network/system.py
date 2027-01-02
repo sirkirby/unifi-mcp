@@ -27,7 +27,7 @@ from dataclasses import asdict
 from typing import Any
 
 import strawberry
-from unifi_core.network.models.system import mgmt_from_controller, snmp_from_controller
+from unifi_core.network.models.system import alarm_from_controller, mgmt_from_controller, snmp_from_controller
 from unifi_core.redaction import redact_value
 
 from unifi_api.graphql.scalars import BigInt
@@ -43,13 +43,16 @@ def _get(obj: Any, *keys: str, default: Any = None) -> Any:
     return default
 
 
-@strawberry.type(description="A controller alarm (V1 /list/alarm entry).")
+@strawberry.type(description="A controller alarm with the device and text of the alarm itself.")
 class Alarm:
     id: strawberry.ID | None
     key: str | None
     msg: str | None
     archived: bool
     time: int | None
+    mac: str | None
+    ip: str | None
+    severity: str | None
     _was_dict: strawberry.Private[bool] = True
 
     @classmethod
@@ -70,16 +73,12 @@ class Alarm:
                 msg=None,
                 archived=False,
                 time=None,
+                mac=None,
+                ip=None,
+                severity=None,
                 _was_dict=False,
             )
-        return cls(
-            id=_get(record, "_id", "id"),
-            key=_get(record, "key", "event_type"),
-            msg=_get(record, "msg", "message"),
-            archived=bool(record.get("archived", False)),
-            time=_get(record, "time", "timestamp"),
-            _was_dict=True,
-        )
+        return cls(**alarm_from_controller(record).model_dump(), _was_dict=True)
 
     def to_dict(self) -> dict:
         if not self._was_dict:

@@ -10,14 +10,29 @@ A UniFi NAS (UNAS Pro, UNAS Pro 8 and similar) is its own UniFi OS console. It i
 |---|---|
 | `UNIFI_DRIVE_HOST` | IP address or hostname of the NAS |
 | `UNIFI_DRIVE_USERNAME` | Local UniFi OS username on the NAS |
-| `UNIFI_DRIVE_PASSWORD` | Its password; `UNIFI_DRIVE_PASSWORD_FILE` and `UNIFI_DRIVE_PASSWORD_COMMAND` work too (set one) |
+| `UNIFI_DRIVE_PASSWORD` | Its password; or `UNIFI_DRIVE_PASSWORD_FILE`, `_COMMAND` or `_REF` (set one) |
 | `UNIFI_DRIVE_PORT` | HTTPS port of the NAS, default `443` |
 
-**No shared fallback.** `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME` and `UNIFI_PASSWORD` name the gateway, so this server never reads them, and it never sends the NAS login to any other host. Set the four `UNIFI_DRIVE_*` values even when the NAS uses the same account name as the gateway. The `_FILE` and `_COMMAND` forms follow the shared [credential provider](../../../docs/credential-providers.md) rules.
+**No shared fallback.** `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME` and `UNIFI_PASSWORD` name the gateway, so this server never reads them, and it never sends the NAS login to any other host. Set the four `UNIFI_DRIVE_*` values even when the NAS uses the same account name as the gateway. The `_FILE`, `_COMMAND` and `_REF` forms follow the shared [credential provider](../../../docs/credential-providers.md) rules; `_REF` reads the password from [1Password](../../../docs/credential-providers.md#1password).
 
 The account needs access to UniFi Drive. Reads work for an account that can open Drive; turning file services on or off and changing NFS clients need an administrator of Drive. A request the account may not make returns a 403 error that says so.
 
 Without a host the server starts in setup mode: it answers the client, offers only `drive_setup_status`, explains what to set, and makes no request. With a host it also makes no request at startup. The first tool call logs in, and a session that expires is logged in again once. A rejected login pauses further logins for 60 seconds, doubling with each rejection up to 15 minutes, so repeated tool calls cannot lock the account out.
+
+## More than one NAS
+
+One server can reach several NAS consoles. The NAS configured above stays as it is and gets a name; each further NAS is one file, `<name>.env`, in `~/.config/unifi-mcp/drive.d/` (or the absolute path in `UNIFI_DRIVE_CONSOLES_DIR`).
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_DRIVE_CONSOLE_NAME` | Name of the NAS configured above, required once a console file exists |
+| `UNIFI_DRIVE_CONSOLE_IDENTITY` | Identity recorded for that NAS |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` (or its `_FILE`, `_COMMAND` or `_REF` provider), `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. Drive has no sites and no API key, so a file that sets `UNIFI_SITE` or `UNIFI_API_KEY` stops the server, as does any other setting: policy and permission settings apply to every NAS and stay in the server's own settings. The directory must be owned by you and not writable by others.
+
+Read a NAS's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login the server checks that the NAS still reports the identity recorded for it, and sends no credentials if it does not. Each NAS has its own session, login pause and operation gate.
+
+With more than one NAS, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every NAS, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview.
 
 ## Settings
 
@@ -36,18 +51,19 @@ Without a host the server starts in setup mode: it answers the client, offers on
 | `UNIFI_ENABLED_CATEGORIES` | all | Eager mode only: see [Tool categories](#tool-categories) |
 | `UNIFI_ENABLED_TOOLS` | all | Eager mode only: specific tool names |
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Log level (logs go to stderr) |
+| `UNIFI_DEFER_CONTROLLER_INIT` | `false` | This server always connects with the first tool call. Set `true` to run a `_COMMAND` program that prints the password only then too ([details](../../../docs/credential-providers.md#when-a-program-runs)) |
 | `UNIFI_SETTINGS_FILE` | none | Per-user settings file of `KEY=value` lines, applied before configuration is read |
 
 Settings are read once at startup. Restart the server, or start a new client session, after changing any of them. There are no event or websocket settings: Drive has no event stream here.
 
 ## NAS operation gate
 
-Every tool call takes a slot at this server's operation gate for the NAS before it reaches the NAS. Reads run side by side up to a cap; confirmed writes run one at a time, in the order they arrive (direct calls, `drive_execute` and `drive_batch` alike). The guarantee is per server process: two servers, or two copies of one, pointed at the same NAS do not coordinate, and neither does the Drive web app. Unlike the connection settings, these fall back to the shared `UNIFI_*` value, because they tune this process rather than name a console.
+Every tool call takes a slot at this server's operation gate for the NAS before it reaches the NAS. Reads run side by side up to a cap; confirmed writes run one at a time, in the order they arrive (direct calls, `drive_change` and `drive_disrupt` alike). The guarantee is per server process: two servers, or two copies of one, pointed at the same NAS do not coordinate, and neither does the Drive web app. Unlike the connection settings, these fall back to the shared `UNIFI_*` value, because they tune this process rather than name a console.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_DRIVE_WRITE_HOLD_SECONDS` / `UNIFI_WRITE_HOLD_SECONDS` | `120` | How long one write may hold its turn (10 to 3600). Once it has held longer, calls queued behind it are refused as busy, with nothing sent; a write's own requests to the NAS stop at this budget. |
-| `UNIFI_DRIVE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). Batch jobs wait as long as the queue keeps moving. |
+| `UNIFI_DRIVE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). |
 | `UNIFI_DRIVE_READ_CONCURRENCY` / `UNIFI_READ_CONCURRENCY` | `8` | Reads that may run at once (1 to 64). |
 
 A value that is not a number in range stops the server at startup, naming the variable. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write; nothing is sent to the NAS. A confirmed write whose budget runs out before its change is sent also returns `mutation_applied: false`; one cut off after the change was sent, or never answered, returns `mutation_applied: null`, and the NAS should be read back before retrying.
@@ -73,7 +89,7 @@ The session client never follows redirects and ignores proxy environment variabl
 | `compat` | Always the full JSON in `content`. |
 | `compact` | Always the short text plus the full result in `structuredContent`. |
 
-The meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel` and `drive_load_tools`) return their result in `content` in every mode.
+The meta-tools (`drive_tool_index`, `drive_read`, `drive_change`, `drive_disrupt` and `drive_load_tools`) return their result in `content` in every mode.
 
 ## HTTP transport
 
@@ -98,14 +114,14 @@ HTTP binds only in the container's main process (PID 1). Started any other way w
 
 ### Docker Compose
 
-The `unifi-drive-mcp` service in `docker/docker-compose.yml` is in the opt-in `drive` profile, so it does not start with the default stack. The Compose service builds the image from this checkout; the published image is `ghcr.io/sirkirby/unifi-drive-mcp`.
+The `unifi-drive-mcp` service in `docker/docker-compose.yml` is in the opt-in `drive` profile, so it does not start with the default stack. It runs the published image, `ghcr.io/sirkirby/unifi-drive-mcp`; add `--build` to run this checkout's code instead.
 
 ```bash
 export UNIFI_DRIVE_HOST=192.168.1.20
 export UNIFI_DRIVE_USERNAME=mcp
 export UNIFI_DRIVE_PASSWORD="$(cat "$HOME/.config/unifi-mcp/drive-password")"
 export UNIFI_DRIVE_MCP_HTTP_AUTH_TOKEN="$(cat "$HOME/.config/unifi-mcp/drive-http-token")"
-docker compose -f docker/docker-compose.yml --profile drive up --build unifi-drive-mcp
+docker compose -f docker/docker-compose.yml --profile drive up unifi-drive-mcp
 ```
 
 The example passes the password itself because the service mounts no files: a `_FILE` path is read inside the container, so `UNIFI_DRIVE_PASSWORD_FILE` works only with a read-only mount you add in an override file, for example `docker/docker-compose.override.yml`:
@@ -173,9 +189,9 @@ These are the tool module names. The policy gate categories are different: `file
 
 | Mode | What the client sees |
 |---|---|
-| `lazy` (default) | The meta-tools; domain tools are reached through `drive_execute` or loaded with `drive_load_tools` |
+| `lazy` (default) | The meta-tools; domain tools are reached through `drive_read`, `drive_change` and `drive_disrupt` or loaded with `drive_load_tools` |
 | `eager` | The meta-tools except `drive_load_tools`, and all 23 tools (or the enabled subset) |
-| `meta_only` | The meta-tools only; reach tools through `drive_execute` |
+| `meta_only` | The meta-tools only; reach tools through `drive_read`, `drive_change` and `drive_disrupt` |
 
 See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 

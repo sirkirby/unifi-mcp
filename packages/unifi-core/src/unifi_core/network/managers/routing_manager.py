@@ -24,7 +24,8 @@ def _legacy_active_route(route: Dict[str, Any]) -> Dict[str, Any]:
 
     V2 names the outbound interface by network ID, not by interface name, and
     lists every candidate next hop; only the ones in use are kept, so a route
-    with no hop in use has an empty ``nh``.
+    with no hop in use has an empty ``nh``. ``table`` is present only on
+    rows outside the main routing table (policy-based routing tables).
     """
     nexthops = [hop for hop in route.get("nexthops") or [] if isinstance(hop, dict)]
     in_use = [hop for hop in nexthops if hop.get("in_use")]
@@ -33,7 +34,7 @@ def _legacy_active_route(route: Dict[str, Any]) -> Dict[str, Any]:
         "nh": [{"via": hop.get("gateway"), "intf": hop.get("interface")} for hop in in_use],
         "metric": route.get("distance"),
     }
-    for source, target in (("origin", "origin"), ("type", "route_type")):
+    for source, target in (("origin", "origin"), ("type", "route_type"), ("table", "table")):
         if route.get(source) is not None:
             row[target] = route[source]
     return row
@@ -170,7 +171,8 @@ class RoutingManager:
             static_route_nexthop: Next-hop IP address or interface.
             static_route_distance: Administrative distance (default 1).
             enabled: Whether the route is enabled (default True).
-            route_type: Route type (default "nexthop-route").
+            route_type: Static route type, sent as ``static-route_type``
+                (default "nexthop-route").
 
         Returns:
             Created route object, or None on failure.
@@ -188,7 +190,11 @@ class RoutingManager:
                 "static-route_nexthop": static_route_nexthop,
                 "static-route_distance": static_route_distance,
                 "enabled": enabled,
-                "type": route_type,
+                # The controller rejects any ``type`` other than "static-route"
+                # (api.err.InvalidPayload); the route kind goes in static-route_type.
+                "type": "static-route",
+                "static-route_type": route_type,
+                "gateway_type": "default",
             }
 
             api_request = ApiRequest(

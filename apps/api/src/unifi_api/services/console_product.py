@@ -26,9 +26,14 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.late_secrets import SecretNotReadError
 from unifi_core.operation_gate import BUSY_RETRY_AFTER_SECONDS, ControllerBusyError
 
-from unifi_api.services.managers import ControllerInitializationFailed
+from unifi_api.services.managers import (
+    ControllerConsoleRefused,
+    ControllerInitializationFailed,
+    ControllerLoginNotRead,
+)
 from unifi_api.services.operation_gate import RequestAlreadyFinished
 
 
@@ -58,6 +63,8 @@ class ConsoleProductAPIError(Exception):
             f"{product}_rate_limited": "RATE_LIMITED",
             f"{product}_upstream_error": "UPSTREAM_ERROR",
             f"{product}_unavailable": "UPSTREAM_ERROR",
+            "console_not_confirmed": "CONSOLE_NOT_CONFIRMED",
+            "login_not_read": "LOGIN_NOT_READ",
         }.get(self.kind, "INTERNAL")
 
 
@@ -106,6 +113,11 @@ def map_error(product: ConsoleProduct, exc: BaseException, operation: str) -> Ba
     if isinstance(exc, (ConsoleProductAPIError, ControllerBusyError, RequestAlreadyFinished)):
         return exc
     error, key = product.error, product.key
+    if isinstance(exc, ControllerConsoleRefused):
+        # The same answer every product gives: nothing was sent to the console.
+        return error(409, "console_not_confirmed", str(exc))
+    if isinstance(exc, (ControllerLoginNotRead, SecretNotReadError)):
+        return error(503, "login_not_read", _failed(operation, exc))
     log = logging.getLogger(f"unifi-api.{key}")
     if not isinstance(exc, (ValidationError, UniFiError, ConnectionError)):
         log.error("%s %s failed (%s)", product.log_name, operation, type(exc).__name__)

@@ -44,6 +44,7 @@ def load_config(path_override: str | Path | None = None) -> OmegaConf:
         env_prefix="INNERSPACE",
         keys=("host", "username", "password", "port", "verify_ssl"),
         logger=logger,
+        reads_late=True,
     )
 
 

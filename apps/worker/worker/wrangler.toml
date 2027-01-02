@@ -1,14 +1,34 @@
 name = "unifi-mcp-relay"
 main = "src/index.ts"
 compatibility_date = "2025-03-14"
-compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 
 [vars]
 TOOL_REGISTRATION_MODE = "lazy"
 
 [durable_objects]
-bindings = [{ name = "RELAY", class_name = "RelayObject" }]
+bindings = [
+  { name = "RELAY", class_name = "RelayObject" },
+  { name = "HOME_PAGE", class_name = "HomePage" },
+]
+
+# By default the relay object may keep its old code and settings for five
+# minutes after a deployment. Sign-in is turned on right after one, so switch
+# at once; relays reconnect by themselves.
+[durable_objects.code_update_strategy]
+mode = "immediate"
+
+# What one address may ask of the homes' control pages. The number only has to
+# be one that no other Worker in the account uses for its own limit.
+[[ratelimits]]
+name = "PAGE_LIMIT"
+namespace_id = "844301"
+simple = { limit = 120, period = 60 }
 
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RelayObject"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["HomePage"]

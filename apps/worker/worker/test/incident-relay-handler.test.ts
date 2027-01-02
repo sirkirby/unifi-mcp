@@ -34,7 +34,7 @@ describe("RelayObject location evidence meta-tool", () => {
     const evidenceTools = ["unifi_get_incident_evidence", "protect_get_incident_evidence"];
     const relay = fakeRelay(["fixture-1", "fixture-2"], new Map([["fixture-1", evidenceTools], ["fixture-2", evidenceTools]]), null,
       { readOnlyHint: true });
-    const scope = { readOnly: true, locations: ["fixture-1"] };
+    const scope = { level: "look", locations: ["fixture-1"] };
 
     const outside = await relay.handleToolCall("unifi_location_timeline", { ...windowArgs, location_id: "fixture-2" }, scope);
     expect(outside).toEqual({ success: false, error: expect.stringContaining('unknown location_id "fixture-2"') });
@@ -46,20 +46,23 @@ describe("RelayObject location evidence meta-tool", () => {
   it.each([
     ["false", { readOnlyHint: false }],
     ["missing", undefined],
-  ])("refuses a read-only token an evidence tool whose readOnlyHint is %s", async (_label, annotations) => {
+  ])("refuses anything below disrupt an evidence tool whose readOnlyHint is %s", async (_label, annotations) => {
     const evidenceTools = ["unifi_get_incident_evidence", "protect_get_incident_evidence"];
     const relay = fakeRelay(["fixture-1"], new Map([["fixture-1", evidenceTools]]), null, annotations);
 
-    const result = await relay.handleToolCall("unifi_location_timeline", windowArgs, { readOnly: true, locations: null });
-
+    for (const level of ["look", "change"]) {
+      const result = await relay.handleToolCall("unifi_location_timeline", windowArgs, { level, locations: null });
+      expect((result as any).data.sources.map((source: any) => source.outcome)).toEqual(["permission_denied", "permission_denied"]);
+    }
     expect(relay.sendToolCall).not.toHaveBeenCalled();
-    expect((result as any).data.sources.map((source: any) => source.outcome)).toEqual(["permission_denied", "permission_denied"]);
+    await relay.handleToolCall("unifi_location_timeline", windowArgs, { level: "disrupt", locations: null });
+    expect(relay.sendToolCall).toHaveBeenCalledTimes(2);
   });
-  it("sends evidence tools annotated read-only to a read-only token", async () => {
+  it.each(["look", "change"])("sends evidence tools annotated read-only at %s", async (level) => {
     const evidenceTools = ["unifi_get_incident_evidence", "protect_get_incident_evidence"];
     const relay = fakeRelay(["fixture-1"], new Map([["fixture-1", evidenceTools]]), null, { readOnlyHint: true });
 
-    await relay.handleToolCall("unifi_location_timeline", windowArgs, { readOnly: true, locations: null });
+    await relay.handleToolCall("unifi_location_timeline", windowArgs, { level, locations: null });
 
     expect(relay.sendToolCall.mock.calls.map((call: any[]) => call[1])).toEqual(evidenceTools);
   });

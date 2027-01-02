@@ -204,6 +204,29 @@ class TestListFirewallPolicies:
         assert "unifi_list_legacy_firewall_rules" in result["note"]
 
     @pytest.mark.asyncio
+    async def test_only_predefined_policies_is_not_taken_for_the_legacy_engine(self):
+        """A zone-based site without user-defined policies says what was left out."""
+        from unifi_core.network.managers.firewall_manager import FirewallManager
+
+        mock_conn = MagicMock()
+        mock_conn.site = "default"
+        mock_conn.get_cached.return_value = None
+        mock_conn.ensure_connected = AsyncMock(return_value=True)
+        mock_conn.request = AsyncMock(return_value=[{**SAMPLE_ZONE_POLICY_RAW, "predefined": True}])
+
+        with patch("unifi_network_mcp.tools.firewall.firewall_manager", FirewallManager(mock_conn)):
+            from unifi_network_mcp.tools.firewall import list_firewall_policies
+
+            default = await list_firewall_policies()
+            everything = await list_firewall_policies(include_predefined=True)
+
+        assert default["policies"] == []
+        assert "Predefined policies left out: 1." in default["note"]
+        assert "legacy" not in default["note"]
+        assert everything["total_count"] == 1
+        assert "note" not in everything
+
+    @pytest.mark.asyncio
     async def test_summary_false_returns_full_model_dump(self):
         """summary=False returns the legacy fw_from_controller().model_dump() shape —
         ip_version/logging/index present, not narrowed to the curated summary keys

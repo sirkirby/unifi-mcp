@@ -88,7 +88,7 @@ async def access_get_visitor(
         "the Access Developer API visitor tool family — use it only with access_get_visitor and "
         "access_delete_visitor. Requires a UniFi Access API token and confirm=true to execute."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="visitor",
     permission_action="create",
     risk="none",

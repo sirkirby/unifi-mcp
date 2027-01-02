@@ -200,6 +200,7 @@ type ActiveRoute {
   distance: Int
   origin: String
   routeType: String
+  table: String
 }
 
 """Paginated page of active kernel routes."""
@@ -240,13 +241,16 @@ type AiSettings {
   aiReportingEnabled: Boolean
 }
 
-"""A controller alarm (V1 /list/alarm entry)."""
+"""A controller alarm with the device and text of the alarm itself."""
 type Alarm {
   id: ID
   key: String
   msg: String
   archived: Boolean!
   time: Int
+  mac: String
+  ip: String
+  severity: String
 }
 
 """Triggers, actions and scope schema the Alarm Manager accepts in rules."""
@@ -3090,7 +3094,9 @@ type NetworkQuery {
   """
   dpiStats(controller: ID!, site: String! = "default"): DpiStats
 
-  """List recent controller events (paginated)."""
+  """
+  List controller events, newest first, as far back as the controller keeps them (paginated).
+  """
   eventLog(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
   """List active alerts (paginated)."""
@@ -3099,7 +3105,9 @@ type NetworkQuery {
   """List recent anomalies (paginated)."""
   anomalies(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
-  """List recent IPS/IDS events (paginated)."""
+  """
+  List IPS/IDS events, newest first, as far back as the controller keeps them (paginated).
+  """
   ipsEvents(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
   """List controller alarms (paginated)."""
@@ -3338,6 +3346,11 @@ type PortProfile {
   stormctrlMcastRate: Int
   stormctrlUcastEnabled: Boolean
   stormctrlUcastRate: Int
+  autoneg: Boolean
+  speed: Int
+  fullDuplex: Boolean
+  flowControlEnabled: Boolean
+  lldpmedEnabled: Boolean
 }
 
 """Paginated page of switch port profiles."""
@@ -3460,7 +3473,9 @@ type ProtectQuery {
   """Get the thumbnail for a Protect event."""
   eventThumbnail(controller: ID!, eventId: ID!, width: Int = null, height: Int = null): EventThumbnail
 
-  """List Protect smart-detection events (paginated, most recent first)."""
+  """
+  List Protect smart-detection events (paginated, most recent first). A page can hold fewer items than the limit, or none, while nextCursor is set; the list ends when nextCursor is null.
+  """
   smartDetections(controller: ID!, limit: Int! = 50, cursor: String = null, cameraId: String = null, detectionType: String = null, minConfidence: Int = null): SmartDetectionPage!
 
   """
@@ -4219,6 +4234,11 @@ type Snapshot {
   url: String
   snapshotUrl: String
   imageBase64: String
+
+  """
+  The time a historical snapshot was requested for (ISO 8601, UTC), as the protect_get_snapshot action echoes it; the recorded frame is within a few seconds of it. Null for a live snapshot and from the snapshot query.
+  """
+  requestedTimestamp: String
 }
 
 """Controller SNMP settings."""
@@ -4749,6 +4769,7 @@ type Wlan {
   roamingAssistant6eEnabled: Boolean
   roamingAssistant6eRssi: Int
   pmfMode: String
+  wpaMode: String
   wpa3Support: Boolean
   wpa3Transition: Boolean
   macFilterEnabled: Boolean
@@ -4937,7 +4958,7 @@ Read-only access to UniFi Network resources.
 - `dpiStats: DpiStats`  — DPI restriction rules (applications) and groups (categories); not traffic.
 - `dynamicDns: DynamicDnsPage!`  — List Dynamic DNS provider entries on the given controller/site (paginated).
 - `dynamicDnsEntry: DynamicDns`  — Look up a single Dynamic DNS entry by id.
-- `eventLog: EventLogPage!`  — List recent controller events (paginated).
+- `eventLog: EventLogPage!`  — List controller events, newest first, as far back as the controller keeps them (paginated).
 - `eventTypes: EventTypes`  — Get exact event keys sampled from the controller's 1,000 most recent events within the last 7 days.
 - `firewallGroup: FirewallGroup`  — Look up a single firewall group by id.
 - `firewallGroups: FirewallGroupPage!`  — List firewall address/port groups (paginated).
@@ -4949,7 +4970,7 @@ Read-only access to UniFi Network resources.
 - `gatewaySettings: GatewaySettings`  — Get gateway (USG) security / NAT / connection-tracking settings.
 - `gatewayStats: [StatPoint!]!`  — Gateway stats timeseries.
 - `incidentEvidence: IncidentEvidence!`  — Collect bounded, read-only Network event evidence for one incident window as a unifi-incident-evidence-view (coverage plus bounded record citations), or with detail full the whole unifi-incident-evidence document. Stops at the first spent budget and says so; check coverage_complete before treating an empty result as an all-clear. Not cached.
-- `ipsEvents: EventLogPage!`  — List recent IPS/IDS events (paginated).
+- `ipsEvents: EventLogPage!`  — List IPS/IDS events, newest first, as far back as the controller keeps them (paginated).
 - `ipsSuppressions: IpsSuppressions!`  — List IPS signature suppressions and detection exclusions.
 - `legacyFirewallRules: [LegacyFirewallRule!]!`  — List legacy (pre-zone-based) firewall rules. Sites still running the legacy engine return no zone-based policies or zones, so an empty firewallPolicies result does not mean no firewall rules are configured — check here as well.
 - `lldpNeighbors: LldpNeighbors`  — Get LLDP neighbors reported by a switch.
@@ -5042,7 +5063,7 @@ Read-only access to UniFi Protect resources.
 - `recordings: RecordingPage!`  — List Protect recording windows for a camera. UniFi Protect exposes a single continuous recording window per camera.
 - `searchDetections: [SmartDetection!]!`  — Search detections across cameras via Protect's 'Find Anything' filter vocabulary. Pass labels of the form 'prefix:value' (e.g. 'vehicleType:truck'); use detectionSearchLabels to discover legal values.
 - `sensors: SensorPage!`  — List Protect sensors (motion / leak / temperature).
-- `smartDetections: SmartDetectionPage!`  — List Protect smart-detection events (paginated, most recent first).
+- `smartDetections: SmartDetectionPage!`  — List Protect smart-detection events (paginated, most recent first). A page can hold fewer items than the limit, or none, while nextCursor is set; the list ends when nextCursor is null.
 - `snapshot: Snapshot`  — Capture a JPEG snapshot from a camera (metadata only).
 - `systemInfo: ProtectSystemInfo`  — Get the NVR-level system info snapshot.
 - `viewers: ViewerList`  — List Protect viewers ({viewers, count}).

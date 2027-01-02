@@ -7,7 +7,6 @@ import inspect
 import json
 import logging
 from functools import wraps
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -15,7 +14,7 @@ from mcp.server.mcpserver import MCPServer as FastMCP
 from unifi_core.jobs import JobStore
 from unifi_core.operation_gate import GateSettings, OperationGate, observing_operations, write_request_bound
 from unifi_core.policy_gate import PolicyGateChecker
-from unifi_mcp_shared.meta_tools import BATCH_JOB_STATUSES, register_meta_tools
+from unifi_mcp_shared.meta_tools import register_meta_tools
 from unifi_mcp_shared.permissioned_tool import create_permissioned_tool
 from unifi_mcp_shared.tasks import task_from_job_status
 from unifi_mcp_shared.tool_gate import (
@@ -610,36 +609,6 @@ async def test_a_provider_without_a_gate_runs_the_call_and_admits_it():
 # ---------------------------------------------------------------------------
 
 
-def test_batch_status_and_cancel_schemas_carry_the_new_states():
-    registered = {}
-
-    def register_tool(**kwargs):
-        registered[kwargs["name"]] = kwargs
-
-    def plain(*d_args, **d_kwargs):
-        return lambda func: func
-
-    register_meta_tools(
-        server=SimpleNamespace(),
-        tool_decorator=plain,
-        tool_index_handler=AsyncMock(),
-        start_async_tool=AsyncMock(),
-        get_job_status=AsyncMock(),
-        register_tool=register_tool,
-        prefix="protect",
-    )
-    status = registered["protect_batch_status"]["output_schema"]["properties"]
-    assert set(status["status"]["enum"]) == {"queued", "running", "done", "error", "cancelled", "unknown"}
-    assert status["position"]["type"] == ["integer", "null"]
-    cancel = registered["protect_batch_cancel"]
-    assert set(cancel["input_schema"]["properties"]) == {"jobId", "jobIds"}
-    assert cancel["annotations"]["readOnlyHint"] is False
-    batch = registered["protect_batch"]["description"]
-    assert "Writes execute one at a time in submission order; reads run concurrently, up to a cap." in batch
-    assert "Queued jobs can be cancelled." in batch
-    assert tuple(status["status"]["enum"]) == BATCH_JOB_STATUSES
-
-
 @pytest.mark.parametrize(
     ("job_status", "task_status"),
     [("queued", "working"), ("running", "working"), ("cancelled", "cancelled"), ("done", "completed")],
@@ -996,3 +965,42 @@ async def test_execute_in_a_batch_is_admitted_by_its_inner_tool():
     await holder
     await settle()
     assert [event.split(":")[1] for event in harness.events] == ["a", "b"]
+
+
+async def test_a_refused_call_never_connects(monkeypatch):
+    # A tokenless confirm and a policy denial are refused before any connection
+    # to the console is opened or awaited; a preview still connects.
+    monkeypatch.setenv("UNIFI_REQUIRE_PREVIEW_TOKEN", "true")
+    connects: list[str] = []
+
+    def reconnecting(tool_decorator):
+        def tool(*d_args, **d_kwargs):
+            register = tool_decorator(*d_args, **d_kwargs)
+
+            def decorator(func):
+                @wraps(func)
+                async def connected(*args, **kwargs):
+                    connects.append(func.__name__)
+                    return await func(*args, **kwargs)
+
+                register(connected)
+                return func
+
+            return decorator
+
+        return tool
+
+    harness = Harness(connection_decorator=reconnecting)
+    refused = _payload(await harness.server.call_tool("unifi_update_thing", {"name": "a", "confirm": True}))
+    assert refused["refused"] == "preview_required" and refused["mutation_applied"] is False
+    assert connects == [] and harness.events == []
+
+    monkeypatch.setenv("UNIFI_POLICY_TEST_UPDATE", "false")
+    denied = _payload(await harness.server.call_tool("unifi_update_thing", {"name": "a"}))
+    assert denied["success"] is False
+    assert connects == []
+
+    monkeypatch.delenv("UNIFI_POLICY_TEST_UPDATE")
+    preview = _payload(await harness.server.call_tool("unifi_update_thing", {"name": "a"}))
+    assert preview["success"] is True
+    assert connects == ["update_thing"]

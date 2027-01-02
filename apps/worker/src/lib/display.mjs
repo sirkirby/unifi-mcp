@@ -2,6 +2,9 @@
 import chalk from "chalk";
 import { getConfigFile, maskToken } from "./config.mjs";
 
+/** A name can come from a home device or a bot: never let it move the cursor. */
+export const clean = (value) => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+
 export function showInstallSuccess({ workerUrl, agentToken, adminToken, relayToken, locationName }) {
   console.log("");
   console.log(chalk.green.bold("  Worker deployed successfully!"));
@@ -9,7 +12,7 @@ export function showInstallSuccess({ workerUrl, agentToken, adminToken, relayTok
   console.log(`  Worker URL: ${chalk.cyan(workerUrl)}`);
   console.log("");
   console.log(`  ${chalk.yellow("AGENT_TOKEN")}: ${agentToken}`);
-  console.log(`    ${chalk.dim("→ Configure this in your AI agent (Claude, ChatGPT, n8n)")}`);
+  console.log(`    ${chalk.dim("→ For bearer-token clients. For ChatGPT or Claude connectors, run unifi-mcp-worker oauth enable.")}`);
   console.log("");
   console.log(`  ${chalk.yellow("ADMIN_TOKEN")}: ${adminToken}`);
   console.log(`    ${chalk.dim("→ Save this — needed to manage locations")}`);
@@ -94,4 +97,26 @@ export function showRotatedToken(name, configKey, token, nextStep) {
 
 export function showError(message) {
   console.error(chalk.red(`  Error: ${message}`));
+}
+
+export function showOAuthStatus(status) {
+  if (!status) {
+    console.log("  Deployed OAuth: unknown (could not read /api/oauth/status)");
+    return;
+  }
+  const counts = ["active", "pending", "revoked", "ended", "expired"]
+    .map(state => state + " " + (status.counts?.[state] ?? "unknown")).join(", ");
+  console.log(`  Deployed OAuth: ${status.enabled ? "on" : "off"} (binding ${status.configured ? "present" : "absent"})`);
+  console.log("  Grants: " + counts);
+}
+
+/** What a connected bot may do after a change, and what the person may need to do in the bot itself. */
+export function accessNow(name, level) {
+  if (level === "look") return `${name} can only look now. That holds from its next request.`;
+  const allowed = level === "change"
+    ? "look and make ordinary changes your home device allows, from its next request.\nIt cannot do what may disrupt or delete something."
+    : "do everything your home device allows, including what can disrupt or delete, from its next request.";
+  return `${name} can now ${allowed}\n` +
+    "If its new tools do not show up, refresh the connector in the bot's settings or start a new conversation.\n" +
+    "The bot's own settings decide which of them it may use without asking you.";
 }

@@ -18,7 +18,9 @@ RELAY_EXCLUDED_ERROR = "Support bundle tools are unavailable through the relay; 
 RELAY_NESTED_META_ERROR = "Relay execute and batch wrappers may target domain tools only."
 # Meta tools a wrapper must not target even when the installed shared package
 # predates them: a wrapped cancel would bypass the relay's job scoping.
-_RELAY_META_SUFFIXES: tuple[str, ...] = ("_batch_cancel",)
+_RELAY_META_SUFFIXES: tuple[str, ...] = ("_batch_cancel", "_read", "_change", "_disrupt")
+# Wrappers that run the one tool named in ``tool``; ``*_read`` also takes several in ``calls``.
+_SINGLE_WRAPPER_SUFFIXES: tuple[str, ...] = ("_execute", "_read", "_change", "_disrupt")
 
 _MAX_WRAPPER_DEPTH = 8
 
@@ -68,16 +70,16 @@ def _relay_call_rejection(tool_name: object, arguments: object, *, depth: int, n
     # to relay policy and response filtering. Keep wrappers domain-only.
     if nested and (is_meta_tool(tool_name) or tool_name.endswith(_RELAY_META_SUFFIXES)):
         return RELAY_NESTED_META_ERROR
-    if depth >= _MAX_WRAPPER_DEPTH and tool_name.endswith(("_execute", "_batch")):
+    if depth >= _MAX_WRAPPER_DEPTH and tool_name.endswith((*_SINGLE_WRAPPER_SUFFIXES, "_batch")):
         return RELAY_NESTED_META_ERROR
 
-    if tool_name.endswith("_execute"):
+    if tool_name.endswith(_SINGLE_WRAPPER_SUFFIXES) and not isinstance(arguments.get("calls"), list):
         inner_arguments = arguments.get("arguments", {})
         if not isinstance(inner_arguments, Mapping):
             inner_arguments = {}
         return _relay_call_rejection(arguments.get("tool"), inner_arguments, depth=depth + 1, nested=True)
-    if tool_name.endswith("_batch"):
-        operations = arguments.get("operations")
+    if tool_name.endswith(("_batch", "_read")):
+        operations = arguments.get("calls" if tool_name.endswith("_read") else "operations")
         if isinstance(operations, list):
             for operation in operations:
                 if not isinstance(operation, Mapping):

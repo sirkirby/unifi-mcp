@@ -21,9 +21,10 @@ from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnec
 from unifi_core.sitemanager.managers.inventory_manager import InventoryManager
 from unifi_core.sitemanager.managers.isp_metrics_manager import IspMetricsManager
 from unifi_core.sitemanager.managers.sdwan_manager import SdwanManager
-from unifi_mcp_shared.bootstrap import resolve_env
+from unifi_mcp_shared.bootstrap import connects_on_demand, secret_or_later, vault_token
 from unifi_mcp_shared.metadata import PROJECT_WEBSITE_URL, configure_mcp_server_metadata
 from unifi_mcp_shared.response_policy import resolve_mcp_content_mode, should_redact_response_sensitive_fields
+from unifi_mcp_shared.secret_settings import PointedSecret, read_later
 from unifi_mcp_shared.server import UniFiMCPServer, resolve_allowed_hosts
 from unifi_sitemanager_mcp.bootstrap import load_config, logger
 from unifi_sitemanager_mcp.tool_index import TOOL_REGISTRY
@@ -39,14 +40,20 @@ def get_config():
 
 
 @lru_cache
-def get_api_key() -> str | None:
-    """The Site Manager API key, from its own variable and nowhere else.
+def get_api_key() -> str | PointedSecret | None:
+    """The Site Manager API key, or where to read it, from its own variables and nowhere else.
 
     The key covers every console on the account and is sent to Ubiquiti's
     cloud. It is never taken from the config file, ``CONFIG_PATH`` or the
     shared ``UNIFI_API_KEY``, which holds a console's local key.
     """
-    return resolve_env("api_key", env_prefix="SITEMANAGER", logger=logger, shared_fallback=False)
+    return secret_or_later(
+        "api_key",
+        env_prefix="SITEMANAGER",
+        logger=logger,
+        shared_fallback=False,
+        on_demand=connects_on_demand(get_config()),
+    )
 
 
 @lru_cache
@@ -98,7 +105,11 @@ def _timeout_seconds() -> float:
 
 @lru_cache
 def get_connection_manager() -> SiteManagerConnectionManager:
-    return SiteManagerConnectionManager(get_api_key(), timeout_seconds=_timeout_seconds())
+    key = get_api_key()
+    late = {"api_key": key} if isinstance(key, PointedSecret) else {}
+    return SiteManagerConnectionManager(
+        None if late else key, timeout_seconds=_timeout_seconds(), late_secrets=read_later(late, vault_token)
+    )
 
 
 @lru_cache

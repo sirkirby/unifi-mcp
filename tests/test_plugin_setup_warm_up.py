@@ -116,7 +116,7 @@ def test_warm_up_runs_the_codex_launch_command_without_settings(tmp_path, monkey
     assert seen["methods"] == ["initialize"]
     assert seen.get("stdin_closed") is True
     assert not pid_alive(seen["pid"])
-    assert note.startswith("Started unifi-" + product + "-mcp==")
+    assert note.startswith("Started unifi-" + product + "-mcp[onepassword]==")
     assert MARKER not in note + capsys.readouterr().out
 
 
@@ -150,7 +150,7 @@ def test_warm_up_fails_softly(tmp_path, monkeypatch, mode) -> None:
     note = module.warm_up(root, "unifi-network", timeout=1)
 
     assert time.monotonic() - started < 15
-    assert note.startswith("Notice: unifi-network-mcp==")
+    assert note.startswith("Notice: unifi-network-mcp[onepassword]==")
     assert "may start without the unifi-network tools" in note
     assert MARKER not in note
     assert not pid_alive(record(root)["pid"])
@@ -200,7 +200,7 @@ def test_codex_setup_saves_then_warms_and_a_failed_warm_up_changes_nothing(tmp_p
     lines = completed.stdout.decode().splitlines()
     assert lines[0].startswith("Saved the Codex settings for unifi-network")
     assert lines[-2] == "Restart Codex to load the settings. Values are omitted."
-    assert lines[-1].startswith("Started " if mode == "answer" else "Notice: unifi-network-mcp==")
+    assert lines[-1].startswith("Started " if mode == "answer" else "Notice: unifi-network-mcp[onepassword]==")
     assert MARKER.encode() not in completed.stdout + completed.stderr
     settings = (tmp_path / "home" / ".config" / "unifi-mcp" / "network.env").read_text(encoding="utf-8")
     assert 'UNIFI_NETWORK_HOST="192.0.2.1"' in settings
@@ -219,7 +219,7 @@ def test_codex_refresh_warms_the_server(tmp_path) -> None:
     assert completed.returncode == 0
     lines = completed.stdout.decode().splitlines()
     assert lines[0].startswith("Nothing to convert")
-    assert lines[-1].startswith("Started unifi-network-mcp==")
+    assert lines[-1].startswith("Started unifi-network-mcp[onepassword]==")
     assert record(root)["methods"] == ["initialize"]
 
 

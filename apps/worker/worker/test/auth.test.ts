@@ -6,6 +6,8 @@ import {
   extractBearerToken,
   hashToken,
   generateToken,
+  pairingCode,
+  pairingHash,
 } from "../src/auth";
 
 // ---------------------------------------------------------------------------
@@ -151,4 +153,11 @@ describe("generateToken", () => {
     // 32 bytes -> 44 base64 chars -> 43 after stripping one padding '='
     expect(token.length).toBe(43);
   });
+});
+
+it("normalizes grouped pairing codes and keeps different codes distinct", async () => {
+  const code = pairingCode();
+  const stored = await pairingHash(code);
+  expect(timingSafeEqual(stored, await pairingHash(code.toLowerCase().replaceAll("-", " ")))).toBe(true);
+  expect(timingSafeEqual(stored, await pairingHash(pairingCode()))).toBe(false);
 });

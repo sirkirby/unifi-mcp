@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import traceback
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction
+from uiprotect.exceptions import BadRequest, NotAuthorized, NvrError
 
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError, UniFiNotFoundError
 from unifi_core.protect.managers.event_manager import EventManager
+
+_NOT_FOUND = BadRequest("Request failed: /events/missing - Status: 404 - Reason: Entity 'event' not found")
 
 
 def _make_event(**overrides) -> MagicMock:
@@ -314,12 +318,11 @@ class TestEventManagerListEvents:
 
     @pytest.mark.asyncio
     async def test_start_without_end_keeps_the_sdk(self):
-        # The NVR rejects a start without an end when limit is above 100.
         cm = _make_connection_manager()
         cm.client.api_request_list = AsyncMock(return_value=[])
         mgr = EventManager(cm)
         start = datetime(2026, 3, 15, tzinfo=timezone.utc)
-        await mgr.list_events(start=start, limit=150)
+        await mgr.list_events(start=start, limit=100)
         cm.client.api_request_list.assert_not_awaited()
         call_kwargs = cm.client.get_events.call_args.kwargs
         assert call_kwargs["start"] == start
@@ -437,10 +440,92 @@ class TestEventManagerGetEvent:
     @pytest.mark.asyncio
     async def test_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404 Not Found"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.get_event("nonexistent")
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("metadata_fields", [None, ["*"]])
+    @pytest.mark.parametrize(
+        ("failure", "expected"),
+        [
+            (TimeoutError(), TimeoutError),
+            (NvrError("Request failed: /events/evt - Status: 503 - Reason: busy"), UniFiConnectionError),
+            (NotAuthorized("Request failed: /events/evt - Status: 401 - Reason: no"), UniFiAuthError),
+        ],
+    )
+    async def test_a_failed_read_is_not_reported_as_a_missing_event(self, failure, expected, metadata_fields):
+        cm = _make_connection_manager()
+        cm.client.get_event = AsyncMock(side_effect=failure)
+        cm.client.api_request_obj = AsyncMock(side_effect=failure)
+        with pytest.raises(expected) as raised:
+            await EventManager(cm).get_event("evt", metadata_fields=metadata_fields)
+        assert not isinstance(raised.value, UniFiNotFoundError)
+        # Tool handlers log the traceback, which must not carry the NVR's own text.
+        assert "Reason:" not in "".join(traceback.format_exception(raised.value))
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("metadata_fields", [None, ["*"]])
+    async def test_a_refused_sign_in_keeps_its_own_error(self, metadata_fields):
+        refused = UniFiAuthError("Sign-in was refused. Check the username and password.")
+
+        class RefusedConnection:
+            @property
+            def client(self):
+                raise refused
+
+        with pytest.raises(UniFiAuthError) as raised:
+            await EventManager(RefusedConnection()).get_event("evt", metadata_fields=metadata_fields)
+        assert raised.value is refused
+
+
+class TestEventTypeTheLibraryDoesNotKnow:
+    """Protect records types uiprotect cannot parse; the event exists and must stay readable."""
+
+    @pytest.fixture
+    def cm(self):
+        cm = _make_connection_manager()
+        cm.client.get_event = AsyncMock(side_effect=ValueError("'automationDeleted' is not a valid EventType"))
+        cm.client.api_request_obj = AsyncMock(
+            return_value={"id": "evt-1", "type": "automationDeleted", "start": 1766378819000, "isFavorite": False}
+        )
+        return cm
+
+    @pytest.mark.asyncio
+    async def test_get_event_returns_it(self, cm):
+        result = await EventManager(cm).get_event("evt-1")
+        assert (result["id"], result["type"]) == ("evt-1", "automationDeleted")
+        assert result["start"].startswith("2025-12-22T")
+        cm.client.api_request_obj.assert_awaited_once_with("events/evt-1")
+
+    @pytest.mark.asyncio
+    async def test_thumbnail_says_there_is_none(self, cm):
+        result = await EventManager(cm).get_event_thumbnail("evt-1")
+        assert result["thumbnail_available"] is False
+        cm.client.get_event_thumbnail.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_thumbnail_is_fetched_by_its_id(self, cm):
+        cm.client.api_request_obj.return_value["thumbnail"] = "thumb-1"
+        cm.client.get_event_thumbnail.return_value = b"jpeg"
+        result = await EventManager(cm).get_event_thumbnail("evt-1")
+        assert (result["thumbnail_id"], result["thumbnail_available"]) == ("thumb-1", True)
+
+    @pytest.mark.asyncio
+    async def test_acknowledge_previews_and_applies(self, cm):
+        mgr = EventManager(cm)
+        preview = await mgr.acknowledge_event("evt-1")
+        assert (preview["type"], preview["current_is_favorite"]) == ("automationDeleted", False)
+        cm.client.api_request_raw.assert_not_awaited()
+        assert (await mgr.apply_acknowledge_event("evt-1"))["acknowledged"] is True
+        cm.client.api_request_raw.assert_awaited_once_with("favorite-events/evt-1", method="post")
+
+    @pytest.mark.asyncio
+    async def test_still_not_found_when_protect_does_not_have_it(self, cm):
+        cm.client.api_request_obj.side_effect = _NOT_FOUND
+        with pytest.raises(UniFiNotFoundError):
+            await EventManager(cm).get_event("evt-1")
 
 
 # ---------------------------------------------------------------------------
@@ -483,7 +568,7 @@ class TestEventManagerGetEventThumbnail:
     @pytest.mark.asyncio
     async def test_event_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.get_event_thumbnail("bad-id")
@@ -622,7 +707,7 @@ class TestEventManagerAcknowledgeEvent:
     @pytest.mark.asyncio
     async def test_preview_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.acknowledge_event("bad-id")
@@ -673,7 +758,7 @@ class TestEventManagerAcknowledgeEvent:
     @pytest.mark.asyncio
     async def test_apply_not_found(self):
         cm = _make_connection_manager()
-        cm.client.get_event = AsyncMock(side_effect=Exception("404"))
+        cm.client.get_event = AsyncMock(side_effect=_NOT_FOUND)
         mgr = EventManager(cm)
         with pytest.raises(UniFiNotFoundError):
             await mgr.apply_acknowledge_event("bad-id")

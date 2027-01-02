@@ -21,7 +21,7 @@ For example, `UNIFI_POLICY_INNERSPACE_WALLS_DELETE=false` blocks `innerspace_rem
 
 Writes also refuse on their own, before anything is sent, when InnerSpace is not installed or not running on the console; see [tools.md](tools.md#writes).
 
-The meta-tools are dispatchers and are not counted as read-only tools; see [below](#meta-tools-and-read-only-clients).
+The dispatchers other than `innerspace_read` are not read-only; see [below](#meta-tools-and-read-only-clients).
 
 ## What controls access instead
 
@@ -38,14 +38,16 @@ InnerSpace write tool is routine (`none`): none erases data or needs a destructi
 
 ## Meta-tools and read-only clients
 
-The meta-tools carry conservative annotations, because a dispatcher's hint has to hold for any tool it could run:
+The three dispatchers each run one kind of tool, and `innerspace_read` is marked read-only:
 
-| Tool | `readOnlyHint` |
-|---|---|
-| `innerspace_tool_index`, `innerspace_batch_status` | `true` |
-| `innerspace_execute`, `innerspace_batch`, `innerspace_batch_cancel`, `innerspace_load_tools` | `false` |
+| Tool | `readOnlyHint` | Runs |
+|---|---|---|
+| `innerspace_tool_index`, `innerspace_read` | `true` | Index lookups, and the nine read tools |
+| `innerspace_change` | `false` | One ordinary write |
+| `innerspace_disrupt` | `false`, `destructiveHint: true` | One removal or plan scale replacement (the `DELETE` actions) |
+| `innerspace_load_tools` | `false` | Loads tools into `tools/list` |
 
-A client that asks for approval before tools that are not read-only will ask before `innerspace_execute` and `innerspace_batch`. A client that allows only read-only tools cannot call them at all. That is why the default lazy mode lists the nine read tools directly: call them by name and no approval for a dispatcher is needed. The 15 write tools are not listed directly in lazy mode; reach them through `innerspace_execute` (or list them with `innerspace_load_tools`), where the client's approval for the dispatcher applies. In `meta_only` mode the domain tools are reachable only through `innerspace_execute`, so a client that allows only read-only tools reaches nothing.
+A client that allows only read-only tools can call `innerspace_read` and the nine read tools by name. The default lazy mode lists the nine reads directly. The 15 write tools are not listed directly in lazy mode; reach them through `innerspace_change` or `innerspace_disrupt` (or list them with `innerspace_load_tools`), where the client's approval for each applies. A tool sent to the wrong dispatcher is refused with `refused: "wrong_tool"` and a `run_with` field naming the right one, and nothing is sent. In `meta_only` mode the domain tools are reachable only through the dispatchers, and a client that allows only read-only tools can use `innerspace_read` for the nine reads. See [MCP discovery and meta-tools](../../../docs/tool-index.md#read-change-and-disrupt).
 
 ## Common scenarios
 

@@ -17,6 +17,8 @@ import logging
 import time
 from typing import Awaitable, Callable
 
+from unifi_core.support_bundle import failure_label
+
 logger = logging.getLogger(__name__)
 
 # How long a caller waits for an attempt, counted from the attempt's start. A
@@ -63,7 +65,7 @@ class ConnectAttempt:
             raise
         except Exception as exc:
             # Class only: SDK and transport messages can carry controller text.
-            logger.error("Controller connection attempt failed: %s", type(exc).__name__)
+            logger.error("Controller connection attempt failed: %s", failure_label(exc))
             return False
 
     async def join(self) -> bool:
@@ -85,10 +87,12 @@ class ConnectAttempt:
         """Wait for the running attempt within the window from its start.
 
         Returns the attempt's result, or ``None`` when it is still running at
-        the end of the window. Never cancels the attempt.
+        the end of the window. Never cancels the attempt. What the attempt
+        itself runs is not a caller: it gets ``None`` at once, since the
+        attempt cannot end while it waits.
         """
         task = self._task
-        if task is None:
+        if task is None or task is asyncio.current_task():
             return None
         if not task.done():
             remaining = self._started_at + self.wait_seconds - self._clock()

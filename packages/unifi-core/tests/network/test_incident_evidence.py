@@ -67,9 +67,16 @@ def _events_context(**kwargs):
 
 
 def test_query_arguments_match_the_current_manifest() -> None:
-    assert set(_events_context().query) == _manifest_properties(LIST_EVENTS_TOOL)
-    alarms = network_alarms_context(requested_window=WINDOW, collected_at=COLLECTED)
+    events = _events_context(include_affected_devices=True)
+    assert events.query["include_affected_devices"] is True
+    assert set(events.query) == _manifest_properties(LIST_EVENTS_TOOL)
+    alarms = network_alarms_context(requested_window=WINDOW, collected_at=COLLECTED, include_affected_devices=False)
+    assert alarms.query["include_affected_devices"] is False
     assert set(alarms.query) == _manifest_properties(LIST_ALARMS_TOOL)
+    assert "include_affected_devices" not in _events_context().query
+    assert (
+        "include_affected_devices" not in network_alarms_context(requested_window=WINDOW, collected_at=COLLECTED).query
+    )
     # The tools take no start_time/end_time; ``start`` is a pagination offset.
     assert not {"start_time", "end_time"} & _manifest_properties(LIST_EVENTS_TOOL)
 

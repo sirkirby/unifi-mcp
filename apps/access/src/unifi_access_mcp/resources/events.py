@@ -16,6 +16,7 @@ import logging
 from mcp.types import Annotations
 
 from unifi_access_mcp.runtime import event_manager, server
+from unifi_mcp_shared.console_resources import console_resource
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,8 @@ EVENT_SUMMARY_RESOURCE_META = {
 }
 
 
-@server.resource(
+@console_resource(
+    server,
     "access://events/stream",
     name="Access Event Stream",
     title="Recent Access Events",
@@ -59,7 +61,8 @@ async def event_stream() -> str:
         return json.dumps({"error": str(exc)})
 
 
-@server.resource(
+@console_resource(
+    server,
     "access://events/stream/summary",
     name="Access Event Stream Summary",
     title="Access Event Buffer Summary",

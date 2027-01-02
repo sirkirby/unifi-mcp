@@ -13,13 +13,28 @@ InnerSpace is read and written through a console login session. There is no API 
 | `UNIFI_INNERSPACE_PASSWORD` | Account password (falls back to `UNIFI_PASSWORD` †) |
 | `UNIFI_INNERSPACE_PORT` | Console HTTPS port, default `443` (falls back to `UNIFI_PORT`) |
 
-† **Credentials follow the host.** The shared `UNIFI_USERNAME` and `UNIFI_PASSWORD` (and the password's `_FILE` / `_COMMAND` spellings) are used only when `UNIFI_INNERSPACE_HOST` is unset or names the same console as `UNIFI_HOST`: the same host as written apart from letter case, on the same port (`UNIFI_INNERSPACE_PORT`, else `UNIFI_PORT`, else 443). No scheme, slash or space is stripped, and an IP address and a hostname for the same console count as different, so write both hosts the same way. When `UNIFI_INNERSPACE_HOST` names another console, or `UNIFI_HOST` is not set, set `UNIFI_INNERSPACE_USERNAME` and `UNIFI_INNERSPACE_PASSWORD`. The server ignores the shared ones and names each one it ignored, without its value, in a startup warning and in the login error a tool call returns, for example `UNIFI_PASSWORD is set but not used: the host comes from UNIFI_INNERSPACE_HOST, which differs from UNIFI_HOST; set UNIFI_INNERSPACE_PASSWORD (or its _FILE/_COMMAND form).` The host and port always fall back. See [credential providers](../../../docs/credential-providers.md#credentials-follow-the-host).
+† **Credentials follow the host.** The shared `UNIFI_USERNAME` and `UNIFI_PASSWORD` (and the password's `_FILE`, `_COMMAND` and `_REF` spellings) are used only when `UNIFI_INNERSPACE_HOST` is unset or names the same console as `UNIFI_HOST`: the same host as written apart from letter case, on the same port (`UNIFI_INNERSPACE_PORT`, else `UNIFI_PORT`, else 443). No scheme, slash or space is stripped, and an IP address and a hostname for the same console count as different, so write both hosts the same way. When `UNIFI_INNERSPACE_HOST` names another console, or `UNIFI_HOST` is not set, set `UNIFI_INNERSPACE_USERNAME` and `UNIFI_INNERSPACE_PASSWORD`. The server ignores the shared ones and names each one it ignored, without its value, in a startup warning and in the login error a tool call returns, for example `UNIFI_PASSWORD is set but not used: the host comes from UNIFI_INNERSPACE_HOST, which differs from UNIFI_HOST; set UNIFI_INNERSPACE_PASSWORD (or its _FILE/_COMMAND form).` The host and port always fall back. See [credential providers](../../../docs/credential-providers.md#credentials-follow-the-host).
 
-The password also takes a `_FILE` form (a path to a file holding the value) and a `_COMMAND` form (a command that prints it), under the shared [credential provider](../../../docs/credential-providers.md) rules; prefer one of them. The username takes neither: set it directly.
+The password also takes a `_FILE` form (a path to a file holding the value), a `_COMMAND` form (a command that prints it) and a `_REF` form (its address in [1Password](../../../docs/credential-providers.md#1password)), under the shared [credential provider](../../../docs/credential-providers.md) rules; prefer one of them. The username takes neither: set it directly.
 
 The account must be able to open the InnerSpace application on the console, for example a Super Admin. A console that refuses the session for InnerSpace answers with the access error described in [troubleshooting](troubleshooting.md#the-console-refused-the-session-for-innerspace).
 
 Without a host the server starts in setup mode: it answers the client, offers only `innerspace_setup_status`, explains what to set, and makes no request. With a host that cannot be reached at startup the server still serves; each call returns fixed text until the console answers, and the first call after it does logs in once.
+
+## More than one console
+
+One server can reach InnerSpace on several consoles. The console configured above stays as it is and gets a name; each further console is one file, `<name>.env`, in `~/.config/unifi-mcp/innerspace.d/` (or the absolute path in `UNIFI_INNERSPACE_CONSOLES_DIR`).
+
+| Variable | Description |
+|----------|-------------|
+| `UNIFI_INNERSPACE_CONSOLE_NAME` | Name of the console configured above, required once a console file exists |
+| `UNIFI_INNERSPACE_CONSOLE_IDENTITY` | Identity recorded for that console |
+
+A console file holds only `UNIFI_HOST`, `UNIFI_PORT`, `UNIFI_USERNAME`, `UNIFI_PASSWORD` (or its `_FILE`, `_COMMAND` or `_REF` provider), `UNIFI_VERIFY_SSL`, `UNIFI_SSL_FINGERPRINT` and `UNIFI_CONSOLE_IDENTITY`. InnerSpace has no sites and no API key, so a file that sets `UNIFI_SITE` or `UNIFI_API_KEY` stops the server, as does any other setting: policy and permission settings apply to every console and stay in the server's own settings. The directory must be owned by you and not writable by others.
+
+Read a console's identity with `python -m unifi_core.targeting.read_identity --host <host>` (it sends no credentials). Before every login and re-login the server checks that the console still reports the identity recorded for it, and sends no credentials if it does not. Each console has its own session, reconnect pause and operation gate, and each is connected in the background at startup.
+
+With more than one console, every tool call names its `console`. A read also takes a list of consoles or `"*"` for every console, and labels each result with its console; a change names exactly one console and runs only with the preview token from its own preview. Each plan image URI names its console after the scheme (`innerspace://consoles/<console>/plans/{plan_id}/image`), and `innerspace_get_plan_asset` returns the URI for the console it ran on. A resource is read from one console, so `"*"` and lists are refused.
 
 ## Settings
 
@@ -37,21 +52,22 @@ Without a host the server starts in setup mode: it answers the client, offers on
 | `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` | allowed | `false` turns off one kind of write; see [permissions](permissions.md) |
 | `UNIFI_ENABLED_TOOLS` | all | Eager mode only: specific tool names |
 | `UNIFI_MCP_LOG_LEVEL` | `INFO` | Log level (logs go to stderr) |
+| `UNIFI_DEFER_CONTROLLER_INIT` | `false` | By default the server connects in the background as soon as it starts. Set `true` to connect with the first tool call instead, and to run a `_COMMAND` program only then ([details](../../../docs/credential-providers.md#when-a-program-runs)). |
 | `UNIFI_SETTINGS_FILE` | none | Per-user settings file of `KEY=value` lines, applied before configuration is read |
 
 Settings are read once at startup. Restart the server, or start a new client session, after changing any of them. There are no event or websocket settings: this server has no event stream. A `UNIFI_POLICY_INNERSPACE_*` name that matches no gate is reported in the log at startup.
 
 ## Console operation gate
 
-Every tool call takes its turn at this server's operation gate for the console before it reaches the console. Confirmed writes (the write tools called with `confirm=true`) run one at a time, in the order they arrive, whether they come from direct tool calls, `innerspace_execute` or `innerspace_batch`. Reads, previews and plan image resource reads run side by side, up to a cap, and never wait behind writes. The guarantee is per server process: two servers, or two copies of one, pointed at the same console do not coordinate.
+Every tool call takes its turn at this server's operation gate for the console before it reaches the console. Confirmed writes (the write tools called with `confirm=true`) run one at a time, in the order they arrive, whether they come from direct tool calls, `innerspace_change` or `innerspace_disrupt`. Reads, previews and plan image resource reads run side by side, up to a cap, and never wait behind writes. The guarantee is per server process: two servers, or two copies of one, pointed at the same console do not coordinate.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `UNIFI_INNERSPACE_WRITE_HOLD_SECONDS` / `UNIFI_WRITE_HOLD_SECONDS` | `120` | How long one write may hold its turn (10 to 3600). Once it has held longer, calls queued behind it are refused as busy, with nothing sent. |
-| `UNIFI_INNERSPACE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). Batch jobs wait as long as the queue keeps moving. |
+| `UNIFI_INNERSPACE_CALL_WAIT_SECONDS` / `UNIFI_CALL_WAIT_SECONDS` | `25` | How long a direct tool call waits for its turn before it is refused as busy (1 to 3600). |
 | `UNIFI_INNERSPACE_READ_CONCURRENCY` / `UNIFI_READ_CONCURRENCY` | `8` | Reads that may run at once (1 to 64). |
 
-A value that is not a number in range stops the server at startup, naming the variable. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write, and nothing is sent to the console. `innerspace_batch_cancel` withdraws batch jobs that are still queued.
+A value that is not a number in range stops the server at startup, naming the variable. A call refused as busy returns `success: false` with the reason, plus `mutation_applied: false` for a confirmed write, and nothing is sent to the console.
 
 ## TLS
 
@@ -74,7 +90,7 @@ The session client never follows redirects and ignores proxy environment variabl
 | `compat` | Always the full JSON in `content`. |
 | `compact` | Always the short text plus the full result in `structuredContent`. |
 
-The meta-tools (`innerspace_tool_index`, `innerspace_execute`, `innerspace_batch`, `innerspace_batch_status`, `innerspace_batch_cancel` and `innerspace_load_tools`) return their result in `content` in every mode.
+The meta-tools (`innerspace_tool_index`, `innerspace_read`, `innerspace_change`, `innerspace_disrupt` and `innerspace_load_tools`) return their result in `content` in every mode.
 
 ## HTTP transport
 
@@ -99,14 +115,14 @@ HTTP binds only in the container's main process (PID 1). Started any other way w
 
 ### Docker Compose
 
-The `unifi-innerspace-mcp` service in `docker/docker-compose.yml` is in the opt-in `innerspace` profile, so it does not start with the default stack. The Compose service builds the image from this checkout; the published image is `ghcr.io/sirkirby/unifi-innerspace-mcp`.
+The `unifi-innerspace-mcp` service in `docker/docker-compose.yml` is in the opt-in `innerspace` profile, so it does not start with the default stack. It runs the published image, `ghcr.io/sirkirby/unifi-innerspace-mcp`; add `--build` to run this checkout's code instead.
 
 ```bash
 export UNIFI_INNERSPACE_HOST=192.168.1.1
 export UNIFI_INNERSPACE_USERNAME=innerspace-agent
 export UNIFI_INNERSPACE_PASSWORD="$(cat "$HOME/.config/unifi-mcp/innerspace-password")"
 export UNIFI_INNERSPACE_MCP_HTTP_AUTH_TOKEN="$(cat "$HOME/.config/unifi-mcp/innerspace-http-token")"
-docker compose -f docker/docker-compose.yml --profile innerspace up --build unifi-innerspace-mcp
+docker compose -f docker/docker-compose.yml --profile innerspace up unifi-innerspace-mcp
 ```
 
 The example passes the password itself because the service mounts no files: a `_FILE` path is read inside the container, so `UNIFI_INNERSPACE_PASSWORD_FILE` works only with a read-only mount you add in an override file, for example `docker/docker-compose.override.yml`:
@@ -169,11 +185,11 @@ UNIFI_TOOL_REGISTRATION_MODE=eager UNIFI_ENABLED_CATEGORIES=status,floor_plans
 
 | Mode | What the client sees |
 |---|---|
-| `lazy` (default) | The meta-tools and the nine read tools; reach the writes through `innerspace_execute` or `innerspace_load_tools` |
+| `lazy` (default) | The meta-tools and the nine read tools; reach the writes through `innerspace_change`, `innerspace_disrupt` or `innerspace_load_tools` |
 | `eager` | The meta-tools except `innerspace_load_tools`, and all 24 tools (or the enabled subset) |
-| `meta_only` | The meta-tools only; reach tools through `innerspace_execute` |
+| `meta_only` | The meta-tools only; reach tools through `innerspace_read`, `innerspace_change` and `innerspace_disrupt` |
 
-Lazy mode lists the read tools directly because `innerspace_execute` is not marked read-only, and a client that permits only read-only tools would otherwise reach nothing. The writes stay behind the dispatcher, where a client asks before running them. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
+Lazy mode lists the read tools directly, so a client can call them by name. `innerspace_read` is marked read-only and runs them too. The writes stay behind `innerspace_change` and `innerspace_disrupt`, where a client asks before running them. See [MCP discovery and meta-tools](../../../docs/tool-index.md).
 
 ## YAML config
 

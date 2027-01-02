@@ -2,10 +2,10 @@
 # UniFi Network MCP Server
 
 <p align="center">
-  <img src="../../assets/hero-network.svg" alt="UniFi Network MCP Server" width="720">
+  <img src="https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/assets/hero-network.svg" alt="UniFi Network MCP Server" width="720">
 </p>
 
-MCP server exposing 223 UniFi Network Controller tools for AI assistants and
+MCP server exposing 225 UniFi Network Controller tools for AI assistants and
 other MCP-capable clients. Query clients, devices, firewall rules, VLANs, VPNs,
 Traffic Flows, stats, and more with safe-by-default permissions and
 preview-before-confirm for all mutations.
@@ -13,9 +13,11 @@ preview-before-confirm for all mutations.
 Use this server when an existing AI assistant or other MCP-capable client needs
 UniFi Network tools. Software integrating over HTTP, including automation
 services, code-execution runtimes, and MCP adapters, should use
-[`unifi-api-server`](../api/) for REST and GraphQL reads, actions, and SSE
+[`unifi-api-server`](https://github.com/sirkirby/unifi-mcp/tree/main/apps/api) for REST and GraphQL reads, actions, and SSE
 events. The calling application must sandbox generated code and enforce its
 resource limits.
+
+[Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) · [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) · [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/permissions.md) · [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/troubleshooting.md)
 
 ## Install
 
@@ -36,7 +38,7 @@ Then run the interactive setup to configure your controller connection:
 
 This walks you through entering your controller host, credentials, and permission preferences. Credentials are given as a file or command provider, never typed into chat. Setup saves the result as the plugin's Claude Code options, which apply in every project; a password or API key entered as an option is stored in the system keychain. Start a new Claude Code session after setup to connect.
 
-Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](../../docs/plugin-upgrade.md).
+Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### Codex
 
@@ -46,7 +48,7 @@ Register the marketplace, then install `unifi-network` from Codex's `/plugins` U
 codex plugin marketplace add sirkirby/unifi-mcp
 ```
 
-After installing, ask Codex to use the UniFi Network setup skill. Setup saves a version-pinned MCP server entry with your controller settings in Codex's `config.toml` and prompts you to restart Codex. After each plugin upgrade, re-run setup with `--refresh`.
+After installing, ask Codex to use the UniFi Network setup skill. The plugin supplies the server and reads your private settings from `~/.config/unifi-mcp/network.env`. Use `--refresh` once to migrate a pre-1.0 Codex entry. See [installation](https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md) and [plugin upgrades](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### PyPI / Docker
 
@@ -65,8 +67,9 @@ cd unifi-mcp && uv sync
 
 ## Usage Examples
 
-For the approved breaking MAC argument rename in the next minor release, see the
-[MAC parameter migration guide](docs/mac-parameter-migration.md).
+Device and client tools name the MAC they act on `mac_address`. If you have stored
+calls from before Network 0.34.0, see the
+[MAC parameter migration guide](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/mac-parameter-migration.md).
 
 Once connected, just ask your AI agent in natural language:
 
@@ -84,7 +87,7 @@ Once connected, just ask your AI agent in natural language:
 
 > "Show me the largest traffic flows from the last hour and summarize who talked to what."
 
-All mutations (firewall rules, device changes, client blocking) use a **preview-then-confirm** flow — you see exactly what will change before anything is applied.
+Preview a change with `confirm=false`, review it, then repeat with `confirm=true` and any returned preview token. For ordinary single-console writes, the server accepts confirmation on the first call by default. To enforce both steps, keep `confirm` mode and set `UNIFI_REQUIRE_PREVIEW_TOKEN=true`. Set approval prompts in the client. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
 
 ### V2 NAT rules
 
@@ -114,11 +117,11 @@ prove stored configuration, not packet-level enforcement. Existing Core NAT
 methods retain their return shapes; controller mutation exceptions now carry
 safe fixed guidance instead of raw response text.
 
-For an approved packet test, use the [IPv4 DNS redirect recipe](../../plugins/unifi-network/skills/firewall-auditor/references/dns-redirect.md). It covers a single client and synthetic destination, including same-subnet return traffic and cleanup.
+For an approved packet test, use the [IPv4 DNS redirect recipe](https://github.com/sirkirby/unifi-mcp/blob/main/plugins/unifi-network/skills/firewall-auditor/references/dns-redirect.md). It covers a single client and synthetic destination, including same-subnet return traffic and cleanup.
 
 ## Configure
 
-Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](docs/configuration.md) for migration examples.
+Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) for migration examples.
 
 With no controller host configured, the server still starts in setup mode: it tells the client how to configure it, offers only the read-only `unifi_setup_status` tool, and makes no controller connections.
 
@@ -138,7 +141,7 @@ UNIFI_NETWORK_PASSWORD=your-password # Admin password
 # UNIFI_NETWORK_EVENT_BUFFER_TTL=300     # Positive lifetime in seconds; invalid values prevent startup
 ```
 
-**Fallback:** Existing `UNIFI_*` variables (e.g., `UNIFI_HOST`) continue to work. The server checks for `UNIFI_NETWORK_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_NETWORK_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_NETWORK_*` credentials (see [Configuration](docs/configuration.md)).
+**Fallback:** Existing `UNIFI_*` variables (e.g., `UNIFI_HOST`) continue to work. The server checks for `UNIFI_NETWORK_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_NETWORK_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_NETWORK_*` credentials (see [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md)).
 
 ### API-key inventory and session authentication
 
@@ -177,7 +180,7 @@ a configured credential has authenticated successfully.
 
 For tool results that already provide structured output, `adaptive` is the default response mode. It classifies each request by the canonical date-based `protocolVersion` advertised during MCP initialization, not by the client's product name or application version. Requests advertising MCP `2025-06-18` or later receive concise `content` plus the full result once in `structuredContent`; requests advertising an earlier revision (such as `2024-11-05` or `2025-03-26`), or whose revision metadata is missing or malformed, keep full compatibility JSON in `content`. Set `UNIFI_NETWORK_MCP_CONTENT_MODE` to `compat` to force the duplicated compatibility form, or to `compact` to force concise text plus full structured output outside a negotiated request. This server-specific variable overrides `UNIFI_MCP_CONTENT_MODE`; use `compat` for any client that consumes the full result only from `content`, regardless of its advertised revision.
 
-The lazy-loading meta-tools (`*_tool_index`, `*_execute`, `*_batch`, `*_batch_status`, `*_batch_cancel`, and lazy-only `*_load_tools`) remain content-only; they are not the pre-`2025-06-18` protocol category described above. For structured inner results, `*_execute` and `*_batch_status` expose one normalized JSON payload in `content` rather than a nested transport pair; content-only execute results remain unchanged. Response modes do not convert these meta-tools to `structuredContent`.
+The lazy-loading meta-tools (`*_tool_index`, `*_read`, `*_change`, `*_disrupt`, and lazy-only `*_load_tools`) remain content-only; they are not the pre-`2025-06-18` protocol category described above. For structured inner results, `*_read`, `*_change` and `*_disrupt` expose one normalized JSON payload in `content` rather than a nested transport pair; content-only results remain unchanged. Response modes do not convert these meta-tools to `structuredContent`.
 
 Network also bounds two large source responses by default: `unifi_get_dashboard` uses `summary=true`, and `unifi_list_rogue_aps` returns a summarized page of at most 100 records. Pass `summary=false` to request the full selected dashboard or rogue-AP data.
 
@@ -233,7 +236,7 @@ When installed via Claude Code, the network plugin ships three agent skills that
 
 **Trigger:** "check network health", "what's down", "run a health check", "network status"
 
-Gathers a full diagnostic snapshot in a single `unifi_batch` call — system info, network health, device list, and active alarms — then produces a structured health report. Includes reference documents for device state codes, alarm types and severity levels, and health subsystem diagnostics (WAN → LAN → WLAN → VPN priority order).
+Gathers a full diagnostic snapshot in a single `unifi_read` call with `calls` — system info, network health, device list, and active alarms — then produces a structured health report. Includes reference documents for device state codes, alarm types and severity levels, and health subsystem diagnostics (WAN → LAN → WLAN → VPN priority order).
 
 ### Firewall Manager
 
@@ -252,7 +255,7 @@ Natural-language firewall management with a safe preview-then-confirm workflow. 
   | `work-vpn-split-tunnel` | Allow corporate VPN while keeping local LAN accessible |
   | `camera-isolation` | Lock IP cameras to NVR-only communication |
 
-- **Snapshot/diff workflow** — Claude saves a timestamped JSON snapshot of all policies, zones, and groups before every mutation, then diffs the after-state against it so unintended changes are caught immediately
+- **Snapshot/compare workflow** — before every mutation Claude calls `unifi_save_firewall_snapshot`, which keeps policies, zones, groups and legacy rules in the server's memory; afterwards `unifi_compare_firewall_snapshots` returns only what changed, so unintended changes show up at once
 - **Reference docs** for firewall schema, DPI categories, and full template parameter lists
 
 ### Firewall Auditor
@@ -315,11 +318,11 @@ Each device record now includes additional fields alongside the existing MAC, na
 
 ## Documentation
 
-- [Configuration](docs/configuration.md) — Full env var reference, YAML config, controller type detection
-- [Permissions](docs/permissions.md) — Permission system, category defaults, how to enable high-risk tools
-- [Tool Catalog](docs/tools.md) — All 223 tools organized by category
-- [Transports](docs/transports.md) — stdio, Streamable HTTP, and SSE setup
-- [Troubleshooting and support bundles](docs/troubleshooting.md) — Reviewed support evidence, connection issues, SSL, missing tools
+- [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/configuration.md) — Full env var reference, YAML config, controller type detection
+- [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/permissions.md) — Permission system, category defaults, how to enable high-risk tools
+- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/tools.md) — All 225 tools, including meta-tools, organized by category
+- [Transports](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/transports.md) — stdio, Streamable HTTP, and SSE setup
+- [Troubleshooting and support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/troubleshooting.md) — Reviewed support evidence, connection issues, SSL, missing tools
 
 ## Development
 
@@ -332,8 +335,8 @@ make manifest     # Regenerate tools_manifest.json
 make pre-commit   # All of the above
 ```
 
-See the root [CONTRIBUTING.md](../../CONTRIBUTING.md) for the full monorepo workflow.
+See the root [CONTRIBUTING.md](https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md) for the full monorepo workflow.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)

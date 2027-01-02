@@ -2,7 +2,7 @@
 # UniFi Protect MCP Server
 
 <p align="center">
-  <img src="../../assets/hero-protect.svg" alt="UniFi Protect MCP Server" width="720">
+  <img src="https://raw.githubusercontent.com/sirkirby/unifi-mcp/main/assets/hero-protect.svg" alt="UniFi Protect MCP Server" width="720">
 </p>
 
 MCP server exposing UniFi Protect tools for AI assistants and other MCP-capable
@@ -12,11 +12,13 @@ the Alarm Manager with safe-by-default permissions and preview-before-confirm
 for all mutations.
 
 Software integrating over HTTP, including automation services and MCP adapters,
-should use [`unifi-api-server`](../api/) for REST and GraphQL reads, actions,
+should use [`unifi-api-server`](https://github.com/sirkirby/unifi-mcp/tree/main/apps/api) for REST and GraphQL reads, actions,
 and SSE events.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](../../LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue.svg)](https://www.python.org/downloads/)
+
+[Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md) · [Tool catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/tools.md) · [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/permissions.md) · [Troubleshooting](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/troubleshooting.md)
 
 ## Install
 
@@ -37,7 +39,7 @@ Then run the interactive setup to configure your controller connection:
 
 This walks you through entering your controller host, credentials, and permission preferences. Credentials are given as a file or command provider, never typed into chat. Setup saves the result as the plugin's Claude Code options, which apply in every project; a password or API key entered as an option is stored in the system keychain. Start a new Claude Code session after setup to connect.
 
-Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](../../docs/plugin-upgrade.md).
+Upgrading from a plugin version before 1.0.0, which kept settings in the project's `.claude/settings.local.json`? Follow the [plugin upgrade guide](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### Codex
 
@@ -47,7 +49,7 @@ Register the marketplace, then install `unifi-protect` from Codex's `/plugins` U
 codex plugin marketplace add sirkirby/unifi-mcp
 ```
 
-After installing, ask Codex to use the UniFi Protect setup skill. Setup saves a version-pinned MCP server entry with your controller settings in Codex's `config.toml` and prompts you to restart Codex. After each plugin upgrade, re-run setup with `--refresh`.
+After installing, ask Codex to use the UniFi Protect setup skill. The plugin supplies the server and reads your private settings from `~/.config/unifi-mcp/protect.env`. Use `--refresh` once to migrate a pre-1.0 Codex entry. See [installation](https://github.com/sirkirby/unifi-mcp/blob/main/docs/agent-install.md) and [plugin upgrades](https://github.com/sirkirby/unifi-mcp/blob/main/docs/plugin-upgrade.md).
 
 ### PyPI / Docker
 
@@ -82,11 +84,11 @@ Once connected, just ask your AI agent in natural language:
 
 > "What sensors triggered alerts today and what were the readings?"
 
-All camera and event queries are read-only by default. Mutations (camera settings, light controls) use a **preview-then-confirm** flow.
+Preview a change with `confirm=false`, review it, then repeat with `confirm=true` and any returned preview token. For ordinary single-console writes, the server accepts confirmation on the first call by default. To enforce both steps, keep `confirm` mode and set `UNIFI_REQUIRE_PREVIEW_TOKEN=true`. Set approval prompts in the client. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
 
 ## Configure
 
-Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](docs/configuration.md) for migration examples.
+Set these variables in the server's process environment. The plugin setup skill already does this for Codex and OpenClaw; in Claude Code the plugin maps its options onto these variables. The server does not automatically load `.env` or working-directory YAML files; load a trusted env file explicitly in your launcher (Docker `env_file:` is supported), or select custom YAML with an absolute `CONFIG_PATH`. See [configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md) for migration examples.
 
 With no controller host configured, the server still starts in setup mode: it tells the client how to configure it, offers only the read-only `protect_setup_status` tool, and makes no controller connections.
 
@@ -96,7 +98,7 @@ UNIFI_PROTECT_HOST=192.168.1.1      # Controller IP or hostname
 UNIFI_PROTECT_USERNAME=admin         # Local admin username
 UNIFI_PROTECT_PASSWORD=your-password # Admin password
 # Optional:
-# UNIFI_PROTECT_API_KEY=             # Required for camera HDR/mic volume and light power/brightness/PIR settings
+# UNIFI_PROTECT_API_KEY=             # Required for public settings (HDR, mic volume, lights, sensors, viewers), high_quality snapshots and webhook alarms
 # UNIFI_PROTECT_PORT=443             # Controller HTTPS port
 # UNIFI_PROTECT_VERIFY_SSL=false     # SSL certificate verification
 # UNIFI_PROTECT_SSL_FINGERPRINT=      # Pin the controller certificate by SHA-256
@@ -122,13 +124,13 @@ validated before writing; controller failures can still leave a partial update.
 Failed updates return an error with the settings that applied, so callers can
 inspect the current state before retrying.
 
-**Fallback:** The shared `UNIFI_*` variables (e.g., `UNIFI_HOST`) also work. The server checks for `UNIFI_PROTECT_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_PROTECT_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_PROTECT_*` credentials (see [Configuration](docs/configuration.md)).
+**Fallback:** The shared `UNIFI_*` variables (e.g., `UNIFI_HOST`) also work. The server checks for `UNIFI_PROTECT_*` first and falls back to `UNIFI_*` if the server-specific variable is not set. For single-controller setups, the shared variables are all you need. On newer server releases, the shared username, password and API key are used only when `UNIFI_PROTECT_HOST` is unset or names the same console as `UNIFI_HOST`; a server pointed at another console needs its own `UNIFI_PROTECT_*` credentials (see [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md)).
 
 ### MCP response size
 
 For tool results that already provide structured output, `adaptive` is the default response mode. It classifies each request by the canonical date-based `protocolVersion` advertised during MCP initialization, not by the client's product name or application version. Requests advertising MCP `2025-06-18` or later receive concise `content` plus the full result once in `structuredContent`; requests advertising an earlier revision (such as `2024-11-05` or `2025-03-26`), or whose revision metadata is missing or malformed, keep full compatibility JSON in `content`. Set `UNIFI_PROTECT_MCP_CONTENT_MODE` to `compat` to force the duplicated compatibility form, or to `compact` to force concise text plus full structured output outside a negotiated request. This server-specific variable overrides `UNIFI_MCP_CONTENT_MODE`; use `compat` for any client that consumes the full result only from `content`, regardless of its advertised revision.
 
-The lazy-loading meta-tools (`*_tool_index`, `*_execute`, `*_batch`, `*_batch_status`, `*_batch_cancel`, and lazy-only `*_load_tools`) remain content-only; they are not the pre-`2025-06-18` protocol category described above. For structured inner results, `*_execute` and `*_batch_status` expose one normalized JSON payload in `content` rather than a nested transport pair; content-only execute results remain unchanged. Response modes do not convert these meta-tools to `structuredContent`.
+The lazy-loading meta-tools (`*_tool_index`, `*_read`, `*_change`, `*_disrupt`, and lazy-only `*_load_tools`) remain content-only; they are not the pre-`2025-06-18` protocol category described above. For structured inner results, `*_read`, `*_change` and `*_disrupt` expose one normalized JSON payload in `content` rather than a nested transport pair; content-only results remain unchanged. Response modes do not convert these meta-tools to `structuredContent`.
 
 When Network is enabled alongside Protect, its largest source responses are independently bounded: `unifi_get_dashboard` defaults to `summary=true`, and `unifi_list_rogue_aps` defaults to a summarized page of at most 100 records; `summary=false` restores the full selected data.
 
@@ -178,14 +180,17 @@ Add to `claude_desktop_config.json`:
 - **Events** -- query historical events, smart detections (person/vehicle/animal/package), Find Anything detection search, thumbnails
 - **Real-time streaming** -- websocket event buffer with MCP resource subscriptions and polling
 - **Recordings** -- status, availability, clip export with timelapse support
-- **Known Faces** -- list, rename, merge, and remove face recognition groups
+- **Known Faces and License Plates** -- list, update, merge, and remove face and license-plate recognition groups
 - **Devices** -- lights (brightness, PIR sensitivity), sensors (temperature, humidity, motion), chimes (volume, trigger)
 - **Liveviews** -- list and inspect multi-camera layouts
+- **Alarm Manager** -- arm profiles, arm/disarm, alarm rules, trigger and action catalog, webhook alarms
+- **AI** -- AI Keys and AI Ports, NVR AI policies and AI settings
+- **Incident evidence** -- bounded, read-only event evidence for one incident window
 - **System** -- NVR info, health metrics, firmware status, connected viewers
 
 ## Agent Skills
 
-The Protect plugin ships one agent skill that works alongside the MCP tools:
+Besides its core, setup and support skills, the Protect plugin ships one workflow skill:
 
 ### Security Digest
 
@@ -193,12 +198,12 @@ Cross-product event intelligence that generates a concise security summary acros
 
 - **Sources:** Protect camera events, Access door events, Network firewall activity
 - **Severity classification:** Events are classified by time-of-day context (business hours vs. after hours vs. overnight) and event type (person detection, vehicle, door access, firewall block, etc.)
-- **Cross-product correlation:** Five built-in correlation rules surface patterns that span products:
-  - Motion at a door camera without a corresponding badge-in
-  - Multiple failed door access attempts in a short window
-  - Person detection coinciding with firewall blocks from the same timeframe
-  - After-hours camera activity with no Access event
-  - Repeated vehicle detections at the perimeter
+- **Cross-product correlation:** Five review heuristics surface patterns that span products, each evaluated only when its sources are configured:
+  - Motion at an entry camera with no corresponding badge-in
+  - A new or unknown network device near a person detection
+  - Access denied at a door followed by continued motion
+  - A network device going offline as cameras disconnect
+  - An after-hours badge-in with no approach motion before it
 - **Activity counts:** Aggregated totals across all sources for quick at-a-glance awareness
 
 Invoke via the skill command after installing the plugin:
@@ -243,11 +248,11 @@ Compact mode is the recommended default when building summaries or feeding event
 
 ## Documentation
 
-- [Configuration](docs/configuration.md) -- Full env var reference, YAML config, Protect-specific options
-- [Permissions](docs/permissions.md) -- Permission system, category defaults, how to enable mutations
-- [Tool Catalog](docs/tools.md) -- All 72 tools organized by category
-- [Event Streaming](docs/events.md) -- Real-time event architecture, MCP resources, polling
-- [Troubleshooting and support bundles](docs/troubleshooting.md) -- Reviewed support evidence, connection issues, SSL, missing tools
+- [Configuration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/configuration.md) -- Full env var reference, YAML config, Protect-specific options
+- [Permissions](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/permissions.md) -- Permission system, category defaults, how to enable mutations
+- [Tool Catalog](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/tools.md) -- All 71 tools, including meta-tools, organized by category
+- [Event Streaming](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/events.md) -- Real-time event architecture, MCP resources, polling
+- [Troubleshooting and support bundles](https://github.com/sirkirby/unifi-mcp/blob/main/apps/protect/docs/troubleshooting.md) -- Reviewed support evidence, connection issues, SSL, missing tools
 
 ## Development
 
@@ -260,8 +265,8 @@ make manifest     # Regenerate tools_manifest.json
 make pre-commit   # All of the above
 ```
 
-See the root [CONTRIBUTING.md](../../CONTRIBUTING.md) for the full monorepo workflow.
+See the root [CONTRIBUTING.md](https://github.com/sirkirby/unifi-mcp/blob/main/CONTRIBUTING.md) for the full monorepo workflow.
 
 ## License
 
-[MIT](../../LICENSE)
+[MIT](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE)

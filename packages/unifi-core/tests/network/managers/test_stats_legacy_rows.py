@@ -140,3 +140,44 @@ async def test_every_device_report_asks_for_the_bucket_time(device_type: str) ->
         c[0][0].data["attrs"] for c in connection.request.call_args_list if c[0][0].path.startswith("/stat/report/")
     ]
     assert report_attrs and all("time" in attrs for attrs in report_attrs)
+
+
+def test_legacy_rows_ignores_non_finite_values_non_finite_durations_and_bool_timestamps() -> None:
+    from unifi_core.network.stats_series import legacy_rows
+
+    rows = [
+        {
+            "series": [
+                {"timestamp": True, "duration": 60_000, "rxBytes": 500.0},
+                {
+                    "timestamp": 1_000,
+                    "duration": float("inf"),
+                    "rxBytes": float("nan"),
+                    "avgLatency": 10.0,
+                    "byRadioBand": [{"radioBand": "ng", "rxBytes": float("inf")}],
+                },
+                {
+                    "timestamp": 2_000,
+                    "duration": 60_000,
+                    "rxBytes": 120.4,
+                    "avgLatency": 20.0,
+                    "byRadioBand": [{"radioBand": "ng", "rxBytes": 30.2}],
+                },
+            ]
+        }
+    ]
+    folded = legacy_rows(
+        rows,
+        {"rxBytes": "rx_bytes", "avgLatency": "avg_latency"},
+        start_ms=0,
+        end_ms=300_000,
+        granularity="5minutes",
+        nested=("byRadioBand", "radioBand"),
+    )
+    assert folded == {
+        0: {
+            "avg_latency": pytest.approx((10.0 * 1 + 20.0 * 60_000) / 60_001),
+            "rx_bytes": 120,
+            "ng-rx_bytes": 30,
+        }
+    }

@@ -36,6 +36,6 @@ use a key returned by `unifi_get_event_types` for the controller being checked.
 
 ## Response Fields
 
-**Alarms** (`unifi_list_alarms`): `_id`, `msg`, `severity`, `type`, `timestamp`, device/client MAC
+**Alarms** (`unifi_list_alarms`): `id`, `key`, `msg`, `archived`, `time` (Unix timestamp). Alarms carry no severity: classify each by its `key` with the table above. The device or client involved is named in `msg`.
 
-**Events** (`unifi_list_events`): `_id`, `key`, `msg`, `time` (Unix timestamp), `severity`
+**Events** (`unifi_list_events`): `id`, `key`, `msg`, `time`, and when reported `mac`, `ip`, `severity`, plus `category`, `subcategory`, `src_ip` and `dst_ip` for v2 security events

@@ -11,7 +11,8 @@ Rules the rest of the package relies on:
 * An expired session (HTTP 401) is logged in again once and the request is
   sent once more. A rejected login pauses further logins on an escalating
   cool-down, so repeated tool calls cannot lock the account out;
-  ``reconnect_blocked`` stays set until a login succeeds.
+  ``reconnect_blocked`` stays set until a login succeeds. A console that takes
+  no more logins for now is not a rejection: see :mod:`unifi_core.sign_ins`.
 * Redirects are not followed and proxy settings from the environment are
   ignored.
 * Error text never contains the console's address, the credentials or a
@@ -42,6 +43,7 @@ from typing import Any
 import aiohttp
 from yarl import URL
 
+from unifi_core import sign_ins
 from unifi_core.exceptions import (
     UniFiAuthError,
     UniFiConnectionError,
@@ -51,9 +53,13 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.late_secrets import LateSecrets, SecretNotReadError
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import strip_url_origins
 from unifi_core.request_paths import is_safe_request_path
+from unifi_core.support_bundle import failure_label
+from unifi_core.targeting.identity import confirm_console_identity
+from unifi_core.targeting.model import ConsoleIdentity
 from unifi_core.tls import CertificateVerificationError, certificate_safe_middleware, ssl_setting
 
 logger = logging.getLogger(__name__)
@@ -82,6 +88,14 @@ _FORBIDDEN_HINT = (
 
 class DriveWriteNotSent(UniFiOperationError):
     """A change was stopped before its request was sent, so nothing on the NAS changed."""
+
+
+class DriveMethodNotSupported(UniFiOperationError):
+    """Drive has no endpoint for this method and path (HTTP 404 with no named resource, or 405).
+
+    The request changed nothing. Drive versions differ in which method an
+    endpoint takes, so a caller may try another one.
+    """
 
 
 class DriveWriteOutcomeUnknown(UniFiConnectionError):
@@ -114,6 +128,14 @@ class DriveConnectionManager:
         fingerprint setting: the shared one pins the gateway, not the NAS.
     base_url:
         Overrides the ``https://host:port`` origin. For tests.
+    console_identity:
+        The identity recorded when this console was set up. When given, every
+        login, the first and every re-login, first reads the console's identity
+        (no credentials sent) and stops if it differs or cannot be read; see
+        :mod:`unifi_core.targeting.identity`.
+    console_name:
+        The console's handle when a server reaches several; logs name the
+        console by it and never by its address.
     """
 
     def __init__(
@@ -128,19 +150,30 @@ class DriveConnectionManager:
         tls_env_prefix: str | None = None,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         base_url: str | None = None,
+        console_identity: ConsoleIdentity | None = None,
+        console_name: str | None = None,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         self.host = host.strip() if isinstance(host, str) else ""
         self.username = username or ""
         self.password = password or ""
+        # A password kept elsewhere, read when a login needs it.
+        self._late = late_secrets or LateSecrets()
         self.port = int(port)
         self.tls_env_prefix = tls_env_prefix
+        self.console_identity = console_identity
+        self.console_name = console_name
         # A malformed pin fails here, not on the first request.
         self._ssl = ssl_setting(verify_ssl, ssl_fingerprint)
+        self._verify_ssl = verify_ssl
+        self._ssl_fingerprint = ssl_fingerprint
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds if timeout_seconds > 0 else DEFAULT_TIMEOUT_SECONDS)
         self._base_url = (base_url or self._origin()).rstrip("/")
         self._session: aiohttp.ClientSession | None = None
         self._csrf_token = ""
         self._logged_in = False
+        # A login that waited for its turn is not sent once the connection was closed meanwhile.
+        self._closes = 0
         self._lock = asyncio.Lock()
         self._login_block_until = 0.0
         self._login_block_count = 0
@@ -153,7 +186,7 @@ class DriveConnectionManager:
     @property
     def configured(self) -> bool:
         """Whether a host, username and password are set. Says nothing about whether they work."""
-        return bool(self.host and self.username and self.password)
+        return bool(self.host and self.username and (self.password or "password" in self._late))
 
     @property
     def is_connected(self) -> bool:
@@ -174,15 +207,6 @@ class DriveConnectionManager:
         waiting the pause out.
         """
         return self._login_block_count > 0
-
-    def support_status(self) -> dict[str, Any]:
-        """Local connection facts with no address or credential in them."""
-        return {
-            "configured": self.configured,
-            "connected": self.is_connected,
-            "tls_verification_enabled": self._ssl is not False,
-            "login_paused_seconds": round(self._login_block_remaining()),
-        }
 
     def _origin(self) -> str:
         if not self.host:
@@ -256,6 +280,7 @@ class DriveConnectionManager:
 
     async def close(self) -> None:
         """Log out when logged in and close the session. Never raises."""
+        self._closes += 1
         session, self._session = self._session, None
         was_logged_in, self._logged_in = self._logged_in, False
         if session is None or session.closed:
@@ -303,6 +328,47 @@ class DriveConnectionManager:
                 f"{self._last_error or 'UniFi Drive rejected the configured credentials.'} "
                 f"Login attempts are paused for {remaining:.0f}s."
             )
+        closes = self._closes
+        try:
+            await self._late.settle("password")
+        except SecretNotReadError as error:
+            self._last_error = str(error)
+            raise
+        self.password = self._late.get("password", self.password)
+
+        async def confirmed_login() -> None:
+            if self._closes != closes:
+                raise UniFiConnectionError("UniFi Drive was closed while it waited to log in.")
+            await self._confirmed_login()
+
+        try:
+            await sign_ins.when_free(self.host, self.port, confirmed_login, patience=sign_ins.DURING_A_CALL)
+        except sign_ins.SignInLimitReached as limit:
+            self._logged_in = False
+            self._last_error = str(limit)
+            raise
+
+    async def _confirmed_login(self) -> None:
+        """Confirm the console, then send it the login."""
+        unconfirmed = await confirm_console_identity(
+            self.host,
+            self.port,
+            self.console_identity,
+            verify_ssl=self._verify_ssl,
+            ssl_fingerprint=self._ssl_fingerprint,
+            product="drive",
+            console_name=self.console_name,
+        )
+        if unconfirmed is not None:
+            # No login was refused, so logins are not paused: the next one asks again.
+            self._logged_in = False
+            self._last_error = unconfirmed
+            raise UniFiConnectionError(unconfirmed)
+        await sign_ins.sign_in(
+            self.host, self.port, self._send_login, is_limit=lambda error: isinstance(error, UniFiRateLimitError)
+        )
+
+    async def _send_login(self) -> None:
         body = {"username": self.username, "password": self.password, "rememberMe": False}
         try:
             status, headers, _ = await self._send("POST", _LOGIN_PATH, self._url(_LOGIN_PATH), body, csrf=False)
@@ -315,7 +381,7 @@ class DriveConnectionManager:
             self._last_error = None
             self._login_block_count = 0
             self._login_block_until = 0.0
-            logger.info("[drive-cm] Logged in to UniFi Drive.")
+            logger.info("[drive-cm] Logged in to %s.", self._console_label())
             return
         self._logged_in = False
         if status in (401, 403):
@@ -326,13 +392,16 @@ class DriveConnectionManager:
             self._block_logins()
             raise UniFiAuthError(self._last_error)
         if status == 429:
-            self._last_error = "UniFi Drive is rate-limiting logins (HTTP 429)."
-            self._block_logins()
-            raise UniFiRateLimitError(self._last_error)
+            raise UniFiRateLimitError("UniFi Drive is rate-limiting logins (HTTP 429).")
         self._last_error = f"UniFi Drive login failed (HTTP {status}). Check that the host is a UniFi OS console."
         raise UniFiConnectionError(self._last_error)
 
+    def _console_label(self) -> str:
+        """How logs name this console: its handle when it has one, never its address."""
+        return f"UniFi Drive on console {self.console_name!r}" if self.console_name else "UniFi Drive"
+
     def _block_logins(self) -> None:
+        self._late.refused("password")
         self._login_block_count += 1
         cooldown = min(_LOGIN_BLOCK_BASE_SECONDS * (2 ** (self._login_block_count - 1)), _LOGIN_BLOCK_MAX_SECONDS)
         self._login_block_until = time.monotonic() + cooldown
@@ -393,6 +462,7 @@ class DriveConnectionManager:
         headers = {"Accept": "application/json"}
         if csrf and self._csrf_token:
             headers["X-CSRF-Token"] = self._csrf_token
+        never_arrived = False
         try:
             async with self._get_session().request(
                 method, url, headers=headers, json=json_body, allow_redirects=False
@@ -405,15 +475,19 @@ class DriveConnectionManager:
         except CertificateVerificationError:
             # Fixed remediation text, built by the session middleware.
             raise
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as exc:
             failure = "timed out"
+            never_arrived = sign_ins.never_arrived(exc)
         except (aiohttp.ClientError, OSError) as exc:
-            # Class only: the exception text names the console's address.
-            failure = f"failed ({type(exc).__name__})"
+            never_arrived = sign_ins.never_arrived(exc)
+            # Class and transport reason only: the exception text names the console's address.
+            failure = f"failed ({failure_label(exc)})"
         logger.warning("[drive-cm] %s %s %s", method, path, failure)
-        raise UniFiConnectionError(
+        error = UniFiConnectionError(
             f"UniFi Drive request {method} {path} {failure}. Check that the configured host is reachable."
-        ) from None
+        )
+        error.never_arrived = never_arrived
+        raise error from None
 
     def _upstream_message(self, payload: Any) -> str | None:
         """Drive's own error text (``err.msg``), host-stripped and length-capped."""
@@ -447,10 +521,12 @@ class DriveConnectionManager:
         if status == 404 and resource is not None:
             raise UniFiNotFoundError(resource[0], resource[1])
         if status == 404:
-            raise UniFiOperationError(
+            raise DriveMethodNotSupported(
                 f"UniFi Drive has no endpoint {method} {path} (404). Check that the host runs UniFi Drive "
                 "and that its firmware is current."
             )
+        if status == 405:
+            raise DriveMethodNotSupported(f"UniFi Drive API error ({status}) for {method} {path}{detail}")
         if status in (400, 409, 422):
             raise UniFiValidationError(f"UniFi Drive rejected {method} {path} ({status}){detail}")
         if status == 429:

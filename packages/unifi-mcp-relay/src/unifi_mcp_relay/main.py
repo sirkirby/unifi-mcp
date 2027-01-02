@@ -14,7 +14,7 @@ from unifi_mcp_relay.config import RelayConfig
 from unifi_mcp_relay.discovery import ServerInfo, discover_all
 from unifi_mcp_relay.forwarder import RelayBatchJobs, ToolForwarder
 from unifi_mcp_relay.policy import filter_relay_tools, relay_call_rejection
-from unifi_mcp_relay.protocol import ToolInfo
+from unifi_mcp_relay.protocol import ServerConsoles, ToolInfo
 
 logger = logging.getLogger("unifi-mcp-relay")
 
@@ -23,9 +23,14 @@ class DiscoveryNotReadyError(RuntimeError):
     """Raised when configured local MCP servers are not ready for relay registration."""
 
 
-def _catalog_snapshot(tools: list[ToolInfo]) -> tuple[ToolInfo, ...]:
-    """Return an order-independent snapshot for complete catalog comparison."""
-    return tuple(sorted(tools, key=lambda tool: (tool.server_origin or "", tool.name)))
+def _catalog_snapshot(
+    tools: list[ToolInfo], servers: list[ServerConsoles] | None = None
+) -> tuple[tuple[ToolInfo, ...], tuple[ServerConsoles, ...]]:
+    """Return an order-independent snapshot of tools, plus the servers and their consoles, for comparison."""
+    return (
+        tuple(sorted(tools, key=lambda tool: (tool.server_origin or "", tool.name))),
+        tuple(servers or ()),
+    )
 
 
 class RelaySidecar:
@@ -39,8 +44,11 @@ class RelaySidecar:
         # calls on the old one. Never shared across separate relay instances.
         self._batch_jobs: RelayBatchJobs = {}
         self._catalog: list[ToolInfo] = []
-        self._advertised_catalog: tuple[ToolInfo, ...] = ()
+        self._servers: list[ServerConsoles] = []
+        self._advertised_catalog: tuple[tuple[ToolInfo, ...], tuple[ServerConsoles, ...]] = ((), ())
         self._refresh_task: asyncio.Task | None = None
+        # Replaced forwarders still finishing calls, by the task that closes each.
+        self._retiring: dict[asyncio.Task[None], ToolForwarder] = {}
         self._running: bool = False
 
     # ------------------------------------------------------------------
@@ -53,7 +61,7 @@ class RelaySidecar:
         Creates a new ToolForwarder, opens its HTTP sessions, and returns the
         flat list of ToolInfo objects discovered across all servers.
         """
-        servers: list[ServerInfo] = await discover_all(self._config.servers)
+        servers: list[ServerInfo] = await discover_all(self._config.servers, self._config.server_tokens)
         if len(servers) != len(self._config.servers):
             raise DiscoveryNotReadyError(
                 f"discovered {len(servers)}/{len(self._config.servers)} configured local MCP server(s)"
@@ -65,22 +73,52 @@ class RelaySidecar:
         if not catalog:
             raise DiscoveryNotReadyError("configured local MCP servers returned an empty tool catalog")
 
-        forwarder = ToolForwarder(servers, batch_jobs=self._batch_jobs)
+        forwarder = ToolForwarder(servers, batch_jobs=self._batch_jobs, tokens=self._config.server_tokens)
         await forwarder.open()
 
-        # Close old forwarder only after the replacement is ready, so a
+        # Replace the old forwarder only after the new one is ready, so a
         # transient discovery failure cannot drop an active catalog.
-        if self._forwarder is not None:
-            try:
-                await self._forwarder.close()
-            except Exception as exc:
-                logger.warning("[main] Error closing old forwarder: %s", exc)
-
-        self._forwarder = forwarder
+        replaced, self._forwarder = self._forwarder, forwarder
+        if replaced is not None:
+            task = asyncio.create_task(self._retire(replaced))
+            self._retiring[task] = replaced
+            task.add_done_callback(self._retired)
 
         self._catalog = catalog
+        self._servers = [info.registration() for info in servers]
         logger.info("[main] Built catalog with %d tools from %d server(s)", len(catalog), len(servers))
         return catalog
+
+    @staticmethod
+    async def _retire(forwarder: ToolForwarder) -> None:
+        """Close a replaced forwarder once its calls have finished.
+
+        Closing it under a running call would report a failure for a change
+        the server goes on to make.
+        """
+        await forwarder.wait_idle()
+        try:
+            await forwarder.close()
+        except Exception as exc:
+            logger.warning("[main] Error closing old forwarder: %s", exc)
+
+    def _retired(self, task: asyncio.Task[None]) -> None:
+        """Forget a forwarder that was closed; shutdown closes one whose task was cancelled."""
+        if not task.cancelled():
+            self._retiring.pop(task, None)
+
+    async def _close_retiring(self) -> None:
+        """Close every replaced forwarder now, without waiting for its calls."""
+        retiring, self._retiring = self._retiring, {}
+        for task in retiring:
+            task.cancel()
+        await asyncio.gather(*retiring, return_exceptions=True)
+        # A cancelled task may not have started, or may have been stopped while closing.
+        for forwarder in retiring.values():
+            try:
+                await forwarder.close()
+            except Exception as exc:
+                logger.debug("[main] Error closing old forwarder during shutdown: %s", exc)
 
     async def _wait_for_startup_catalog(self) -> list[ToolInfo]:
         """Wait until all configured local servers are ready before registering with the relay."""
@@ -113,8 +151,13 @@ class RelaySidecar:
         self,
         tool_name: str,
         arguments: dict[str, Any],
+        *,
+        server: object = None,
     ) -> tuple[Any | None, str | None]:
         """Delegate a tool call to the forwarder, or handle relay-native tools.
+
+        *server* is the local server the worker routed the call to; None lets
+        the forwarder pick by tool name.
 
         Returns:
             ``(result, None)`` on success, ``(None, error_string)`` on failure.
@@ -126,9 +169,26 @@ class RelaySidecar:
         if rejection is not None:
             return None, rejection
 
-        outcome = await self._forwarder.forward_with_error(tool_name, arguments)
+        outcome = (
+            await self._forwarder.forward_with_error(tool_name, arguments)
+            if server is None
+            else await self._forwarder.forward_with_error(tool_name, arguments, server=server)
+        )
         if isinstance(outcome, str):
             # forward_with_error returns a string on error
+            return None, outcome
+        return outcome, None
+
+    async def _handle_resource_read(self, uri: str, server: str) -> tuple[dict | None, str | None]:
+        """Read a resource from the one server the worker named.
+
+        Returns:
+            ``(result, None)`` on success, ``(None, error_string)`` on failure.
+        """
+        if self._forwarder is None:
+            return None, "Forwarder not initialized"
+        outcome = await self._forwarder.read_resource(uri, server)
+        if isinstance(outcome, str):
             return None, outcome
         return outcome, None
 
@@ -142,10 +202,10 @@ class RelaySidecar:
             logger.info("[main] Refresh: re-discovering tool catalog...")
             try:
                 await self._discover_catalog()
-                new_catalog = _catalog_snapshot(self._catalog)
+                new_catalog = _catalog_snapshot(self._catalog, self._servers)
 
                 if self._advertised_catalog != new_catalog:
-                    sent = await self._client.send_catalog_update(self._catalog)
+                    sent = await self._client.send_catalog_update(self._catalog, self._servers)
                     if sent:
                         self._advertised_catalog = new_catalog
                         logger.info("[main] Sent catalog_update with %d tools", len(self._catalog))
@@ -174,7 +234,7 @@ class RelaySidecar:
 
         try:
             catalog = await self._wait_for_startup_catalog()
-            self._advertised_catalog = _catalog_snapshot(catalog)
+            self._advertised_catalog = _catalog_snapshot(catalog, self._servers)
 
             self._refresh_task = asyncio.create_task(self._refresh_loop())
 
@@ -182,6 +242,8 @@ class RelaySidecar:
                 tools=catalog,
                 tool_call_handler=self._handle_tool_call,
                 catalog_provider=lambda: self._catalog,
+                servers_provider=lambda: self._servers,
+                resource_read_handler=self._handle_resource_read,
             )
         finally:
             self._running = False
@@ -193,6 +255,8 @@ class RelaySidecar:
                 except asyncio.CancelledError:
                     pass
                 self._refresh_task = None
+
+            await self._close_retiring()
 
             if self._forwarder is not None:
                 try:

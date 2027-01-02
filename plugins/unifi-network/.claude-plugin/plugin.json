@@ -1,6 +1,6 @@
 {
   "name": "unifi-network",
-  "version": "1.19.2",
+  "version": "1.35.0",
   "description": "UniFi Network MCP server \u2014 manage network devices, clients, firewall, VPN, and more",
   "author": {
     "name": "sirkirby",
@@ -21,24 +21,31 @@
       "args": [
         "--python-preference",
         "system",
-        "unifi-network-mcp==0.55.1"
+        "unifi-network-mcp[onepassword]==0.66.0"
       ],
       "env": {
         "UNIFI_NETWORK_HOST": "${user_config.host}",
         "UNIFI_NETWORK_USERNAME": "${user_config.username}",
         "UNIFI_NETWORK_PASSWORD_FILE": "${user_config.password_file}",
         "UNIFI_NETWORK_PASSWORD_COMMAND": "${user_config.password_command}",
+        "UNIFI_NETWORK_PASSWORD_REF": "${user_config.password_ref}",
         "UNIFI_NETWORK_PASSWORD": "${user_config.password}",
         "UNIFI_NETWORK_API_KEY_FILE": "${user_config.api_key_file}",
         "UNIFI_NETWORK_API_KEY_COMMAND": "${user_config.api_key_command}",
+        "UNIFI_NETWORK_API_KEY_REF": "${user_config.api_key_ref}",
         "UNIFI_NETWORK_API_KEY": "${user_config.api_key}",
+        "UNIFI_ONEPASSWORD_TOKEN": "${user_config.onepassword_token}",
+        "UNIFI_DEFER_CONTROLLER_INIT": "${user_config.connect_on_first_use}",
         "UNIFI_NETWORK_PORT": "${user_config.port}",
         "UNIFI_NETWORK_SITE": "${user_config.site}",
         "UNIFI_NETWORK_VERIFY_SSL": "${user_config.verify_ssl}",
         "UNIFI_NETWORK_SSL_FINGERPRINT": "${user_config.ssl_fingerprint}",
+        "UNIFI_NETWORK_CONSOLE_NAME": "${user_config.console_name}",
+        "UNIFI_NETWORK_CONSOLE_IDENTITY": "${user_config.console_identity}",
         "UNIFI_POLICY_NETWORK_CREATE": "${user_config.policy_create}",
         "UNIFI_POLICY_NETWORK_UPDATE": "${user_config.policy_update}",
         "UNIFI_POLICY_NETWORK_DELETE": "${user_config.policy_delete}",
+        "UNIFI_POLICY_NETWORK_DESTRUCTIVE": "${user_config.policy_destructive}",
         "UNIFI_NETWORK_TOOL_PERMISSION_MODE": "${user_config.permission_mode}",
         "UNIFI_TOOL_REGISTRATION_MODE": "${user_config.registration_mode}"
       }
@@ -65,6 +72,11 @@
       "title": "Password command",
       "description": "Absolute argv, run without a shell, that prints the password. Set one password source only"
     },
+    "password_ref": {
+      "type": "string",
+      "title": "Password in 1Password",
+      "description": "Where the password is in 1Password, op://vault/item/field. Setup lets you pick it from a list. Needs the 1Password token below. Set one password source only"
+    },
     "password": {
       "type": "string",
       "title": "Password",
@@ -81,11 +93,28 @@
       "title": "API key command",
       "description": "Absolute argv, run without a shell, that prints the API key. Set one API key source only"
     },
+    "api_key_ref": {
+      "type": "string",
+      "title": "API key in 1Password",
+      "description": "Where the API key is in 1Password, op://vault/item/field. Setup lets you pick it from a list. Needs the 1Password token below. Set one API key source only"
+    },
     "api_key": {
       "type": "string",
       "title": "API key",
       "description": "API key stored in the system keychain. Prefer an API key file or command. Set one API key source only",
       "sensitive": true
+    },
+    "onepassword_token": {
+      "type": "string",
+      "title": "1Password token",
+      "description": "Token of a 1Password service account that may only read the vault with your UniFi logins. Stored in the system keychain",
+      "sensitive": true
+    },
+    "connect_on_first_use": {
+      "type": "boolean",
+      "title": "Connect on first use",
+      "description": "Connect, and run a password or API key command, when a tool first needs it instead of when a session starts. Real-time events then start with that first call",
+      "default": false
     },
     "port": {
       "type": "number",
@@ -112,6 +141,16 @@
       "title": "Certificate fingerprint",
       "description": "SHA-256 fingerprint of the console's certificate, as openssl prints it. When set, only that certificate is accepted, whatever Verify SSL says"
     },
+    "console_name": {
+      "type": "string",
+      "title": "Console name",
+      "description": "This console's name, needed only once other consoles are added. Set it through the plugin's setup, which also records the console's identity"
+    },
+    "console_identity": {
+      "type": "string",
+      "title": "Console identity",
+      "description": "Recorded by setup when the console is named; the server refuses to log in to a console that reports another. Do not edit"
+    },
     "policy_create": {
       "type": "boolean",
       "title": "Allow create",
@@ -128,6 +167,12 @@
       "type": "boolean",
       "title": "Allow delete",
       "description": "Allow tools that delete, block, reboot or revoke. Off keeps them disabled",
+      "default": false
+    },
+    "policy_destructive": {
+      "type": "boolean",
+      "title": "Allow data-erasing changes",
+      "description": "Allow deleting a backup, forgetting a client, and backup retention changes that prune stored backups. The matching allow option above must be on too",
       "default": false
     },
     "permission_mode": {

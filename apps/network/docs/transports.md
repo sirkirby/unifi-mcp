@@ -149,11 +149,11 @@ export UNIFI_MCP_HTTP_AUTH_TOKEN="$(openssl rand -hex 32)"
 
 The token is one static secret with no scopes or expiry. It authenticates the caller; it does not encrypt the connection, so carry it only over TLS or loopback. The intended shape is a TLS tunnel or reverse proxy (Cloudflare Tunnel, Tailscale, an ingress) forwarding to a backend that still binds loopback or a private container network. It does not replace the Host/Origin allowlist, policy gates, or `confirm=True`.
 
-The Cloud Relay sidecar does not send a token to the local servers yet, so leave it unset on servers the relay reaches, or give the relay container a pinned address and list that address in [trusted networks](#trusted-networks).
+The Cloud Relay sidecar (after 0.5.1) sends each local server the token you give it in `UNIFI_RELAY_SERVER_TOKENS`, a JSON object of server URL to token, such as `{"http://unifi-network-mcp:3000":"<token>"}`. An older relay sends none: leave the token unset on servers it reaches, or give its container a pinned address and list that address in [trusted networks](#trusted-networks).
 
 ### Trusted networks
 
-A reverse proxy or tunnel that authenticates callers itself (Cloudflare Access, an authenticating ingress, the Cloud Relay sidecar) often cannot add the server's static token, and may send its own `Authorization` header. `UNIFI_MCP_HTTP_AUTH_TRUSTED_NETWORKS` lists the addresses such a proxy connects from; their requests skip the token, and every other caller still needs it.
+A reverse proxy or tunnel that authenticates callers itself (Cloudflare Access, an authenticating ingress) often cannot add the server's static token, and may send its own `Authorization` header. `UNIFI_MCP_HTTP_AUTH_TRUSTED_NETWORKS` lists the addresses such a proxy connects from; their requests skip the token, and every other caller still needs it.
 
 ```bash
 export UNIFI_MCP_HTTP_AUTH_TOKEN="$(openssl rand -hex 32)"

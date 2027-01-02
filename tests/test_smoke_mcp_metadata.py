@@ -64,10 +64,9 @@ def _meta_tools(spec, **overrides):
         setattr(index_tool, key, value)
     return [
         index_tool,
-        SimpleNamespace(name=f"{spec.prefix}_execute"),
-        SimpleNamespace(name=f"{spec.prefix}_batch"),
-        SimpleNamespace(name=f"{spec.prefix}_batch_status"),
-        SimpleNamespace(name=f"{spec.prefix}_batch_cancel"),
+        SimpleNamespace(name=f"{spec.prefix}_read"),
+        SimpleNamespace(name=f"{spec.prefix}_change"),
+        SimpleNamespace(name=f"{spec.prefix}_disrupt"),
     ]
 
 
@@ -137,7 +136,7 @@ def test_validate_meta_tool_surface_requires_expected_index_title() -> None:
 
 
 def test_validate_meta_tool_surface_requires_every_meta_tool() -> None:
-    tools = [tool for tool in _meta_tools(NETWORK_SPEC) if not tool.name.endswith("_batch_status")]
+    tools = [tool for tool in _meta_tools(NETWORK_SPEC) if not tool.name.endswith("_disrupt")]
 
     with pytest.raises(MetadataSmokeError, match="missing meta-tools"):
         validate_meta_tool_surface(NETWORK_SPEC, tools)

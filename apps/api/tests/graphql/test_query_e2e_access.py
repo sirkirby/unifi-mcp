@@ -21,6 +21,7 @@ from unifi_api.config import ApiConfig, DbConfig, HttpConfig, LoggingConfig
 from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.db.models import ApiKey, Base, Controller
 from unifi_api.server import create_app
+from unifi_core.event_history import EventHistoryPage
 
 
 def _cfg(tmp_path: Path) -> ApiConfig:
@@ -96,7 +97,7 @@ def _stub_access_managers(
         "list_policies": 0,
         "list_schedules": 0,
         "list_visitors": 0,
-        "list_events": 0,
+        "events_history": 0,
         "event_topics": [],
     }
 
@@ -132,10 +133,10 @@ def _stub_access_managers(
         call_counts["list_visitors"] += 1
         return visitors or []
 
-    async def _stub_list_events(*args, **kwargs):
-        call_counts["list_events"] += 1
+    async def _stub_events_history(*args, **kwargs):
+        call_counts["events_history"] += 1
         call_counts["event_topics"].append(kwargs.get("topic"))
-        return events or []
+        return EventHistoryPage(events or [], None)
 
     fake_door_mgr = MagicMock()
     fake_door_mgr.list_doors = _stub_list_doors
@@ -155,7 +156,7 @@ def _stub_access_managers(
     fake_visitor_mgr.list_visitors = _stub_list_visitors
 
     fake_event_mgr = MagicMock()
-    fake_event_mgr.list_events = _stub_list_events
+    fake_event_mgr.events_history = _stub_events_history
 
     fake_system_mgr = MagicMock()
     fake_system_mgr.list_all_users = _stub_list_users
@@ -344,7 +345,7 @@ async def test_e2e_event_topics_are_forwarded_and_cached_separately(tmp_path: Pa
 
     body = response.json()
     assert body.get("errors") is None, body
-    assert calls["list_events"] == 2
+    assert calls["events_history"] == 2
     assert calls["event_topics"] == ["unlocks", "access_denial"]
 
 
@@ -370,7 +371,7 @@ async def test_e2e_event_topic_rejects_unsupported_values_before_fetch(tmp_path:
     assert body["data"] is None
     assert body["errors"][0]["extensions"]["code"] == "BAD_REQUEST"
     assert "Unsupported Access event topic" in body["errors"][0]["message"]
-    assert calls["list_events"] == 0
+    assert calls["events_history"] == 0
 
 
 # ---------------------------------------------------------------------------

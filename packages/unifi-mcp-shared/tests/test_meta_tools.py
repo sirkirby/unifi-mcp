@@ -20,8 +20,15 @@ from mcp.types import (
 from pydantic import BaseModel
 from unifi_core.jobs import JobStore
 from unifi_core.policy_gate import PolicyGateChecker
-from unifi_mcp_shared.meta_tools import is_meta_tool, register_load_tools, register_meta_tools
+from unifi_mcp_shared.meta_tools import (
+    MAX_READ_CALLS,
+    is_meta_tool,
+    register_load_tools,
+    register_meta_tools,
+)
 from unifi_mcp_shared.permissioned_tool import create_permissioned_tool
+from unifi_mcp_shared.server import UniFiMCPServer
+from unifi_mcp_shared.tool_effect import EFFECTS
 from unifi_mcp_shared.tool_index import TOOL_REGISTRY, get_tool_index, register_tool
 
 
@@ -85,14 +92,14 @@ def test_meta_tool_registered_schemas_and_descriptions():
     assert "manifest-backed in lazy mode" in calls["unifi_tool_index"]["description"]
     assert "in meta-only mode it starts with registered meta-tools" in calls["unifi_tool_index"]["description"]
 
-    assert calls["unifi_execute"]["input_schema"]["properties"]["arguments"]["type"] == ["object", "null"]
-
-    operations_schema = calls["unifi_batch"]["input_schema"]["properties"]["operations"]
-    tool_description = operations_schema["items"]["properties"]["tool"]["description"]
-    arguments_description = operations_schema["items"]["properties"]["arguments"]["description"]
-    assert "unifi_tool_index in lazy mode" in tool_description
-    assert "known domain tool name in meta-only mode" in tool_description
-    assert arguments_description == "Tool parameters matching the domain tool's input schema"
+    for effect in EFFECTS:
+        schema = calls[f"unifi_{effect}"]["input_schema"]
+        assert schema["properties"]["arguments"]["type"] == ["object", "null"]
+        assert schema.get("required") == (None if effect == "read" else ["tool"])
+        assert "run_with" in calls[f"unifi_{effect}"]["description"]
+    assert calls["unifi_read"]["input_schema"]["properties"]["calls"]["maxItems"] == MAX_READ_CALLS
+    # The old dispatchers still answer, but the index no longer offers them.
+    assert not {"unifi_execute", "unifi_batch", "unifi_batch_status", "unifi_batch_cancel"} & set(calls)
 
 
 def test_innerspace_tool_index_description_carries_domain_hint():
@@ -139,18 +146,17 @@ def test_meta_tool_index_objects_contain_declared_annotations():
         }
         expected = {
             "unifi_tool_index": True,
-            "unifi_execute": False,
-            "unifi_batch": False,
-            "unifi_batch_status": True,
+            "unifi_read": True,
+            "unifi_change": False,
+            "unifi_disrupt": False,
             "unifi_load_tools": False,
             "unifi_get_support_bundle": True,
         }
         for name, read_only in expected.items():
             assert tools[name]["annotations"] == {
                 "readOnlyHint": read_only,
-                "destructiveHint": False,
-                "idempotentHint": name
-                in {"unifi_tool_index", "unifi_batch_status", "unifi_load_tools", "unifi_get_support_bundle"},
+                "destructiveHint": name == "unifi_disrupt",
+                "idempotentHint": name not in {"unifi_change", "unifi_disrupt"},
                 "openWorldHint": False,
             }
     finally:
@@ -159,7 +165,7 @@ def test_meta_tool_index_objects_contain_declared_annotations():
 
 @pytest.mark.parametrize("prefix", ["unifi", "protect", "access"])
 async def test_legacy_positional_meta_registration_does_not_advertise_support(prefix, caplog):
-    server = FastMCP("legacy-app")
+    server = UniFiMCPServer("legacy-app")
     registered = Mock()
     with caplog.at_level("INFO"):
         register_meta_tools(
@@ -174,9 +180,7 @@ async def test_legacy_positional_meta_registration_does_not_advertise_support(pr
             "legacy domain",
         )
     names = {tool.name for tool in await server.list_tools()}
-    assert names == {
-        f"{prefix}_{suffix}" for suffix in ("tool_index", "execute", "batch", "batch_status", "batch_cancel")
-    }
+    assert names == {f"{prefix}_{suffix}" for suffix in ("tool_index", *EFFECTS)}
     assert {call.kwargs["name"] for call in registered.call_args_list} == names
     assert "get_support_bundle" not in caplog.text
 
@@ -254,6 +258,7 @@ async def test_execute_normalizes_structured_inner_result(prefix):
 
     result = await registered[f"{prefix}_execute"]["handler"](f"{prefix}_inner", {})
 
+    assert result.pop("deprecated").startswith(f"{prefix}_execute is deprecated: use {prefix}_read")
     assert result == payload
 
 
@@ -378,7 +383,9 @@ async def test_fastmcp_execute_and_batch_expose_domain_payload(prefix, execute_a
         f"{prefix}_execute",
         {"tool": f"{prefix}_inner", "arguments": execute_args},
     )
-    assert json.loads(execute.content[0].text) == payload
+    executed = json.loads(execute.content[0].text)
+    assert executed.pop("deprecated")
+    assert executed == payload
 
     batch = await server.call_tool(
         f"{prefix}_batch",

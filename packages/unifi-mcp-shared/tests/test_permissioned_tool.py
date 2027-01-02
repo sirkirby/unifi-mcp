@@ -2,8 +2,9 @@
 
 import asyncio
 import inspect
+import json
 import logging
-from typing import Annotated, Callable, Literal
+from typing import Annotated, Any, Callable, Literal
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -21,6 +22,12 @@ from unifi_mcp_shared.permissioned_tool import (
 )
 
 READ_ONLY = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
+
+
+def _without_titles(schema: Any) -> Any:
+    if isinstance(schema, dict):
+        return {key: _without_titles(value) for key, value in schema.items() if key != "title"}
+    return [_without_titles(item) for item in schema] if isinstance(schema, list) else schema
 
 
 @pytest.fixture
@@ -263,11 +270,12 @@ class TestCreatePermissionedTool:
         tools = await server.list_tools()
         tool = next(t for t in tools if t.name == "fastmcp_schema_tool")
         assert tool.title == "FastMCP Schema Tool"
-        assert tool.output_schema == get_unifi_tool_response_output_schema()
+        # SDK releases differ in whether they add generated titles to a schema.
+        assert _without_titles(tool.output_schema) == _without_titles(get_unifi_tool_response_output_schema())
 
         result = await server.call_tool("fastmcp_schema_tool", {})
         assert result.content[0].type == "text"
-        assert '"success": true' in result.content[0].text
+        assert json.loads(result.content[0].text) == {"success": True, "data": {"id": "abc"}}
         assert result.structured_content == {"success": True, "data": {"id": "abc"}}
 
     @pytest.mark.asyncio
@@ -289,7 +297,7 @@ class TestCreatePermissionedTool:
             "mutation_applied": None,
             "error": "write sent but not verified",
         }
-        assert '"mutation_applied": null' in result.content[0].text
+        assert json.loads(result.content[0].text)["mutation_applied"] is None
 
     def test_uses_function_name_when_no_name_given(self, mock_deps):
         pt = _create_pt(mock_deps)
@@ -465,27 +473,45 @@ class TestRegistrationRequiresPolicyCheck:
         assert "mutating_tool" not in mock_deps["registered_tools"]
         assert "mutating_tool" not in mock_deps["mcp_registered"]
 
-    @pytest.mark.parametrize(
-        "permission_kwargs",
-        [{"permission_category": "cat"}, {"permission_action": "delete"}],
-        ids=["category-only", "action-only"],
-    )
-    def test_half_declared_permission_is_not_gated(self, mock_deps, permission_kwargs):
+    def test_category_only_is_not_gated(self, mock_deps):
         pt = _create_pt(mock_deps)
         mutating = ToolAnnotations(readOnlyHint=False, openWorldHint=False)
 
         with pytest.raises(ValueError, match="readOnlyHint=True"):
 
-            @pt(name="half_tool", description="test", annotations=mutating, **permission_kwargs)
+            @pt(name="half_tool", description="test", annotations=mutating, permission_category="cat")
             async def half_tool():
                 return {"success": True}
 
-        @pt(name="half_read_tool", description="test", annotations=READ_ONLY, **permission_kwargs)
+        @pt(name="half_read_tool", description="test", annotations=READ_ONLY, permission_category="cat")
         async def half_read_tool():
             return {"success": True}
 
         assert "half_tool" not in mock_deps["mcp_registered"]
-        assert mock_deps["registered_tools"]["half_read_tool"]["permission_action"] is None
+        assert mock_deps["registered_tools"]["half_read_tool"].get("permission_action") is None
+
+    @pytest.mark.parametrize(
+        "annotations", [ToolAnnotations(readOnlyHint=False), READ_ONLY], ids=["write", "read-only"]
+    )
+    def test_write_action_without_category_is_refused(self, mock_deps, annotations):
+        """A write action with no category is never registered, even on a tool annotated read-only."""
+        pt = _create_pt(mock_deps)
+        with pytest.raises(ValueError, match="without a permission_category"):
+
+            @pt(name="half_tool", description="test", annotations=annotations, permission_action="delete")
+            async def half_tool():
+                return {"success": True}
+
+        assert "half_tool" not in mock_deps["mcp_registered"]
+
+    def test_read_action_without_category_registers_on_the_fast_path(self, mock_deps):
+        pt = _create_pt(mock_deps)
+
+        @pt(name="read_tool", description="test", annotations=READ_ONLY, permission_action="read")
+        async def read_tool():
+            return {"success": True}
+
+        assert mock_deps["registered_tools"]["read_tool"]["permission_action"] == "read"
 
     def test_gated_mutating_tool_registers(self, mock_deps):
         pt = _create_pt(mock_deps)
@@ -528,8 +554,9 @@ class TestImportTimeToolDecorator:
         result = await server.call_tool("delete_tool", {"confirm": True})
 
         assert calls == []
-        assert '"success": false' in result.content[0].text
-        assert "registered before permissions were initialized" in result.content[0].text
+        denied = json.loads(result.content[0].text)
+        assert denied["success"] is False
+        assert "registered before permissions were initialized" in denied["error"]
 
     @pytest.mark.asyncio
     async def test_gated_tool_keeps_its_input_schema(self):
@@ -570,7 +597,7 @@ class TestImportTimeToolDecorator:
             return {"success": True, "data": []}
 
         result = await server.call_tool("list_tool", {})
-        assert '"success": true' in result.content[0].text
+        assert json.loads(result.content[0].text) == {"success": True, "data": []}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

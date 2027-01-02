@@ -1,47 +1,52 @@
 {
   "community": {
-    "contributors": 25,
-    "merged_pull_requests": 74,
+    "contributors": 44,
+    "merged_pull_requests": 146,
     "period": "trailing_90_days",
-    "period_end": "2026-11-14T18:33:05Z",
-    "period_start": "2026-08-16T18:33:05Z",
+    "period_end": "2026-12-31T22:51:33Z",
+    "period_start": "2026-10-02T22:51:33Z",
     "source": "https://api.github.com/search/issues"
   },
   "containers": {
     "packages": {
-      "unifi-access-mcp": 22719,
-      "unifi-api-server": 6161,
-      "unifi-mcp-relay": 13187,
-      "unifi-network-mcp": 497670,
-      "unifi-protect-mcp": 151271,
-      "unifi-sitemanager-mcp": 10
+      "unifi-access-mcp": 35094,
+      "unifi-api-server": 9954,
+      "unifi-drive-mcp": 917,
+      "unifi-innerspace-mcp": 178,
+      "unifi-mcp": 805,
+      "unifi-mcp-relay": 13962,
+      "unifi-network-mcp": 865994,
+      "unifi-protect-mcp": 203308,
+      "unifi-sitemanager-mcp": 34967
     },
     "period": "lifetime",
     "source": "https://github.com/sirkirby/unifi-mcp/pkgs/container/",
-    "total": 691018
+    "total": 1165179
   },
-  "generated_at": "2026-11-14T18:33:05Z",
+  "generated_at": "2026-12-31T22:51:33Z",
   "github": {
     "source": "https://api.github.com/repos/sirkirby/unifi-mcp",
-    "stars": 1062,
-    "stars_added_90_days": 377
+    "stars": 1567,
+    "stars_added_90_days": 706
   },
   "npm": {
     "source": "https://api.npmjs.org/downloads/point/last-month/unifi-mcp-worker",
-    "worker_downloads_30_days": 590
+    "worker_downloads_30_days": 5306
   },
   "python": {
     "packages": {
-      "unifi-access-mcp": 3227,
-      "unifi-api-server": 1235,
-      "unifi-mcp-relay": 409,
-      "unifi-network-mcp": 58295,
-      "unifi-protect-mcp": 8817,
-      "unifi-sitemanager-mcp": 154
+      "unifi-access-mcp": 6115,
+      "unifi-api-server": 2642,
+      "unifi-drive-mcp": 3319,
+      "unifi-innerspace-mcp": 3175,
+      "unifi-mcp-relay": 1183,
+      "unifi-network-mcp": 91711,
+      "unifi-protect-mcp": 16904,
+      "unifi-sitemanager-mcp": 2426
     },
     "period": "trailing_30_days",
     "source": "https://pypistats.org/",
-    "total": 72137
+    "total": 127475
   },
   "schema_version": 1
 }

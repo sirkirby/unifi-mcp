@@ -1,7 +1,13 @@
 """Caller-supplied ids and controller request paths that a URL parser would re-target."""
 
 import pytest
-from unifi_core.request_paths import InvalidRequestPathError, check_request_path, is_safe_request_path, object_id
+from unifi_core.request_paths import (
+    InvalidRequestPathError,
+    check_request_path,
+    check_sdk_request_path,
+    is_safe_request_path,
+    object_id,
+)
 
 
 @pytest.mark.parametrize(
@@ -92,3 +98,55 @@ def test_unsafe_request_paths(path):
     assert not is_safe_request_path(path)
     with pytest.raises(InvalidRequestPathError, match="^Invalid controller request path$"):
         check_request_path(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/",
+        "",
+        "/api/auth/login",
+        "/proxy/protect/api/cameras/65f000000000000000000001",
+        "/api/v2/alarms/protect/3f9c2a1e-1234-4abc-9def-0123456789ab",
+        "/v1/alarm-manager/webhook/front%20door%3B%20v1.2",
+        "/v1/alarm-manager/webhook/.%20.",  # ". ." is one segment
+        "/v1/alarm-manager/webhook/.%C3%A9",
+        "/v1/alarm-manager/webhook/...",
+    ],
+)
+def test_safe_sdk_paths(path):
+    check_sdk_request_path(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/automations/../cameras/x",
+        "/automations/./x",
+        "/automations/..",
+        "/automations/x?/../../cameras/x",  # the SDK takes ? as part of the path
+        "/events?start=1",
+        "/automations/%2e%2e/cameras/x",
+        "/automations/%2E%2E/cameras/x",
+        "/automations/.%2e/cameras/x",
+        "/automations/..%2Fcameras",
+        "/automations/a%5C..%5Cb",
+        "/automations/a\\..\\b",
+        "/automations/%252e%252e/cameras/x",
+        "/automations/..;/cameras/x",
+        "/automations/..%3B/cameras/x",
+        "/automations/x;y",
+        "/automations/a#b",
+        "/automations/a b",
+        "/automations/a%0Ab",
+        "/automations/100%",
+        "/automations/%zz",
+        "/automations/%2",
+        None,
+        123,
+        b"/automations/x",
+    ],
+)
+def test_unsafe_sdk_paths(path):
+    with pytest.raises(InvalidRequestPathError, match="^Invalid controller request path$"):
+        check_sdk_request_path(path)

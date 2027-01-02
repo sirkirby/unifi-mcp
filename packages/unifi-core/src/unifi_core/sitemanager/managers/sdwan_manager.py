@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from unifi_core.exceptions import UniFiMalformedResponseError
-from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager, path_segment
+from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager
 from unifi_core.sitemanager.models.sdwan import (
     SdwanConfig,
     SdwanConfigStatus,
@@ -12,6 +12,7 @@ from unifi_core.sitemanager.models.sdwan import (
     sdwan_status_from_api,
     sdwan_summary_from_api,
 )
+from unifi_core.sitemanager.validation import path_segment
 
 
 class SdwanManager:

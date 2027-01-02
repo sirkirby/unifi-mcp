@@ -212,6 +212,38 @@ async def test_list_devices_include_details_summary_false_returns_raw_tables():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("summary", [True, False])
+async def test_list_devices_switch_poe_power_reads_total_used_power(summary):
+    # A switch reports its PoE draw as total_used_power; it sends no device-level
+    # poe_power, so reading only that key reported null on a switch feeding PoE.
+    switch = {**SWITCH_RAW, "total_max_power": 48, "total_used_power": 11.42}
+    with patch("unifi_network_mcp.tools.devices.device_manager") as mock_dm:
+        mock_dm.get_devices = AsyncMock(return_value=[switch])
+        mock_dm._connection = _mock_conn()
+
+        from unifi_network_mcp.tools.devices import list_devices
+
+        result = await list_devices(include_details=True, summary=summary)
+
+    sw = result["devices"][0]
+    assert (sw if summary else sw["poe_info"])["poe_power"] == 11.42
+
+
+@pytest.mark.asyncio
+async def test_list_devices_switch_poe_power_keeps_device_level_value():
+    switch = {**SWITCH_RAW, "poe_power": "3.2", "total_used_power": 11.42}
+    with patch("unifi_network_mcp.tools.devices.device_manager") as mock_dm:
+        mock_dm.get_devices = AsyncMock(return_value=[switch])
+        mock_dm._connection = _mock_conn()
+
+        from unifi_network_mcp.tools.devices import list_devices
+
+        result = await list_devices(include_details=True)
+
+    assert result["devices"][0]["poe_power"] == "3.2"
+
+
+@pytest.mark.asyncio
 async def test_rogue_aps_defaults_to_paginated_summary():
     with patch("unifi_network_mcp.tools.devices.device_manager") as manager:
         manager.list_rogue_aps = AsyncMock(return_value=ROGUE_APS)

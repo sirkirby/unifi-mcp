@@ -39,7 +39,7 @@ DOMAIN_TOOLS = {
     "drive_list_users",
     "drive_list_groups",
 }
-META_TOOLS = {"drive_tool_index", "drive_execute", "drive_batch", "drive_batch_status", "drive_batch_cancel"}
+META_TOOLS = {"drive_tool_index", "drive_read", "drive_change", "drive_disrupt"}
 
 
 def test_no_host_serves_setup_mode(tmp_path):

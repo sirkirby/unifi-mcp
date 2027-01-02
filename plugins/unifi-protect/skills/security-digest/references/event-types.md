@@ -21,7 +21,7 @@ thumbnail fields. Camera names are optional enrichments: resolve missing names
 with `protect_list_cameras` if needed. Never fabricate mappings from similar names.
 
 Supported `protect_list_events` filter examples include motion, smartDetectZone,
-ring, sensorMotion, sensorContact and sensorDoorbell. Only pass codes accepted by
+ring, sensorMotion, sensorOpened and sensorClosed. Only pass codes accepted by
 the discovered schema; a ring plus a person detection suggests activity, not a
 confirmed visitor identity. Use `protect_get_event_thumbnail(event_id="...")`
 for a retrieved event when visual review is requested.

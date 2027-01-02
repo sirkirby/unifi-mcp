@@ -189,6 +189,7 @@ type ActiveRoute {
   distance: Int
   origin: String
   routeType: String
+  table: String
 }
 
 """Paginated page of active kernel routes."""
@@ -229,13 +230,16 @@ type AiSettings {
   aiReportingEnabled: Boolean
 }
 
-"""A controller alarm (V1 /list/alarm entry)."""
+"""A controller alarm with the device and text of the alarm itself."""
 type Alarm {
   id: ID
   key: String
   msg: String
   archived: Boolean!
   time: Int
+  mac: String
+  ip: String
+  severity: String
 }
 
 """Triggers, actions and scope schema the Alarm Manager accepts in rules."""
@@ -3079,7 +3083,9 @@ type NetworkQuery {
   """
   dpiStats(controller: ID!, site: String! = "default"): DpiStats
 
-  """List recent controller events (paginated)."""
+  """
+  List controller events, newest first, as far back as the controller keeps them (paginated).
+  """
   eventLog(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
   """List active alerts (paginated)."""
@@ -3088,7 +3094,9 @@ type NetworkQuery {
   """List recent anomalies (paginated)."""
   anomalies(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
-  """List recent IPS/IDS events (paginated)."""
+  """
+  List IPS/IDS events, newest first, as far back as the controller keeps them (paginated).
+  """
   ipsEvents(controller: ID!, site: String! = "default", limit: Int! = 50, cursor: String = null): EventLogPage!
 
   """List controller alarms (paginated)."""
@@ -3327,6 +3335,11 @@ type PortProfile {
   stormctrlMcastRate: Int
   stormctrlUcastEnabled: Boolean
   stormctrlUcastRate: Int
+  autoneg: Boolean
+  speed: Int
+  fullDuplex: Boolean
+  flowControlEnabled: Boolean
+  lldpmedEnabled: Boolean
 }
 
 """Paginated page of switch port profiles."""
@@ -3449,7 +3462,9 @@ type ProtectQuery {
   """Get the thumbnail for a Protect event."""
   eventThumbnail(controller: ID!, eventId: ID!, width: Int = null, height: Int = null): EventThumbnail
 
-  """List Protect smart-detection events (paginated, most recent first)."""
+  """
+  List Protect smart-detection events (paginated, most recent first). A page can hold fewer items than the limit, or none, while nextCursor is set; the list ends when nextCursor is null.
+  """
   smartDetections(controller: ID!, limit: Int! = 50, cursor: String = null, cameraId: String = null, detectionType: String = null, minConfidence: Int = null): SmartDetectionPage!
 
   """
@@ -4208,6 +4223,11 @@ type Snapshot {
   url: String
   snapshotUrl: String
   imageBase64: String
+
+  """
+  The time a historical snapshot was requested for (ISO 8601, UTC), as the protect_get_snapshot action echoes it; the recorded frame is within a few seconds of it. Null for a live snapshot and from the snapshot query.
+  """
+  requestedTimestamp: String
 }
 
 """Controller SNMP settings."""
@@ -4738,6 +4758,7 @@ type Wlan {
   roamingAssistant6eEnabled: Boolean
   roamingAssistant6eRssi: Int
   pmfMode: String
+  wpaMode: String
   wpa3Support: Boolean
   wpa3Transition: Boolean
   macFilterEnabled: Boolean

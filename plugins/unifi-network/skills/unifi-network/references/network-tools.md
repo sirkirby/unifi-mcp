@@ -1,4 +1,4 @@
-# Network Server Tool Reference (223 tools)
+# Network Server Tool Reference (225 tools)
 
 Complete reference for `unifi_*` tools. All read tools are always available. Mutating tools require permissions (see main skill for details). Permission variables use the server's config keys (`CLIENT_GROUPS`, `FIREWALL_POLICIES`, `OON_POLICIES`), not the `permission_category` shorthand in `tools_manifest.json` (`client_group`, `firewall`, `oon_policy`); a denied tool's error names the exact variable to set.
 
@@ -35,17 +35,16 @@ Always available, regardless of registration mode.
 | Tool | Purpose |
 |------|---------|
 | `unifi_tool_index` | Discover tools (names+descriptions by default; pass `include_schemas` for full schemas) |
-| `unifi_execute` | Execute any tool by name (essential in lazy mode) |
-| `unifi_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `unifi_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `unifi_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `unifi_read` | Look something up: one `tool`, or up to 25 together in `calls` |
+| `unifi_change` | Create or edit one thing |
+| `unifi_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 
 ---
 
 ## Clients
 
 <!-- AUTO:tools:clients -->
-13 tools.
+14 tools.
 
 | Tool | Type | Description |
 |------|------|-------------|
@@ -57,11 +56,12 @@ Always available, regardless of registration mode.
 | `unifi_block_client` | Mutate | Block a client/device from the network by MAC address |
 | `unifi_force_reconnect_client` | Mutate | Force a client to reconnect to the network (kick) by MAC address |
 | `unifi_forget_client` | Mutate | Remove/forget a client from the controller's known client history by MAC address. |
-| `unifi_rename_client` | Mutate | Rename a client/device in the Unifi Network controller by MAC address |
+| `unifi_rename_client` | Mutate | Deprecated: use unifi_update_client, which sets a client's name and note. |
 | `unifi_set_client_fixed_ap` | Mutate | Enable or disable a wireless client's fixed access-point association. |
 | `unifi_set_client_ip_settings` | Mutate | Set fixed IP address and/or local DNS record for a client device. |
 | `unifi_unauthorize_guest` | Mutate | Revoke authorization for a guest client by MAC address |
 | `unifi_unblock_client` | Mutate | Unblock a previously blocked client/device by MAC address |
+| `unifi_update_client` | Mutate | Rename a client device or write its note (the free-text Note in the UniFi client settings), or both. |
 <!-- /AUTO:tools:clients -->
 
 **Tips:**
@@ -114,10 +114,11 @@ Always available, regardless of registration mode.
 ## Firewall
 
 <!-- AUTO:tools:firewall -->
-20 tools.
+22 tools.
 
 | Tool | Type | Description |
 |------|------|-------------|
+| `unifi_compare_firewall_snapshots` | Read | Compare two firewall snapshots from unifi_save_firewall_snapshot and return only what changed: records added and removed (whole), and for... |
 | `unifi_get_firewall_group_details` | Read | Get detailed configuration for a specific firewall group by ID. |
 | `unifi_get_firewall_policy_details` | Read | Get detailed configuration for a specific firewall policy by ID. |
 | `unifi_get_firewall_policy_order` | Read | Get the order of the user-defined firewall policies between two zones through the V2 API, as V2 policy IDs split into before_predefined_i... |
@@ -126,6 +127,7 @@ Always available, regardless of registration mode.
 | `unifi_list_firewall_policies` | Read | List firewall policies configured on the Unifi Network controller. |
 | `unifi_list_firewall_zones` | Read | List controller firewall zones (V2 API) with the network IDs assigned to each (networks; resolve them with unifi_list_networks). |
 | `unifi_list_legacy_firewall_rules` | Read | List legacy pre-zone-based firewall rules from the UniFi controller. |
+| `unifi_save_firewall_snapshot` | Read | Read the whole firewall configuration fresh (policies, zones, firewall groups, legacy rules) and keep it on the server as a snapshot. |
 | `unifi_create_firewall_group` | Mutate | Create a new firewall group (address or port group). |
 | `unifi_create_firewall_policy` | Mutate | Create a V2 zone-based firewall policy with schema validation. |
 | `unifi_create_firewall_zone` | Mutate | Create a new firewall zone. |
@@ -141,7 +143,7 @@ Always available, regardless of registration mode.
 <!-- /AUTO:tools:firewall -->
 
 **Tips:**
-- Use `create_firewall_policy` for all V2 zone-based firewall creates. Discover zone IDs with `unifi_list_firewall_zones` and network IDs with `unifi_list_networks` first; never hardcode them. See the `firewall-manager` skill for worked examples.
+- Use `unifi_create_firewall_policy` for all V2 zone-based firewall creates. Discover zone IDs with `unifi_list_firewall_zones` and network IDs with `unifi_list_networks` first; never hardcode them. See the `firewall-manager` skill for worked examples.
 - Always list existing policies first to understand current rule set before adding new ones
 - Zone IDs come from `unifi_list_firewall_zones` — don't guess them
 
@@ -421,7 +423,7 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 |------|------|-------------|
 | `unifi_get_lldp_neighbors` | Read | Get LLDP neighbor discovery table for a switch. |
 | `unifi_get_port_profile_details` | Read | Get detailed configuration for a specific port profile by ID. |
-| `unifi_get_port_stats` | Read | Get live port statistics for a switch. |
+| `unifi_get_port_stats` | Read | Get switch or gateway port statistics. |
 | `unifi_get_switch_capabilities` | Read | Get switch hardware capabilities including max ACL rules, max VLANs, max aggregation sessions, max mirror sessions, STP config, and jumbo... |
 | `unifi_get_switch_ports` | Read | Get port assignments for a specific switch. |
 | `unifi_list_port_profiles` | Read | List all port profiles (port configurations) on the controller. |
@@ -667,7 +669,7 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 
 ### "Network health check"
 ```
-unifi_batch(operations=[
+unifi_read(calls=[
     {"tool": "unifi_get_system_info"},
     {"tool": "unifi_get_network_health"},
     {"tool": "unifi_list_devices"},

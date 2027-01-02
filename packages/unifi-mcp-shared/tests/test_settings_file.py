@@ -83,6 +83,24 @@ def test_crlf_and_bom_are_tolerated(tmp_path):
     assert env["UNIFI_NETWORK_SITE"] == "default"
 
 
+def test_ctrl_z_does_not_truncate_settings_file(tmp_path):
+    path = tmp_path / "network.env"
+    path.write_bytes(b"UNIFI_NETWORK_HOST=192.0.2.10\r\nUNIFI_NETWORK_PASSWORD=ab\x1acd\r\nUNIFI_NETWORK_SITE=prod\r\n")
+    path.chmod(0o600)
+    env = {"UNIFI_SETTINGS_FILE": str(path)}
+    assert apply_settings_file(env).state == "loaded"
+    assert env["UNIFI_NETWORK_HOST"] == "192.0.2.10"
+    assert env["UNIFI_NETWORK_PASSWORD"] == "ab\x1acd"
+    assert env["UNIFI_NETWORK_SITE"] == "prod"
+
+
+def test_oversized_crlf_file_is_refused(tmp_path):
+    path = tmp_path / "network.env"
+    path.write_bytes(b"#x\r\n" * 262_145)
+    path.chmod(0o600)
+    assert apply_settings_file({"UNIFI_SETTINGS_FILE": str(path)}).state == "ignored"
+
+
 @pytest.mark.parametrize(
     "line",
     [

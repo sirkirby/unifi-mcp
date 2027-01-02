@@ -12,6 +12,8 @@ from unifi_api.config import ApiConfig, DbConfig, HttpConfig, LoggingConfig
 from unifi_api.db.crypto import ColumnCipher, derive_key
 from unifi_api.db.models import ApiKey, Base, Controller
 from unifi_api.server import create_app
+from unifi_api.services.pagination import Cursor
+from unifi_core.event_history import EventHistoryPage
 
 
 def _cfg(tmp_path):
@@ -290,15 +292,18 @@ async def test_list_events_event_log(tmp_path, monkeypatch) -> None:
     app, key, cid = await _bootstrap(tmp_path)
     _stub_connection(app, cid)
 
-    async def fake_get(self, within=24, limit=100, start=0, event_type=None, categories=None, severities=None):
-        return [
-            {"_id": "e1", "time": 1700000000000, "key": "EVT_WU_Connected", "msg": "alice connected"},
-            {"_id": "e2", "time": 1700000060000, "key": "EVT_WU_Disconnected", "msg": "bob left"},
-        ]
+    async def fake_get(self, *, limit, before=None):
+        return EventHistoryPage(
+            [
+                {"_id": "e2", "time": 1700000060000, "key": "EVT_WU_Disconnected", "msg": "bob left"},
+                {"_id": "e1", "time": 1700000000000, "key": "EVT_WU_Connected", "msg": "alice connected"},
+            ],
+            None,
+        )
 
     from unifi_core.network.managers.event_manager import EventManager
 
-    monkeypatch.setattr(EventManager, "get_events", fake_get)
+    monkeypatch.setattr(EventManager, "events_history", fake_get)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.get(
@@ -312,17 +317,61 @@ async def test_list_events_event_log(tmp_path, monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["events", "ips-events"])
+@pytest.mark.parametrize("limit", [50, 100, 200])
+async def test_event_logs_page_past_the_newest_hundred(tmp_path, monkeypatch, path, limit) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    cm = _stub_connection(app, cid)
+    rows = [
+        {
+            "id": f"n{n:04}",
+            "timestamp": 1700000000000 + n // 3,
+            "key": "K",
+            "category": "SECURITY",
+            "subcategory": "SECURITY_INTRUSION_PREVENTION",
+        }
+        for n in range(730)
+    ][::-1]
+
+    async def fake_request(api_request, *args, **kwargs):
+        if api_request.path != "/system-log/all":
+            return []
+        due = [row for row in rows if row["timestamp"] <= api_request.data["timestampTo"]]
+        size = api_request.data["pageSize"]
+        return [{"data": due[:size], "total_element_count": len(due), "total_page_count": -(-len(due) // size)}]
+
+    cm.request = fake_request
+
+    seen, cursor = [], None
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        while True:
+            r = await c.get(
+                f"/v1/sites/default/{path}",
+                params={"controller": cid, "limit": limit, **({"cursor": cursor} if cursor else {})},
+                headers={"Authorization": f"Bearer {key}"},
+            )
+            assert r.status_code == 200, r.text
+            items, cursor = r.json()["items"], r.json()["next_cursor"]
+            assert len(items) == (limit if cursor else 730 - len(seen))
+            seen += [item["id"] for item in items]
+            if cursor is None:
+                break
+    assert seen == [row["id"] for row in rows]
+
+
+@pytest.mark.asyncio
 async def test_network_events_reject_access_event_cursor(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
     app, key, cid = await _bootstrap(tmp_path)
     _stub_connection(app, cid)
 
-    async def fake_get(self, within=24, limit=100, start=0, event_type=None, categories=None, severities=None):
-        return []
+    async def fake_get(self, *, limit, before=None):
+        return EventHistoryPage([], None)
 
     from unifi_core.network.managers.event_manager import EventManager
 
-    monkeypatch.setattr(EventManager, "get_events", fake_get)
+    monkeypatch.setattr(EventManager, "events_history", fake_get)
     access_cursor = base64.urlsafe_b64encode(
         json.dumps({"resource": "access_events", "version": 1, "last_id": "evt", "last_ts": 1700000000000}).encode()
     ).decode()
@@ -344,12 +393,12 @@ async def test_network_events_reject_cursor_with_invalid_value_types(tmp_path, m
     app, key, cid = await _bootstrap(tmp_path)
     _stub_connection(app, cid)
 
-    async def fake_get(self, within=24, limit=100, start=0, event_type=None, categories=None, severities=None):
-        return []
+    async def fake_get(self, *, limit, before=None):
+        return EventHistoryPage([], None)
 
     from unifi_core.network.managers.event_manager import EventManager
 
-    monkeypatch.setattr(EventManager, "get_events", fake_get)
+    monkeypatch.setattr(EventManager, "events_history", fake_get)
     invalid_cursor = base64.urlsafe_b64encode(
         json.dumps({"last_id": "evt", "last_ts": {"millis": 1700000000000}}).encode()
     ).decode()
@@ -417,12 +466,12 @@ async def test_get_ips_events_event_log(tmp_path, monkeypatch) -> None:
     app, key, cid = await _bootstrap(tmp_path)
     _stub_connection(app, cid)
 
-    async def fake_get(self, duration_hours=24, limit=50):
-        return [{"_id": "i1", "time": 1700000000000, "key": "IPS", "msg": "blocked"}]
+    async def fake_get(self, *, limit, before=None):
+        return EventHistoryPage([{"_id": "i1", "time": 1700000000000, "key": "IPS", "msg": "blocked"}], None)
 
     from unifi_core.network.managers.stats_manager import StatsManager
 
-    monkeypatch.setattr(StatsManager, "get_ips_events", fake_get)
+    monkeypatch.setattr(StatsManager, "ips_events_history", fake_get)
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         r = await c.get(
@@ -737,3 +786,21 @@ async def test_stats_dashboard_capability_mismatch(tmp_path, monkeypatch) -> Non
         )
     assert r.status_code == 409
     assert r.json()["detail"]["kind"] == "capability_mismatch"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["events", "ips-events"])
+@pytest.mark.parametrize("last_ts", [-5, 10**15, 10**30, None])
+async def test_event_logs_refuse_a_cursor_no_event_can_have(tmp_path, monkeypatch, path, last_ts) -> None:
+    monkeypatch.setenv("UNIFI_API_DB_KEY", "k")
+    app, key, cid = await _bootstrap(tmp_path)
+    _stub_connection(app, cid)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get(
+            f"/v1/sites/default/{path}",
+            params={"controller": cid, "cursor": Cursor(last_id="evt", last_ts=last_ts).encode()},
+            headers={"Authorization": f"Bearer {key}"},
+        )
+    assert r.status_code == 400
+    assert r.json()["detail"] == "invalid cursor"

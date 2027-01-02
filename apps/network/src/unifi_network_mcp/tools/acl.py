@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 @server.tool(
     name="unifi_list_acl_rules",
+    permission_action="read",
     auth="either",
     description="List MAC ACL rules (Policy Engine) for Layer 2 access control. "
     "These rules control which devices can communicate at Layer 2 within a VLAN.",
@@ -75,6 +76,7 @@ async def list_acl_rules(
 
 @server.tool(
     name="unifi_get_acl_rule_details",
+    permission_action="read",
     auth="either",
     description="Get detailed configuration for a specific MAC ACL rule by ID. "
     "Returns the same field names as unifi_list_acl_rules.",
@@ -118,7 +120,7 @@ async def get_acl_rule_details(
     permission_category="acl_rules",
     permission_action="create",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
 )
 async def create_acl_rule(
     name: Annotated[str, Field(description="Descriptive name for the ACL rule")],
@@ -241,7 +243,7 @@ async def create_acl_rule(
     permission_category="acl_rules",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def update_acl_rule(
     rule_id: Annotated[
@@ -400,7 +402,7 @@ async def delete_acl_rule(
     permission_category="acl_rules",
     permission_action="update",
     risk="none",
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
 )
 async def set_acl_rule_order(
     network_id: Annotated[

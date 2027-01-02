@@ -91,6 +91,7 @@ updates:
       - "/apps/protect"
       - "/apps/sitemanager"
       - "/apps/drive"
+      - "/apps/home"
       - "/packages/unifi-mcp-relay"
     schedule:
       interval: "weekly"

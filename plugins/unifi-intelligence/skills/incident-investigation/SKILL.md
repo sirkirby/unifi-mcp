@@ -88,9 +88,10 @@ Claims are bounded by coverage:
 
 The investigation reads; it never changes anything.
 
-- Call only tools the client lists with `readOnlyHint: true`. Reach every tool
-  directly by its own name; the lazy-mode `*_execute` and `*_batch` dispatchers
-  are not read-only and are not part of this workflow.
+- Call only tools the client lists with `readOnlyHint: true`. Never run a
+  tool through a general tool (`*_read`, `*_change`, `*_disrupt`, or the older
+  `*_execute` and `*_batch`), even for a lookup: call each one by its own name,
+  so the user sees what is read.
 - Make no remediation, configuration change, reboot, block, acknowledgement or
   other mutation, even when the cause looks obvious. Recommend actions in words
   for the user to decide.
@@ -100,7 +101,7 @@ The investigation reads; it never changes anything.
   incident evidence tools for exact identifiers, `protect_get_camera` by camera
   ID and `unifi_get_client_details` by MAC.
   Never offer to list devices, cameras, access points or doors, and never
-  reach for `*_load_tools`, `*_execute` or `*_batch`.
+  reach for `*_load_tools` or a general tool.
 - When an identifier is missing, ask the user for it: they can find it in the
   UniFi app, or by running the product's own list tool in eager mode.
 - Never page with `resume_after`, split the window, raise a budget or call
@@ -140,6 +141,9 @@ Collect, before any read:
   location never does. Ask for the Protect camera ID, from the UniFi Protect app
   or the Protect server's own camera list tool in eager mode; otherwise leave
   the camera out and report it as unresolved.
+- **Console:** only when a server's tool index lists more than one console
+  under `consoles`: the console the device (and each camera) is on, by its
+  handle from that list. Ask for it; never guess it from a name.
 - **Budgets:** state the values you will pass. Defaults: `max_window_seconds`
   equal to the window length, `max_events=1000`, `max_calls=20`,
   `max_elapsed_ms=30000`, `max_records_returned=25`. A window longer than 86400
@@ -219,7 +223,7 @@ the servers the Network and Protect plugins pin, list them directly beside the
 evidence tools; eager mode lists every tool.
 Camera and device listings are not listed directly in lazy mode, and they
 select candidates only; they prove no mapping. Call each lookup by its own
-name; never reach a lookup through `*_execute`.
+name; never reach a lookup through a general tool.
 
 Ask the user for the mapping only when there is no proof:
 
@@ -306,6 +310,11 @@ protect_get_incident_evidence(
   skip the Protect call and report "no camera mapped", unless the user asks for
   every camera as unmapped context; then omit `camera_ids`, and report those
   records as unmapped context that is never tied to the device.
+- With more than one console configured, every call here, the mapping lookups
+  included, takes `console`. Pass the one confirmed handle, so each tool returns
+  one view; `"*"` or a list returns one entry per console under
+  `data.results`, each its own document. A call that names no console is
+  refused before any read.
 - A response with `success: false` is a tool failure: report the product as
   unavailable with the error's operation, and make no claim from it.
 

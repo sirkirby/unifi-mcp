@@ -233,6 +233,106 @@ RISKY_OPERATION_NAMES = {
 }
 
 
+# Destructive if confirmed, but their preview only reads and validates, so the preview phase
+# still covers them. Nothing here is ever confirmed outside a named lifecycle.
+PREVIEWED_DESTRUCTIVE_NAMES = {
+    "access_create_credential",
+    "access_create_visitor",
+    "access_update_device_config",
+    "access_update_policy",
+    "drive_add_nfs_connection",
+    "drive_set_file_service",
+    "drive_update_nfs_connection",
+    "protect_alarm_create_rule",
+    "protect_alarm_disarm",
+    "protect_alarm_fire_webhook",
+    "protect_alarm_update_rule",
+    "protect_merge_known_faces",
+    "protect_toggle_rtsp",
+    "protect_update_ai_policy",
+    "protect_update_camera_settings",
+    "protect_update_known_face",
+    "protect_update_known_license_plate",
+    "protect_update_sensor_settings",
+    "unifi_create_acl_rule",
+    "unifi_create_ap_group",
+    "unifi_create_content_filter",
+    "unifi_create_dns_record",
+    "unifi_create_dynamic_dns",
+    "unifi_create_firewall_policy",
+    "unifi_create_ips_suppression",
+    "unifi_create_nat_rule",
+    "unifi_create_network",
+    "unifi_create_oon_policy",
+    "unifi_create_port_forward",
+    "unifi_create_qos_rule",
+    "unifi_create_route",
+    "unifi_create_simple_port_forward",
+    "unifi_create_simple_qos_rule",
+    "unifi_create_traffic_route",
+    "unifi_create_voucher",
+    "unifi_create_wlan",
+    "unifi_reorder_firewall_policies",
+    "unifi_set_acl_rule_order",
+    "unifi_set_client_fixed_ap",
+    "unifi_set_client_ip_settings",
+    "unifi_set_device_outdoor_mode",
+    "unifi_set_firewall_policy_order",
+    "unifi_set_jumbo_frames",
+    "unifi_toggle_firewall_policy",
+    "unifi_toggle_nat_rule",
+    "unifi_toggle_oon_policy",
+    "unifi_toggle_port_forward",
+    "unifi_toggle_qos_rule_enabled",
+    "unifi_toggle_traffic_route",
+    "unifi_toggle_wlan",
+    "unifi_update_acl_rule",
+    "unifi_update_ap_group",
+    "unifi_update_autobackup_settings",
+    "unifi_update_client_group",
+    "unifi_update_content_filter",
+    "unifi_update_dns_record",
+    "unifi_update_dynamic_dns",
+    "unifi_update_firewall_group",
+    "unifi_update_firewall_policy",
+    "unifi_update_gateway_settings",
+    "unifi_update_mdns_settings",
+    "unifi_update_nat_rule",
+    "unifi_update_oon_policy",
+    "unifi_update_port_forward",
+    "unifi_update_qos_rule",
+    "unifi_update_route",
+    "unifi_update_snmp_settings",
+    "unifi_update_switch_stp",
+    "unifi_update_teleport_settings",
+    "unifi_update_traffic_route",
+    "unifi_update_usergroup",
+    "unifi_update_vpn_client_state",
+    "unifi_update_vpn_server_alternate_address",
+    "unifi_update_vpn_server_state",
+    "unifi_update_wlan",
+}
+
+
+# Updates whose preview needs a proposal as well as an object to preview it on: the parameter that
+# names the object, and the proposal. Never confirmed.
+PREVIEWED_UPDATES: dict[str, tuple[str, dict[str, Any]]] = {
+    "protect_toggle_rtsp": ("camera_id", {"enabled": True}),
+    "unifi_update_content_filter": ("filter_id", {"filter_data": {"name": f"{RUN_PREFIX}-preview"}}),
+    "unifi_update_firewall_group": ("group_id", {"update_data": {"name": f"{RUN_PREFIX}-preview"}}),
+}
+
+
+# A read for each server's general read tool to run, one that needs no arguments.
+DISPATCHED_READS = {
+    "unifi_read": "unifi_get_system_info",
+    "protect_read": "protect_get_system_info",
+    "access_read": "access_get_system_info",
+    "innerspace_read": "innerspace_get_status",
+    "drive_read": "drive_get_system_info",
+}
+
+
 def _compact_json_bytes(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
@@ -336,7 +436,7 @@ def parse_args() -> argparse.Namespace:
         ],
         default="safe",
         help=(
-            "'safe' runs readonly, preview, and named safe lifecycles. "
+            "'safe' runs readonly, preview, and lifecycles on objects the run creates. "
             "'support' explicitly authorizes read-only support connectivity probes over stdio "
             "in all registration modes. "
             "'approved' runs explicitly approved mutations. "
@@ -522,6 +622,13 @@ def find_int_by_key(value: Any, keys: tuple[str, ...]) -> int | None:
             if found is not None:
                 return found
     return None
+
+
+# Read tools whose required argument only another read tool returns:
+# {tool: {param: (source tool, key in its successful result)}}.
+READ_ARGUMENT_SOURCES: dict[str, dict[str, tuple[str, str]]] = {
+    "unifi_compare_firewall_snapshots": {"before_snapshot_id": ("unifi_save_firewall_snapshot", "snapshot_id")},
+}
 
 
 class ResourceCache:
@@ -919,7 +1026,7 @@ class LiveSmokeRunner:
             return "defer_heavy_read"
         if is_read_only(tool):
             return "read_only"
-        if name in RISKY_OPERATION_NAMES or is_destructive(tool):
+        if name in RISKY_OPERATION_NAMES or (is_destructive(tool) and name not in PREVIEWED_DESTRUCTIVE_NAMES):
             return "requires_approval"
         if "confirm" in tool.get("schema", {}).get("input", {}).get("properties", {}):
             return "preview_or_safe_lifecycle"
@@ -951,6 +1058,9 @@ class LiveSmokeRunner:
             "protect_update_sensor_settings": {"protect_list_sensors"},
             "protect_update_viewer": {"protect_list_viewers", "protect_list_liveviews"},
             "unifi_update_traffic_route": {"unifi_list_traffic_routes"},
+            "protect_toggle_rtsp": {"protect_list_cameras"},
+            "unifi_update_content_filter": {"unifi_list_content_filters"},
+            "unifi_update_firewall_group": {"unifi_list_firewall_groups"},
             "drive_set_file_service": {"drive_get_file_services"},
             "drive_add_nfs_connection": {"drive_list_shared_drives", "drive_list_nfs_connections"},
             "drive_update_nfs_connection": {"drive_list_nfs_connections"},
@@ -963,12 +1073,18 @@ class LiveSmokeRunner:
         return seed_names
 
     async def run_readonly(self) -> None:
-        for tool in self.selected_tools():
+        # A read whose argument only another read returns runs after that read.
+        tools = sorted(self.selected_tools(), key=lambda tool: tool["name"] in READ_ARGUMENT_SOURCES)
+        for tool in tools:
             name = tool["name"]
             if not is_read_only(tool):
                 continue
             if name in STREAM_OR_HEAVY_READS and not self.args.include_heavy_reads:
                 self.skip(name, "readonly", "heavy or streaming read deferred")
+                continue
+            if name in DISPATCHED_READS:
+                # The general read tool runs whichever read it is given.
+                await self.call(name, {"tool": DISPATCHED_READS[name]}, "readonly")
                 continue
             args, reason = self.args_for_tool(name, required_params(tool))
             if args is None:
@@ -1046,10 +1162,10 @@ class LiveSmokeRunner:
 
     async def run_lifecycles(self) -> None:
         if self.server_key == "network":
+            # Only objects this run creates; changes to the console's own settings run in approved.
             await self.lifecycle_network_dns()
             await self.lifecycle_network_client_group()
             await self.lifecycle_network_firewall_group()
-            await self.lifecycle_network_gateway_settings()
         elif self.server_key == "access":
             await self.lifecycle_access_visitor()
         elif self.server_key == "innerspace":
@@ -1067,6 +1183,7 @@ class LiveSmokeRunner:
     async def run_approved(self) -> None:
         if self.server_key == "network":
             await self.run_lifecycles()
+            await self.lifecycle_network_gateway_settings()
             await self.lifecycle_network_acl_rule()
             await self.lifecycle_network_ap_group()
             await self.lifecycle_network_network()
@@ -1117,6 +1234,10 @@ class LiveSmokeRunner:
         return args, ""
 
     def value_for_param(self, name: str, param: str) -> Any:
+        if name in READ_ARGUMENT_SOURCES and param in READ_ARGUMENT_SOURCES[name]:
+            source, key = READ_ARGUMENT_SOURCES[name][param]
+            result = self.cache.by_tool.get(source)
+            return result.get(key) if isinstance(result, dict) and result.get("success") is True else None
         if param in {"mac_address", "client_mac"}:
             if name == "unifi_get_device_radio":
                 return self.cache.device_mac("ap")
@@ -1237,16 +1358,23 @@ class LiveSmokeRunner:
             # Preview only (run_previews forces confirm=False): renders the
             # current-vs-proposed diff + the security warning. No write.
             return {"update_data": {"broadcast_ping": False}}, ""
-        if name == "unifi_set_client_ip_settings":
+        if name in {"unifi_set_client_ip_settings", "unifi_update_client"}:
             mac = self.cache.client_mac()
             if not mac:
                 return None, "could not discover required argument mac_address"
-            return {"mac_address": mac, "local_dns_record_enabled": False}, ""
+            change = {"note": RUN_PREFIX} if name == "unifi_update_client" else {"local_dns_record_enabled": False}
+            return {"mac_address": mac, **change}, ""
         if name == "unifi_update_route":
             route_id = self.value_for_param(name, "route_id")
             if not route_id:
                 return None, "could not discover required argument route_id"
             return {"route_id": route_id, "enabled": True}, ""
+        if name in PREVIEWED_UPDATES:
+            param, proposal = PREVIEWED_UPDATES[name]
+            target = self.value_for_param(name, param)
+            if not target:
+                return None, f"could not discover required argument {param}"
+            return {param: target, **proposal}, ""
         if name == "unifi_update_traffic_route":
             routes = self.cache.items_from_tool("unifi_list_traffic_routes", "traffic_routes") or self.cache.items(
                 "traffic_routes"
@@ -1578,9 +1706,9 @@ class LiveSmokeRunner:
             self.report.cleaned_resources.append({"type": "dns_record", "id": record_id, "name": key})
 
     async def lifecycle_network_gateway_settings(self) -> None:
-        """Apply -> re-read -> verify -> revert a low-risk field on the usg singleton.
+        """Apply -> re-read -> verify -> revert a field on the console's own gateway settings (approved only).
 
-        Toggles ``broadcast_ping`` (a benign, instantly-reversible setting), confirms
+        Toggles ``broadcast_ping`` on the existing settings and reverts it, confirms
         the change persisted, asserts no sibling keys were dropped and the nested
         ``dns_verification`` object survived the partial update, then reverts. This
         exercises the full fetch-merge-put-verify path against the live controller.
@@ -3781,6 +3909,38 @@ def _api_actions_controllers_from_env() -> dict[str, dict[str, Any]]:
     return payloads
 
 
+def _register_controllers(base_url: str, headers: dict[str, str], artifact: dict[str, Any]) -> dict[str, str]:
+    """Register the consoles in .env and return the controller id for each product.
+
+    Products that share a console go on one record, with the first complete login: the server refuses a second record
+    for a console it knows.
+    """
+    by_console: dict[str, dict[str, Any]] = {}
+    for payload in _api_actions_controllers_from_env().values():
+        known = by_console.setdefault(payload["base_url"], payload | {"product_kinds": []})
+        known["product_kinds"] += payload["product_kinds"]
+        if not (known["username"] and known["password"]):
+            known |= {"username": payload["username"], "password": payload["password"]}
+        known["api_token"] = known["api_token"] or payload["api_token"]
+        if payload["product_kinds"] == ["access"]:
+            known["access_api_token"] = payload["api_token"]
+    if not by_console:
+        raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
+    product_to_controller_id: dict[str, str] = {}
+    for payload in by_console.values():
+        products = payload["product_kinds"]
+        status, body = _http_request("POST", f"{base_url}/v1/controllers", headers=headers, body=payload)
+        if status != 201 or not isinstance(body, dict) or not body.get("id"):
+            raise RuntimeError(f"failed to register {'+'.join(products)} controller: {status} {body!r}")
+        for product in products:
+            product_to_controller_id[product] = body["id"]
+            artifact["controllers"].append(
+                {"product": product, "id": body["id"], "name": body.get("name"), "base_url": body.get("base_url")}
+            )
+            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+    return product_to_controller_id
+
+
 def _http_request(
     method: str,
     url: str,
@@ -3997,29 +4157,7 @@ def run_api_actions_phase(args: argparse.Namespace) -> int:
             return 1
 
         # Step 1: register controllers from .env
-        controller_payloads = _api_actions_controllers_from_env()
-        if not controller_payloads:
-            raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
-        product_to_controller_id: dict[str, str] = {}
-        for product, payload in controller_payloads.items():
-            status, body = _http_request(
-                "POST",
-                f"{base_url}/v1/controllers",
-                headers=auth_headers,
-                body=payload,
-            )
-            if status != 201 or not isinstance(body, dict) or not body.get("id"):
-                raise RuntimeError(f"failed to register {product} controller: {status} {body!r}")
-            product_to_controller_id[product] = body["id"]
-            artifact["controllers"].append(
-                {
-                    "product": product,
-                    "id": body["id"],
-                    "name": body.get("name"),
-                    "base_url": body.get("base_url"),
-                }
-            )
-            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+        product_to_controller_id = _register_controllers(base_url, auth_headers, artifact)
 
         for product in API_CONFIRMATION_PREVIEW_CONTROLS:
             controller_id = product_to_controller_id.get(product)
@@ -4680,29 +4818,7 @@ def run_api_resources_phase(args: argparse.Namespace) -> int:
         auth_headers = {"Authorization": f"Bearer {admin_key}"}
 
         # Step 1: register controllers from .env (same as api-actions).
-        controller_payloads = _api_actions_controllers_from_env()
-        if not controller_payloads:
-            raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
-        product_to_controller_id: dict[str, str] = {}
-        for product, payload in controller_payloads.items():
-            status, body = _http_request(
-                "POST",
-                f"{base_url}/v1/controllers",
-                headers=auth_headers,
-                body=payload,
-            )
-            if status != 201 or not isinstance(body, dict) or not body.get("id"):
-                raise RuntimeError(f"failed to register {product} controller: {status} {body!r}")
-            product_to_controller_id[product] = body["id"]
-            artifact["controllers"].append(
-                {
-                    "product": product,
-                    "id": body["id"],
-                    "name": body.get("name"),
-                    "base_url": body.get("base_url"),
-                }
-            )
-            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+        product_to_controller_id = _register_controllers(base_url, auth_headers, artifact)
 
         # Step 2: exercise resource endpoints.
         site_for_product: dict[str, str] = {
@@ -5178,29 +5294,7 @@ def run_api_streams_phase(args: argparse.Namespace) -> int:
         auth_headers = {"Authorization": f"Bearer {admin_key}"}
 
         # Step 1: register controllers from .env (same as api-actions/resources).
-        controller_payloads = _api_actions_controllers_from_env()
-        if not controller_payloads:
-            raise RuntimeError("No controllers found in .env (expected UNIFI_{NETWORK,PROTECT,ACCESS,DRIVE}_HOST).")
-        product_to_controller_id: dict[str, str] = {}
-        for product, payload in controller_payloads.items():
-            status, body = _http_request(
-                "POST",
-                f"{base_url}/v1/controllers",
-                headers=auth_headers,
-                body=payload,
-            )
-            if status != 201 or not isinstance(body, dict) or not body.get("id"):
-                raise RuntimeError(f"failed to register {product} controller: {status} {body!r}")
-            product_to_controller_id[product] = body["id"]
-            artifact["controllers"].append(
-                {
-                    "product": product,
-                    "id": body["id"],
-                    "name": body.get("name"),
-                    "base_url": body.get("base_url"),
-                }
-            )
-            print(f"  registered controller: {product} -> {body['id']}", flush=True)
+        product_to_controller_id = _register_controllers(base_url, auth_headers, artifact)
 
         # Step 2: exercise each (registered controller × matching product) SSE.
         for product in API_STREAMS_PRODUCTS:

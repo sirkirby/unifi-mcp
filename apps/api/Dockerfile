@@ -36,7 +36,7 @@ COPY apps/api/alembic apps/api/alembic
 COPY packages/unifi-core/src packages/unifi-core/src
 
 # Install all packages using uv sync (respects lockfile for reproducible builds)
-RUN uv sync --frozen --no-dev --package unifi-api-server
+RUN uv sync --frozen --no-dev --package unifi-api-server --extra onepassword
 
 # ============================================================================
 # Runtime stage — slim image with just the venv + app source
@@ -62,7 +62,6 @@ COPY --from=builder /build/apps/api/alembic.ini /build/apps/api/alembic.ini
 COPY --from=builder /build/packages/unifi-core/src /build/packages/unifi-core/src
 
 ENV PATH="/build/.venv/bin:$PATH"
-ENV UNIFI_API_STATE_DIR=/var/lib/unifi-api
 
 USER unifi-api
 WORKDIR /home/unifi-api

@@ -1,6 +1,6 @@
 # UniFi Drive MCP tools
 
-The Drive server has 23 domain tools: eighteen reads and five writes that preview first. The six shared meta-tools (`drive_tool_index`, `drive_execute`, `drive_batch`, `drive_batch_status`, `drive_batch_cancel`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
+The Drive server has 23 domain tools: eighteen reads and five writes that preview first. The five shared meta-tools (`drive_tool_index`, `drive_read`, `drive_change`, `drive_disrupt`, `drive_load_tools`) are described in [MCP discovery and meta-tools](../../../docs/tool-index.md); permissions and policy gates are in [permissions.md](permissions.md).
 
 Every tool returns `{"success": true, "data": ...}` or `{"success": false, "error": "..."}`. Write tools return a preview (`"requires_confirmation": true`) unless called with `confirm=true`, or the server runs in bypass mode.
 
@@ -126,7 +126,7 @@ No parameters. Reads `GET /proxy/drive/api/v2/services/rsync/settings` and `GET 
 
 ## NFS connections
 
-`GET`/`PATCH /proxy/drive/api/v1/services/nfs/advanced-settings` hold every client in one list, and a `PATCH` of `connections` replaces the whole list while Drive keeps its other NFS settings (Drive refuses a `PUT` here). Each write tool reads the list, changes one client, sends every other client back exactly as it was read (including any setting this server does not know about), and reads the list again to check the result. If another client is missing afterwards, the tool reports it.
+`GET`/`PATCH /proxy/drive/api/v1/services/nfs/advanced-settings` hold every client in one list, and a `PATCH` of `connections` replaces the whole list while Drive keeps its other NFS settings (Drive 4.6 and later refuse a `PUT` here). Older Drive (4.4) has no `PATCH` on this path and keeps nothing but the list there; when a `PATCH` gets 404 or 405, the same list is sent once with `PUT`, but only if the settings read just before the write hold nothing besides the list. Otherwise the write stops with nothing changed, because a `PUT` would reset the other NFS settings. Each write tool reads the list, changes one client, sends every other client back exactly as it was read (including any setting this server does not know about), and reads the list again to check the result. If another client is missing afterwards, the tool reports it.
 
 NFS writes from one server run one at a time. Just before the `PATCH`, a write reads the list once more and stops without writing if it changed since the change was planned, for example by an edit in the Drive web app. Run the tool again in that case.
 

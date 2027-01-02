@@ -249,6 +249,17 @@
             ],
             "title": "Route Type"
           },
+          "table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table"
+          },
           "target_subnet": {
             "anyOf": [
               {
@@ -1008,6 +1019,30 @@
       },
       "ControllerIn": {
         "properties": {
+          "access_api_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Access API token, made in UniFi Access. Without it, Access uses api_token. Needed when the console also runs a product that has an API token of its own.",
+            "title": "Access Api Token"
+          },
+          "access_api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the Access API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Access Api Token Ref"
+          },
           "api_token": {
             "anyOf": [
               {
@@ -1018,6 +1053,18 @@
               }
             ],
             "title": "Api Token"
+          },
+          "api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Api Token Ref"
           },
           "base_url": {
             "title": "Base Url",
@@ -1037,6 +1084,18 @@
             "title": "Password",
             "type": "string"
           },
+          "password_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Password Ref"
+          },
           "product_kinds": {
             "items": {
               "enum": [
@@ -1050,6 +1109,17 @@
             },
             "title": "Product Kinds",
             "type": "array"
+          },
+          "tls_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Fingerprint"
           },
           "username": {
             "default": "",
@@ -1084,6 +1154,10 @@
             "title": "Id",
             "type": "string"
           },
+          "identity_recorded": {
+            "title": "Identity Recorded",
+            "type": "boolean"
+          },
           "is_default": {
             "title": "Is Default",
             "type": "boolean"
@@ -1098,6 +1172,10 @@
             },
             "title": "Product Kinds",
             "type": "array"
+          },
+          "tls_pinned": {
+            "title": "Tls Pinned",
+            "type": "boolean"
           },
           "updated_at": {
             "title": "Updated At",
@@ -1115,6 +1193,8 @@
           "product_kinds",
           "verify_tls",
           "is_default",
+          "tls_pinned",
+          "identity_recorded",
           "created_at",
           "updated_at"
         ],
@@ -1123,6 +1203,30 @@
       },
       "ControllerPatch": {
         "properties": {
+          "access_api_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Access API token, made in UniFi Access. Without it, Access uses api_token. Needed when the console also runs a product that has an API token of its own.",
+            "title": "Access Api Token"
+          },
+          "access_api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the Access API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Access Api Token Ref"
+          },
           "api_token": {
             "anyOf": [
               {
@@ -1133,6 +1237,18 @@
               }
             ],
             "title": "Api Token"
+          },
+          "api_token_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the API token is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Api Token Ref"
           },
           "base_url": {
             "anyOf": [
@@ -1178,6 +1294,18 @@
             ],
             "title": "Password"
           },
+          "password_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the password is in 1Password (op://vault/item/field), instead of the value. Needs an admin key.",
+            "title": "Password Ref"
+          },
           "product_kinds": {
             "anyOf": [
               {
@@ -1198,6 +1326,22 @@
               }
             ],
             "title": "Product Kinds"
+          },
+          "reset_identity": {
+            "default": false,
+            "title": "Reset Identity",
+            "type": "boolean"
+          },
+          "tls_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tls Fingerprint"
           },
           "username": {
             "anyOf": [
@@ -8428,6 +8572,17 @@
       "PortProfileModel": {
         "additionalProperties": true,
         "properties": {
+          "autoneg": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Autoneg"
+          },
           "dot1x_ctrl": {
             "anyOf": [
               {
@@ -8453,6 +8608,17 @@
             ],
             "title": "Excluded Networkconf Ids"
           },
+          "flow_control_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Control Enabled"
+          },
           "forward": {
             "anyOf": [
               {
@@ -8463,6 +8629,17 @@
               }
             ],
             "title": "Forward"
+          },
+          "full_duplex": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Duplex"
           },
           "id": {
             "anyOf": [
@@ -8485,6 +8662,17 @@
               }
             ],
             "title": "Isolation"
+          },
+          "lldpmed_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lldpmed Enabled"
           },
           "name": {
             "anyOf": [
@@ -8518,6 +8706,17 @@
               }
             ],
             "title": "Poe Mode"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
           },
           "stormctrl_bcast_enabled": {
             "anyOf": [
@@ -8980,11 +9179,15 @@
             "title": "Site Manager Api Key",
             "type": "string",
             "writeOnly": true
+          },
+          "site_manager_api_key_ref": {
+            "description": "Where the key is in 1Password (op://vault/item/field), instead of the key.",
+            "title": "Site Manager Api Key Ref",
+            "type": "string"
           }
         },
         "required": [
-          "name",
-          "site_manager_api_key"
+          "name"
         ],
         "title": "SiteManagerConnectionCreate",
         "type": "object"
@@ -9039,6 +9242,11 @@
             "title": "Site Manager Api Key",
             "type": "string",
             "writeOnly": true
+          },
+          "site_manager_api_key_ref": {
+            "description": "Where the key is in 1Password (op://vault/item/field), instead of the key.",
+            "title": "Site Manager Api Key Ref",
+            "type": "string"
           }
         },
         "title": "SiteManagerConnectionPatch",
@@ -12798,6 +13006,17 @@
             ],
             "title": "Wpa3 Transition"
           },
+          "wpa_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wpa Mode"
+          },
           "x_passphrase": {
             "anyOf": [
               {
@@ -14465,7 +14684,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -14478,7 +14697,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -14536,7 +14755,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -14549,7 +14768,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -14607,7 +14826,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -14620,7 +14839,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -14697,7 +14916,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -14710,7 +14929,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -14747,6 +14966,7 @@
     },
     "/v1/sites/{site_id}/access/events": {
       "get": {
+        "description": "List one topic of the Access log, newest first, as far back as the controller keeps it.",
         "operationId": "list_access_events_v1_sites__site_id__access_events_get",
         "parameters": [
           {
@@ -14799,7 +15019,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -14812,7 +15032,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -14870,7 +15090,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -14883,7 +15103,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -14932,7 +15152,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -14945,7 +15165,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -14982,7 +15202,7 @@
     },
     "/v1/sites/{site_id}/access/recent-events": {
       "get": {
-        "description": "Return a snapshot of the websocket ring buffer.\n\nDiffers from the SSE stream at ``/v1/streams/access/events``: this is\na buffer-snapshot REST surface, not a tailing stream. Mirrors PR3's\nprotect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.\n``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring\nbuffer read).",
+        "description": "Return a snapshot of the websocket ring buffer.\n\nDiffers from the SSE stream at ``/v1/streams/access/events``: this is\na buffer-snapshot REST surface, not a tailing stream. Mirrors PR3's\nprotect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.\n``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring\nbuffer read).\n\nOnly the Access API key feeds the buffer. Without that connection, and with\nnothing unexpired buffered, the answer is 501 ``api_key_required`` rather\nthan an empty list that reads as no activity.",
         "operationId": "recent_access_events_v1_sites__site_id__access_recent_events_get",
         "parameters": [
           {
@@ -15045,7 +15265,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15058,7 +15278,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15107,7 +15327,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15120,7 +15340,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15197,7 +15417,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15210,7 +15430,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15266,7 +15486,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15279,7 +15499,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15354,7 +15574,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15367,7 +15587,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15414,7 +15634,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15427,7 +15647,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15476,7 +15696,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15489,7 +15709,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15538,7 +15758,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15551,7 +15771,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15629,7 +15849,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15642,7 +15862,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15691,7 +15911,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15704,7 +15924,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15781,7 +16001,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15794,7 +16014,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15871,7 +16091,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15884,7 +16104,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -15961,7 +16181,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -15974,7 +16194,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16051,7 +16271,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16064,7 +16284,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16120,7 +16340,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16133,7 +16353,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16180,7 +16400,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16193,7 +16413,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16270,7 +16490,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16283,7 +16503,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16358,7 +16578,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16371,7 +16591,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16448,7 +16668,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16461,7 +16681,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16536,7 +16756,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16549,7 +16769,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16605,7 +16825,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16618,7 +16838,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16674,7 +16894,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16687,7 +16907,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16745,7 +16965,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16758,7 +16978,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16817,7 +17037,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16830,7 +17050,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16888,7 +17108,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16901,7 +17121,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -16978,7 +17198,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -16991,7 +17211,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17068,7 +17288,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17081,7 +17301,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17137,7 +17357,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17150,7 +17370,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17225,7 +17445,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17238,7 +17458,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17296,7 +17516,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17309,7 +17529,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17386,7 +17606,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17399,7 +17619,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17455,7 +17675,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17468,7 +17688,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17543,7 +17763,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17556,7 +17776,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17612,7 +17832,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17625,7 +17845,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17700,7 +17920,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17713,7 +17933,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17769,7 +17989,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17782,7 +18002,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17921,7 +18141,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17934,7 +18154,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -17981,7 +18201,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -17994,7 +18214,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18069,7 +18289,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18082,7 +18302,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18138,7 +18358,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18151,7 +18371,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18207,7 +18427,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18220,7 +18440,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18278,7 +18498,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18291,7 +18511,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18368,7 +18588,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18381,7 +18601,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18437,7 +18657,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18450,7 +18670,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18525,7 +18745,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18538,7 +18758,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18615,7 +18835,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18628,7 +18848,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18684,7 +18904,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18697,7 +18917,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18754,7 +18974,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18767,7 +18987,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18844,7 +19064,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18857,7 +19077,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -18932,7 +19152,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -18945,7 +19165,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19019,7 +19239,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19032,7 +19252,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19106,7 +19326,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19119,7 +19339,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19169,7 +19389,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19182,7 +19402,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19232,7 +19452,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19245,7 +19465,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19295,7 +19515,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19308,7 +19528,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19536,7 +19756,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19549,7 +19769,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19599,7 +19819,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19612,7 +19832,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19662,7 +19882,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19675,7 +19895,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19725,7 +19945,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19738,7 +19958,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19788,7 +20008,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19801,7 +20021,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19860,7 +20080,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19873,7 +20093,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19923,7 +20143,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19936,7 +20156,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -19986,7 +20206,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -19999,7 +20219,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20058,7 +20278,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20071,7 +20291,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20121,7 +20341,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20134,7 +20354,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20184,7 +20404,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20197,7 +20417,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20247,7 +20467,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20260,7 +20480,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20310,7 +20530,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20323,7 +20543,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20400,7 +20620,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20413,7 +20633,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20469,7 +20689,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20482,7 +20702,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20574,7 +20794,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20587,7 +20807,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20637,7 +20857,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20650,7 +20870,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20727,7 +20947,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20740,7 +20960,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20796,7 +21016,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20809,7 +21029,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20886,7 +21106,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20899,7 +21119,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -20955,7 +21175,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -20968,7 +21188,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21043,7 +21263,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21056,7 +21276,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21122,7 +21342,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21135,7 +21355,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21201,7 +21421,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21214,7 +21434,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21289,7 +21509,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21302,7 +21522,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21358,7 +21578,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21371,7 +21591,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21399,6 +21619,218 @@
           }
         },
         "summary": "Get Firewall Rule",
+        "tags": [
+          "network/firewall"
+        ]
+      }
+    },
+    "/v1/sites/{site_id}/firewall/snapshots": {
+      "post": {
+        "description": "Read the whole firewall fresh (policies, zones, firewall groups, legacy rules) and keep it in this server's memory as a snapshot. Returns its snapshot_id and counts, not the records. Snapshots last 24 hours, up to 20 per controller, and none survive a restart.",
+        "operationId": "save_firewall_snapshot_v1_sites__site_id__firewall_snapshots_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Firewall Snapshot",
+        "tags": [
+          "network/firewall"
+        ]
+      }
+    },
+    "/v1/sites/{site_id}/firewall/snapshots/{snapshot_id}": {
+      "get": {
+        "description": "A saved firewall snapshot's ID, counts and lifetime. The records stay on the server.",
+        "operationId": "get_firewall_snapshot_v1_sites__site_id__firewall_snapshots__snapshot_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Firewall Snapshot",
+        "tags": [
+          "network/firewall"
+        ]
+      }
+    },
+    "/v1/sites/{site_id}/firewall/snapshots/{snapshot_id}/changes": {
+      "get": {
+        "description": "What changed from the `since` snapshot to this one: records added and removed (whole), and for changed records just the fields that differ. Both snapshots must come from the same console and site.",
+        "operationId": "compare_firewall_snapshots_v1_sites__site_id__firewall_snapshots__snapshot_id__changes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "site_id",
+            "required": true,
+            "schema": {
+              "title": "Site Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "snapshot_id",
+            "required": true,
+            "schema": {
+              "title": "Snapshot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "snapshot_id of the earlier snapshot",
+            "in": "query",
+            "name": "since",
+            "required": true,
+            "schema": {
+              "description": "snapshot_id of the earlier snapshot",
+              "title": "Since",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+            "in": "query",
+            "name": "controller",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
+              "title": "Controller"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail_dict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Firewall Snapshots",
         "tags": [
           "network/firewall"
         ]
@@ -21446,7 +21878,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21459,7 +21891,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21506,7 +21938,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21519,7 +21951,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21568,7 +22000,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21581,7 +22013,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -21804,7 +22236,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -21817,7 +22249,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22040,7 +22472,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22053,7 +22485,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22141,7 +22573,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22154,7 +22586,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22222,7 +22654,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22235,7 +22667,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22294,7 +22726,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22307,7 +22739,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22402,7 +22834,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22415,7 +22847,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22510,7 +22942,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22523,7 +22955,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22591,7 +23023,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22604,7 +23036,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22688,7 +23120,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22701,7 +23133,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22751,7 +23183,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22764,7 +23196,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22854,7 +23286,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22867,7 +23299,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -22944,7 +23376,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -22957,7 +23389,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23006,7 +23438,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23019,7 +23451,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23157,7 +23589,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23170,7 +23602,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23308,7 +23740,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23321,7 +23753,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23396,7 +23828,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23409,7 +23841,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23468,7 +23900,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23481,7 +23913,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23558,7 +23990,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23571,7 +24003,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23630,7 +24062,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23643,7 +24075,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23731,7 +24163,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23744,7 +24176,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23804,7 +24236,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23817,7 +24249,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23895,7 +24327,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23908,7 +24340,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -23955,7 +24387,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -23968,7 +24400,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24015,7 +24447,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24028,7 +24460,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24106,7 +24538,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24119,7 +24551,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24176,7 +24608,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24189,7 +24621,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24265,7 +24697,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24278,7 +24710,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24355,7 +24787,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24368,7 +24800,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24424,7 +24856,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24437,7 +24869,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24512,7 +24944,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24525,7 +24957,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24581,7 +25013,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24594,7 +25026,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24669,7 +25101,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24682,7 +25114,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24740,7 +25172,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24753,7 +25185,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24830,7 +25262,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24843,7 +25275,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24899,7 +25331,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -24912,7 +25344,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -24987,7 +25419,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25000,7 +25432,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25056,7 +25488,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25069,7 +25501,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25155,7 +25587,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25168,7 +25600,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25217,7 +25649,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25230,7 +25662,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25279,7 +25711,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25292,7 +25724,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25369,7 +25801,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25382,7 +25814,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25438,7 +25870,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25451,7 +25883,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25567,7 +25999,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25580,7 +26012,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25648,7 +26080,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25661,7 +26093,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25749,7 +26181,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25762,7 +26194,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25831,7 +26263,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25844,7 +26276,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -25932,7 +26364,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -25945,7 +26377,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26032,7 +26464,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26045,7 +26477,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26122,7 +26554,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26135,7 +26567,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26212,7 +26644,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26225,7 +26657,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26284,7 +26716,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26297,7 +26729,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26346,7 +26778,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26359,7 +26791,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26396,6 +26828,7 @@
     },
     "/v1/sites/{site_id}/smart-detections": {
       "get": {
+        "description": "List smart detections, most recent first.\n\nA page can hold fewer items than the limit, or none, while ``next_cursor``\nis set: detections below ``min_confidence`` are left out after the console\nanswers. The list ends when ``next_cursor`` is null.",
         "operationId": "list_smart_detections_v1_sites__site_id__smart_detections_get",
         "parameters": [
           {
@@ -26486,7 +26919,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26499,7 +26932,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26548,7 +26981,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26561,7 +26994,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26638,7 +27071,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26651,7 +27084,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26711,7 +27144,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26724,7 +27157,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26801,7 +27234,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26814,7 +27247,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26870,7 +27303,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26883,7 +27316,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -26968,7 +27401,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -26981,7 +27414,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27058,7 +27491,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27071,7 +27504,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27158,7 +27591,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27171,7 +27604,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27249,7 +27682,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27262,7 +27695,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27348,7 +27781,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27361,7 +27794,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27438,7 +27871,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27451,7 +27884,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27528,7 +27961,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27541,7 +27974,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27618,7 +28051,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27631,7 +28064,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27691,7 +28124,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27704,7 +28137,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27792,7 +28225,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27805,7 +28238,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27854,7 +28287,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27867,7 +28300,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -27916,7 +28349,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -27929,7 +28362,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28005,7 +28438,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28018,7 +28451,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28065,7 +28498,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28078,7 +28511,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28136,7 +28569,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28149,7 +28582,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28224,7 +28657,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28237,7 +28670,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28308,7 +28741,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28321,7 +28754,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28755,7 +29188,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28768,7 +29201,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28843,7 +29276,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28856,7 +29289,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -28912,7 +29345,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -28925,7 +29358,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29000,7 +29433,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29013,7 +29446,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29069,7 +29502,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29082,7 +29515,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29157,7 +29590,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29170,7 +29603,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29227,7 +29660,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29240,7 +29673,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29315,7 +29748,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29328,7 +29761,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29406,7 +29839,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29419,7 +29852,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29478,7 +29911,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29491,7 +29924,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29549,7 +29982,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29562,7 +29995,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29637,7 +30070,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29650,7 +30083,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29725,7 +30158,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29738,7 +30171,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29794,7 +30227,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29807,7 +30240,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29882,7 +30315,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29895,7 +30328,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -29951,7 +30384,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -29964,7 +30397,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -30039,7 +30472,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30052,7 +30485,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -30108,7 +30541,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30121,7 +30554,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           }
@@ -30168,7 +30601,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30181,7 +30614,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           },
@@ -30230,7 +30663,7 @@
         "operationId": "stream_access_events_v1_streams_access_events_get",
         "parameters": [
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30243,7 +30676,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           },
@@ -30318,7 +30751,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30331,7 +30764,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           },
@@ -30380,7 +30813,7 @@
         "operationId": "stream_network_events_v1_streams_network_events_get",
         "parameters": [
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30393,7 +30826,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           },
@@ -30451,7 +30884,7 @@
             }
           },
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30464,7 +30897,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           },
@@ -30513,7 +30946,7 @@
         "operationId": "stream_protect_events_v1_streams_protect_events_get",
         "parameters": [
           {
-            "description": "Controller UUID; omit to use default",
+            "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
             "in": "query",
             "name": "controller",
             "required": false,
@@ -30526,7 +30959,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Controller UUID; omit to use default",
+              "description": "Controller UUID. Required when more than one controller is configured; with one, omit it to use the default controller.",
               "title": "Controller"
             }
           },

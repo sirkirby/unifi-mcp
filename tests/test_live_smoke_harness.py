@@ -422,7 +422,7 @@ def test_support_plugin_launcher_includes_skill_and_matching_pins(product):
 
     command, arguments, version = support_smoke.plugin_command(Path(__file__).resolve().parents[1], product, {})
     assert command == "uvx"
-    assert arguments[-1] == f"unifi-{product}-mcp=={version}"
+    assert arguments[-1] == f"unifi-{product}-mcp[onepassword]=={version}"
 
 
 @pytest.mark.parametrize(
@@ -856,6 +856,63 @@ def test_live_smoke_traffic_route_preview_skips_internet_routes():
     )
 
 
+@pytest.mark.parametrize(
+    ("tool", "source", "listed", "expected"),
+    [
+        ("protect_toggle_rtsp", "protect_list_cameras", "cameras", {"camera_id": "one", "enabled": True}),
+        (
+            "unifi_update_content_filter",
+            "unifi_list_content_filters",
+            "filters",
+            {"filter_id": "one", "filter_data": {"name": "codex-smoke-preview"}},
+        ),
+        (
+            "unifi_update_firewall_group",
+            "unifi_list_firewall_groups",
+            "groups",
+            {"group_id": "one", "update_data": {"name": "codex-smoke-preview"}},
+        ),
+    ],
+)
+def test_live_smoke_previews_an_update_on_an_object_it_found(tool, source, listed, expected):
+    import live_smoke
+
+    runner = live_smoke.LiveSmokeRunner.__new__(live_smoke.LiveSmokeRunner)
+    runner.args = SimpleNamespace(tool=[tool])
+    runner.manifest = {"tools": [{"name": source}, {"name": tool, "annotations": {"destructiveHint": True}}]}
+    runner.cache = live_smoke.ResourceCache()
+    assert runner.preview_seed_tool_names() == {source}
+    assert runner.preview_args(tool)[0] is None, "nothing to preview on"
+
+    runner.cache.remember(source, {"success": True, "data": {listed: [{"id": "one"}]}})
+    calls = []
+
+    async def call(name, args, phase):
+        calls.append((name, args, phase))
+
+    runner.call = call
+    asyncio.run(runner.run_previews())
+    assert calls == [(tool, {**expected, "confirm": False}, "preview")]
+
+
+def test_live_smoke_previews_a_voucher_without_making_one():
+    import live_smoke
+
+    runner = live_smoke.LiveSmokeRunner.__new__(live_smoke.LiveSmokeRunner)
+    runner.args = SimpleNamespace(tool=["unifi_create_voucher"])
+    runner.cache = live_smoke.ResourceCache()
+    manifest = json.loads((live_smoke.REPO_ROOT / "apps/network/src/unifi_network_mcp/tools_manifest.json").read_text())
+    runner.manifest = {"tools": [tool for tool in manifest["tools"] if tool["name"] == "unifi_create_voucher"]}
+    calls = []
+
+    async def call(name, args, phase):
+        calls.append((name, args, phase))
+
+    runner.call = call
+    asyncio.run(runner.run_previews())
+    assert calls == [("unifi_create_voucher", {"confirm": False}, "preview")]
+
+
 def test_live_smoke_traffic_route_preview_seeds_route_inventory():
     import live_smoke
 
@@ -1161,12 +1218,12 @@ def test_support_plugin_launches_server_pin_independently_of_plugin_version(tmp_
     for config in (".mcp.codex.json", ".claude-plugin/plugin.json"):
         path = target / config
         data = json.loads(path.read_text())
-        data["mcpServers"][name]["args"][-1] = f"{name}-mcp==0.30.7"
+        data["mcpServers"][name]["args"][-1] = f"{name}-mcp[onepassword]==0.30.7"
         path.write_text(json.dumps(data))
 
     command, arguments, version = support_smoke.plugin_command(tmp_path, product, {})
     assert command == "uvx"
-    assert arguments == ["--python-preference", "system", f"{name}-mcp==0.30.7"]
+    assert arguments == ["--python-preference", "system", f"{name}-mcp[onepassword]==0.30.7"]
     assert version == "0.30.7"
 
 
@@ -1181,7 +1238,7 @@ def test_support_plugin_validates_only_existing_manifests(tmp_path, removed):
     (target / removed).unlink()
     command, arguments, version = support_smoke.plugin_command(tmp_path, "network", {})
     assert command == "uvx"
-    assert arguments[-1] == f"unifi-network-mcp=={version}"
+    assert arguments[-1] == f"unifi-network-mcp[onepassword]=={version}"
     for manifest in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
         (target / manifest).unlink(missing_ok=True)
     with pytest.raises(support_smoke.SupportSmokeError, match="plugin_manifest_required"):
@@ -2932,6 +2989,27 @@ def test_innerspace_lifecycles_that_change_the_projects_own_objects_run_only_in_
         assert [name for name in names if mocks[name].await_count] == expected
 
 
+def test_the_network_gateway_settings_lifecycle_runs_only_in_the_approved_phase() -> None:
+    """The gateway settings exist before the run, so ``lifecycle`` and ``safe`` never change them."""
+    import live_smoke
+
+    own = ["lifecycle_network_dns", "lifecycle_network_client_group", "lifecycle_network_firewall_group"]
+    gateway = "lifecycle_network_gateway_settings"
+    for phase, expected in (("lifecycle", own), ("approved", [*own, gateway])):
+        runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase=phase, tool=[], delay=0))
+        mocks = {name: AsyncMock() for name in [*own, gateway]}
+        for name, mock in mocks.items():
+            setattr(runner, name, mock)
+        if phase == "approved":
+            for name in dir(runner):
+                if name.startswith("lifecycle_network_") and name not in mocks:
+                    setattr(runner, name, AsyncMock())
+            asyncio.run(runner.run_approved())
+        else:
+            asyncio.run(runner.run_lifecycles())
+        assert [name for name in mocks if mocks[name].await_count] == expected
+
+
 def test_a_wall_is_not_counted_gone_when_the_cleanup_list_was_cut_short() -> None:
     runner, _calls, walls = _innerspace_wall_runner(truncated_cleanup_list=True)
 
@@ -3416,3 +3494,86 @@ def test_an_untargeted_api_actions_run_selects_everything():
 
     assert sample == live_smoke.API_ACTIONS_SAMPLE
     assert derived == live_smoke.API_ACTION_DERIVED_READS
+
+
+def test_compare_firewall_snapshots_runs_after_save_with_its_snapshot_id():
+    import live_smoke
+
+    manifest = {
+        "tools": [
+            {"name": name, "annotations": {"readOnlyHint": True}, "schema": {"input": schema}}
+            for name, schema in (
+                ("unifi_compare_firewall_snapshots", {"type": "object", "required": ["before_snapshot_id"]}),
+                ("unifi_save_firewall_snapshot", {"type": "object"}),
+            )
+        ]
+    }
+    runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase="readonly", tool=[], delay=0))
+    runner.manifest = manifest
+    calls = []
+
+    async def call(name, args, phase):
+        calls.append((name, args))
+        if name == "unifi_save_firewall_snapshot":
+            runner.cache.remember(name, {"success": True, "snapshot_id": "fws_abc"})
+
+    runner.call = call
+    asyncio.run(runner.run_readonly())
+
+    assert calls == [
+        ("unifi_save_firewall_snapshot", {}),
+        ("unifi_compare_firewall_snapshots", {"before_snapshot_id": "fws_abc"}),
+    ]
+
+
+def test_compare_firewall_snapshots_is_skipped_when_save_failed():
+    import live_smoke
+
+    runner = live_smoke.LiveSmokeRunner("network", SimpleNamespace(phase="readonly", tool=[], delay=0))
+    runner.cache.remember("unifi_save_firewall_snapshot", {"success": False, "error": "unreachable"})
+
+    args, reason = runner.args_for_tool("unifi_compare_firewall_snapshots", ["before_snapshot_id"])
+
+    assert (args, reason) == (None, "could not discover required argument before_snapshot_id")
+
+
+@pytest.mark.parametrize("server", ["network", "protect", "access", "innerspace", "drive"])
+def test_each_general_read_tool_is_given_a_read_that_needs_no_arguments(server):
+    import live_smoke
+
+    manifest = {tool["name"]: tool for tool in live_smoke.load_manifest(server)["tools"]}
+    general = [name for name in manifest if name.split("_", 1)[1] == "read"]
+    assert len(general) == 1
+    target = manifest[live_smoke.DISPATCHED_READS[general[0]]]
+    assert live_smoke.is_read_only(target) and not live_smoke.required_params(target)
+
+
+def test_products_of_one_console_are_registered_as_one_controller(monkeypatch):
+    import live_smoke
+
+    def payload(product, url, **login):
+        token = {"api_token": f"{product}-token"}
+        return {"base_url": url, "product_kinds": [product], "username": "", "password": ""} | token | login
+
+    found = {
+        "network": payload("network", "https://b"),  # Only a key, while Protect needs a login.
+        "protect": payload("protect", "https://b", username="u", password="p"),
+        "access": payload("access", "https://b", username="other", password="other"),
+        "drive": payload("drive", "https://a", username="nas", password="nas", api_token=None),
+    }
+    monkeypatch.setattr(live_smoke, "_api_actions_controllers_from_env", lambda: found)
+    sent = []
+
+    def request(_method, _url, *, headers, body):
+        sent.append(body)
+        return 201, {"id": str(len(sent))}
+
+    monkeypatch.setattr(live_smoke, "_http_request", request)
+    artifact = {"controllers": []}
+    ids = live_smoke._register_controllers("http://api", {}, artifact)
+    assert ids == {"network": "1", "protect": "1", "access": "1", "drive": "2"}
+    assert sent[0]["product_kinds"] == ["network", "protect", "access"]
+    assert (sent[0]["username"], sent[0]["password"]) == ("u", "p")
+    assert (sent[0]["api_token"], sent[0]["access_api_token"]) == ("network-token", "access-token")
+    assert (sent[1]["username"], sent[1]["api_token"]) == ("nas", None)
+    assert [c["product"] for c in artifact["controllers"]] == ["network", "protect", "access", "drive"]

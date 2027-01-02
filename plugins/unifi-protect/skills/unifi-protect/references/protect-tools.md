@@ -1,4 +1,4 @@
-# Protect Server Tool Reference (72 tools)
+# Protect Server Tool Reference (71 tools)
 
 Complete reference for `protect_*` tools. All read tools are always available. All mutations are **disabled by default** — the user must explicitly enable them because Protect controls physical security hardware.
 
@@ -27,10 +27,9 @@ Always available, regardless of registration mode.
 | Tool | Purpose |
 |------|---------|
 | `protect_tool_index` | Discover tools (names+descriptions by default; pass `include_schemas` for full schemas) |
-| `protect_execute` | Execute any tool by name (essential in lazy mode) |
-| `protect_batch` | Run several tools as jobs: writes one at a time in submission order, reads concurrently up to a cap |
-| `protect_batch_status` | Check job status: `queued` (with its `position` among the writes ahead), `running`, `done`, `error` or `cancelled` |
-| `protect_batch_cancel` | Cancel jobs that are still `queued`; a running or finished job is reported, not cancelled |
+| `protect_read` | Look something up: one `tool`, or up to 25 together in `calls` |
+| `protect_change` | Create or edit one thing |
+| `protect_disrupt` | Delete something, interrupt service, or change who gets in or what is protected |
 
 ---
 
@@ -58,7 +57,7 @@ Always available, regardless of registration mode.
 <!-- /AUTO:tools:cameras -->
 
 **Tips:**
-- `protect_get_snapshot` with `include_image=true` returns base64 JPEG inline — useful for quick visual checks
+- `protect_get_snapshot` with `include_image=true` returns the picture as an image you can see — useful for quick visual checks. Pass `timestamp` (ISO 8601, in the past; a time without an offset is UTC) for the recorded frame nearest that time, for example to see what an event showed. It needs `include_image=true` and the media-read permission and comes back at full resolution. If it comes back empty, nothing was recorded then or the account lacks media permission.
 - `protect_get_camera_streams` gives RTSP URL metadata for video player integration. Raw aliases and URLs are redacted by default and require redaction policy to be disabled for a trusted local process before sharing.
 - Camera settings use a dict: `settings={"ir_led_mode": "auto", "hdr_mode": true, "mic_enabled": true}`
 - PTZ pan/tilt uses `protect_ptz_move`; PTZ zoom uses `protect_ptz_zoom`; saved positions use `protect_ptz_preset`
@@ -77,7 +76,7 @@ Always available, regardless of registration mode.
 |------|------|-------------|
 | `protect_detection_search_labels` | Read | List the detection-search filter vocabulary supported by this controller. |
 | `protect_get_event` | Read | Get detailed information for a single event by ID. |
-| `protect_get_event_thumbnail` | Read | Get the thumbnail image for an event. |
+| `protect_get_event_thumbnail` | Read | Get the thumbnail picture for an event, returned as an image. |
 | `protect_list_events` | Read | Query events from the NVR with optional filters. |
 | `protect_list_smart_detections` | Read | List smart detection events (person, vehicle, animal, package, etc.) with optional filters. |
 | `protect_recent_events` | Read | Get recent events from the in-memory websocket buffer. |
@@ -91,7 +90,7 @@ Always available, regardless of registration mode.
 - **Find Anything searches**: Call `protect_detection_search_labels` first, then pass the returned `value` strings to `protect_search_detections` for attribute searches such as vehicle type, color, device, or smart-detection type.
 - Smart detection types: `person`, `vehicle`, `animal`, `package`, `face`, `licensePlate`
 - `min_confidence` parameter filters out low-confidence detections (default threshold: 50)
-- Event types for filtering: `motion`, `smartDetectZone`, `ring`, `sensorMotion`, `sensorContact`, `sensorDoorbell`
+- Event types for filtering: `motion`, `smartDetectZone`, `ring`, `sensorMotion`, `sensorOpened`, `sensorClosed`
 - Time parameters use ISO 8601 format: `2026-03-17T00:00:00Z`
 
 ---
@@ -283,7 +282,7 @@ Reads the console's AI devices (such as an AI Key) and NVR-wide AI settings, and
 
 ### "Check NVR health"
 ```
-protect_batch(operations=[
+protect_read(calls=[
     {"tool": "protect_get_system_info"},
     {"tool": "protect_get_health"},
     {"tool": "protect_get_firmware_status"},
@@ -303,6 +302,6 @@ protect_batch(operations=[
 
 1. **Liveview create/delete** — Not supported by the uiprotect API. Tools validate inputs but the actual operations must be done in the Protect web UI.
 2. **Recording deletion** — Managed by NVR retention policy, not per-request.
-3. **PTZ pan/tilt** — Only zoom is supported via the API. For pan/tilt control, use saved preset positions via `protect_ptz_preset`.
+3. **PTZ** — `protect_ptz_move` pans and tilts, `protect_ptz_zoom` zooms, and `protect_ptz_preset` goes to a saved position.
 4. **Video data** — `protect_export_clip` returns metadata about the exported clip, not the video bytes (too large for MCP responses).
-5. **Snapshot size** — Base64 snapshots can be large. Use width/height params to resize, or use `include_image=false` for just the reference URI.
+5. **Snapshot size** — Base64 snapshots can be large. `width`/`height` are requests the controller may ignore: they can shrink a live snapshot, but not a recorded frame (`timestamp`) or a `high_quality` one, which come back at full resolution. Fetch historical frames one at a time, and use `include_image=false` for just the live reference URI.

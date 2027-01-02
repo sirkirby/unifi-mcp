@@ -22,9 +22,10 @@ from unifi_core.network.managers.connection_manager import (
     controller_error_code,
     response_status,
 )
+from unifi_core.network.models._actions import CLIENT_NOTE_MAX_LENGTH
 from unifi_core.network.operator_path import connection_source_address, parse_address
 from unifi_core.request_paths import object_id
-from unifi_core.write_verification import settle_readback
+from unifi_core.write_verification import settle_readback, verify_write
 
 logger = logging.getLogger("unifi-network-mcp")
 
@@ -479,40 +480,68 @@ class ClientManager:
             raise
 
     async def rename_client(self, client_mac: str, name: str) -> bool:
-        """Rename a client device.
+        """Set a client's display name. See :meth:`update_client`."""
+        await self.update_client(client_mac, name=name)
+        return True
+
+    async def update_client(
+        self, client_mac: str, name: Optional[str] = None, note: Optional[str] = None
+    ) -> dict[str, str]:
+        """Set a client's display name, its note or both, creating its user record when it has none.
+
+        ``None`` leaves a field as it is and an empty string clears it. Returns the
+        values the given fields held, read from the controller just before the write.
 
         Raises:
+            ValueError: Neither field is given, or the note is too long.
             UniFiNotFoundError: If the client does not exist.
+            UniFiOperationError: The record could not be read, so nothing was written, or
+                it does not hold the change afterwards.
         """
+        changes = {field: value for field, value in {"name": name, "note": note}.items() if value is not None}
+        if not changes:
+            raise ValueError("Give a name, a note or both.")
+        if len(changes.get("note", "")) > CLIENT_NOTE_MAX_LENGTH:
+            raise ValueError(f"A client's note can have at most {CLIENT_NOTE_MAX_LENGTH} characters.")
         client_mac = normalize_mac(client_mac) or client_mac
         try:
-            client = await self.get_client_details(client_mac)  # raises on miss
-            if "_id" not in client.raw:
-                logger.error("Cannot rename client [redacted]: missing _id in raw payload.")
-                return False
-            client_id = client.raw["_id"]
+            await self.get_client_details(client_mac, existence_only=True)  # raises on miss
+            record = await self._user_record(client_mac)
+            previous = {field: (record or {}).get(field) or "" for field in changes}
+            if record is None:
+                # Without a record there is nothing to clear.
+                changes = {field: value for field, value in changes.items() if value}
+                if not changes:
+                    return previous
+                await self._create_user_record(client_mac, changes.get("name"))
+                record = await self._confirm_user_record(client_mac, {k: v for k, v in changes.items() if k == "name"})
+                if "note" not in changes:
+                    return previous
+            client_id = record.get("_id")
+            if not client_id:
+                raise UniFiOperationError("the client's saved record has no _id, so nothing was written")
 
-            # Use REST endpoint (consistent with set_client_ip_settings).
+            # Only the changed fields: the controller merges them into the record, and a full
+            # record could undo a change made since it was read.
             # Fall back to legacy /upd/user/ for older standalone controllers.
             try:
-                api_request = ApiRequest(
-                    method="put", path=f"/rest/user/{object_id(client_id, 'client')}", data={"name": name}
+                await self._connection.request(
+                    ApiRequest(method="put", path=f"/rest/user/{object_id(client_id, 'client')}", data=changes)
                 )
-                await self._connection.request(api_request)
             except Exception as e:
                 logger.debug(
-                    "REST endpoint failed for rename, falling back to legacy /upd/user/ for [redacted]: %s",
+                    "REST endpoint failed for the client update, falling back to legacy /upd/user/ for [redacted]: %s",
                     type(e).__name__,
                 )
-                api_request = ApiRequest(
-                    method="put", path=f"/upd/user/{object_id(client_id, 'client')}", data={"name": name}
+                await self._connection.request(
+                    ApiRequest(method="put", path=f"/upd/user/{object_id(client_id, 'client')}", data=changes)
                 )
-                await self._connection.request(api_request)
-            logger.info("Rename command sent for client [redacted] to '[redacted]'")
+            logger.info("Update sent for client [redacted]: %s", ", ".join(changes))
             self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
-            return True
+            await self._confirm_user_record(client_mac, changes)
+            return previous
         except Exception as e:
-            logger.error("Error renaming client [redacted] to '[redacted]': %s", type(e).__name__)
+            logger.error("Error updating client [redacted]: %s", type(e).__name__)
             raise
 
     async def force_reconnect_client(self, client_mac: str) -> bool:
@@ -621,6 +650,89 @@ class ClientManager:
     async def _is_known_client(self, path_mac: str) -> bool:
         """Whether the controller has a user-table record for the MAC, read per MAC."""
         return await self._user_record(path_mac) is not None
+
+    async def lacks_user_record(self, client_mac: str) -> bool:
+        """Whether the controller lists the client but keeps no user record for it.
+
+        A host with a static address that never asks for DHCP is like this. Its
+        ``/stat/sta`` record still carries an ``_id``, which no ``/rest/user``
+        record has, so a PUT to it is refused (``api.err.IdInvalid``). A lookup
+        that gives no answer is ``False``: it does not prove the record missing.
+        """
+        path_mac = canonical_mac(client_mac)
+        if path_mac is None:
+            return False
+        try:
+            if any(mac_equal(self._mac_of(c), path_mac) for c in await self.get_all_clients()):
+                return False
+        except Exception as e:
+            logger.debug("/rest/user fetch failed during the user record check: %s", type(e).__name__)
+        try:
+            return await self._user_record(path_mac) is None
+        except Exception as e:
+            logger.debug("User record check gave no answer: %s", type(e).__name__)
+            return False
+
+    async def _create_user_record(self, client_mac: str, name: Optional[str]) -> None:
+        """Create a user record for a client that :meth:`lacks_user_record`.
+
+        Other settings need a PUT afterwards: a new record that already holds
+        the address the client is using is refused
+        (``api.err.FixedIpAlreadyUsedByClient``).
+        """
+        body = {"mac": client_mac, "noted": True, **({"name": name} if name else {})}
+        await self._connection.request(ApiRequest(method="post", path="/rest/user", data=body))
+        logger.info("User record created for client [redacted]")
+        self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
+
+    async def _confirm_user_record(self, client_mac: str, settings: dict[str, Any]) -> dict[str, Any]:
+        """Return the client's saved record once it holds ``settings``.
+
+        Raises:
+            UniFiOperationError: It does not exist, or does not hold them,
+                after a short settle wait.
+        """
+
+        def verify(record: dict[str, Any]):
+            # A cleared name or note can be left out of the record altogether.
+            return verify_write(
+                operation="update", requested=settings, after=record, absent_value_defaults={"name": "", "note": ""}
+            )
+
+        settled = await settle_readback(
+            lambda: self._saved_user_record(client_mac),
+            lambda record: record is not None and verify(record).success,
+            sleep=self._readback_sleep,
+        )
+        record = settled.value
+        if record is None:
+            problem = "the controller does not list it"
+        elif settled.matched:
+            return record
+        else:
+            result = verify(record)
+            problem = (
+                f"it does not hold the requested {', '.join(sorted(result.dropped_fields + result.coerced_fields))}"
+            )
+        raise UniFiOperationError(
+            f"the controller accepted the write to the saved record of client '{client_mac}', but after waiting "
+            f"{settled.waited_seconds:.1f}s {problem}. Re-read the client before retrying."
+        )
+
+    async def _saved_user_record(self, client_mac: str) -> Optional[dict]:
+        """The client's record as ``/rest/user`` saves it, or ``None``.
+
+        ``/stat/user/<mac>`` overlays live fields on an online client: its
+        ``network_id`` is the network the client is on now, not the one its
+        reservation is saved on.
+        """
+        record = await self._user_record(client_mac)
+        if record is None or not record.get("_id"):
+            return None
+        rows = await self._connection.request(
+            ApiRequest(method="get", path=f"/rest/user/{object_id(record['_id'], 'client')}")
+        )
+        return rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else None
 
     async def get_matter_thread_clients(self) -> List[dict[str, Any]]:
         """Get connected Matter-over-Thread clients for the current site.
@@ -884,8 +996,8 @@ class ClientManager:
     ) -> bool:
         """Set fixed IP and/or local DNS record for a client.
 
-        Uses the UniFi REST API endpoint PUT /rest/user/{client_id}.
-        Local DNS records require UniFi Network 7.2+.
+        Uses the UniFi REST API endpoint PUT /rest/user/{client_id}, after a
+        POST /rest/user for a client without a user record. Local DNS records require UniFi Network 7.2+.
 
         A new fixed IP is sent with the ``network_id`` of the network that
         holds it (see :meth:`resolve_fixed_ip_network`). Releasing a fixed IP
@@ -906,8 +1018,11 @@ class ClientManager:
             True if the update was successful, False otherwise.
 
         Raises:
-            ValueError: The fixed IP has no single network, or the release
-                would leave a local DNS record without a fixed IP.
+            ValueError: The fixed IP has no single network, the release
+                would leave a local DNS record without a fixed IP, or a client
+                with no user record would get a fixed IP flag or a local DNS
+                record without a fixed IP address.
+            UniFiOperationError: A created record does not hold the settings.
         """
         client_mac = normalize_mac(client_mac) or client_mac
         try:
@@ -941,6 +1056,38 @@ class ClientManager:
                         "refuses. Pass local_dns_record_enabled=false to turn the record off in the same change, "
                         "or keep the fixed IP."
                     )
+
+            if await self.lacks_user_record(client_mac):
+                # Nothing is saved yet, so a setting being turned off needs no record.
+                enabling = {key: value for key, value in payload.items() if value}
+                if (enabling.get("local_dns_record_enabled") or enabling.get("use_fixedip")) and not enabling.get(
+                    "fixed_ip"
+                ):
+                    # Such a client has no fixed IP to keep, and the controller refuses a local
+                    # DNS record without one (api.err.LocalDnsRecordRequiresFixedIp).
+                    raise ValueError(
+                        "This client has no saved record, so it has no fixed IP yet. Give the fixed IP address in "
+                        "the same change; the controller also refuses a local DNS record without one."
+                    )
+                if enabling:
+                    # No name: the hostname saved as one would stay after the device changes it.
+                    await self._create_user_record(client_mac, None)
+                    record = await self._confirm_user_record(client_mac, {})
+                    path = f"/rest/user/{object_id(record['_id'], 'client')}"
+                    # The POST without a name was saved unnoted; mark it noted here, best effort:
+                    # some controllers keep a record unnoted and still honour its settings.
+                    settings = {**enabling, "noted": True}
+                    try:
+                        await self._connection.request(ApiRequest(method="put", path=path, data=settings))
+                    except Exception as e:
+                        reason = controller_error_code(e) or type(e).__name__
+                        raise UniFiOperationError(
+                            f"a saved record was created for client '{client_mac}', but saving "
+                            f"{', '.join(sorted(enabling))} on it failed ({reason})"
+                        ) from e
+                    self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
+                    await self._confirm_user_record(client_mac, enabling)
+                return True
 
             # If client is not "noted" (known), mark it first to enable IP config
             if not client_raw.get("noted"):

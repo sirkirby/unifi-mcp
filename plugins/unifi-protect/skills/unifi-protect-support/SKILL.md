@@ -44,8 +44,12 @@ the included/excluded data classes before invoking the tool.
 ## Generate
 
 Call `protect_get_support_bundle(probe="summary")` unless the user selected and confirmed another
-supported probe. Never route this tool through `*_execute`, `*_batch`, a relay, or a
+supported probe. Never route this tool through `*_read`, `*_execute`, `*_batch`, a relay, or a
 multi-location fan-out.
+
+When the server reaches more than one console, pass the `console` the problem
+concerns; each bundle covers only that console's connection. Use `console="*"`
+only when the user wants every console checked, which returns one bundle per console.
 
 If the tool is missing, recommend updating the `protect` plugin or package and
 restarting the MCP client. If the server cannot start or register tools, use

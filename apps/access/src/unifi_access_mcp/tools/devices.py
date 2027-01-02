@@ -187,7 +187,7 @@ async def access_get_device_configs(
         "first to discover them), and credential/secret keys are refused. Requires confirm=true to execute; "
         "confirm=false returns a preview of the current→proposed change. Only available via local proxy session."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="device",
     permission_action="update",
     risk="none",

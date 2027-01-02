@@ -24,15 +24,17 @@ SPECS: dict[str, dict[str, Any]] = {
         "prefix": "unifi",
         "tool_module": "unifi_network_mcp.tools.clients",
         "manager": "client_manager",
-        "write_tool": "unifi_rename_client",
-        "write_method": "rename_client",
+        "write_tool": "unifi_update_client",
+        "write_method": "update_client",
         "write_args": lambda i: {"mac_address": f"02:00:00:00:00:{i:02x}", "name": f"client-{i}", "confirm": True},
+        # Older tools that write through the same function.
+        "deprecated_tools": ["unifi_rename_client"],
         "write_key": lambda args, kwargs: args[0],
         "read_tool": "unifi_get_client_details",
         "read_method": "get_client_details",
         "read_args": lambda i: {"mac_address": f"02:00:00:00:01:{i:02x}"},
         "read_result": lambda *args, **kwargs: {"mac": args[0], "name": "fake", "hostname": "fake"},
-        "write_result": True,
+        "write_result": {"name": "fake"},
         "extra": {"get_client_details": lambda *args, **kwargs: {"mac": args[0], "name": "fake"}},
     },
     "protect": {
@@ -159,6 +161,9 @@ async def _run(product: str) -> dict:
         "overlap": state["write_overlap"],
         "success": [_payload(result).get("success") for result in results],
     }
+
+    for tool in spec.get("deprecated_tools", []):
+        report.setdefault("deprecated", {})[tool] = _payload(await call(tool, spec["write_args"](0)))
 
     # 2. Concurrent reads: run side by side, up to the cap.
     results = await asyncio.gather(*(call(spec["read_tool"], spec["read_args"](i)) for i in range(7)))

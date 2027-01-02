@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from itertools import chain, islice
 from typing import Any, Callable, Iterator, Optional
 
 from pydantic import Field
@@ -105,6 +106,30 @@ MUTABLE_FIELDS: frozenset[str] = frozenset()
 READ_ONLY_FIELDS: frozenset[str] = frozenset(EventLog.model_fields.keys())
 
 
+# Kept separate from EventLog and ThreatEventLog: API consumers unpack their
+# model dumps directly into constructors with a fixed set of fields.
+AFFECTED_DEVICE_LIMIT = 25
+_GROUP_SCAN_LIMIT = 1000
+
+
+class AffectedDevice(CoreModel):
+    """Only display fields from one grouped outage member."""
+
+    mac: str = Field(json_schema_extra={"mutable": False})
+    name: str | None = Field(default=None, json_schema_extra={"mutable": False})
+    ip: str | None = Field(default=None, json_schema_extra={"mutable": False})
+    model: str | None = Field(default=None, json_schema_extra={"mutable": False})
+
+
+class AffectedDevices(CoreModel):
+    """Distinct devices in one controller row, never across views or event IDs."""
+
+    affected_device_count: int = Field(json_schema_extra={"mutable": False})
+    affected_device_count_partial: bool = Field(json_schema_extra={"mutable": False})
+    affected_devices: list[AffectedDevice] | None = Field(default=None, json_schema_extra={"mutable": False})
+    affected_devices_truncated: bool | None = Field(default=None, json_schema_extra={"mutable": False})
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -170,6 +195,46 @@ def _role_id(parameters: dict[str, Any], role: str) -> Optional[str]:
     value = parameters.get(role)
     candidate = value.get("id") if isinstance(value, dict) else None
     return candidate if isinstance(candidate, str) else None
+
+
+def affected_devices_from_controller(record: Any, *, include_devices: bool = False) -> AffectedDevices | None:
+    """Count a v2 DEVICES group once per MAC, including its DEVICE if absent.
+
+    A missing group says nothing about the number affected. A malformed member
+    or an oversized group makes the count a lower bound. Never count a client
+    actor or copy arbitrary parameters into the public list.
+    """
+    params = _parameters(record)
+    group = params.get("DEVICES")
+    members = group.get("devices") if isinstance(group, dict) else None
+    if not isinstance(members, list):
+        return None
+
+    primary = [params["DEVICE"]] if "DEVICE" in params else []
+    seen: set[str] = set()
+    partial = len(members) > _GROUP_SCAN_LIMIT
+    devices: dict[str, AffectedDevice] = {}
+    for member in chain(primary, islice(members, _GROUP_SCAN_LIMIT)):
+        mac = _get(member, "mac", "id")
+        if not isinstance(mac, str) or not _MAC_RE.fullmatch(mac):
+            partial = True
+            continue
+        identity = mac.lower()
+        fields = {key: member[key] for key in ("name", "ip", "model") if isinstance(member.get(key), str)}
+        if identity in devices:
+            # The primary is often in the group too, each entry with details the other lacks.
+            known = devices[identity]
+            devices[identity] = known.model_copy(update={k: v for k, v in fields.items() if getattr(known, k) is None})
+        elif identity not in seen and include_devices and len(devices) < AFFECTED_DEVICE_LIMIT:
+            devices[identity] = AffectedDevice(mac=mac, **fields)
+        seen.add(identity)
+
+    return AffectedDevices(
+        affected_device_count=len(seen),
+        affected_device_count_partial=partial,
+        affected_devices=list(devices.values()) if include_devices else None,
+        affected_devices_truncated=(partial or len(seen) > len(devices)) if include_devices else None,
+    )
 
 
 def _actors(record: Any) -> Iterator[dict[str, Any]]:

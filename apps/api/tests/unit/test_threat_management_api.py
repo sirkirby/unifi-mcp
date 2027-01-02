@@ -151,7 +151,7 @@ def test_action_classification():
         category="system",
         manager="system_manager",
         method="get_threat_management_settings",
-        permission_action="",
+        permission_action="read",
         read_only_hint=True,
     )
     assert _classify_action(entry) == "read"
@@ -165,7 +165,7 @@ async def test_action_dispatch_read_success_and_confirm_bypass():
         category="system",
         manager="system_manager",
         method="get_threat_management_settings",
-        permission_action="",
+        permission_action="read",
         read_only_hint=True,
     )
     registry = ManifestRegistry({entry.name: entry})
@@ -270,7 +270,7 @@ async def test_rest_action_http_shaping_and_failure_privacy(tmp_path, monkeypatc
         category="system",
         manager="system_manager",
         method="get_threat_management_settings",
-        permission_action="",
+        permission_action="read",
         read_only_hint=True,
     )
     app.state.manifest_registry = ManifestRegistry({entry.name: entry})

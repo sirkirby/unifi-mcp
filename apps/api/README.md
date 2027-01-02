@@ -8,14 +8,14 @@ and MCP adapters that need typed access to UniFi Network, Protect, Access, Inner
 
 Two paths — pick the one that matches what you have. Both end with the admin
 URL and the bootstrap key printed in your terminal so you can paste and sign
-in. **No `UNIFI_API_DB_KEY` to generate, no `.env` file, no `docker exec`
-incantations.** The disk-encryption key and the bootstrap admin API key are
+in. The standalone block uses `docker exec` to fetch the key for you.
+You don't need to create an `.env` file. The credential-encryption key and the bootstrap admin API key are
 both auto-generated on first boot and persisted inside the container's
 named volume.
 
 ### A. Local clone (developing or testing changes)
 
-Uses [`docker/docker-compose-api.yml`](../../docker/docker-compose-api.yml),
+Uses [`docker/docker-compose-api.yml`](https://github.com/sirkirby/unifi-mcp/blob/main/docker/docker-compose-api.yml),
 which builds from source and exposes the API on `localhost:8089`.
 
 ```bash
@@ -50,7 +50,7 @@ Once you're signed in:
 - **Register a controller** via the **Controllers** tab (or `POST /v1/controllers`).
 - **Optionally add a Site Manager cloud connection** via the **Site Manager**
   tab, to read every console on a UI account from Ubiquiti's cloud. See
-  [Site Manager cloud connection](#site-manager-cloud-connection).
+  [Site Manager cloud connection](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#site-manager-cloud-connection).
 - **Mint your own keys** via the **Keys** tab — pick `read`, `write`, or `admin`
   scope per consumer. Once you have a personal key saved, revoke
   `bootstrap-admin` and delete `/var/lib/unifi-api/bootstrap-admin-key`.
@@ -64,7 +64,13 @@ Current Network and Protect read surfaces include Network Traffic Flows
 (`GET /v1/sites/{site_id}/traffic-flows`, `network.trafficFlows`, with the MCP tool's filters, e.g.
 `?risk=medium&risk=high&destination_region=NL`; each flow carries endpoint regions and matched policies; an unknown parameter is refused) and Protect
 Find Anything detection search (`GET /v1/sites/{site_id}/detection-search`,
-`protect.searchDetections`).
+`protect.searchDetections`). Network firewall snapshots
+(`POST /v1/sites/{site_id}/firewall/snapshots`, then
+`GET .../firewall/snapshots/{snapshot_id}` and
+`GET .../firewall/snapshots/{snapshot_id}/changes?since=<id>`) are kept in the
+API process's memory, one bounded store per controller, never on disk: they
+are gone after a restart, and a snapshot is found only under the controller
+and site it was taken from.
 
 First GraphQL query:
 
@@ -118,7 +124,7 @@ but neither depends on the other being running. Choose based on the consumer:
 - **Hobbyist with Claude Code:** run only the MCP servers; skip `unifi-api-server`.
 - **App developer building on the API:** run only `unifi-api-server` via Docker.
 - **Tool builder who wants both:** run both as parallel containers (see
-  [`docs/docker-compose.example.yml`](docs/docker-compose.example.yml)).
+  [`docs/docker-compose.example.yml`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/docker-compose.example.yml)).
 
 The HTTP layer is FastAPI; GraphQL is Strawberry on top of the same projection
 types REST uses, so consumer-facing field names are identical across the two
@@ -128,7 +134,7 @@ The REST action surface is loaded from the packaged
 `unifi_api/action_catalog.json`. Product MCP manifests and tool source are
 inputs only when that catalog is generated in a repository checkout; at
 runtime the API depends on the shared managers and models in `unifi-core`, not
-on the Network, Protect, or Access MCP app packages.
+on any MCP app package.
 
 ### Custom orchestration and MCP adapters
 
@@ -160,7 +166,11 @@ preview returns `preview_token`; send it in the confirming body with the same
 `controller`, `site` and `args`, using the same API key. A token is single use,
 including when the confirm is refused, expires after
 `preview_token_expires_in_seconds` (five minutes) and does not survive a
-restart. A confirm without a valid token answers `428`. A `reachability`
+restart or any change to its controller (`PATCH` or `DELETE /v1/controllers/{id}`, or
+the admin page's update and delete), even one made while the confirm waits for
+its turn.
+A confirm without a valid token answers `428` with `detail.refused`
+`preview_required` and `detail.mutation_applied` `false`: nothing was sent. A `reachability`
 preview reads the controller and carries core's `reachability` block: what the
 change could cut off and the checks it passed. Actions with a
 `destructive_gate` and risk `none` run core's input check in the preview. When
@@ -198,7 +208,7 @@ REST, GraphQL, and action responses redact known controller secret fields by def
 > Site Manager support needs `unifi-api-server` 0.28.0 or later.
 
 The API server serves the same nine read-only reads as the
-[Site Manager MCP server](../sitemanager/): hosts, sites, devices, ISP metrics
+[Site Manager MCP server](https://github.com/sirkirby/unifi-mcp/tree/main/apps/sitemanager): hosts, sites, devices, ISP metrics
 and SD-WAN configurations for a whole UI account, read from Ubiquiti's cloud
 API at `https://api.ui.com`. That destination is fixed and cannot be
 configured.
@@ -238,7 +248,7 @@ in front, and pass `--config-path` if you use a custom `config.yaml`.
 
 | Method and path | Purpose |
 |---|---|
-| `POST /v1/sitemanager/connection` | Create; body `{"name": "...", "site_manager_api_key": "..."}`. Returns `201`, or `409` (`sitemanager_already_configured`) when one exists |
+| `POST /v1/sitemanager/connection` | Create; body `{"name": "...", "site_manager_api_key": "..."}`, or `site_manager_api_key_ref` for a key in [1Password](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#logins-in-1password). Returns `201`, or `409` (`sitemanager_already_configured`) when one exists |
 | `GET /v1/sitemanager/connection` | `id`, `name`, `key_configured`, `revision`, `created_at`, `updated_at` |
 | `PATCH /v1/sitemanager/connection` | Rename, or rotate with a new `site_manager_api_key` |
 | `DELETE /v1/sitemanager/connection` | Remove the connection and its stored key; `204` |
@@ -331,11 +341,11 @@ A probe without a connection answers `503` with `"ok": false` and
 ## InnerSpace console product
 
 The API server serves the nine reads and the 15 write actions of the
-[InnerSpace MCP server](../innerspace/) for a controller that
+[InnerSpace MCP server](https://github.com/sirkirby/unifi-mcp/tree/main/apps/innerspace) for a controller that
 declares the `innerspace` product. It reaches the console's InnerSpace
 application through a console login session, through the same `unifi-core`
 managers as the MCP server. The reads need `unifi-api-server` 0.34.2 or later,
-and the write actions 0.34.4 or later.
+and the write actions 0.35.0 or later.
 
 ### Register the controller
 
@@ -372,7 +382,7 @@ query parameter, and call the same manager methods:
 |---|---|
 | REST | `GET /v1/sites/{site_id}/innerspace/status`, `GET /v1/sites/{site_id}/innerspace/project`, `GET /v1/sites/{site_id}/innerspace/floor-plans`, `GET /v1/sites/{site_id}/innerspace/floor-plans/{plan_id}/walls`, `GET /v1/sites/{site_id}/innerspace/floor-plans/{plan_id}/devices`, `GET /v1/sites/{site_id}/innerspace/floor-plans/{plan_id}/asset`, `GET /v1/sites/{site_id}/innerspace/access-points`, `GET /v1/sites/{site_id}/innerspace/switches`, `GET /v1/sites/{site_id}/innerspace/inventory` |
 | GraphQL | The `innerspace` namespace: `status`, `project`, `floorPlans`, `walls`, `placedDevices`, `accessPoints`, `switches`, `inventory`, `planAsset` |
-| Actions | `POST /v1/actions/{tool_name}` for the nine `innerspace_*` read tools (writes: see [Writing InnerSpace](#writing-innerspace)) |
+| Actions | `POST /v1/actions/{tool_name}` for the nine `innerspace_*` read tools (writes: see [Writing InnerSpace](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#writing-innerspace)) |
 
 The path `site_id` is the controller site of the other console products and is
 **ignored** for InnerSpace. The InnerSpace site filter is the query parameter
@@ -410,7 +420,7 @@ with the `write` scope. There is no REST write route and no GraphQL mutation.
 | `project` | `innerspace_set_project_unit` |
 
 The arguments are the MCP tool's, without `confirm` (see the
-[InnerSpace tools](../innerspace/docs/tools.md)); an unknown argument is refused. Field names match the reads (`x1`, `y1`,
+[InnerSpace tools](https://github.com/sirkirby/unifi-mcp/blob/main/apps/innerspace/docs/tools.md)); an unknown argument is refused. Field names match the reads (`x1`, `y1`,
 `x2`, `y2`, `variant`, `wall_type_id`, ...). Every write that takes lengths
 needs `unit`. A batch takes at most 100 creates or updates, or 50 removes.
 
@@ -439,7 +449,7 @@ needs `unit`. A batch takes at most 100 creates or updates, or 50 removes.
   `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` (and their server-wide and
   global forms), refuse previews and confirmed calls with HTTP `403` and a
   `denied` audit row. Removals and `innerspace_set_plan_scale` are `DELETE`
-  actions. See [permissions](../../docs/permissions.md).
+  actions. See [permissions](https://github.com/sirkirby/unifi-mcp/blob/main/docs/permissions.md).
 - Failures keep the action endpoint's generic contract: HTTP `200`,
   `success: false`, fixed text, the error class audited.
 
@@ -495,13 +505,13 @@ MAC addresses, serial numbers and plan geometry are not redacted.
 ## UniFi Drive console product
 
 The API server serves the eighteen reads and the five preview-first writes of the
-[Drive MCP server](../drive/) for a controller that declares the `drive`
+[Drive MCP server](https://github.com/sirkirby/unifi-mcp/tree/main/apps/drive) for a controller that declares the `drive`
 product. A UNAS is its own UniFi OS console, so its controller record points
 at the NAS, not the gateway. It reads and writes the NAS's UniFi Drive
 application through a console login session, through the same `unifi-core`
-managers as the MCP server. Run the API from a source checkout
-([Quickstart A](#a-local-clone-developing-or-testing-changes)) to use it before
-the next API release.
+managers as the MCP server. The reads and the first four writes need
+`unifi-api-server` 0.37.0 or later, and `drive_create_shared_drive` 0.41.0 or
+later.
 
 ### Register the controller
 
@@ -690,26 +700,93 @@ The distribution name `unifi-api-server` establishes `unifi-api-*` as the family
 namespace for the API and its future ecosystem (planned: `unifi-api-python-sdk`,
 `unifi-api-ts-sdk`, `unifi-api-cli`). The import name remains `unifi_api`.
 
+## Protect and Access on one console
+
+Access takes only an API token made in UniFi Access, and a token made elsewhere on the
+console doesn't work there. When a controller has Access and another product, give the
+Access token as `access_api_token`, next to `api_token` for the others. Without it, Access
+uses `api_token`, as a controller for Access alone can. Visitors and live Access events
+need this token; visitors answer `501` with `detail.kind` `api_key_required` without one.
+
+## Changing where a login is sent
+
+A `write` key can add controllers and change most of a controller. Changing the address
+of an existing one, turning certificate checks off, changing its pinned certificate or
+resetting its recorded identity needs an `admin` key. Each of these could send the
+stored login to another machine, where it could be read.
+
+## Logins in 1Password
+
+The server can read controller logins from 1Password instead of storing them. It
+uses a 1Password service account, which the server signs in with by itself.
+
+1. In 1Password, put the logins in a vault of their own. On 1password.com, open
+   Developer > Directory > Other > Create a Service Account, let it read that vault
+   only, and copy its token.
+2. Start the server with `UNIFI_ONEPASSWORD_TOKEN` set to the token, or
+   `UNIFI_ONEPASSWORD_TOKEN_FILE` to a file that holds it. Whoever has the token can
+   read that vault, so keep it like a password.
+3. In the **Controllers** tab, add or edit a controller and press **Choose from
+   1Password**. Pick the login; the username is filled in. The API token can come
+   from the same item or another one, and Access can have a token of its own. The Site Manager key works the same way in the
+   **Site Manager** tab.
+
+With REST, give the address of a secret in place of the secret. This needs an `admin`
+key, because a `write` key could otherwise send any secret of that vault to a console
+of its choice:
+
+```bash
+curl -s -X POST http://localhost:8080/v1/controllers \
+  -H "Authorization: Bearer $ADMIN_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "Example console", "base_url": "https://192.168.1.1",
+       "product_kinds": ["network"], "username": "api-service",
+       "password_ref": "op://UniFi/Console/password", "verify_tls": false}'
+```
+
+`password_ref`, `api_token_ref` and `access_api_token_ref` work on `POST` and `PATCH /v1/controllers`, and
+`site_manager_api_key_ref` on `/v1/sitemanager/connection`. A value and an address
+replace each other, and an empty address removes the one that is there. The address
+is read once when you save it, so a wrong one is refused with `422`, and then stored
+by ID, so you can rename the item later.
+
+- **What is stored.** The address and the username, encrypted like any other login.
+  The password or key stays in 1Password.
+- **When it is read.** When the server connects to the controller, and again before the
+  next login after the controller refuses one, so a password you change in 1Password is picked up.
+- **When 1Password can't be read.** Nothing is sent to the controller. REST and actions
+  answer `503` with `detail.kind` `login_not_read`, and GraphQL the code
+  `LOGIN_NOT_READ`. The server tries again after 15 seconds, then after 1, 4 and 15
+  minutes. A controller probe tries at once.
+- **What to install.** The Docker image has 1Password support. With pip, install
+  `unifi-api-server[onepassword]`.
+- **Going back to an older version.** One from before 1Password support can't use these
+  controllers. Type their passwords first.
+
 ## Configuration
 
-Two layers — environment variables override `config.yaml`. Defaults work for a
-standard local install; override only what you need.
+Two layers — environment variables override `config.yaml`. Any
+`UNIFI_API_<SECTION>_<KEY>` variable sets that key of the YAML (`UNIFI_API_DB_PATH`
+sets `db.path`). Defaults work for a standard local install; override only what
+you need.
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `UNIFI_API_DB_KEY` | _auto-generated on first boot_ | Encrypts controller credentials at rest. Auto-generated and persisted to `<state_dir>/.db_encryption_key` if unset. **Not a login credential** — set explicitly in production via secret manager so the key lives outside the volume. |
-| `UNIFI_API_STATE_DIR` | `/var/lib/unifi-api` | Where the SQLite state DB lives |
-| `UNIFI_API_HTTP_HOST` | `127.0.0.1` | Bind address (set to `0.0.0.0` for non-localhost access) |
-| `UNIFI_API_HTTP_PORT` | `8080` | Listen port |
-| `UNIFI_API_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `UNIFI_ONEPASSWORD_TOKEN` | _none_ | Token of the 1Password service account that reads controller logins, also as `UNIFI_ONEPASSWORD_TOKEN_FILE`; see [Logins in 1Password](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#logins-in-1password) |
+| `UNIFI_API_DB_PATH` | `/var/lib/unifi-api/state.db` | The SQLite state DB. The auto-generated encryption key and the bootstrap admin key file are written in its directory |
+| `UNIFI_API_HTTP_HOST` | `0.0.0.0` | Bind address; `unifi-api-server serve --host` overrides it. Use `127.0.0.1` to accept local connections only |
+| `UNIFI_API_HTTP_PORT` | `8080` | Listen port; `serve --port` overrides it |
+| `UNIFI_API_HTTP_CORS_ORIGINS` | _none_ | Browser origins allowed to call the API, comma-separated, for example `https://app.example.com,https://ops.example.com`. In `config.yaml`, `http.cors_origins` is a list |
+| `UNIFI_API_LOGGING_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `UNIFI_API_REDACT_SENSITIVE_FIELDS` | `true` | Redact secret-looking response fields (falls back to `UNIFI_REDACT_SENSITIVE_FIELDS`); see [Sensitive response fields](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#sensitive-response-fields) |
 | `UNIFI_API_GATE_WRITE_HOLD_SECONDS` | `120` | How long one write to a controller application may hold its turn (10 to 3600) before requests queued behind it are refused as busy |
 | `UNIFI_API_GATE_CALL_WAIT_SECONDS` | `25` | How long a request waits for its turn before it is refused as busy (1 to 3600) |
 | `UNIFI_API_GATE_READ_CONCURRENCY` | `8` | Reads per controller application that may run at once (1 to 64) |
 
 ### Controller operation gate
 
-Writes to one controller application (a stored controller's Network, Protect
-or Access) run one at a time, in the order they arrive: a confirmed action
+Writes to one controller application (a stored controller's Network, Protect,
+Access, InnerSpace or Drive) run one at a time, in the order they arrive: a confirmed action
 holds the write turn for the manager call, so two clients never interleave a
 read-modify-write. Reads (read actions, resource routes, GraphQL) share a
 capped number of slots per controller application and never wait behind
@@ -735,9 +812,46 @@ only, not to the MCP servers, which have their own
 (`UNIFI_<SERVER>_WRITE_HOLD_SECONDS` and so on).
 
 Per-controller credentials are stored encrypted in the state DB after the first
-`POST /v1/controllers` call — no controller credentials in env vars. The
+`POST /v1/controllers` call — no controller credentials in env vars. They can also
+[stay in 1Password](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#logins-in-1password). The
 optional Site Manager cloud key is stored the same way and is never read from
-the environment; see [Site Manager cloud connection](#site-manager-cloud-connection).
+the environment; see [Site Manager cloud connection](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/README.md#site-manager-cloud-connection).
+
+### More than one controller
+
+With one stored controller, nothing changes: REST requests may leave out
+`?controller=` and get the default controller, and actions confirm the way
+they always have.
+
+Once a second controller is stored, every request names its target:
+
+- A REST resource or stream request without `?controller=<id>` gets `400` with
+  `detail.refused` (and `detail.kind`) `target_required`. There is no implicit fan-out. To read every
+  console, list `GET /v1/controllers` and send one request per id. GraphQL
+  queries already take the controller id as an argument.
+- Every confirmed action, not only the risky ones, needs the `preview_token`
+  from its own preview (`confirm: false`). The token is bound to the
+  controller, the site, the arguments and the API key. A token from a preview
+  for one controller is refused on another, and refused tokens are spent.
+
+Each controller record also remembers which console it is. The first
+connection reads the console's identity (a request that sends no
+credentials) and stores it. From then on every login first checks that the
+console at that address is still the same one, so a moved address or a DHCP
+reshuffle never sends credentials to a different console. With more than one
+controller, a console whose identity can't be read isn't connected to, and two
+records for the same console are refused. With one controller, an unreadable
+identity leaves the record unchecked, as before.
+A request refused this way gets `409` with `detail.kind`
+`console_not_confirmed` (actions too, and the action is audited), or a GraphQL
+error whose `extensions.code` is `CONSOLE_NOT_CONFIRMED`. Nothing is sent to
+the console.
+
+`GET /v1/controllers` reports `identity_recorded` and `tls_pinned`, never the
+values themselves. Changing a record's `base_url` clears its identity, and so
+does `PATCH /v1/controllers/{id}` with `{"reset_identity": true}`; the next
+connection records it again. `tls_fingerprint` (SHA-256, colons allowed) pins
+the console's certificate; an empty string removes the pin.
 
 ## MFA / 2FA support
 
@@ -750,35 +864,37 @@ If your controller has MFA enabled, you'll need either:
 - A long-lived API token (UniFi Network and Protect both support this on recent
   firmware)
 
-This is the same constraint the MCP servers (`unifi-network-mcp`,
-`unifi-protect-mcp`, `unifi-access-mcp`) inherit. See issue #150 for context.
+This is the same constraint the console MCP servers inherit. InnerSpace and Drive
+controllers log in with a username and password only, so they always need a
+local account without MFA.
 
 ## Documentation
 
-- [MAC parameter migration](../network/docs/mac-parameter-migration.md) for Network MCP and API action calls.
+- [MAC parameter migration](https://github.com/sirkirby/unifi-mcp/blob/main/apps/network/docs/mac-parameter-migration.md) for Network MCP and API action calls.
 
 - **Reference docs** are auto-generated and drift-gated. Browse them in-repo or
   via the live exploration UIs:
-  - [REST OpenAPI spec (JSON)](openapi.json)
-  - [REST reference (markdown)](docs/openapi-reference.md)
-  - [GraphQL SDL](src/unifi_api/graphql/schema.graphql)
-  - [GraphQL reference (markdown)](docs/graphql-reference.md)
+  - [REST OpenAPI spec (JSON)](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/openapi.json)
+  - [REST reference (markdown)](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/openapi-reference.md)
+  - [GraphQL SDL](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/src/unifi_api/graphql/schema.graphql)
+  - [GraphQL reference (markdown)](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/graphql-reference.md)
   - **Live exploration:** Swagger UI at `/v1/docs`, GraphiQL at `/v1/graphql`
-- [`docs/README.md`](docs/README.md) — index linking all artifacts plus
+- [`docs/README.md`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/README.md) — index linking all artifacts plus
   deployment patterns
-- [`docs/graphql-versioning.md`](docs/graphql-versioning.md) — schema
+- [`docs/graphql-versioning.md`](https://github.com/sirkirby/unifi-mcp/blob/main/apps/api/docs/graphql-versioning.md) — schema
   versioning policy
 
 ## Development
 
-The project uses an `uv` workspace covering `apps/api/` plus the shared
-`packages/unifi-core/` and the six MCP apps. Common development commands:
+The project uses an `uv` workspace covering every app under `apps/` except the
+Cloudflare Worker, and every package under `packages/` (`unifi-core`,
+`unifi-mcp-shared` and the relay). Common development commands:
 
 ```bash
 # Install everything once
 uv sync --all-packages
 
-# Run the unifi-api-server test suite (~700 tests)
+# Run the unifi-api-server test suite
 uv run --package unifi-api-server pytest apps/api/tests
 
 # Run live smoke against real controllers (requires .env)
@@ -820,4 +936,4 @@ This is the harness that should run on every release tag.
 
 ## License
 
-See the repository root [LICENSE](../../LICENSE) file. MIT License, © 2025 Chris Kirby.
+See the repository root [LICENSE](https://github.com/sirkirby/unifi-mcp/blob/main/LICENSE) file. MIT License, © 2025 Chris Kirby.

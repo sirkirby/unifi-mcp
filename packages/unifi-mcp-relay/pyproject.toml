@@ -2,6 +2,7 @@
 name = "unifi-mcp-relay"
 dynamic = ["version"]
 description = "MCP relay: bridges local MCP servers to a Cloudflare Worker gateway"
+readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
     "websockets>=17.0.1",
@@ -18,12 +19,20 @@ dependencies = [
     "multidict>=6.9.1",
     "aiohttp>=3.14.5",
     "python-dotenv>=1.2.2",
-    "unifi-mcp-shared>=0.6.18,<0.7",
-    # The relay imports no unifi_core module; unifi-mcp-shared does. Declare the
-    # floor so relay installs get controller credential redaction (Core 0.4.51).
-    # The shared operation gate it runs on requires Core 0.4.103.
-    "unifi-core>=0.4.103,<0.5",
+    # 0.6.56: servers publish their consoles and classification in the tool index.
+    # Recognising the read, change and disrupt tools as dispatchers requires Shared 0.7.0.
+    "unifi-mcp-shared>=0.7.0,<0.8",
+    # The relay validates console handles, sites and identities with Core's
+    # targeting rules (unifi_core.targeting, Core 0.4.119), and reads the
+    # console a resource URI names with them (Core 0.4.126).
+    "unifi-core>=0.4.126,<0.5",
 ]
+
+[project.urls]
+Homepage = "https://unifimcp.com/"
+Documentation = "https://github.com/sirkirby/unifi-mcp/tree/main/packages/unifi-mcp-relay"
+Repository = "https://github.com/sirkirby/unifi-mcp"
+Issues = "https://github.com/sirkirby/unifi-mcp/issues"
 
 [project.scripts]
 unifi-mcp-relay = "unifi_mcp_relay.__main__:main"
@@ -43,6 +52,7 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 source = "vcs"
 raw-options.root = "../.."
+raw-options.dist_name = "unifi-mcp-relay"
 raw-options.tag_regex = "^relay/v(?P<version>\\d+(?:\\.\\d+)*)(?:\\S*)$"
 raw-options.git_describe_command = ["git", "describe", "--dirty", "--tags", "--long", "--match", "relay/v*"]
 raw-options.fallback_version = "0.0.0"

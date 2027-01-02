@@ -1,6 +1,6 @@
 # Install UniFi MCP with an agent
 
-Last reviewed: 2026-11-12
+Last reviewed: 2026-12-26
 
 This guide is written for both people and coding agents. It separates three
 things that are easy to confuse:
@@ -11,9 +11,9 @@ things that are easy to confuse:
 3. A **manual MCP install** registers a published UniFi MCP package with a
    client that already supports MCP.
 
-Install only the UniFi products the user needs. Network, Protect, and Access
-are separate servers; loading all three adds tools and context that may not be
-useful for a particular deployment.
+Install only the UniFi products the user needs. Each application
+has its own server. Start with the products the user wants and keep the
+default lazy discovery mode unless the client needs direct tools.
 
 Site Manager is a fourth server of a different kind. It reads every console,
 site and device on a UI account from Ubiquiti's cloud API at `api.ui.com`, with
@@ -27,8 +27,8 @@ it needs its own host and a local account on the NAS; see
 [Drive (UniFi NAS)](#drive-unifi-nas).
 
 InnerSpace is a console server for the floor-plan application on a UniFi OS
-console. Offer it when the user wants to read or edit floor plans, walls or
-device placements; see [InnerSpace (console login)](#innerspace-console-login).
+console. Offer it when the user wants to inspect floor plans and
+device placements or edit walls, attenuation and plan settings. See [InnerSpace (console login)](#innerspace-console-login).
 
 ## Instructions for the installing agent
 
@@ -58,7 +58,7 @@ During setup:
   product-scoped category overrides (`UNIFI_POLICY_<SERVER>_<CATEGORY>_<ACTION>`),
   because those take precedence over server-level gates. Unless the user
   separately requests write access, set the server's `CREATE`, `UPDATE`, and
-  `DELETE` gates to `false`; then add back only the category/action overrides
+  `DELETE` gates to `false` (and `DESTRUCTIVE` too for Network and Protect); then add back only the category/action overrides
   the user selected. Claude Code plugin options hold only the server-level
   gates: per-category overrides are not available there, and setup refuses
   them.
@@ -110,7 +110,8 @@ In Claude Code:
 /unifi-network:unifi-network-setup
 ```
 
-Replace `unifi-network` with `unifi-protect` or `unifi-access` as needed.
+Replace `unifi-network` with `unifi-protect` or `unifi-access` as needed; Site
+Manager, Drive and InnerSpace have their own sections below.
 `/plugin install` of a product plugin opens its options dialog straight away
 (plugins installed as dependencies open none; run their setup skills). Fill it in
 there, or press Esc and run the setup skill, which asks for each setting and
@@ -184,6 +185,15 @@ uninstall command rather than deleting profile directories manually.
 openclaw plugins install unifi-network \
   --marketplace https://github.com/sirkirby/unifi-mcp
 openclaw gateway restart
+```
+
+Setup can also be run as a script, with the password in a file:
+
+```bash
+bash ~/.openclaw/extensions/unifi-network/scripts/set-env.sh --target openclaw \
+  UNIFI_NETWORK_HOST=192.168.1.1 \
+  UNIFI_NETWORK_USERNAME=admin \
+  'UNIFI_NETWORK_PASSWORD_FILE=/absolute/path/to/password-file'
 ```
 
 Without a terminal, as when an agent runs it, OpenClaw refuses the install
@@ -361,7 +371,10 @@ console servers:
   `https://api.ui.com`, even over local stdio, and that the key reads every
   console on the account.
 - The only credential is one Site Manager API key, created at
-  [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys. Give it as
+  [unifi.ui.com](https://unifi.ui.com) under Settings > API Keys, with **Site
+  Manager** ticked and **UniFi Applications** unticked (the default also grants
+  Network and Protect access to consoles the user owns, which the server never
+  uses). Give it as
   `UNIFI_SITEMANAGER_API_KEY_FILE` (a file only the user can read) or
   `UNIFI_SITEMANAGER_API_KEY_COMMAND`, exactly one of them. Do not ask for the
   key in chat, and never offer `UNIFI_API_KEY` or another console key in its
@@ -387,7 +400,9 @@ server in each client has not been verified yet. See
 ## Drive (UniFi NAS)
 
 Install the `unifi-drive` plugin from the same marketplace as the other
-products (`/plugin install unifi-drive@unifi-plugins` in Claude Code) and run
+products (`/plugin install unifi-drive@unifi-plugins` in Claude Code, `/plugins`
+in Codex, `openclaw plugins install unifi-drive --marketplace
+https://github.com/sirkirby/unifi-mcp` in OpenClaw) and run
 its setup skill, or register the `unifi-drive-mcp` package manually. Setup
 differs from the other console servers:
 

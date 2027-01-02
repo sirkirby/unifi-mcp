@@ -118,6 +118,7 @@ from unifi_api.graphql.types.network.voucher import Voucher
 from unifi_api.graphql.types.network.vpn import VpnClient, VpnServer
 from unifi_api.graphql.types.network.wlan import Wlan
 from unifi_api.services.controllers import get_controller
+from unifi_api.services.event_history import read_page
 from unifi_api.services.incident_evidence import (
     collect_network_evidence,
     network_request,
@@ -1141,15 +1142,6 @@ async def _fetch_anomalies(
     return await _stats_mgr_fetch(ctx, controller, site, key, "get_anomalies")
 
 
-async def _fetch_ips_events(
-    ctx: GraphQLContext,
-    controller: str,
-    site: str,
-) -> list:
-    key = f"network/ips-events/{controller}/{site}"
-    return await _stats_mgr_fetch(ctx, controller, site, key, "get_ips_events")
-
-
 async def _fetch_top_clients(
     ctx: GraphQLContext,
     controller: str,
@@ -1243,26 +1235,25 @@ async def _event_mgr_fetch(
     return await ctx.cache.get_or_fetch(cache_key, _do)
 
 
-async def _fetch_event_log(
+async def _fetch_history_page(
     ctx: GraphQLContext,
     controller: str,
     site: str,
-    fetch_limit: int,
-) -> list:
-    key = f"network/event-log/{controller}/{site}/{fetch_limit}"
+    manager: str,
+    history: str,
+    limit: int,
+    cursor: str | None,
+) -> EventLogPage:
+    """Read one page of an event log through the manager's ``history`` method."""
 
-    async def _do():
+    async def _do() -> tuple[list[dict], str | None]:
         async with ctx.sessionmaker() as session:
-            mgr = await ctx.manager_factory.get_domain_manager(
-                session,
-                controller,
-                "network",
-                "event_manager",
-                site=site,
-            )
-            return list(await mgr.get_events(limit=fetch_limit))
+            mgr = await ctx.manager_factory.get_domain_manager(session, controller, "network", manager, site=site)
+            return await read_page(getattr(mgr, history), limit=limit, cursor=cursor)
 
-    return await ctx.cache.get_or_fetch(key, _do)
+    key = f"network/{history}/{controller}/{site}/{limit}/{cursor or ''}"
+    rows, next_cursor = await ctx.cache.get_or_fetch(key, _do)
+    return EventLogPage(items=[EventLog.from_manager_output(e) for e in rows], next_cursor=next_cursor)
 
 
 async def _fetch_alarms(
@@ -3603,7 +3594,7 @@ class NetworkQuery:
 
     @strawberry.field(
         permission_classes=[IsRead],
-        description="List recent controller events (paginated).",
+        description="List controller events, newest first, as far back as the controller keeps them (paginated).",
     )
     async def event_log(
         self,
@@ -3614,21 +3605,7 @@ class NetworkQuery:
         cursor: str | None = None,
     ) -> EventLogPage:
         ctx: GraphQLContext = info.context
-        raw = await _fetch_event_log(ctx, controller, site, max(limit, 100))
-
-        from unifi_api.services.pagination import paginate
-
-        cursor_obj = _decode_cursor(cursor)
-        page, next_cursor = paginate(
-            list(raw),
-            limit=limit,
-            cursor=cursor_obj,
-            key_fn=_event_key,
-        )
-        return EventLogPage(
-            items=[EventLog.from_manager_output(e) for e in page],
-            next_cursor=next_cursor.encode() if next_cursor else None,
-        )
+        return await _fetch_history_page(ctx, controller, site, "event_manager", "events_history", limit, cursor)
 
     @strawberry.field(
         permission_classes=[IsRead],
@@ -3690,7 +3667,7 @@ class NetworkQuery:
 
     @strawberry.field(
         permission_classes=[IsRead],
-        description="List recent IPS/IDS events (paginated).",
+        description="List IPS/IDS events, newest first, as far back as the controller keeps them (paginated).",
     )
     async def ips_events(
         self,
@@ -3701,21 +3678,7 @@ class NetworkQuery:
         cursor: str | None = None,
     ) -> EventLogPage:
         ctx: GraphQLContext = info.context
-        raw = await _fetch_ips_events(ctx, controller, site)
-
-        from unifi_api.services.pagination import paginate
-
-        cursor_obj = _decode_cursor(cursor)
-        page, next_cursor = paginate(
-            list(raw or []),
-            limit=limit,
-            cursor=cursor_obj,
-            key_fn=_event_key,
-        )
-        return EventLogPage(
-            items=[EventLog.from_manager_output(e) for e in page],
-            next_cursor=next_cursor.encode() if next_cursor else None,
-        )
+        return await _fetch_history_page(ctx, controller, site, "stats_manager", "ips_events_history", limit, cursor)
 
     @strawberry.field(
         permission_classes=[IsRead],

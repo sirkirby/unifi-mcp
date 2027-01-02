@@ -31,6 +31,12 @@ the timeline. Security Patrol needs at least one available product; a
 multi-product claim needs at least two. A timeline response alone does not
 establish complete source coverage.
 
+When the agent's token reaches more than one console, the timeline lists them
+and takes a `console` argument: name one, a list, or `"*"`. `location_id` is
+then refused, the source limit counts consoles × products, and each source is
+labelled with its console. The local evidence tools work the same way on a
+server set up with more than one console. Report which consoles were read.
+
 ## Coverage and Limitations
 
 Every report must include a **Coverage and Limitations** section: name each requested
@@ -59,15 +65,17 @@ You are reviewing activity at one area across the connected UniFi products.
 
 ## Safety
 
-- Use only tools the client lists directly with `readOnlyHint: true`. Never use
-  `*_execute` or `*_batch`, even for a lookup: they are not read-only.
+- Use only tools the client lists directly with `readOnlyHint: true`. Never run a
+  tool through a general tool (`*_read`, `*_change`, `*_disrupt`, or the older
+  `*_execute` and `*_batch`), even for a lookup: call each one by its own name,
+  so the user sees what is read.
 - Make no controller read the user has not agreed to. Identifiers come from the
   user.
 - Offer only reads the directly listed read-only tools can make: the two
   incident evidence tools for exact identifiers, `protect_get_camera` by camera
   ID and `unifi_get_client_details` by MAC.
   Never offer to list devices, cameras, access points or doors, and never
-  reach for `*_load_tools`, `*_execute` or `*_batch`.
+  reach for `*_load_tools` or a general tool.
 - When an identifier is missing, ask the user for it: they can find it in the
   UniFi app, or by running the product's own list tool in eager mode.
 - Offer a further page (`resume_after`) or another read; make it only after the
@@ -90,10 +98,12 @@ Given an area (e.g., "front entrance", "server room", "main door") and a time wi
    same call with `resume_after` set to it, and make it only after the user says
    yes.
 4. If the user wants door events, read them separately for the same window
-   (here in UTC), for example `access_list_events(start="2026-08-08T12:00:00Z", end="2026-08-08T13:00:00Z", door_id="<door UUID>", limit=200)`,
-   with the door UUID from the user (from the UniFi Access app, or the Access
-   server's own door list tool in eager mode). When the
-   returned count equals `limit`, label the Access read capped.
+   (here in UTC), for example `access_list_events(start="2026-08-08T12:00:00Z", end="2026-08-08T13:00:00Z", topic="unlocks", door_id="<door UUID>", limit=200)`,
+   and the same read with `topic="access_denial"` for refused attempts. Without
+   `topic` the read returns admin events, not door events. Take the door UUID
+   from the user (from the UniFi Access app, or the Access server's own door
+   list tool in eager mode). When the returned count equals `limit`, label the
+   Access read capped.
 5. Interpret the records, labelling every correlation as a hypothesis:
    - Motion with no door event found in the retrieved records (coverage and
      alternate entry paths may explain the gap)

@@ -34,8 +34,8 @@ EventBuffer (deque, configurable size + TTL)
 
 The websocket event listener depends on the authentication path:
 
-- **API key auth** (port 12445) -- WebSocket event streaming is supported when an API key is configured. This is the primary path for real-time events.
-- **Proxy session only** (port 443) -- WebSocket may not be available in proxy-only mode. REST-based event tools (`access_list_events`, `access_get_activity_summary`) will still work.
+- **API key auth** (port 12445) -- The websocket listener runs through the API key. This is the only path for real-time events.
+- **Proxy session only** (port 443) -- The listener does not start, and the log says so. The buffer-based tools and resources return empty results; REST-based event tools (`access_list_events`, `access_get_activity_summary`) still work.
 
 If you need real-time events, ensure `UNIFI_ACCESS_API_KEY` is configured.
 
@@ -90,6 +90,8 @@ MCP push notifications are not yet available from background websocket callbacks
 2. Poll `access://events/stream/summary` every 5-10 seconds to check for new events
 3. When the summary shows new events, read `access://events/stream` for full details
 4. Or use `access_recent_events` tool with filters for targeted queries
+
+With [more than one console](configuration.md#more-than-one-console), each console has its own websocket listener and buffer, `access_recent_events` takes `console` like any read, and each resource URI names its console after the scheme: `access://consoles/<console>/events/stream`. A resource is read from one console; `access_subscribe_events` returns the URIs of the console it ran on.
 
 ## Configuration
 

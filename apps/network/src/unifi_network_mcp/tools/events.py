@@ -11,49 +11,30 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from unifi_core.confirmation import preview_response
-from unifi_core.network.models.events import threat_event_log_from_controller
-from unifi_core.network.models.system import alarm_from_controller, event_types_from_controller
+from unifi_core.network.models.events import AFFECTED_DEVICE_LIMIT, threat_event_log_from_controller
+from unifi_core.network.models.system import event_types_from_controller
+from unifi_core.network.read_views import shape_system_log
+from unifi_mcp_shared.console_resources import resource_uri_for_call
+from unifi_network_mcp.event_state import get_event_manager as _get_event_manager
+from unifi_network_mcp.event_state import listener_state as _listener_state
 from unifi_network_mcp.runtime import server
 
 logger = logging.getLogger(__name__)
 
-_NOT_RUNNING_HINT = (
-    "The websocket listener is not running, so this buffer cannot fill. Check "
-    "UNIFI_NETWORK_WEBSOCKET_ENABLED (default true) and the server startup log; use "
-    "unifi_list_events for historical events."
-)
-_NOT_ATTACHED_HINT = (
-    "The websocket listener is running but has not attached to the controller ({error}), so this "
-    "buffer cannot fill; it keeps retrying. Check the server log; use unifi_list_events for "
-    "historical events."
-)
-
-
-def _get_event_manager():
-    """The runtime's EventManager singleton (the one main_async starts); resolved
-    lazily so importing this module does not import the runtime's managers."""
-    from unifi_network_mcp.runtime import get_event_manager
-
-    return get_event_manager()
-
-
-def _listener_state(mgr) -> Dict[str, Any]:
-    state: Dict[str, Any] = {
-        "listening": bool(mgr.is_listening),
-        "attached": bool(mgr.attached),
-        "last_error": mgr.last_error,
-        "buffer_size": mgr.buffer_size,
-        "buffer_capacity": mgr.buffer_capacity,
-    }
-    if not state["listening"]:
-        state["hint"] = _NOT_RUNNING_HINT
-    elif not state["attached"]:
-        state["hint"] = _NOT_ATTACHED_HINT.format(error=mgr.last_error or "unknown")
-    return state
+_IncludeAffectedDevices = Annotated[
+    bool,
+    Field(
+        description=(
+            f"Include up to {AFFECTED_DEVICE_LIMIT} distinct affected devices per grouped row and "
+            "affected_devices_truncated. By default only the count and its partial flag are added."
+        )
+    ),
+]
 
 
 @server.tool(
     name="unifi_list_events",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns timestamped event log entries (client connects/disconnects, device "
@@ -62,7 +43,8 @@ def _listener_state(mgr) -> Dict[str, Any]:
         "unifi_get_event_types for recently observed keys), categories (for example "
         "['SECURITY']) and severities (for example ['HIGH', 'VERY_HIGH']) on v2 controllers, "
         "and paginate with start/limit. "
-        "For critical alerts specifically, use unifi_list_alarms instead."
+        "Grouped events include affected_device_count. For critical alerts use unifi_list_alarms. "
+        "Keep source_view with each ID because the same ID can describe different devices in each view."
     ),
 )
 async def list_events(
@@ -89,6 +71,7 @@ async def list_events(
             description="Filter by v2 system-log severities (for example ['HIGH', 'VERY_HIGH']). Ignored on legacy controllers"
         ),
     ] = None,
+    include_affected_devices: _IncludeAffectedDevices = False,
 ) -> Dict[str, Any]:
     """List events with optional filtering."""
     if limit < 0:
@@ -104,7 +87,7 @@ async def list_events(
             severities=severities,
         )
 
-        shaped = [threat_event_log_from_controller(e).model_dump(exclude_none=True) for e in events]
+        shaped = shape_system_log(events, source_view="events", include_affected_devices=include_affected_devices)
         return {
             "success": True,
             "site": event_manager._connection.site,
@@ -126,10 +109,13 @@ async def list_events(
 
 @server.tool(
     name="unifi_list_alarms",
+    permission_action="read",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     description=(
         "Returns active alarms (security alerts, connectivity issues, firmware warnings). "
-        "Each alarm includes type, message, timestamp, and related device/client MAC. "
+        "Each alarm includes id, key, message, timestamp, archived state, source_view "
+        "and, when available, severity, actor MAC and IP. The same ID in unifi_list_events "
+        "can describe a different device. "
         "By default shows only unresolved alarms; set include_archived=true for history. "
         "For general event logs (non-critical), use unifi_list_events."
     ),
@@ -139,6 +125,7 @@ async def list_alarms(
         bool, Field(description="When true, includes previously resolved/archived alarms. Default false (active only)")
     ] = False,
     limit: Annotated[int, Field(description="Maximum number of alarms to return (default 100)")] = 100,
+    include_affected_devices: _IncludeAffectedDevices = False,
 ) -> Dict[str, Any]:
     """List alarms with optional archived filter."""
     try:
@@ -148,7 +135,7 @@ async def list_alarms(
             limit=limit,
         )
 
-        shaped = [alarm_from_controller(a).model_dump(exclude_none=False) for a in alarms]
+        shaped = shape_system_log(alarms, source_view="alarms", include_affected_devices=include_affected_devices)
         return {
             "success": True,
             "site": event_manager._connection.site,
@@ -163,6 +150,7 @@ async def list_alarms(
 
 @server.tool(
     name="unifi_recent_events",
+    permission_action="read",
     description=(
         "Get recent events from the in-memory websocket buffer. This is fast "
         "(no API call) and returns events received via the real-time websocket "
@@ -206,6 +194,7 @@ async def unifi_recent_events(
 
 @server.tool(
     name="unifi_subscribe_events",
+    permission_action="read",
     description=(
         "Returns a handle describing how to subscribe to live network events. "
         "Provides the MCP resource URI for the event stream and pointers to the "
@@ -220,14 +209,17 @@ async def unifi_subscribe_events() -> Dict[str, Any]:
     """Return a handle describing how to subscribe to live network events."""
     logger.info("unifi_subscribe_events called")
     mgr = _get_event_manager()
+    stream = resource_uri_for_call("network://events/stream")
+    summary = resource_uri_for_call("network://events/stream/summary")
     return {
         "success": True,
-        "resource_uri": "unifi://network/events",
-        "summary_uri": "unifi://network/events/recent",
+        "resource_uri": stream,
+        "summary_uri": summary,
         **_listener_state(mgr),
         "instructions": (
-            "Call unifi_recent_events to read buffered events. The unifi-api "
-            "service (if running) exposes /v1/streams/network/events for live "
+            f"Read the resource at '{stream}' for buffered events (newest first) and '{summary}' "
+            "for counts by event key; poll every 5-10 seconds. unifi_recent_events filters the same "
+            "buffer. The unifi-api service (if running) exposes /v1/streams/network/events for live "
             "SSE consumption."
         ),
     }
@@ -235,6 +227,7 @@ async def unifi_subscribe_events() -> Dict[str, Any]:
 
 @server.tool(
     name="unifi_get_event_types",
+    permission_action="read",
     description="""Get recently observed exact event keys for filtering events.
 
 Use a returned key with the unifi_list_events event_type parameter. Keys are sampled from the 1,000 most recent events within the last 7 days, so event types absent from that sample are not included.""",

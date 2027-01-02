@@ -42,7 +42,8 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
-from typing import Any, Callable
+from functools import partial
+from typing import Any, Callable, Literal
 
 from unifi_core.network.read_views import (
     shape_alerts,
@@ -55,12 +56,15 @@ from unifi_core.network.read_views import (
     shape_network_details,
     shape_network_list,
     shape_rogue_ap_list,
+    shape_system_log,
     shape_voucher_list,
     shape_wlan_list,
 )
 from unifi_core.network.time_window import duration_hours, parse_window_bound
+from unifi_core.protect.models._validators import parse_snapshot_timestamp
 
 from unifi_api.services.action_results import ShapedReadResult
+from unifi_api.services.read_errors import ReadUnavailable
 
 # Format: tool_name -> (manager_attr, method_name)
 DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
@@ -88,6 +92,7 @@ DISPATCH_OVERRIDES: dict[str, tuple[str, str]] = {
     # internally per PR1.
     "unifi_block_client": ("client_manager", "block_client"),
     "unifi_unblock_client": ("client_manager", "unblock_client"),
+    "unifi_update_client": ("client_manager", "update_client"),
     "unifi_rename_client": ("client_manager", "rename_client"),
     "unifi_force_reconnect_client": ("client_manager", "force_reconnect_client"),
     "unifi_authorize_guest": ("client_manager", "authorize_guest"),
@@ -289,7 +294,13 @@ _INCIDENT_EVIDENCE_EXCLUSION_REASON = (
     "bounded multi-read evidence collection is served by dedicated incident-evidence routes; "
     "the action dispatcher invokes a single manager method"
 )
+_FIREWALL_SNAPSHOT_EXCLUSION_REASON = (
+    "keeps snapshots in the server process and compares them, which a single manager call cannot; "
+    "the API serves firewall snapshots through dedicated routes"
+)
 API_ACTION_EXCLUSIONS: dict[str, ActionExclusion] = {
+    "unifi_save_firewall_snapshot": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
+    "unifi_compare_firewall_snapshots": ActionExclusion("network", _FIREWALL_SNAPSHOT_EXCLUSION_REASON),
     "access_subscribe_events": ActionExclusion("access", _MCP_SUBSCRIPTION_EXCLUSION_REASON),
     "protect_subscribe_events": ActionExclusion("protect", _MCP_SUBSCRIPTION_EXCLUSION_REASON),
     "unifi_create_traffic_route": ActionExclusion("network", _TRAFFIC_ROUTE_CREATE_ACTION_EXCLUSION_REASON),
@@ -768,7 +779,7 @@ def _translate_chime_update(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict
 def _rename_mac_address_to_client_mac(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Rename ``mac_address`` → ``client_mac`` for client manager methods.
 
-    Shared by all eight client mutation tools whose LLM-facing parameter is
+    Shared by the client mutation tools whose LLM-facing parameter is
     ``mac_address`` but whose manager method parameter is ``client_mac``.
     All other kwargs are passed through unchanged.
     """
@@ -934,7 +945,18 @@ def _window_kwargs(out: dict[str, Any]) -> None:
     """Move the tools' ``start``/``end`` bounds to the managers' epoch-ms arguments."""
     for source, target in (("start", "start_ms"), ("end", "end_ms")):
         if source in out:
-            out[target] = parse_window_bound(out.pop(source))
+            try:
+                out[target] = parse_window_bound(out.pop(source))
+            except ValueError as error:
+                # The parser's text is fixed and never quotes the bound.
+                raise ReadUnavailable(error) from None
+
+
+def _translate_port_stats(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    out = dict(args)
+    out["device_mac"] = out.pop("mac_address")
+    _window_kwargs(out)
+    return (), out
 
 
 def _translate_get_top_clients(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
@@ -958,6 +980,7 @@ def _translate_list_events(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[
         out["within"] = out.pop("within_hours")
     # The wrapper applies the optional absolute end bound after fetching.
     out.pop("end", None)
+    out.pop("include_affected_devices", None)
     return (), out
 
 
@@ -1003,6 +1026,7 @@ def _translate_authorize_guest(args: dict[str, Any]) -> tuple[tuple[Any, ...], d
 def _translate_list_alarms(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
     """Rename the tool's include_archived filter to EventManager's archived argument."""
     out = dict(args)
+    out.pop("include_affected_devices", None)
     if "include_archived" in out:
         out["archived"] = out.pop("include_archived")
     return (), out
@@ -1226,8 +1250,18 @@ def _translate_update_port_forward(args: dict[str, Any]) -> tuple[tuple[Any, ...
 
 
 def _translate_snapshot(args: dict[str, Any]) -> tuple[tuple[Any, ...], dict[str, Any]]:
+    """Validate timestamp/high_quality as the MCP tool does; timestamp becomes the manager's ``dt``."""
     out = dict(args)
-    out.pop("include_image", None)
+    include_image = bool(out.pop("include_image", False))
+    timestamp = out.pop("timestamp", None)
+    if timestamp is not None:
+        out["dt"] = parse_snapshot_timestamp(timestamp, include_image=include_image)
+    if out.get("high_quality") is None:
+        out.pop("high_quality", None)
+    elif not include_image:
+        raise ValueError(
+            "high_quality requires include_image=true; the snapshot resource URI serves the default live image."
+        )
     return (), out
 
 
@@ -1470,6 +1504,11 @@ def _translate_port_profile_create(args: dict[str, Any]) -> tuple[tuple[Any, ...
         "stormctrl_mcast_rate",
         "stormctrl_ucast_enabled",
         "stormctrl_ucast_rate",
+        "autoneg",
+        "speed",
+        "full_duplex",
+        "flow_control_enabled",
+        "lldpmed_enabled",
     }
     supplied = {key: value for key, value in args.items() if key in accepted and value is not None}
     if not supplied.get("name") or not supplied.get("forward"):
@@ -1548,13 +1587,17 @@ def _snapshot_direct_result(args: dict[str, Any]) -> tuple[bool, Any]:
     return True, {"snapshot_url": f"protect://cameras/{camera_id}/snapshot"}
 
 
-def _snapshot_result(result: Any, _args: dict[str, Any], _manager: Any) -> dict[str, Any]:
+def _snapshot_result(result: Any, args: dict[str, Any], _manager: Any) -> dict[str, Any]:
     if not isinstance(result, (bytes, bytearray)):
         raise ValueError("Protect snapshot manager returned a non-bytes result")
-    return {
+    data = {
         "image_base64": base64.b64encode(result).decode(),
         "content_type": "image/jpeg",
     }
+    if args.get("timestamp") is not None:
+        # The requested time, as the MCP tool reports it; the frame itself is within a few seconds of it.
+        data["requested_timestamp"] = parse_snapshot_timestamp(args["timestamp"], include_image=True).isoformat()
+    return data
 
 
 def _recent_events_result(result: Any, args: dict[str, Any], manager: Any) -> dict[str, Any]:
@@ -1611,6 +1654,26 @@ def _list_clients_result(result: Any, args: dict[str, Any], manager: Any) -> Sha
     return ShapedReadResult(payload, "clients", render_hints)
 
 
+def _system_log_result(
+    result: Any, args: dict[str, Any], _manager: Any, *, source_view: Literal["events", "alarms"]
+) -> ShapedReadResult:
+    rows = shape_system_log(
+        result,
+        source_view=source_view,
+        include_affected_devices=args.get("include_affected_devices", False),
+        compact_events=False,
+    )
+    return ShapedReadResult(
+        {"success": True, source_view: rows},
+        source_view,
+        {
+            "primary_key": "id",
+            "display_columns": ["time", "key", "msg", "archived" if source_view == "alarms" else "mac"],
+            "sort_default": "time:desc",
+        },
+    )
+
+
 def _alerts_result(result: Any, args: dict[str, Any], manager: Any) -> ShapedReadResult:
     payload = shape_alerts(
         result,
@@ -1638,6 +1701,13 @@ def _client_details_result(result: Any, args: dict[str, Any], manager: Any) -> S
         summary=args.get("summary", False),
     )
     return ShapedReadResult(payload, "client")
+
+
+def _port_stats_result(result: Any, args: dict[str, Any], _manager: Any) -> Any:
+    """Keep historical samples out of the live port-table serializer."""
+    if args.get("port_indices") is None:
+        return result
+    return ShapedReadResult({"success": True, "data": result}, "data")
 
 
 def _dashboard_result(result: Any, args: dict[str, Any], manager: Any) -> ShapedReadResult:
@@ -1705,6 +1775,7 @@ def _firewall_policies_result(result: Any, args: dict[str, Any], manager: Any) -
         enabled_only=args.get("enabled_only", False),
         limit=args.get("limit", 50),
         summary=summary,
+        include_predefined=args.get("include_predefined", False),
     )
     index_field = "rule_index" if summary else "index"
     return ShapedReadResult(
@@ -1864,9 +1935,12 @@ DISPATCH_RESULT_ADAPTERS: dict[str, ResultAdapter] = {
     "protect_delete_recording": _delete_recording_result,
     "unifi_get_traffic_flows": _traffic_flows_result,
     "unifi_list_clients": _list_clients_result,
+    "unifi_list_events": partial(_system_log_result, source_view="events"),
+    "unifi_list_alarms": partial(_system_log_result, source_view="alarms"),
     "unifi_get_alerts": _alerts_result,
     "unifi_get_client_details": _client_details_result,
     "unifi_get_dashboard": _dashboard_result,
+    "unifi_get_port_stats": _port_stats_result,
     "unifi_get_device_details": _device_details_result,
     "unifi_get_network_details": _network_details_result,
     "unifi_list_devices": _list_devices_result,
@@ -2057,6 +2131,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     # Network — client mutations: tool uses mac_address, manager uses client_mac
     "unifi_block_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_unblock_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
+    "unifi_update_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name", "note"),
     "unifi_rename_client": _spec(_rename_mac_address_to_client_mac, "client_mac", "name"),
     "unifi_force_reconnect_client": _spec(_rename_mac_address_to_client_mac, "client_mac"),
     "unifi_authorize_guest": _spec(
@@ -2120,7 +2195,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "protect_alarm_create_rule": _spec(_translate_alarm_create, "fields"),
     "protect_alarm_update_rule": _spec(_translate_alarm_update, "rule_id", "fields"),
     "protect_alarm_delete_rule": _spec(_translate_alarm_delete, "rule_id"),
-    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height"),
+    "protect_get_snapshot": _spec(_translate_snapshot, "camera_id", "width", "height", "dt", "high_quality"),
     "protect_recent_events": _spec(_translate_recent_events, "event_type", "camera_id", "min_confidence", "limit"),
     # Network identifier aliases.
     "unifi_adopt_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
@@ -2251,7 +2326,11 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
         )
     ),
     "unifi_list_firewall_policies": _spec(
-        _rename_and_drop(drop=frozenset({"search", "action", "enabled_only", "limit", "summary"})),
+        _rename_and_drop(
+            drop=frozenset({"search", "action", "enabled_only", "limit", "summary"}),
+            # The shaped result leaves predefined policies out, so it can say that it did.
+            constants={"include_predefined": True},
+        ),
         "include_predefined",
     ),
     "unifi_list_networks": _spec(_rename_and_drop(drop=frozenset({"fields", "limit", "purpose", "search"}))),
@@ -2273,7 +2352,7 @@ DISPATCH_ARG_TRANSLATORS: dict[str, ArgTranslatorSpec] = {
     "unifi_force_provision_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
     "unifi_toggle_device": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac", "disabled"),
     "unifi_get_switch_ports": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
-    "unifi_get_port_stats": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
+    "unifi_get_port_stats": _spec(_translate_port_stats, "device_mac", "port_indices", "start_ms", "end_ms"),
     "unifi_get_lldp_neighbors": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
     "unifi_get_switch_capabilities": _spec(_rename_and_drop(rename={"mac_address": "device_mac"}), "device_mac"),
     "unifi_set_switch_port_profile": _spec(

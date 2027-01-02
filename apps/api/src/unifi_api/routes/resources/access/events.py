@@ -30,33 +30,11 @@ from unifi_api.routes.resources._common import (
 from unifi_api.services.access_event_key import (
     InvalidAccessEventCursor,
     InvalidAccessEventTopic,
-    event_sort_key,
-    paginate_access_events,
+    read_access_events_page,
     validate_access_event_topic,
 )
 
 router = APIRouter()
-
-
-def _event_key(obj) -> tuple:
-    """Sort by the canonical Access event key — newest first via the manifest's
-    ``sort_default = "timestamp:desc"``.
-
-    Uses the same key as the GraphQL resolver. Reading ``timestamp`` straight
-    off the raw row put a bare ``0`` next to a string for system-log rows,
-    which raises ``TypeError`` inside ``sorted()`` as soon as the two shapes
-    meet and takes ``GET /access/events`` down.
-    """
-    # Do NOT fall back to {}: that keyed every non-dict, non-.raw row to the
-    # same constant, so paginate()'s strict `<` window dropped all of them from
-    # page 2 - the exact collapse this key exists to prevent. Passing the object
-    # through lets event_sort_key read it via getattr, matching the GraphQL side.
-    raw = obj
-    if not isinstance(obj, dict):
-        wrapped = getattr(obj, "raw", None)
-        if isinstance(wrapped, dict):
-            raw = wrapped
-    return event_sort_key(raw)
 
 
 async def _maybe_set_site(cm, site_id: str) -> None:
@@ -87,6 +65,7 @@ async def list_access_events(
         ),
     ),
 ) -> dict:
+    """List one topic of the Access log, newest first, as far back as the controller keeps it."""
     require_capability(controller, "access")
     try:
         topic = validate_access_event_topic(topic)
@@ -103,18 +82,10 @@ async def list_access_events(
         )
         cm = await factory.get_connection_manager(session, controller.id, "access")
         await _maybe_set_site(cm, site_id)
-        all_events = await mgr.list_events(topic=topic, limit=max(limit, 100))
-
-    try:
-        page, next_cursor = paginate_access_events(
-            list(all_events),
-            limit=limit,
-            cursor=cursor,
-            key_fn=_event_key,
-            topic=topic,
-        )
-    except InvalidAccessEventCursor as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        try:
+            page, next_cursor = await read_access_events_page(mgr, limit=limit, cursor=cursor, topic=topic)
+        except InvalidAccessEventCursor as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     type_registry = request.app.state.type_registry
     tool_type = type_registry.lookup_tool("access_list_events")
@@ -199,6 +170,10 @@ async def recent_access_events(
     protect ``/recent-events`` shape: ``{events, count, source, buffer_size}``.
     ``EventManager.get_recent_from_buffer`` is synchronous (in-memory ring
     buffer read).
+
+    Only the Access API key feeds the buffer. Without that connection, and with
+    nothing unexpired buffered, the answer is 501 ``api_key_required`` rather
+    than an empty list that reads as no activity.
     """
     require_capability(controller, "access")
     factory = request.app.state.manager_factory
@@ -212,6 +187,20 @@ async def recent_access_events(
         )
         cm = await factory.get_connection_manager(session, controller.id, "access")
         await _maybe_set_site(cm, site_id)
+        if not cm.has_api_client and not mgr.get_recent_from_buffer(limit=1):
+            raise HTTPException(
+                status_code=501,
+                detail={
+                    "kind": "api_key_required",
+                    "missing": "controller_api_token",
+                    "controller": controller.id,
+                    "hint": (
+                        "Real-time Access events need a UniFi Access API token, and this controller has no "
+                        "working one. Set access_api_token via PATCH /v1/controllers/{id} (or the Controllers tab "
+                        "in the admin UI). Past events are at /v1/sites/{site_id}/access/events."
+                    ),
+                },
+            )
         # synchronous (in-memory ring buffer read)
         events = mgr.get_recent_from_buffer(
             event_type=event_type,

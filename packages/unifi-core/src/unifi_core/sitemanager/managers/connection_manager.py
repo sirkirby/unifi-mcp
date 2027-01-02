@@ -21,7 +21,6 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote
 
 import aiohttp
 from yarl import URL
@@ -36,6 +35,9 @@ from unifi_core.exceptions import (
     UniFiRateLimitError,
     UniFiValidationError,
 )
+from unifi_core.late_secrets import LateSecrets
+from unifi_core.sitemanager.validation import path_segment as path_segment
+from unifi_core.support_bundle import failure_label
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +48,6 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 # Longest total time one call may spend waiting out 429 responses.
 DEFAULT_RATE_LIMIT_WAIT_SECONDS = 10.0
 _MAX_RATE_LIMIT_RETRIES = 2
-_MAX_ID_LENGTH = 256
-_UNSAFE_SEGMENT = re.compile(r"[/?#%\\\s\x00-\x1f\x7f]")
 _UPSTREAM_MESSAGE_LIMIT = 200
 _LOG_ROUTES = (
     (r"/v1/hosts", "/v1/hosts"),
@@ -94,26 +94,6 @@ class SiteManagerResponse:
     trace_id: str | None = None
 
 
-def path_segment(value: Any, kind: str) -> str:
-    """Return ``value`` percent-encoded for use as exactly one URL path segment.
-
-    Site Manager ids are opaque and contain characters such as ``:``, so they
-    are encoded rather than restricted to an alphabet. Separators, dot
-    segments, existing percent-encoding and control characters are refused: an
-    id must not be able to address a different resource. The rejected value is
-    not echoed.
-    """
-    if (
-        not isinstance(value, str)
-        or not value
-        or len(value) > _MAX_ID_LENGTH
-        or value in {".", ".."}
-        or _UNSAFE_SEGMENT.search(value)
-    ):
-        raise UniFiValidationError(f"Invalid {kind} id")
-    return quote(value, safe="")
-
-
 class SiteManagerConnectionManager:
     """Sends authenticated requests to the Site Manager API."""
 
@@ -124,8 +104,11 @@ class SiteManagerConnectionManager:
         base_url: str = SITE_MANAGER_API_ORIGIN,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         rate_limit_wait_seconds: float = DEFAULT_RATE_LIMIT_WAIT_SECONDS,
+        late_secrets: LateSecrets | None = None,
     ) -> None:
         self._api_key = api_key.strip() if isinstance(api_key, str) else ""
+        # A key kept elsewhere, read when a request needs it.
+        self._late = late_secrets or LateSecrets()
         self._base_url = base_url.rstrip("/")
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
         self._rate_limit_wait_seconds = max(0.0, rate_limit_wait_seconds)
@@ -134,7 +117,7 @@ class SiteManagerConnectionManager:
     @property
     def configured(self) -> bool:
         """Whether an API key is available. Says nothing about whether it is valid."""
-        return bool(self._api_key)
+        return bool(self._api_key) or "api_key" in self._late
 
     async def initialize(self) -> bool:
         """Report whether the client is configured. Makes no network request."""
@@ -182,19 +165,24 @@ class SiteManagerConnectionManager:
         if not self.configured:
             raise SiteManagerNotConfiguredError(
                 f"No Site Manager API key is configured. Set {API_KEY_ENV_VAR} to a key created at "
-                "unifi.ui.com > Settings > API Keys."
+                "unifi.ui.com > Settings > API Keys, with Site Manager ticked and UniFi Applications unticked."
             )
+        await self._late.settle("api_key")
+        # What this request sends: another one can read a new key before it is answered.
+        key = self._api_key = (self._late.get("api_key") or self._api_key).strip()
         url = self._url(path)
         if params:
             url = url.with_query(params)
-        headers = {"X-API-Key": self._api_key, "Accept": "application/json"}
+        headers = {"X-API-Key": key, "Accept": "application/json"}
         deadline = time.monotonic() + self._rate_limit_wait_seconds
         attempt = 0
         while True:
             attempt += 1
             status, retry_after, payload = await self._send(method, path, url, headers, json_body)
+            if status == 401 and key == self._api_key:
+                self._late.refused("api_key")
             if status != 429:
-                return _interpret(status, payload, resource, secret=self._api_key)
+                return _interpret(status, payload, resource, secret=key)
             wait = _retry_after_seconds(retry_after)
             can_retry = (
                 method == "GET"
@@ -245,8 +233,8 @@ class SiteManagerConnectionManager:
         except asyncio.TimeoutError:
             failure = "timed out"
         except aiohttp.ClientError as exc:
-            # Name the class only: the exception text and its request_info can carry the key.
-            failure = f"failed ({type(exc).__name__})"
+            # Class and transport reason only: the exception text and its request_info can carry the key.
+            failure = f"failed ({failure_label(exc)})"
         logger.warning("Site Manager request %s %s %s", method, _log_route(path), failure)
         raise UniFiConnectionError(f"Site Manager API request {failure}.") from None
 
@@ -292,7 +280,8 @@ def _interpret(status: int, payload: Any, resource: tuple[str, str] | None, *, s
         )
     if status == 403:
         raise UniFiPermissionError(
-            "Site Manager API refused this request (403). The API key may lack the Site Manager scope, "
+            "Site Manager API refused this request (403). The API key may lack the Site Manager scope "
+            "(it needs Site Manager ticked; UniFi Applications is not needed), "
             f"or the account may not have access to the requested resource{suffix}."
         )
     if status == 404 and resource is not None:

@@ -1,13 +1,24 @@
 # Documentation
 
-Complete documentation for the UniFi MCP ecosystem.
+Choose how you want to work with UniFi.
+
+| Goal | Start here | Next |
+|---|---|---|
+| Automate from your network | [Install a plugin for Claude Code, Codex or OpenClaw](agent-install.md) or [run a local server](../QUICKSTART.md) | [Discover tools without loading the whole catalog](tool-index.md) |
+| Connect a cloud assistant | [Connect your bot](connect-your-bot.md) using Docker and a Cloudflare account | [Manage connections](../apps/home/README.md#your-bots) or [set up remote management](../apps/home/README.md#from-away) |
+| Build an application | [Start the standalone API](../apps/api/README.md#quickstart) | [REST reference](../apps/api/docs/openapi-reference.md) and [GraphQL reference](../apps/api/docs/graphql-reference.md) |
+
+For a first check, ask which devices are offline. Review [permissions](permissions.md) and [what leaves your network](../PRIVACY.md) before allowing changes.
 
 ---
 
 ## 📚 Quick Links
 
 - **[Main README](../README.md)** - Project overview and installation
-- **[Quick Start](../QUICKSTART.md)** - Get started in 5 minutes
+- **[Connect Your Bot](connect-your-bot.md)** - Give Grok Bot, Muse, Claude, Claude Duet, ChatGPT or another compatible bot access to your UniFi home
+- **[Quick Start](../QUICKSTART.md)** - Run a server yourself, from any MCP client
+- **[Configuration](configuration.md)** - Settings the servers share: accounts, several controllers, HTTP access and secret redaction
+- **[Agent Install Guide](agent-install.md)** - Plugins and every other client, step by step
 - **[Plugin Support Matrix](plugin-support.md)** - Plugin prerequisites, versions and client verification status
 - **[Plugin Upgrade Guide](plugin-upgrade.md)** - Updating existing plugin installs, including the 1.0.0 Claude Code settings migration
 - **[Plugin Acceptance Procedure](plugin-acceptance.md)** - How real-client evidence for the support matrix is produced
@@ -31,17 +42,17 @@ use the Initialize handshake continue to negotiate the legacy protocol
 switch is required.
 
 Standard MCP discovery is still `tools/list` followed by `tools/call`. The
-UniFi `*_tool_index`, `*_execute`, `*_batch`, and `*_load_tools` surfaces are
+UniFi `*_tool_index`, `*_read`, `*_change`, `*_disrupt` and `*_load_tools` surfaces are
 optional lazy-loading extensions for filtered discovery and indirect execution, not replacements
 for the protocol path.
 
 Every server supports the same three tool registration modes:
 
-| Mode | Description | Tokens | Use Case |
+| Mode | Description | Network tokens in the [historical comparison](context-optimization-comparison.md) | Use Case |
 |------|-------------|--------|----------|
-| **lazy** (default) | Meta-tools plus `*_load_tools`; domain tools load on demand | ~225 | Production LLMs |
-| **meta_only** | Meta-tools only; execute through `*_execute` | ~225 | Maximum control |
-| **eager** | All selected tools registered directly in `tools/list` | ~5,000 | Standard MCP clients and dev consoles |
+| **lazy** (default) | Meta-tools and selected direct tools. Use `*_load_tools` to register more | ~2,000 | Production LLMs |
+| **meta_only** | Meta-tools only; run tools through `*_read`, `*_change` and `*_disrupt` | ~1,000 | Maximum control |
+| **eager** | All selected tools registered directly in `tools/list` | ~48,000 | Standard MCP clients and dev consoles |
 
 **Quick config:**
 ```bash
@@ -65,31 +76,28 @@ Pin the controller's certificate by fingerprint, or turn on verification, so the
 Keep the controller password and API key out of the MCP client's environment with the `_FILE` and `_COMMAND` spellings, and the contract the command provider runs under: supported platforms, executable resolution, and process lifecycle.
 
 #### [Context Optimization Comparison](context-optimization-comparison.md)
-Visual guide comparing eager vs lazy vs meta-only modes:
-- Side-by-side token usage diagrams
-- Real-world cost calculations
-- When to use each mode
+Measured `tools/list` sizes for eager, lazy and meta-only modes, and when to use each.
 
-**TLDR:** Lazy mode = 96% token savings + seamless UX = best of both worlds!
+The figures are a historical benchmark. With the default lazy mode an agent can search the index and run an operation through the appropriate meta-tool without registering it directly.
 
 #### [MCP Discovery and Lazy-Loading Meta-Tools](tool-index.md)
 Documentation for standard MCP discovery and the UniFi meta-tool extension path:
 - How `tools/list` maps to lazy, eager, and meta-only modes
 - How to query the compatibility tool index
-- When to use `*_execute` or `*_load_tools`
+- When to use `*_read`, `*_change`, `*_disrupt` or `*_load_tools`
 
 **TLDR:** Use `tools/list` when your client can handle the direct tool catalog. Use
-`*_tool_index` and `*_execute` when lazy loading or context limits make a compact
+`*_tool_index` and `*_read` when lazy loading or context limits make a compact
 manifest-backed catalog more practical.
 
 #### [Permissions](permissions.md) 🔐 **SECURITY**
 Complete guide to the permission system:
-- How permissions work
-- Default security settings
-- Enabling/disabling tool categories
-- Impact on tool availability
+- Confirmation mode, bypass mode and opt-in preview tokens
+- Policy gates for create, update and delete, globally, per server or per category
+- Read-only mode
+- Risk classes: tools that erase data, and tools that can cut a device off the network
 
-**TLDR:** High-risk tools (networks, devices, clients) are disabled by default. Enable in config.yaml as needed.
+In the default mode, an unconfirmed change returns a preview. An agent can confirm some operations directly. Require preview tokens to enforce the preview step and configure approval prompts in your client. Policy gates can block actions entirely.
 
 ---
 
@@ -97,11 +105,17 @@ Complete guide to the permission system:
 
 ### I want to...
 
-**...get started quickly**
-→ See [Quick Start Guide](../QUICKSTART.md)
+**...connect a bot that's always on**
+→ See [Connect Your Bot](connect-your-bot.md)
+
+**...use it in Claude or Codex on my computer**
+→ See [Use it on your computer](../README.md#use-it-on-your-computer)
+
+**...run a server myself**
+→ See [Quick Start](../QUICKSTART.md)
 
 **...configure the server**
-→ See [Main README - Configuration](../README.md#configuration)
+→ See [Configuration](configuration.md)
 
 **...build automation scripts**
 → For a custom application or service, use [`unifi-api-server`](../apps/api/).
@@ -170,7 +184,9 @@ See [Drive configuration](../apps/drive/docs/configuration.md).
 
 ### Worker and Relay
 
-The cloud relay path has two packages:
+[Home](../apps/home/) runs the five local servers and relay sidecar in one container. Use its control page to choose apps and limit what each bot may do. Only enable access from away if you want to manage Home through your Worker.
+
+To run the relay components separately:
 
 - `apps/worker/`: the TypeScript Cloudflare Worker gateway and published `unifi-mcp-worker` npm CLI
 - `packages/unifi-mcp-relay/`: the Python sidecar that connects local MCP servers to the Worker over WebSocket
@@ -181,27 +197,13 @@ Use `make sync` in a source checkout to install both the Python workspace and wo
 
 ## 📊 Performance & Metrics
 
-### Token Savings
-
-| Mode | Initial Context | After Query | Savings |
-|------|----------------|-------------|---------|
-| eager | 5,000 tokens | 5,000 | 0% |
-| meta_only | 225 tokens | 525 | 89% |
-| **lazy** | **225 tokens** | **225** | **96%** ⭐ |
-
-### Cost Savings (1,000 conversations/day)
-
-- **Eager mode:** $450/month
-- **Lazy mode:** $180/month
-- **Savings:** $270/month (60%)
-
-See [Context Optimization Comparison](context-optimization-comparison.md) for detailed analysis.
+The [context comparison](context-optimization-comparison.md) records one Network benchmark. Tool counts and token costs vary by release and configuration. Compare [the current Network registration modes](https://unifimcp.com/#discovery) or inspect `tools/list` on your configured server.
 
 ---
 
 ## 🤝 Contributing
 
-See [CLAUDE.md](../CLAUDE.md) for project development guidelines.
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the development workflow and [AGENTS.md](../AGENTS.md) for the project rules.
 
 ---
 
@@ -210,11 +212,20 @@ See [CLAUDE.md](../CLAUDE.md) for project development guidelines.
 ### Root Documentation
 - [README.md](../README.md) - Main project documentation
 - [QUICKSTART.md](../QUICKSTART.md) - Quick start guide
-- [CLAUDE.md](../CLAUDE.md) - Development guidelines
+- [CONTRIBUTING.md](../CONTRIBUTING.md) - Development workflow
+- [AGENTS.md](../AGENTS.md) - Project rules for contributors and agents
+- [SECURITY.md](../SECURITY.md) - Security model and vulnerability reporting
+- [PRIVACY.md](../PRIVACY.md) - Privacy policy and data flows
+- [CHANGELOG.md](../CHANGELOG.md) - Plugin release notes
 
 ### Core Documentation (docs/)
+- [connect-your-bot.md](connect-your-bot.md) - Connecting an always-on bot
+- [configuration.md](configuration.md) - Settings the servers share
 - [context-optimization-comparison.md](context-optimization-comparison.md) - Mode comparison
 - [credential-providers.md](credential-providers.md) - Credential indirection contract
+- [permissions.md](permissions.md) - Permission modes, policy gates, read-only mode and risk classes
+- [cross-product.md](cross-product.md) - Cross-product investigations
+- [incident-evidence.md](incident-evidence.md) - Incident evidence contract
 - [tls-verification.md](tls-verification.md) - Pinning or verifying the controller's certificate
 - [agent-install.md](agent-install.md) - Installing UniFi MCP with an agent, per client
 - [plugin-support.md](plugin-support.md) - Plugin support matrix

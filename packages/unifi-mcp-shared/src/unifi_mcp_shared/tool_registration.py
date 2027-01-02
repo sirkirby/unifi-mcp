@@ -12,6 +12,7 @@ import logging
 from typing import Any, Callable, Sequence
 
 from unifi_mcp_shared.tool_index import normalize_tool_annotations
+from unifi_mcp_shared.vault_list import register_vault_list, vault_list_name, vault_list_offered
 
 
 def _parse_filter_list(value: Any) -> list[str] | None:
@@ -69,6 +70,7 @@ async def register_tools_for_mode(
     config: Any,
     logger: logging.Logger,
     support_bundle_handler: Callable | None = None,
+    support_bundle_per_console: bool = False,
     prefix: str = "",
     server_label: str = "",
     register_meta_tools: Callable | None = None,
@@ -94,6 +96,8 @@ async def register_tools_for_mode(
         config: Server config object (used for ``enabled_categories``/``enabled_tools``).
         logger: Logger instance.
         support_bundle_handler: Optional runtime callback; legacy callers can omit it.
+        support_bundle_per_console: The handler reports on the console each call
+            targets (see :func:`unifi_mcp_shared.meta_tools.register_meta_tools`).
         prefix: Tool name prefix (e.g. ``"protect"``). Empty string for Network (uses ``"unifi"``).
         server_label: Human-readable server name (e.g. ``"UniFi Protect"``).
         register_meta_tools: Shared meta-tools registration function.
@@ -135,50 +139,46 @@ async def register_tools_for_mode(
     )
     if support_bundle_handler is not None:
         meta_kwargs["support_bundle_handler"] = support_bundle_handler
+        if support_bundle_per_console:
+            meta_kwargs["support_bundle_per_console"] = True
     if cancel_job is not None:
         meta_kwargs["cancel_job"] = cancel_job
     if prefix:
         meta_kwargs["prefix"] = prefix
         meta_kwargs["server_label"] = server_label
 
+    tool_prefix = prefix or "unifi"
+    run_tools = ", ".join(f"{tool_prefix}_{effect}" for effect in ("read", "change", "disrupt"))
     if include_meta_tools:
+        from unifi_mcp_shared.tool_index import load_package_manifest
+
+        if load_package_manifest(base_package) == {"read"}:
+            meta_kwargs["effects"] = ("read",)
+            run_tools = f"{tool_prefix}_read"
         register_meta_tools(**meta_kwargs)
+        if vault_list_offered(config.server):
+            register_vault_list(original_tool_decorator, tool_prefix)
+            server.accept_unmanifested(vault_list_name(tool_prefix))
     else:
         logger.info("Meta-tools disabled for confined eager registration")
 
-    tool_prefix = prefix or "unifi"
     support_hint = f", {tool_prefix}_get_support_bundle" if support_bundle_handler is not None else ""
 
     if mode == "meta_only":
         logger.info("Tool registration mode: meta_only")
-        logger.info(
-            "   Meta-tools: %s_tool_index, %s_execute, %s_batch, %s_batch_status, %s_batch_cancel%s",
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            support_hint,
-        )
-        logger.info("   Use %s_execute to run domain tools by name", tool_prefix)
+        logger.info("   Meta-tools: %s_tool_index, %s%s", tool_prefix, run_tools, support_hint)
+        logger.info("   Use %s to run domain tools by name", run_tools)
         logger.info("   To load all tools directly: set UNIFI_TOOL_REGISTRATION_MODE=eager")
 
         setup_lazy_loading(server, original_tool_decorator)
-        logger.info("   On-demand loader ready - %d tools available via %s_execute", len(tool_module_map), tool_prefix)
+        logger.info("   On-demand loader ready - %d tools available by name", len(tool_module_map))
 
     elif mode == "lazy":
         logger.info("Tool registration mode: lazy")
         logger.info(
-            "   Meta-tools: %s_tool_index, %s_execute, %s_batch, %s_batch_status, %s_batch_cancel, %s_load_tools%s",
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            tool_prefix,
-            support_hint,
+            "   Meta-tools: %s_tool_index, %s, %s_load_tools%s", tool_prefix, run_tools, tool_prefix, support_hint
         )
-        logger.info("   Use %s_execute to run any tool - works with all clients", tool_prefix)
+        logger.info("   Use %s to run any tool - they work with all clients", run_tools)
 
         lazy_loader = setup_lazy_loading(server, original_tool_decorator)
 

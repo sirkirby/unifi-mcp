@@ -5,6 +5,91 @@ lands. Install steps are in the [agent install guide](agent-install.md);
 prerequisites and verification status are in the
 [plugin support matrix](plugin-support.md).
 
+## More tools count as disruptive
+
+From Network 0.64.0, Protect 0.25.0 and Access 0.16.0, 53 tools that used to run
+through `*_change` run through `*_disrupt`. Each one can cut something off, let
+someone in or lower protection, depending on what it is given.
+
+- **Network (39):** Wi-Fi and networks; routes; DNS, dynamic DNS and mDNS;
+  speed limits; guest access and vouchers; adopting devices and unblocking
+  clients; groups that rules use; content filters; and some gateway, VPN, backup
+  and radio settings.
+- **Protect (13):** camera and sensor settings, moving a camera, alarm rules and
+  their webhooks, known faces and plates, RTSP streams and AI settings.
+- **Access (1):** door device settings. No Access tool is an ordinary change now.
+
+What you may notice:
+
+- **Your client asks again** for these tools if you always allow `*_change`.
+- **A saved prompt or script that runs one of them through `*_change` is
+  refused**, and nothing is sent. The answer names the tool to use in `run_with`.
+- **Previews, confirmation and policy settings are unchanged.**
+
+You can now also limit what a server runs at all: see
+[Effect Limit](permissions.md#effect-limit).
+
+## Separate read, change and disrupt tools
+
+Each server now lists three general tools in place of `*_execute` and `*_batch`:
+
+| Tool | What it runs |
+|---|---|
+| `*_read` | Lookups, one or several together |
+| `*_change` | One create or edit |
+| `*_disrupt` | One delete, or anything that interrupts service or changes who gets in or what is protected |
+
+- **Your client asks again.** An "always allow" you gave `*_execute` or
+  `*_batch` does not carry over. Many people allow `*_read` always and keep the
+  other two on ask.
+- **Your own prompts and scripts keep working for now.** The old tools are no
+  longer listed but still answer by name, and each answer says what replaces
+  it. They stay for at least 90 days after this release. With more than one
+  console set up, the first servers to have the new tools (Network 0.62.0,
+  Protect 0.22.0, Access 0.15.0, Site Manager 0.3.0, InnerSpace 0.5.0 and Drive
+  0.6.0) refuse the old names; use the new tools there, or a later server.
+- Site Manager only reads, so it lists `sitemanager_read` alone.
+- Previews, confirmation and policy settings are unchanged.
+
+## After unifi-network 1.17.4: up to unifi-network 1.27.2, unifi-protect 1.15.1, unifi-access 1.9.0, unifi-sitemanager 1.1.12, unifi-drive 1.4.3, unifi-innerspace 1.3.0
+
+Most of these releases move a server pin; the [changelog](../CHANGELOG.md)
+links each one. Update with the ordinary client update steps. These need a
+decision or an action from existing users:
+
+- **Data-erasing tools are off by default (unifi-network 1.19.0 and
+  unifi-protect 1.10.0).** `unifi_delete_backup` and
+  `unifi_forget_client` now also need the destructive gate:
+  `UNIFI_POLICY_NETWORK_SYSTEM_DESTRUCTIVE=true` for backups,
+  `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true` for forgetting a client, or
+  `UNIFI_POLICY_NETWORK_DESTRUCTIVE=true` for both. Changes that can cut a
+  device off always need their own preview and token, even in bypass mode, and
+  `unifi_batch` refuses them. Protect's `protect_update_ai_policy` needs
+  `UNIFI_POLICY_PROTECT_AI_DESTRUCTIVE=true` to turn face recognition, plate
+  recognition or object indexing off. Codex and OpenClaw setup accept these
+  variables. Claude Code takes the server-wide one since unifi-network 1.28.0 and
+  unifi-protect 1.16.0, as the option **Allow data-erasing changes**, off until
+  you turn it on; earlier versions had no option for it. If you started Claude
+  Code with that variable set in your shell, the option now replaces it, so turn
+  the option on after updating, or run setup with the variable. See
+  [Risk classes](permissions.md#risk-classes).
+- **More than one console per server (unifi-network 1.21.0; Protect 1.12.0,
+  Access 1.8.0, Drive 1.4.0, InnerSpace 1.2.0).** Setup can name this console
+  and add others with `--console-add <name>`; `--console-list` and
+  `--console-remove <name>` manage them. Nothing changes until you add one.
+  Once a second console exists, every tool call names its console and every
+  change previews first.
+- **A named console is pinned to its identity (1.23.5, 1.12.2, 1.8.2, 1.4.2,
+  1.2.2).** With a console name set, the server checks the console's recorded
+  identity before every login and refuses to log in if the address reaches a
+  different console. If you replaced the console on purpose, set the same name
+  again to re-pin it.
+- **Site Manager key scope (unifi-sitemanager 1.1.10).** Create the API key
+  with Site Manager ticked and UniFi Applications unticked. A key made with the
+  page's defaults can also read Network and Protect on consoles you own
+  through Ubiquiti's cloud, which the server never uses. If your key has UniFi
+  Applications, create a new one without it, set it up, and revoke the old one.
+
 ## unifi-network 1.17.4, unifi-protect 1.8.5, unifi-access 1.5.6, unifi-sitemanager 1.1.5, unifi-drive 1.1.3, unifi-innerspace 1.0.1
 
 These releases ship two setup safety fixes in the shared setup helper across all
@@ -365,8 +450,8 @@ the setup skill (`/unifi-network:unifi-network-setup`) or edit the options with
 #### Per-category policy overrides
 
 Besides the connection settings, Claude Code options hold only the server-level
-create, update and delete gates, the permission mode and the tool registration
-mode. Overrides such as
+create, update and delete gates, the server-level destructive gate (Network and
+Protect), the permission mode and the tool registration mode. Overrides such as
 `UNIFI_POLICY_NETWORK_FIREWALL_POLICIES_UPDATE` have no option, and setup
 refuses them. Instead, allow the action server-wide and keep the permission
 mode at `confirm`, so every change is previewed and you can decline the ones
@@ -476,6 +561,12 @@ OpenClaw runs the plugin's own server, which reads that file, so each
 nothing to rerun. A running Gateway applies the update at the next agent turn.
 To change a setting, run the setup skill again. To remove the settings, delete
 the file.
+
+### Moving a login to 1Password
+
+Ask the setup skill to use 1Password. It asks for a service account's token outside
+the chat, lists what is in the vault, and saves where the login you pick is. The
+saved password or key is then no longer needed.
 
 ### Moving a raw secret to a provider
 

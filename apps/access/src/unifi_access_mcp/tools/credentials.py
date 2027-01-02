@@ -92,7 +92,7 @@ async def access_get_credential(
         "and assign it to a user. Requires confirm=true to execute. "
         "Only available via local proxy session."
     ),
-    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False),
+    annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False),
     permission_category="credential",
     permission_action="create",
     risk="none",

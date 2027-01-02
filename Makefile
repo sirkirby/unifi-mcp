@@ -1,9 +1,9 @@
-.PHONY: help sync build check test lint format format-check format-fix manifest generate api-action-catalog \
+.PHONY: help sync build check test lint format format-check format-fix manifest generate site-catalog check-site-catalog api-action-catalog \
        check-api-action-catalog server-manifests skill-references check-skill-references check-generated \
        support-skills check-support-skills pre-commit ci core-test shared-test catalog-test protocol-smoke \
-       protocol-smoke-no-sync docs-test relay-test network-test protect-test access-test sitemanager-test innerspace-test drive-test test-parallel \
+       protocol-smoke-no-sync docs-test check-doc-packages relay-test network-test protect-test access-test sitemanager-test innerspace-test drive-test home-test test-parallel \
        worker-install worker-test worker-typecheck worker-build worker-check docker-relay docker-build \
-       docker-up docker-down docker-logs check-plugin-versions check-plugin-tool-refs
+       docker-up docker-down docker-logs check-plugin-versions check-plugin-tool-refs dogfood
 
 help:
 	@echo "UniFi MCP Ecosystem — Top-Level Commands"
@@ -26,6 +26,7 @@ help:
 	@echo "  make support-skills Generate product support-bundle skills"
 	@echo "  make pre-commit     Format + generate + lint + test + drift checks"
 	@echo "  make docs-test      Run documentation site contract tests"
+	@echo "  make dogfood        Update main and the plugins your clients run from this folder"
 	@echo ""
 	@echo "  make docker-build   Build all Docker images"
 	@echo "  make docker-up      Start all servers (docker compose)"
@@ -58,7 +59,11 @@ shared-test:
 catalog-test:
 	uv run --all-packages pytest tests/ -v
 
+check-doc-packages:
+	uv run python scripts/check_package_descriptions.py
+
 docs-test:
+	node --test tests/docs/*.test.mjs
 	uv run python testsupport/run_unittest.py -s tests/docs -p 'test_*.py' -v
 
 test:
@@ -67,7 +72,7 @@ test:
 	$(MAKE) -C apps/api test
 
 test-parallel: core-test shared-test catalog-test docs-test relay-test protocol-smoke-no-sync worker-test \
-               network-test protect-test access-test sitemanager-test innerspace-test drive-test
+               network-test protect-test access-test sitemanager-test innerspace-test drive-test home-test
 
 network-test:
 	$(MAKE) -C apps/network test
@@ -87,6 +92,9 @@ innerspace-test:
 drive-test:
 	$(MAKE) -C apps/drive test
 
+home-test:
+	uv run --all-packages --directory apps/home pytest -q
+
 lint:
 	uv run ruff check .
 
@@ -100,7 +108,7 @@ format-fix:
 	uv run ruff format .
 	uv run ruff check . --fix
 
-generate: manifest support-skills
+generate: manifest support-skills worker-page
 
 manifest:
 	$(MAKE) -C apps/network manifest
@@ -112,6 +120,13 @@ manifest:
 	$(MAKE) api-action-catalog
 	$(MAKE) skill-references
 	$(MAKE) server-manifests
+	$(MAKE) site-catalog
+
+site-catalog:
+	uv run python scripts/generate_site_catalog.py
+
+check-site-catalog:
+	uv run python scripts/generate_site_catalog.py --check
 
 api-action-catalog:
 	uv run --package unifi-api-server python scripts/generate_api_action_catalog.py
@@ -147,7 +162,17 @@ check-plugin-versions:
 check-plugin-tool-refs:
 	python3 scripts/plugin_tool_refs.py
 
-check-generated: check-skill-references check-api-action-catalog check-support-skills
+# The home's control page, which the Worker serves too.
+worker-page:
+	uv run --package unifi-mcp-home python scripts/generate_worker_page.py
+
+check-worker-page:
+	uv run --package unifi-mcp-home python scripts/generate_worker_page.py --check
+
+check-generated: check-site-catalog check-skill-references check-api-action-catalog check-support-skills check-worker-page
+
+dogfood:
+	uv run --no-project --quiet python scripts/dogfood.py
 
 relay-test:
 	uv run --package unifi-mcp-relay pytest packages/unifi-mcp-relay/tests -v

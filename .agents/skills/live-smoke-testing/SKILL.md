@@ -366,12 +366,12 @@ guaranteed (e.g., hardware-bound resources like camera channels), add the tool t
 `RISKY_OPERATION_NAMES` to exclude it from automated phases and require explicit human approval.
 
 **Pre-existing infrastructure guard (distinct from the disposable-resource rule above):** the
-`safe` phase can mutate settings on pre-existing, non-disposable infrastructure — e.g. a
-gateway's `broadcast_ping` setting — in addition to resources the run itself created. The
-disposable-resource rule only covers destructive ops on run-created resources; it does not
-cover safe-phase writes to settings on hardware that already existed before the run. Safe-phase
-lifecycle methods must reject writes to any resource ID not created by the run itself — verify
-the target ID against the run's own `created_resources` list before mutating.
+`lifecycle` and `safe` phases write only to objects the run itself creates, and delete them
+afterwards. A lifecycle that changes something that existed before the run (a console setting
+such as the gateway's `broadcast_ping`, a project's own floor plan, a device) belongs in
+`run_approved`, never `run_lifecycles`, and runs only when the operator approves that write.
+Safe-phase lifecycle methods must reject writes to any resource ID not created by the run
+itself — verify the target ID against the run's own `created_resources` list before mutating.
 
 **VLAN reserved-range bug:** the disposable-network VLAN picker used for approved-phase
 lifecycle testing selected a controller-reserved VLAN (>=4010), causing the lifecycle create to

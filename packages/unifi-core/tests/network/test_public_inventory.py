@@ -9,7 +9,13 @@ from unifi_core.network.managers.client_manager import ClientManager
 from unifi_core.network.managers.connection_manager import ConnectionManager
 from unifi_core.network.managers.network_manager import NetworkManager
 from unifi_core.network.models.integration import PublicInventory, PublicInventoryItem
-from unifi_core.network.read_views import shape_client_list, shape_device_list, shape_network_list, shape_wlan_list
+from unifi_core.network.read_views import (
+    shape_client_inventory,
+    shape_client_list,
+    shape_device_list,
+    shape_network_list,
+    shape_wlan_list,
+)
 
 SITE_ID = "00000000-0000-0000-0000-000000000001"
 ITEM_ID = "00000000-0000-0000-0000-000000000002"
@@ -116,6 +122,14 @@ def test_partial_shapes_and_empty_lists_keep_source(domain, shape, key):
     assert result[key][0]["id" if domain == "wlans" else "_id"] is None
     assert result[key][0]["integration_id"] == ITEM_ID
     assert shape(PublicInventory(), site="default")["_meta"]["source_api"] == "integration"
+
+
+def test_empty_public_client_inventory_keeps_source():
+    result = shape_client_inventory({"clients": PublicInventory(), "thread_clients": None}, site="default")
+    assert result["clients"] == []
+    assert result["_meta"]["source_api"] == "integration"
+    assert result["_meta"]["complete"] is False
+    assert "_meta" not in shape_client_inventory({"clients": [], "thread_clients": None}, site="default")
 
 
 def test_unknown_client_transport_is_not_wireless_and_missing_guest_is_unknown():

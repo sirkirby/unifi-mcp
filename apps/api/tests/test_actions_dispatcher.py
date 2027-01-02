@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -2361,6 +2362,17 @@ async def test_dispatch_acl_update_netmask_none_is_noop_field() -> None:
             id="translates_rename_client_mac_address_to_client_mac",
         ),
         pytest.param(
+            "unifi_update_client",
+            "clients",
+            "client_manager",
+            "update_client",
+            {"mac_address": "aa:bb:cc:dd:ee:ff", "note": "On the wall mount"},
+            {"client_mac": "aa:bb:cc:dd:ee:ff", "note": "On the wall mount"},
+            True,
+            True,
+            id="translates_update_client_mac_address_to_client_mac",
+        ),
+        pytest.param(
             "unifi_set_client_ip_settings",
             "clients",
             "client_manager",
@@ -3394,6 +3406,19 @@ async def test_reviewed_catalog_mutations_preserve_wrapper_semantics(
             {"search": "guest", "action_filter": "allow", "enabled_only": True, "limit": 1},
         ),
         (
+            "unifi_list_firewall_policies",
+            {"summary": False},
+            "get_firewall_policies",
+            [{"_id": "p1", "name": "Default", "predefined": True}],
+            {"include_predefined": True},
+            "policies",
+            {
+                "total_count": 0,
+                "note": "No user-defined firewall policies. Predefined policies left out: 1. "
+                "Set include_predefined=true to list them.",
+            },
+        ),
+        (
             "unifi_list_networks",
             {"search": "20", "purpose": "guest", "limit": 1, "fields": "_id,name"},
             "get_networks",
@@ -3467,6 +3492,53 @@ async def test_read_action_non_default_parameters_share_core_view_contract(
         assert "essid" in result.render_hint["display_columns"]
         assert "ssid" not in result.render_hint["display_columns"]
     method.assert_awaited_once_with(**expected_manager_kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("view", "method_name", "filters", "manager_args"),
+    [
+        ("events", "get_events", {"within_hours": 3}, {"within": 3}),
+        ("alarms", "get_alarms", {"include_archived": True}, {"archived": True}),
+    ],
+)
+async def test_grouped_log_actions_keep_projection_options_out_of_manager_calls(
+    view, method_name, filters, manager_args
+) -> None:
+    record = {
+        "message_raw": "{DEVICE} went offline.",
+        "parameters": {
+            "DEVICE": {"id": "aa:bb:cc:00:00:01", "name": "Switch"},
+            "DEVICES": {"devices": [{"mac": "aa:bb:cc:00:00:02", "name": "AP"}]},
+        },
+    }
+    manager = MagicMock()
+    method = AsyncMock(return_value=[record])
+    setattr(manager, method_name, method)
+    factory = MagicMock()
+    factory.get_domain_manager = AsyncMock(return_value=manager)
+    result = await dispatch_action(
+        registry=PRODUCTION_REGISTRY,
+        factory=factory,
+        session=MagicMock(),
+        tool_name=f"unifi_list_{view}",
+        controller_id="cid",
+        controller_products=["network"],
+        site="default",
+        args={**filters, "include_affected_devices": True},
+        confirm=False,
+    )
+    method.assert_awaited_once_with(**manager_args)
+    assert isinstance(result, ShapedReadResult)
+    assert result.data_key == view
+    (row,) = result.payload[view]
+    assert row["source_view"] == view
+    assert row["msg"] == "Switch went offline."
+    assert row["affected_device_count"] == 2
+    assert row["affected_devices"] == [
+        {"mac": "aa:bb:cc:00:00:01", "name": "Switch"},
+        {"mac": "aa:bb:cc:00:00:02", "name": "AP"},
+    ]
 
 
 @pytest.mark.asyncio
@@ -3590,6 +3662,112 @@ async def test_snapshot_image_result_is_base64_encoded() -> None:
         "content_type": "image/jpeg",
     }
     manager.get_snapshot.assert_awaited_once_with(camera_id="camera-1")
+
+
+async def _dispatch_snapshot(args: dict, factory: MagicMock) -> object:
+    entry = PRODUCTION_REGISTRY.resolve("protect_get_snapshot")
+    return await dispatch_action(
+        registry=PRODUCTION_REGISTRY,
+        factory=factory,
+        session=MagicMock(),
+        tool_name=entry.name,
+        controller_id="cid",
+        controller_products=[entry.product],
+        site="default",
+        args=args,
+        confirm=False,
+    )
+
+
+def _snapshot_factory(data: bytes = b"jpeg-data") -> tuple[MagicMock, MagicMock]:
+    manager = MagicMock()
+    manager.get_snapshot = AsyncMock(return_value=data)
+    factory = MagicMock()
+    factory.get_domain_manager = AsyncMock(return_value=manager)
+    return factory, manager
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("timestamp", "expected"),
+    [
+        ("2026-01-15T14:30:00Z", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+        ("2026-01-15T15:30:00+01:00", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+        ("2026-01-15T14:30:00", datetime(2026, 1, 15, 14, 30, tzinfo=timezone.utc)),
+    ],
+)
+async def test_snapshot_timestamp_passes_dt_and_returns_requested_timestamp(timestamp: str, expected: datetime) -> None:
+    factory, manager = _snapshot_factory()
+
+    result = await _dispatch_snapshot(
+        {"camera_id": "camera-1", "include_image": True, "width": 640, "timestamp": timestamp}, factory
+    )
+
+    assert set(result) == {"image_base64", "content_type", "requested_timestamp"}
+    assert result["image_base64"] == base64.b64encode(b"jpeg-data").decode()
+    assert result["content_type"] == "image/jpeg"
+    assert datetime.fromisoformat(result["requested_timestamp"]) == expected
+    manager.get_snapshot.assert_awaited_once_with(camera_id="camera-1", width=640, dt=expected)
+    assert manager.get_snapshot.await_args.kwargs["dt"].tzinfo is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("high_quality", [True, False])
+async def test_snapshot_high_quality_is_passed_to_manager(high_quality: bool) -> None:
+    factory, manager = _snapshot_factory()
+
+    result = await _dispatch_snapshot(
+        {"camera_id": "camera-1", "include_image": True, "high_quality": high_quality}, factory
+    )
+
+    assert result == {"image_base64": base64.b64encode(b"jpeg-data").decode(), "content_type": "image/jpeg"}
+    manager.get_snapshot.assert_awaited_once_with(camera_id="camera-1", high_quality=high_quality)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_high_quality_without_image_is_refused_not_served_live() -> None:
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="high_quality requires include_image=true"):
+        await _dispatch_snapshot({"camera_id": "camera-1", "high_quality": True}, factory)
+
+    factory.get_domain_manager.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("timestamp", ["yesterday", "", "2026-13-45T99:00:00Z", "1700000000"])
+async def test_snapshot_bad_timestamp_is_refused_before_manager(timestamp: str) -> None:
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="invalid timestamp: expected ISO 8601") as excinfo:
+        await _dispatch_snapshot({"camera_id": "camera-1", "include_image": True, "timestamp": timestamp}, factory)
+
+    factory.get_domain_manager.assert_not_called()
+    if timestamp:
+        assert timestamp not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_future_timestamp_is_refused_before_manager() -> None:
+    future = (datetime.now(timezone.utc) + timedelta(hours=1)).isoformat()
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="timestamp is in the future") as excinfo:
+        await _dispatch_snapshot({"camera_id": "camera-1", "include_image": True, "timestamp": future}, factory)
+
+    factory.get_domain_manager.assert_not_called()
+    assert future not in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_snapshot_timestamp_without_image_is_refused_not_served_live() -> None:
+    # Without the check the direct adapter would answer with the live snapshot URI.
+    factory = MagicMock()
+
+    with pytest.raises(ValueError, match="timestamp requires include_image=true"):
+        await _dispatch_snapshot({"camera_id": "camera-1", "timestamp": "2026-01-15T14:30:00Z"}, factory)
+
+    factory.get_domain_manager.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -4211,6 +4389,20 @@ def test_create_port_profile_translator_forwards_all_storm_control_fields() -> N
         "stormctrl_ucast_enabled": True,
         "stormctrl_ucast_rate": 1500,
     }
+
+
+def test_create_port_profile_translator_forwards_link_fields() -> None:
+    link = {
+        "autoneg": False,
+        "speed": 1000,
+        "full_duplex": True,
+        "flow_control_enabled": True,
+        "lldpmed_enabled": True,
+    }
+
+    _, kwargs = DISPATCH_ARG_TRANSLATORS["unifi_create_port_profile"]({"name": "Trunk 1G", "forward": "all", **link})
+
+    assert kwargs["profile_data"].items() >= link.items()
 
 
 def test_create_port_profile_translator_requires_name_and_forward() -> None:

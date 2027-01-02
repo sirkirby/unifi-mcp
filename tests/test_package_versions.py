@@ -6,6 +6,7 @@ import importlib.util
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -134,5 +135,25 @@ def test_a_workflow_passes_every_package_version_its_image_declares(workflow: Pa
 
 
 def test_the_shared_build_step_is_used_wherever_versions_are_passed() -> None:
-    for workflow, _ in _image_builds():
-        assert "uses: ./.github/actions/package-versions" in workflow.read_text(), workflow.name
+    for workflow, dockerfile in _image_builds():
+        text = workflow.read_text()
+        if dockerfile.parent.name == "home":
+            # This image holds every package, so it is told every version.
+            assert "scripts/package_versions.py --home" in text and "PACKAGE_VERSIONS=${{" in text, workflow.name
+            assert "ARG PACKAGE_VERSIONS=" in dockerfile.read_text()
+        else:
+            assert "uses: ./.github/actions/package-versions" in text, workflow.name
+
+
+def test_the_home_container_names_a_version_for_every_package_it_holds() -> None:
+    """hatch-vcs reads each setting by distribution name, so the package must state the same name."""
+    home = tomllib.loads((ROOT / "apps/home/pyproject.toml").read_text())
+    listed = {package: folder for _, package, folder in package_versions.HOME_PACKAGES}
+    ours = {name for name, source in home["tool"]["uv"]["sources"].items() if source.get("workspace")}
+    assert ours | {"unifi-core"} == set(listed)
+    # A dependency may ask for an extra, such as name[extra].
+    assert ours <= {dependency.partition("[")[0] for dependency in home["project"]["dependencies"]}
+    for package, folder in listed.items():
+        project = tomllib.loads((ROOT / folder / "pyproject.toml").read_text())
+        assert project["project"]["name"] == package
+        assert project["tool"]["hatch"]["version"]["raw-options"]["dist_name"] == package

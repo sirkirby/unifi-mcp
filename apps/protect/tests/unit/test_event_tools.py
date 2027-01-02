@@ -476,3 +476,51 @@ class TestDocumentedRangeDefaults:
         sent = await self._call(mock_event_manager, tool_name, manager_method, end="2026-03-17T00:00:00Z")
         assert sent["start"] == datetime(2026, 3, 16, tzinfo=timezone.utc)
         assert sent["end"] == datetime(2026, 3, 17, tzinfo=timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# An empty answer to a type filter
+# ---------------------------------------------------------------------------
+
+
+class TestTypeNote:
+    """The NVR answers a type that does not exist with an empty list, which must not read as "nobody was there"."""
+
+    @staticmethod
+    async def _call(manager, tool: str, value: str, rows: list[dict]) -> dict:
+        from unifi_protect_mcp.tools import events
+
+        manager.list_events = AsyncMock(return_value=rows)
+        manager.list_smart_detections = AsyncMock(return_value=rows)
+        manager.get_recent_from_buffer = MagicMock(return_value=rows)
+        manager.buffer_size = 0
+        argument = "detection_type" if tool == "protect_list_smart_detections" else "event_type"
+        result = await getattr(events, tool)(**{argument: value})
+        assert result["success"] is True
+        return result["data"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "value", "says"),
+        [
+            ("protect_list_events", "person", "smart detection type, not an event type"),
+            ("protect_list_events", "sensorContact", "does not show that nothing happened"),
+            ("protect_recent_events", "person", "smart detection type, not an event type"),
+            ("protect_list_smart_detections", "motion", "event type, not a smart detection type"),
+            ("protect_list_smart_detections", "drone", "does not show that nothing happened"),
+        ],
+    )
+    async def test_an_empty_answer_names_the_filter(self, mock_event_manager, tool, value, says):
+        assert says in (await self._call(mock_event_manager, tool, value, []))["note"]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("tool", "value", "rows"),
+        [
+            ("protect_list_events", "motion", []),
+            ("protect_list_smart_detections", "person", []),
+            ("protect_list_events", "automationDeleted", [{"id": "evt-1", "type": "automationDeleted"}]),
+        ],
+    )
+    async def test_a_known_type_or_a_match_needs_no_note(self, mock_event_manager, tool, value, rows):
+        assert "note" not in await self._call(mock_event_manager, tool, value, rows)

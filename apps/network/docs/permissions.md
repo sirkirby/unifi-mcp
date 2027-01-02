@@ -11,8 +11,8 @@ Controls how the server handles mutating tool calls globally.
 | `UNIFI_TOOL_PERMISSION_MODE` | All servers | `confirm`, `bypass` | `confirm` |
 | `UNIFI_NETWORK_TOOL_PERMISSION_MODE` | Network only | `confirm`, `bypass` | inherits global |
 
-- **`confirm`** (default) — mutating tools require the preview-then-confirm flow before executing
-- **`bypass`** — skips confirmation for all mutations; intended for automation workflows
+- **`confirm`** (default) returns a preview unless the caller sends `confirm=true`. For ordinary single-console writes, the caller can do this on the first call unless preview tokens are required. Configure human approval in your client.
+- **`bypass`** confirms eligible writes automatically. Policy gates still apply. Writes with multiple consoles configured need a target-bound preview token. Tools that erase data or can break reachability always require an explicit confirmation and preview token.
 
 The server-specific variable takes priority over the global one.
 
@@ -29,6 +29,10 @@ Fine-grained authorization over which mutations are permitted. Most specific rul
 Actions: `CREATE`, `UPDATE`, `DELETE`
 
 Accepted values: `true`, `1`, `yes`, `on` (case-insensitive). Unset means the next less-specific rule applies.
+
+## Read-Only Mode
+
+`UNIFI_NETWORK_READ_ONLY=true` (or the global `UNIFI_READ_ONLY=true`) denies every create, update and delete on this server, previews included, whatever the policy gates say. Every tool stays listed. The server variable wins over the global one; an unrecognized value turns read-only mode on. See [Read-Only Mode](../../../docs/permissions.md#read-only-mode).
 
 ## Network Categories
 
@@ -115,7 +119,7 @@ clients, set `UNIFI_POLICY_NETWORK_CLIENTS_DESTRUCTIVE=true`.
 `unifi_delete_port_profile`.
 
 They need no extra variable, but bypass mode never confirms them: every confirmed call
-needs the `preview_token` from that tool's own preview, and `unifi_batch` refuses them.
+needs the `preview_token` from that tool's own preview. They run through `unifi_disrupt`, one at a time.
 Call the tool with `confirm=false`, read the preview, then repeat the same arguments
 with `confirm=true` and the token.
 
@@ -175,7 +179,7 @@ preview and the confirmed call both refuse, and say why. No variable lifts these
 
 ### Zero config (default)
 
-No configuration needed. All tools work — reads execute immediately, mutations require confirmation (preview-then-confirm). This is the safest default.
+No configuration needed. Reads run immediately. An unconfirmed change returns a preview when policy allows it. This is the safest default.
 
 ### Restrict to firewall and routing changes only
 
@@ -196,7 +200,7 @@ UNIFI_POLICY_NETWORK_PORT_FORWARDS_UPDATE=true
 UNIFI_POLICY_NETWORK_DELETE=false
 ```
 
-### Full bypass for automation (no confirmations, all mutations)
+### Automatic confirmation for eligible writes
 
 ```bash
 UNIFI_NETWORK_TOOL_PERMISSION_MODE=bypass
@@ -219,26 +223,34 @@ UNIFI_POLICY_NETWORK_DELETE=true
 
 ## Confirmation Flow
 
-When `UNIFI_NETWORK_TOOL_PERMISSION_MODE=confirm` (default), mutating tools follow a two-step pattern:
+When `UNIFI_NETWORK_TOOL_PERMISSION_MODE=confirm` (default), use this two-step pattern to review a change:
 
 1. Call without `confirm` — returns a preview of the change, no mutation occurs
-2. Call with `confirm=true` — executes the mutation
+2. Repeat the call with `confirm=true` and the preview token when required
 
 This applies even when a policy gate permits the action.
 
+With `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true` (or the global `UNIFI_REQUIRE_PREVIEW_TOKEN=true`), each preview returns a `preview_token`, and the call with `confirm=true` must send it back with the same arguments. A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` (default 300). With more than one console configured, every change needs the token from its own preview whatever this setting says. See [Preview Tokens](../../../docs/permissions.md#preview-tokens-opt-in).
+
 ## Meta-tools and read-only clients
 
-`unifi_execute` and `unifi_batch` run any Network tool by name, so they are
-annotated `readOnlyHint: false` even when the tool they run is a read; so is
-`unifi_load_tools`. They skip no check on the server: a call through them reaches the
-named tool's policy gate and confirmation flow exactly as a direct call does, and bypass
-mode injects `confirm=true` the same way.
+`unifi_read`, `unifi_change` and `unifi_disrupt` run a Network tool by name, each one only
+for its own kind. `unifi_read` runs lookups and is annotated `readOnlyHint: true`.
+`unifi_change` runs one ordinary create or edit. `unifi_disrupt` runs one delete, or
+anything that interrupts service or changes who gets in or what is protected, and is
+annotated `destructiveHint: true`. `unifi_tool_index` shows which one runs each tool in
+its `run_with` field. `unifi_load_tools` is annotated `readOnlyHint: false`.
 
-What they change is what a client-side allowlist sees. A client that permits only
-`readOnlyHint: true` tools never calls them, so it cannot change anything through them.
-A client, or a person approving prompts, that permits `unifi_execute` because reads
-go through it has permitted every mutation the policy gates allow, under one tool name.
-Approving one of these calls means approving its `tool` and `arguments`.
+A tool sent to the wrong one is refused with `refused: "wrong_tool"` and a `run_with`
+field naming the right one. Nothing is sent. Calls through them skip no check on the
+server: they reach the named tool's policy gate and confirmation flow exactly as a
+direct call does, and bypass mode injects `confirm=true` the same way.
+
+What they give you is a client-side allowlist that can tell the kinds apart. A client
+that permits only `readOnlyHint: true` tools can call `unifi_read` and nothing else, so it
+cannot change anything. You can allow `unifi_read` always, ask before `unifi_change`, and ask
+or block `unifi_disrupt`. Approving a `unifi_change` or `unifi_disrupt` call means approving
+its `tool` and `arguments`. See [MCP discovery and meta-tools](../../../docs/tool-index.md#read-change-and-disrupt).
 
 For a client that should only read:
 
@@ -246,7 +258,7 @@ For a client that should only read:
   `UNIFI_POLICY_NETWORK_DELETE` to `false`. That boundary is on the server and holds
   whatever the client permits.
 - Set `UNIFI_TOOL_REGISTRATION_MODE=eager`, so every read tool is listed with its own
-  `readOnlyHint: true` and the client never needs `unifi_execute`. In the default lazy
+  `readOnlyHint: true` and the client need not use `unifi_read`. In the default lazy
   mode only the tools in `LAZY_DIRECT_TOOLS` are listed directly
   ([details](../../../docs/incident-evidence.md#read-only-clients-in-lazy-mode)).
 - To drop the meta-tools altogether, also set `UNIFI_META_TOOLS_ENABLED=false` with
@@ -261,4 +273,4 @@ The following deprecated variables are still accepted but will be removed in a f
 | `UNIFI_AUTO_CONFIRM=true` | `UNIFI_TOOL_PERMISSION_MODE=bypass` |
 | `UNIFI_PERMISSIONS_<CAT>_<ACTION>=true` | `UNIFI_POLICY_NETWORK_<CAT>_<ACTION>=true` |
 
-Deprecated variables are resolved before new-style variables and have lower priority if both are set.
+A deprecated variable is read only when no new-style variable for the same setting is set, and the server logs a deprecation warning at startup.

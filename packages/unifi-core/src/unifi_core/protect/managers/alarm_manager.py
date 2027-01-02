@@ -54,6 +54,7 @@ from uiprotect.exceptions import BadRequest
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
+from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
 
@@ -505,15 +506,25 @@ def _payload_is_arm_profile_not_found(value: Any) -> bool:
 
 
 def _require_rule_id(rule_id: Any) -> str:
-    """Validate ``rule_id`` is a non-empty string and return it stripped.
+    """Validate ``rule_id`` is a single safe path segment and return it stripped.
 
     Returning the stripped value lets callers rebind ``rule_id`` so a padded id
     like ``" rule-001 "`` matches the controller's id during list filtering
     instead of silently missing.
+
+    The stripped id then goes through
+    :func:`unifi_core.request_paths.object_id`, the same check the Network and
+    Access managers apply to caller-supplied ids: update/delete interpolate it
+    into ``automations/{rule_id}``, so an id containing ``/``, ``.`` or ``%``
+    (``../cameras/<id>``, ``%2e%2e%2f...``) could otherwise be normalized by
+    the HTTP layer into a request against a different Protect resource family
+    than the one the permission category authorized. ``object_id`` raises
+    ``InvalidRequestPathError``, a ``ValueError`` subclass, matching the
+    existing empty-id error type.
     """
     if not isinstance(rule_id, str) or not rule_id.strip():
         raise ValueError("rule_id must be a non-empty string")
-    return rule_id.strip()
+    return object_id(rule_id.strip(), "alarm rule")
 
 
 def _require_dict_body(body: Any, name: str) -> None:

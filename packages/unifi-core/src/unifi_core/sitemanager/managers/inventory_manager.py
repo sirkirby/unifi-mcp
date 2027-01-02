@@ -6,43 +6,27 @@ and returns the token for the next; nothing crawls every page on its own.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
 from unifi_core.exceptions import UniFiMalformedResponseError, UniFiValidationError
-from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager, path_segment
+from unifi_core.sitemanager.managers.connection_manager import SiteManagerConnectionManager
 from unifi_core.sitemanager.models.devices import HostDevices, host_devices_from_api
 from unifi_core.sitemanager.models.hosts import Host, host_from_api
 from unifi_core.sitemanager.models.sites import Site, site_from_api
+from unifi_core.sitemanager.validation import (
+    MAX_PAGE_SIZE as MAX_PAGE_SIZE,
+)
+from unifi_core.sitemanager.validation import (
+    page_params as page_params,
+)
+from unifi_core.sitemanager.validation import (
+    path_segment,
+)
+from unifi_core.sitemanager.validation import (
+    rfc3339 as rfc3339,
+)
 
-MAX_PAGE_SIZE = 500
 MAX_HOST_FILTER = 100
-
-
-def page_params(page_size: int | None, next_token: str | None) -> list[tuple[str, str]]:
-    """Query parameters for one page of a paged collection."""
-    params: list[tuple[str, str]] = []
-    if page_size is not None:
-        if isinstance(page_size, bool) or not isinstance(page_size, int) or not 1 <= page_size <= MAX_PAGE_SIZE:
-            raise UniFiValidationError(f"page_size must be between 1 and {MAX_PAGE_SIZE}")
-        params.append(("pageSize", str(page_size)))
-    if next_token is not None:
-        if not isinstance(next_token, str) or not next_token.strip():
-            raise UniFiValidationError("next_token must be the token returned by the previous page")
-        params.append(("nextToken", next_token))
-    return params
-
-
-def rfc3339(value: Any, name: str) -> str:
-    """Return ``value`` if it is an RFC 3339 timestamp with a UTC offset."""
-    if isinstance(value, str):
-        try:
-            parsed = datetime.fromisoformat(value)
-        except ValueError:
-            parsed = None
-        if parsed is not None and parsed.tzinfo is not None:
-            return value
-    raise UniFiValidationError(f"{name} must be an RFC 3339 timestamp such as 2026-01-31T00:00:00Z")
 
 
 def _entries(data: Any, what: str) -> list[Any]:

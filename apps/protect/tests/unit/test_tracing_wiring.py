@@ -8,7 +8,7 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_startup_configures_tracing(monkeypatch):
-    from unifi_protect_mcp import main
+    from unifi_protect_mcp import main, runtime
 
     async def serve(**_kwargs) -> None:
         for task in asyncio.all_tasks():
@@ -18,7 +18,7 @@ async def test_startup_configures_tracing(monkeypatch):
     configure_tracing = Mock(return_value=False)
     monkeypatch.setattr(main.connection_manager, "initialize", AsyncMock(return_value=False))
     monkeypatch.setattr(main.connection_manager, "close", AsyncMock())
-    monkeypatch.setattr(main.event_manager, "stop_listening", AsyncMock())
+    monkeypatch.setattr(runtime.event_manager, "stop_listening", AsyncMock())
     monkeypatch.setattr("unifi_mcp_shared.setup_required.controller_host_configured", lambda *a, **kw: True)
     monkeypatch.setattr("unifi_mcp_shared.tool_registration.register_tools_for_mode", AsyncMock())
     monkeypatch.setattr("unifi_mcp_shared.transport.run_transports", AsyncMock(side_effect=serve))

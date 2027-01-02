@@ -10,18 +10,18 @@ There are two independent concepts:
 
 | Concept | What it controls |
 |---------|-----------------|
-| **Permission Mode** | Whether mutations require a preview-then-confirm step |
+| **Permission Mode** | How tools handle a change when the caller omits `confirm` |
 | **Policy Gates** | Hard on/off switches that disable specific actions entirely |
 
 ### Site Manager: nothing to gate
 
 The Site Manager server is read-only. Its nine domain tools only read, are annotated `readOnlyHint: true`, and need no permission mode, confirmation, preview token or policy gate; `UNIFI_POLICY_*` variables have no Site Manager actions to act on. What limits it instead is the account behind its API key, which can read every console on the account.
 
-Its dispatch meta-tools carry conservative annotations, because a dispatcher's hint must hold for any tool it could run: `sitemanager_tool_index` and `sitemanager_batch_status` are read-only, while `sitemanager_execute`, `sitemanager_batch`, `sitemanager_batch_cancel` and `sitemanager_load_tools` are not. A client that approves only read-only tools can still call the nine tools directly, which is why the default `lazy` mode lists all nine. See [Site Manager permissions](../apps/sitemanager/docs/permissions.md).
+Its `sitemanager_tool_index` and `sitemanager_read` are read-only, and `sitemanager_read` runs all nine tools, so a client that approves only read-only tools can use it. It has nothing to change, so it lists no change or disrupt tool. `sitemanager_load_tools` is not read-only. The default `lazy` mode also lists all nine tools directly. See [Site Manager permissions](../apps/sitemanager/docs/permissions.md).
 
 ### InnerSpace: reads and gated writes
 
-The InnerSpace server has 24 domain tools. Its nine read tools only read and are annotated `readOnlyHint: true`. Its 15 write tools change the layout (walls, wall types, attenuation objects and their types, floor plan settings, the project unit). Their policy gates are `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` with categories `WALLS`, `WALL_TYPES`, `ATTENUATION`, `FLOOR_PLANS` and `PROJECT`; removals and the plan scale replacement are `DELETE` actions. Its meta-tools are dispatchers and are not counted as read-only tools: `innerspace_tool_index` and `innerspace_batch_status` are read-only, while `innerspace_execute`, `innerspace_batch`, `innerspace_batch_cancel` and `innerspace_load_tools` are not. The console account whose login the server uses limits both reads and writes. See [InnerSpace permissions](../apps/innerspace/docs/permissions.md).
+The InnerSpace server has 24 domain tools. Its nine read tools only read and are annotated `readOnlyHint: true`. Its 15 write tools change the layout (walls, wall types, attenuation objects and their types, floor plan settings, the project unit). Their policy gates are `UNIFI_POLICY_INNERSPACE_<CATEGORY>_<ACTION>` with categories `WALLS`, `WALL_TYPES`, `ATTENUATION`, `FLOOR_PLANS` and `PROJECT`; removals and the plan scale replacement are `DELETE` actions. Of its meta-tools, `innerspace_tool_index` and `innerspace_read` are read-only, while `innerspace_change`, `innerspace_disrupt` and `innerspace_load_tools` are not. The console account whose login the server uses limits both reads and writes. See [InnerSpace permissions](../apps/innerspace/docs/permissions.md).
 
 ### Drive: five writes, gated like the console servers
 
@@ -33,12 +33,12 @@ The rest of this page applies to the Network, Protect, Access, InnerSpace and Dr
 
 ## Permission Mode
 
-Permission mode controls how mutating tools (create, update, delete) behave when called. Read-only tools are unaffected by this setting.
+Every mutating MCP tool implements preview-then-confirm. Call it with `confirm=false`, review the proposed change, then repeat the same arguments with `confirm=true` and the `preview_token` if one was returned. Permission mode controls what happens when the caller omits `confirm`. It leaves reads unchanged.
 
 | Mode | Behavior |
 |------|----------|
-| `confirm` (default) | Mutations return a preview first; execution requires `confirm=true` |
-| `bypass` | Mutations execute immediately without a confirmation step |
+| `confirm` (default) | Unconfirmed changes return a preview. An agent can send `confirm=true` on the first call for ordinary single-console changes unless preview tokens are required |
+| `bypass` | Eligible writes confirm automatically. Multi-console writes still need a preview token. An explicit `confirm=false` returns a preview, and `reachability` and `erases_data` tools always preview ([Risk classes](#risk-classes)) |
 
 ### How Confirmation Works
 
@@ -72,7 +72,7 @@ Resolution order: most specific wins.
 
 ### Preview Tokens (opt-in)
 
-In `confirm` mode the server does not check that a preview came first: a client can send `confirm=true` on its first call. Preview tokens close that gap. When they are enabled, every preview response carries a `preview_token`, and a call with `confirm=true` is refused unless it sends back a token issued for the same tool and the same arguments.
+For ordinary writes with one console configured, the server accepts `confirm=true` without proof of a prior preview by default. To enforce the two steps, keep `confirm` mode and set `UNIFI_REQUIRE_PREVIEW_TOKEN=true`. The server then requires a token issued for the same tool and arguments. A token proves that the client requested a preview. Configure approval prompts in the client if a person must review the change.
 
 ```json
 {
@@ -93,7 +93,7 @@ A token is single use and expires after `UNIFI_PREVIEW_TOKEN_TTL_SECONDS`. Any p
 | `UNIFI_<SERVER>_REQUIRE_PREVIEW_TOKEN` | Per-server, wins over global | `UNIFI_NETWORK_REQUIRE_PREVIEW_TOKEN=true` |
 | `UNIFI_PREVIEW_TOKEN_TTL_SECONDS` | All servers | `300` (default), clamped to 10 to 3600 |
 
-The mode applies to tool calls on the Network, Protect, Access and InnerSpace MCP servers, including calls made through `unifi_execute` and `unifi_batch`. The API server's action endpoint does not read these variables: it requires its own preview token for `erases_data` and `reachability` actions only (see [Risk classes on the API server](#risk-classes-on-the-api-server)). The setting is read at startup. An unrecognized value counts as `true`. `bypass` mode executes mutations without a preview, so it requires no token; the server logs a warning at startup when both are set.
+The mode applies to tool calls on the Network, Protect, Access, InnerSpace and Drive MCP servers, including calls made through `unifi_read`, `unifi_change` and `unifi_disrupt`. The API server's action endpoint does not read these variables: it requires its own preview token for `erases_data` and `reachability` actions only (see [Risk classes on the API server](#risk-classes-on-the-api-server)). The setting is read at startup. An unrecognized value counts as `true`. For eligible single-console operations, `bypass` overrides this optional token setting and the server logs a warning when both are set. Multi-console writes still need a target-bound preview token. Tools marked `erases_data` or `reachability` always require a preview and explicit confirmation.
 
 What a token proves is narrow: the server produced a preview for exactly this request. It does not prove a human read it, because an agent can call the preview and then execute with its token. It guarantees that a preview always exists for a client to show, and that the executed request is the one that was previewed. Human approval still belongs to the MCP client.
 
@@ -115,6 +115,7 @@ Update is disabled by policy for networks. Set UNIFI_POLICY_NETWORK_NETWORKS_UPD
 | `CREATE` | Adding new resources |
 | `UPDATE` | Modifying existing resources |
 | `DELETE` | Removing resources |
+| `DESTRUCTIVE` | Tools that erase data, on top of their action gate; see [Risk classes](#risk-classes) |
 
 ### Policy Gate Environment Variables
 
@@ -143,10 +144,36 @@ The most specific variable wins, so the category-level override takes effect.
 The API server (`POST /v1/actions/{tool}`) applies these gates to the InnerSpace write actions only, previews included: a denied action answers HTTP 403 with the same text and writes a `denied` audit row. For the Network, Protect and Access actions the API server applies read-only mode, not the policy gates.
 
 The Claude Code plugins expose only the server-level gates
-(`UNIFI_POLICY_<SERVER>_<ACTION>`) as plugin options, so per-category overrides
-are not available there. Allow the action server-wide with confirmation mode
+(`UNIFI_POLICY_<SERVER>_<ACTION>`) as plugin options, and default each one to
+`false`, so a fresh plugin install makes no changes until you allow them. The
+Network and Protect plugins, whose servers have data-erasing changes, also offer
+the server-level destructive gate, **Allow data-erasing changes**, off by default.
+Per-category overrides are not available there. Allow the action server-wide with confirmation mode
 on, or keep it off. Codex, OpenClaw and directly launched servers accept every
 level.
+
+### Risk classes
+
+Every create, update or delete tool declares a risk class at registration:
+`none`, `reachability` (a wrong call can cut a device off from the
+controller) or `erases_data` (every confirmed call destroys data). The tool
+index and the manifests show it as `risk`, and where a destructive gate applies
+its variables as `destructive_gate`. Today only Network has `reachability` and
+`erases_data` tools; the [Network permissions](../apps/network/docs/permissions.md#risk-classes)
+page lists them.
+
+- An `erases_data` tool is off by default. It needs its action gate and the
+  destructive gate: `UNIFI_POLICY_<SERVER>_<CATEGORY>_DESTRUCTIVE`, then
+  `UNIFI_POLICY_<SERVER>_DESTRUCTIVE`, denied unless one is `true`. There is no
+  global level, the action gates never open it, and read-only mode wins. With
+  the gate closed both the preview and the confirmed call are refused.
+- `erases_data` and `reachability` tools never skip the preview: bypass mode
+  does not confirm them, every confirmed call needs the `preview_token` from
+  the tool's own preview whatever `UNIFI_REQUIRE_PREVIEW_TOKEN` says, and
+  they run only through `*_disrupt`, one at a time.
+- A routine tool can also refuse one dangerous input unless its category's
+  destructive gate is open; its index entry lists that gate in
+  `destructive_gate`.
 
 ### Risk classes on the API server
 
@@ -163,7 +190,7 @@ The API server enforces each action's risk class from its MCP server's manifest,
 
 Read-only mode denies every action that is not a read, whatever the policy gates say. No `UNIFI_POLICY_*` variable re-enables an action while it is on. It is off by default.
 
-It covers the Network, Protect, Access and InnerSpace MCP servers and the API server (`POST /v1/actions/{tool}`). Every tool stays listed; calls to non-read tools return an error naming read-only mode. The API server refuses mutation previews (`confirm=false`) as well as confirmed calls with HTTP 403 and writes a `denied` audit row; read actions are unaffected.
+It covers the Network, Protect, Access, InnerSpace and Drive MCP servers and the API server (`POST /v1/actions/{tool}`). Every tool stays listed; calls to non-read tools return an error naming read-only mode. The API server refuses mutation previews (`confirm=false`) as well as confirmed calls with HTTP 403 and writes a `denied` audit row; read actions are unaffected.
 
 **Error example:**
 ```
@@ -173,11 +200,32 @@ Update is disabled for networks: the network server is in read-only mode, which 
 | Variable | Scope | Values |
 |----------|-------|--------|
 | `UNIFI_READ_ONLY` | Global (all servers) | `true`/`false` |
-| `UNIFI_<SERVER>_READ_ONLY` | Per-server (`NETWORK`, `PROTECT`, `ACCESS`, `INNERSPACE`); overrides global | `true`/`false` |
+| `UNIFI_<SERVER>_READ_ONLY` | Per-server (`NETWORK`, `PROTECT`, `ACCESS`, `INNERSPACE`, `DRIVE`); overrides global | `true`/`false` |
 
 The API server resolves the per-server variable from the action's product, so `UNIFI_PROTECT_READ_ONLY=true` also blocks `protect_*` mutations on the API.
 
 **Accepted values:** `true`, `1`, `yes`, `on` (case-insensitive) turn it on; `false`, `0`, `no`, `off` turn it off; unset or empty defers to the next level. Any other value turns read-only mode on and logs a warning, so a misspelt attempt to enable it never leaves mutations allowed.
+
+---
+
+## Effect Limit
+
+`UNIFI_MAX_EFFECT` sets the most an MCP server's tools may do. It sits between read-only mode and no limit, using the effect each tool already has: the one that decides whether `unifi_read`, `unifi_change` or `unifi_disrupt` runs it.
+
+| Value | Tools that run |
+|-------|----------------|
+| `read` | Those that only read |
+| `change` | Those, and ordinary changes such as renaming a client |
+| `disrupt` (default) | All of them, including those that can delete something, interrupt service, or change who gets in or what is protected |
+
+It only takes away. Read-only mode, policy gates, previews and confirmation still apply, and none of them can raise the limit. A tool over the limit is refused before its preview. Every tool stays listed; the tool index marks the refused ones `over_limit`.
+
+**Error example:**
+```
+unifi_reboot_device can delete something, interrupt service, or change who gets in or what is protected, and this server is set to run only tools that read or make ordinary changes. Its owner decides that, with UNIFI_MAX_EFFECT or the home container's setup. Nothing was sent.
+```
+
+It applies to the server that reads it, and has no per-server name. Any other value stops the server from starting. The API server does not use it; use read-only mode or policy gates there. The [home container](../apps/home/README.md#what-bots-may-do) sets it for each app from your answers.
 
 ---
 
@@ -311,7 +359,7 @@ registers its module, so later index results can include those loaded tools. If
 a tool is missing in `lazy` mode, the relevant manifest may be stale. From the
 repository root, run `make -C apps/network manifest`,
 `make -C apps/protect manifest`, or `make -C apps/access manifest` for the
-affected server.
+affected server (each server directory under `apps/` has a `manifest` target).
 
 ### A `UNIFI_POLICY_` variable not taking effect
 At startup each server compares every `UNIFI_POLICY_*` variable with the gates its tools

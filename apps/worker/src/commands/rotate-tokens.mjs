@@ -100,16 +100,19 @@ export async function run(flags) {
       const loc = await createLocationToken(
         config.worker_url,
         config.admin_token,
-        location.location_name
+        location.location_name,
+        location.location_id
       );
       config.locations[locationIdx].relay_token = loc.relayToken;
+      if (loc.locationId) config.locations[locationIdx].location_id = loc.locationId;
+      if (loc.locationName) config.locations[locationIdx].location_name = loc.locationName;
       // The new value is not printed, so persist it before reporting it.
       saveConfig(config);
       showRotatedToken(
         "RELAY_TOKEN",
         `locations[${locationIdx}].relay_token`,
         loc.relayToken,
-        "Update your relay sidecar with it."
+        "The old token and its connection are cut off. Update your relay sidecar with it."
       );
     }
 

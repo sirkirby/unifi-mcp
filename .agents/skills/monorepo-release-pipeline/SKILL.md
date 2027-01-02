@@ -174,6 +174,17 @@ These have writable manifest assets updated on tag:
 - `plugins/unifi-innerspace/.claude-plugin/plugin.json`
 - `apps/*/server.json` (server package version)
 
+**MCP Registry:** the writeback only updates the committed `server.json`; it publishes nothing. Each
+server release workflow calls `publish-mcp-registry.yml` after PyPI, which generates `server.json`
+from the tag (the committed one still names the previous release there) and publishes it with the
+repository's GitHub identity. Prereleases are not listed. To list a version that is already on PyPI,
+run it from `main`: `gh workflow run publish-mcp-registry.yml -f tag=<app>/v<version>`. The registry
+refuses descriptions over 100 characters, and proves ownership by the `mcp-name` comment in the
+app's README, so keep both when adding a server.
+Older versions stay listed and installable. When one is affected by a security advisory, mark it
+deprecated with a manual run that names the fixed release: add
+`-f deprecate=<old version> -f reason='<one sentence>'` to the command above.
+
 **Rule:** Never expect writeback from a library package tag (core, shared, relay, api). Never accept a missing writeback from an app package tag (network, protect, access, sitemanager, innerspace, drive).
 
 Site Manager may receive its first `sitemanager/v0.1.0` tag before its plugin bundle exists.
@@ -389,6 +400,9 @@ Hermes Agent `plugins.md` and `plugin-catalog.md` (NousResearch/hermes-agent).
    `openclaw plugins update`.
 5. From `main`, after the merge, run the real-client acceptance procedure in
    `docs/plugin-acceptance.md`.
+5a. On the maintainer's machine, run `make dogfood` in the main checkout after every
+   release merge and writeback, so the clients there run the release. It pulls `main`,
+   refreshes the Codex copies and names open sessions still on an older server.
 6. Roll back by reverting the merge, then bumping the version again above the bad
    release; the version guard requires the higher version and clients keyed by version
    need the change to reinstall.
@@ -514,7 +528,9 @@ After pushing a release batch:
    and run `hatch version`; it must print exactly the tagged version. Worker is not a Hatch project,
    so verify its version from the exact npm artifact in the next step.
 4. **Confirm every registry artifact:** Query PyPI for each exact Python version and run
-   `npm view unifi-mcp-worker@<version> version` for a Worker tag.
+   `npm view unifi-mcp-worker@<version> version` for a Worker tag. For a server app, also confirm
+   that the `publish-registry` job passed: it lists the version in the MCP Registry and reads the
+   public entry back. It does not hold back the GitHub Release, so a failure there is easy to miss.
 5. **Install smoke test:** Install compatible releases together in one clean environment when
    possible. Assert each installed distribution version, its import path under `site-packages`, and
    any security or cross-package metadata floor that motivated the release.
