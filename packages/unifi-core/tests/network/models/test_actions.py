@@ -70,6 +70,11 @@ class TestRenameClientInput:
         assert m.name == "Living Room TV"
 
 
+class TestUpdateClientInput:
+    def test_creating_a_client_is_off_by_default(self):
+        assert UpdateClientInput(mac_address="AA:BB:CC:DD:EE:FF", name="TV").create_if_missing is False
+
+
 # ---------------------------------------------------------------------------
 # ForceReconnectClientInput
 # ---------------------------------------------------------------------------
@@ -166,6 +171,8 @@ class TestSetClientIpSettingsInput:
         assert m.fixed_ip is None
         assert m.local_dns_record_enabled is None
         assert m.local_dns_record is None
+        assert m.virtual_network_override_enabled is None
+        assert m.virtual_network_override_id is None
 
     def test_valid_fixed_ip_construction(self):
         m = SetClientIpSettingsInput(

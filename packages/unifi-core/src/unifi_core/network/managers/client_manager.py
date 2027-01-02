@@ -38,6 +38,10 @@ CACHE_PREFIX_CLIENTS = "clients"
 MATTER_THREAD_ACTIVE_CLIENTS_PATH = "/clients/active?includeMatterThreadClients=true"
 MATTER_THREAD_CLIENT_TYPE = "MATTER_THREAD"
 
+# The only ``purpose`` the controller accepts for a virtual network override
+# (``api.err.NetworkAssignedAsVlanOverrideIsNotCorporate``).
+OVERRIDE_NETWORK_PURPOSE = "corporate"
+
 
 def _matter_thread_session_required(env_prefix: str | None) -> str:
     """Fixed text naming where the session credentials go.
@@ -488,7 +492,11 @@ class ClientManager:
         return True
 
     async def update_client(
-        self, client_mac: str, name: Optional[str] = None, note: Optional[str] = None
+        self,
+        client_mac: str,
+        name: Optional[str] = None,
+        note: Optional[str] = None,
+        create_if_missing: bool = False,
     ) -> dict[str, str]:
         """Set a client's display name, its note or both, creating its user record when it has none.
 
@@ -496,9 +504,17 @@ class ClientManager:
         values the given fields held, read from the controller just before the write.
         Another client can still edit the record between that read and verification.
 
+        A MAC the controller does not know is refused, because it may be
+        mistyped. ``create_if_missing`` creates its record instead, so a device
+        can be prepared before it first connects. Another client editing the
+        same controller can still create the record between the lookup and the
+        POST.
+
         Raises:
-            ValueError: Neither field is given, or the note is too long.
-            UniFiNotFoundError: If the client does not exist.
+            ValueError: Neither field is given, the note is too long, or a client
+                to create has an invalid MAC or no name.
+            UniFiNotFoundError: If the client does not exist and
+                ``create_if_missing`` is off.
             UniFiOperationError: The record could not be read, so nothing was written, or
                 it does not hold the change afterwards.
         """
@@ -509,7 +525,17 @@ class ClientManager:
             raise ValueError(f"A client's note can have at most {CLIENT_NOTE_MAX_LENGTH} characters.")
         client_mac = normalize_mac(client_mac) or client_mac
         try:
-            await self.get_client_details(client_mac, existence_only=True)  # raises on miss
+            try:
+                await self.get_client_details(client_mac, existence_only=True)  # raises on miss
+            except UniFiNotFoundError:
+                if not create_if_missing:
+                    raise
+                path_mac = canonical_mac(client_mac)
+                if path_mac is None:
+                    raise ValueError("The client MAC address is not valid.") from None
+                if not (name or "").strip():
+                    raise ValueError("A name is required to create a client.") from None
+                client_mac = path_mac
             record = await self._user_record(client_mac)
             previous = {field: (record or {}).get(field) or "" for field in changes}
             if record is None:
@@ -724,6 +750,7 @@ class ClientManager:
                     "fixed_ip": "",
                     "local_dns_record_enabled": False,
                     "local_dns_record": "",
+                    "virtual_network_override_enabled": False,
                 },
             )
 
@@ -1013,6 +1040,45 @@ class ClientManager:
             raise ValueError(f"The fixed IP is in {len(holding)} networks' subnets; pass network_id to choose one.")
         return described(*holding[0])
 
+    async def resolve_client_network(self, network_id: str) -> dict[str, str]:
+        """Return the configured network a virtual network override can use.
+
+        Returns:
+            ``network_id`` and ``name`` of the network.
+
+        Raises:
+            ValueError: An unknown network, or one that is not corporate
+                (guest, WAN, VPN).
+            UniFiOperationError: The network list could not be read.
+        """
+        records = await self._connection.request(ApiRequest(method="get", path="/rest/networkconf"))
+        if not isinstance(records, list):
+            raise UniFiOperationError(
+                f"/rest/networkconf reply had unexpected shape {type(records).__name__}; "
+                "whether the network exists could not be determined"
+            )
+        record = next((r for r in records if isinstance(r, dict) and r.get("_id") == network_id), None)
+        if record is None:
+            raise ValueError(f"No network with id {network_id} exists.")
+        if record.get("purpose") != OVERRIDE_NETWORK_PURPOSE:
+            raise ValueError(
+                f"Network {record.get('name') or network_id!r} is not a corporate network; "
+                "the controller accepts no guest, WAN or VPN network as an override."
+            )
+        return {"network_id": network_id, "name": str(record.get("name") or "")}
+
+    async def _network_override_payload(self, enabled: Optional[bool], network_id: Optional[str]) -> dict[str, Any]:
+        """The PUT body for a virtual network override change, holding only the fields given."""
+        if enabled is None and network_id is None:
+            return {}
+        if enabled is False:
+            return {"virtual_network_override_enabled": False}
+        # If only the network is provided, assume enabling
+        if not network_id:
+            raise ValueError("A network id is required to enable the virtual network override.")
+        network = await self.resolve_client_network(network_id)
+        return {"virtual_network_override_enabled": True, "virtual_network_override_id": network["network_id"]}
+
     async def set_client_ip_settings(
         self,
         client_mac: str,
@@ -1021,8 +1087,10 @@ class ClientManager:
         local_dns_record_enabled: Optional[bool] = None,
         local_dns_record: Optional[str] = None,
         network_id: Optional[str] = None,
+        virtual_network_override_enabled: Optional[bool] = None,
+        virtual_network_override_id: Optional[str] = None,
     ) -> bool:
-        """Set fixed IP and/or local DNS record for a client.
+        """Set fixed IP, local DNS record and/or virtual network override for a client.
 
         Uses the UniFi REST API endpoint PUT /rest/user/{client_id}, after a
         POST /rest/user for a client without a user record. Local DNS records require UniFi Network 7.2+.
@@ -1034,37 +1102,65 @@ class ClientManager:
         call turns the record off, because the controller rejects that release
         (``api.err.LocalDnsRecordRequiresFixedIp``).
 
+        The virtual network override is read back from its own two fields: the
+        client's ``network`` and ``network_id`` describe its connection, not the
+        setting. A Wi-Fi client changes network when it reconnects. For a wired
+        client the controller saves the override, but the client stays in the
+        network of its switch port. The controller also rejects an override
+        while the client has a fixed IP outside that network
+        (``api.err.InvalidFixedIP``).
+
         Args:
             client_mac: MAC address of the client to update.
             use_fixedip: Enable (True) or disable (False) fixed IP.
             fixed_ip: The fixed IP address to assign (required if use_fixedip=True).
             local_dns_record_enabled: Enable (True) or disable (False) local DNS.
             local_dns_record: The DNS hostname to assign (e.g., "mydevice.local").
-            network_id: Network the fixed IP belongs to; resolved from the
-                address when omitted.
+            network_id: Network the fixed IP belongs to; when omitted, the
+                override network set in the same call, else resolved from the
+                address.
+            virtual_network_override_enabled: Enable (True) or disable (False)
+                the virtual network override.
+            virtual_network_override_id: Network to place the client in
+                (required if virtual_network_override_enabled=True).
 
         Returns:
             True if the update was successful, False otherwise.
 
         Raises:
             ValueError: The fixed IP has no single network, the release
-                would leave a local DNS record without a fixed IP, or a client
+                would leave a local DNS record without a fixed IP, a client
                 with no user record would get a fixed IP flag or a local DNS
-                record without a fixed IP address.
+                record without a fixed IP address, or the override network is
+                missing, unknown, not a corporate one, or does not hold the
+                client's fixed IP.
             UniFiOperationError: The saved record does not hold the settings.
         """
         client_mac = normalize_mac(client_mac) or client_mac
         try:
             # The live station's _id can differ from the saved user record's _id.
             client = await self.get_client_details(client_mac, existence_only=True)
-            payload = self._ip_settings_payload(use_fixedip, fixed_ip, local_dns_record_enabled, local_dns_record)
+            override = await self._network_override_payload(
+                virtual_network_override_enabled, virtual_network_override_id
+            )
+            payload = {
+                **self._ip_settings_payload(use_fixedip, fixed_ip, local_dns_record_enabled, local_dns_record),
+                **override,
+            }
             if not payload:
                 logger.warning("No IP settings provided for [redacted]")
                 return False
             if payload.get("use_fixedip") is True and payload.get("fixed_ip"):
-                network = await self.resolve_fixed_ip_network(payload["fixed_ip"], network_id)
+                network = await self.resolve_fixed_ip_network(
+                    payload["fixed_ip"],
+                    network_id if network_id is not None else override.get("virtual_network_override_id"),
+                )
                 payload["network_id"] = network["network_id"]
             record = await self._user_record(client_mac)
+            if override.get("virtual_network_override_enabled") and "use_fixedip" not in payload:
+                saved = record or {}
+                if saved.get("use_fixedip") and saved.get("fixed_ip"):
+                    await self.resolve_fixed_ip_network(saved["fixed_ip"], override["virtual_network_override_id"])
             if payload.get("use_fixedip") is False:
                 # The controller rejects a release that leaves a local DNS record on
                 # (api.err.LocalDnsRecordRequiresFixedIp): check the state this change
