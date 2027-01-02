@@ -174,8 +174,7 @@ write. This verifies configuration persistence, not detection of malicious traff
 - `unifi_list_dpi_categories` — List DPI application categories (requires API key)
 
 > **Note:** DPI lookup requires `UNIFI_NETWORK_API_KEY` (or `UNIFI_API_KEY` on the `UNIFI_HOST` console).
-> As of Network App 10.1.85, the official API only returns categories 0-1 (~2,100 apps).
-> Categories 4+ (streaming, social media) are not yet populated by Ubiquiti.
+> The catalogue has over 2,000 applications, so search by name.
 
 ## Client Groups (5 tools)
 

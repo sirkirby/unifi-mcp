@@ -65,7 +65,8 @@ dependencies = [
     # Keeping the coverage note on empty Integration API client lists requires Core 0.4.145.
     # Reading a login from a vault when connecting, and never showing what a vault hides as a username, require Core 0.4.153.
     # Returning the values a client update replaced requires Core 0.4.155.
-    "unifi-core[network,protect,access]>=0.4.155,<0.5",
+    # Searching the whole DPI catalogue requires Core 0.4.156.
+    "unifi-core[network,protect,access]>=0.4.156,<0.5",
     # The API server is a deployable Network client too. Pin the authentication
     # transport exactly so a released API version has a reproducible login stack
     # even when installed from PyPI without the workspace uv.lock.
