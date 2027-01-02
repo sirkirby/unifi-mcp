@@ -6,22 +6,27 @@ mobile credentials) via the Access controller API.
 All methods use the proxy session path since credential management is
 not exposed by the py-unifi-access API client.
 
-NOTE: Credential endpoints were not directly visible in browser network
-traces.  The paths below are best-effort guesses.  Each method includes
-graceful error handling that returns an empty result with a clear message
-when the endpoint returns 404.
+The console keeps each kind in its own place:
+- ``nfcs/by_page`` -- NFC cards, in pages
+- ``wallet_nfc`` -- Apple and Google wallet passes, in pages
+
+PINs, faces and license plates are not read here.
 """
 
 from __future__ import annotations
 
+import itertools
 import logging
 from typing import Any, Dict, List
 
 from unifi_core.access.managers.connection_manager import AccessConnectionManager, reconnects_on_demand
-from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError
+from unifi_core.access.models.credentials import from_card, from_wallet_pass
+from unifi_core.exceptions import UniFiConnectionError, UniFiNotFoundError, UniFiOperationError
 from unifi_core.request_paths import object_id
 
 logger = logging.getLogger(__name__)
+
+_PAGE_SIZE = 100
 
 
 @reconnects_on_demand
@@ -36,135 +41,67 @@ class CredentialManager:
     # ------------------------------------------------------------------
 
     async def list_credentials(self) -> List[Dict[str, Any]]:
-        """Return all credentials as summary dicts.
-
-        Returns an empty list with a warning if the endpoint is not available
-        (404), since the exact credential API path has not been confirmed.
-        """
+        """Return every NFC card and wallet pass, by the field names of ``Credential``."""
         if not self._cm.has_proxy:
             raise self._cm.unavailable_error("No proxy session available for list_credentials")
         try:
-            data = await self._cm.proxy_request("GET", "credentials")
-            return self._cm.extract_data(data)
-        except UniFiConnectionError as e:
-            if "HTTP 404" in str(e):
-                logger.warning(
-                    "[credentials] Credential endpoint returned 404 — endpoint path may not be correct. "
-                    "Returning empty list."
-                )
-                return []
+            cards = [from_card(raw) for raw in await self._all_pages("nfcs/by_page")]
+            passes = [from_wallet_pass(raw) for raw in await self._all_pages("wallet_nfc")]
+        except UniFiConnectionError:
             raise
         except Exception as e:
             logger.error("Failed to list credentials: %s", e, exc_info=True)
             raise
+        return [credential.model_dump() for credential in (*cards, *passes)]
+
+    async def _all_pages(self, path: str) -> List[Dict[str, Any]]:
+        records: List[Dict[str, Any]] = []
+        for page in itertools.count(1):
+            reply = await self._cm.proxy_request("GET", f"{path}?page_num={page}&page_size={_PAGE_SIZE}")
+            rows = self._cm.extract_data(reply) or []
+            records += rows
+            if len(rows) < _PAGE_SIZE:
+                break
+        return records
 
     async def get_credential(self, credential_id: str) -> Dict[str, Any]:
-        """Return detailed information for a single credential.
-
-        Returns an error dict if the endpoint is not available (404).
-        """
+        """Return one NFC card or wallet pass."""
         if not credential_id:
             raise ValueError("credential_id is required")
         credential_id = object_id(credential_id, "credential")
-        if not self._cm.has_proxy:
-            raise self._cm.unavailable_error("No proxy session available for get_credential")
-        try:
-            data = await self._cm.proxy_request("GET", f"credentials/{credential_id}")
-            return self._cm.extract_data(data)
-        except UniFiConnectionError as e:
-            if "HTTP 404" in str(e):
-                logger.warning(
-                    "[credentials] Credential endpoint returned 404 for %s — endpoint path may not be correct.",
-                    credential_id,
-                )
-                raise UniFiNotFoundError(
-                    "credential",
-                    credential_id,
-                    f"Credential not found or endpoint not available: {credential_id}. "
-                    "The credential API path has not been confirmed via browser inspection.",
-                ) from e
-            raise
-        except Exception as e:
-            logger.error("Failed to get credential %s: %s", credential_id, e, exc_info=True)
-            raise
+        for credential in await self.list_credentials():
+            if credential["id"] == credential_id:
+                return credential
+        raise UniFiNotFoundError("credential", credential_id)
 
     # ------------------------------------------------------------------
-    # Mutation methods (preview/confirm pattern)
+    # Mutation methods: refused, because the console has no address that does what they ask
     # ------------------------------------------------------------------
 
     async def create_credential(self, credential_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Preview a credential creation. Returns preview data for confirmation.
-
-        Parameters
-        ----------
-        credential_type:
-            Type of credential (e.g., nfc, pin, mobile).
-        data:
-            Credential payload (user_id, token/pin/etc.).
-        """
+        """Refuse: adding a credential is only possible in UniFi Access."""
         if not credential_type:
             raise ValueError("credential_type is required")
         if not data:
             raise ValueError("credential data must not be empty")
-
-        return {
-            "credential_type": credential_type,
-            "credential_data": data,
-            "proposed_changes": {
-                "action": "create",
-                "type": credential_type,
-                **data,
-            },
-        }
+        raise UniFiOperationError(
+            "This server cannot add credentials. Nothing was changed. Add the card, PIN or pass in UniFi Access."
+        )
 
     async def apply_create_credential(self, credential_type: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute the credential creation on the controller."""
-        if not self._cm.has_proxy:
-            raise self._cm.unavailable_error("No proxy session available for create_credential")
-        try:
-            payload = {"type": credential_type, **data}
-            result = await self._cm.proxy_request("POST", "credentials", json=payload)
-            return {
-                "action": "create",
-                "credential_type": credential_type,
-                "result": "success",
-                "data": self._cm.extract_data(result),
-            }
-        except UniFiConnectionError:
-            raise
-        except Exception as e:
-            logger.error("Failed to create credential: %s", e, exc_info=True)
-            raise
+        """Refuse, like the preview."""
+        return await self.create_credential(credential_type, data)
 
     async def revoke_credential(self, credential_id: str) -> Dict[str, Any]:
-        """Preview a credential revocation. Returns preview data for confirmation."""
+        """Refuse: taking a credential away is only possible in UniFi Access."""
         if not credential_id:
             raise ValueError("credential_id is required")
-        credential_id = object_id(credential_id, "credential")
-
-        current = await self.get_credential(credential_id)
-        return {
-            "credential_id": credential_id,
-            "current_state": current,
-            "proposed_changes": {
-                "action": "revoke",
-            },
-        }
+        object_id(credential_id, "credential")
+        raise UniFiOperationError(
+            "This server cannot revoke credentials. The credential still works. Take it away from the user in "
+            "UniFi Access."
+        )
 
     async def apply_revoke_credential(self, credential_id: str) -> Dict[str, Any]:
-        """Execute the credential revocation on the controller."""
-        credential_id = object_id(credential_id, "credential")
-        if not self._cm.has_proxy:
-            raise self._cm.unavailable_error("No proxy session available for revoke_credential")
-        try:
-            await self._cm.proxy_request("DELETE", f"credentials/{credential_id}")
-            return {
-                "credential_id": credential_id,
-                "action": "revoke",
-                "result": "success",
-            }
-        except UniFiConnectionError:
-            raise
-        except Exception as e:
-            logger.error("Failed to revoke credential %s: %s", credential_id, e, exc_info=True)
-            raise
+        """Refuse, like the preview."""
+        return await self.revoke_credential(credential_id)

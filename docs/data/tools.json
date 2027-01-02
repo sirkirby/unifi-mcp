@@ -1712,7 +1712,7 @@
       "name": "access_create_credential",
       "title": "Create Credential",
       "action": "create",
-      "summary": "Create a new access credential (NFC card, PIN, or mobile credential) and assign it to a user. Requires confirm=true to execute. Only available via local proxy session."
+      "summary": "Not available: always answers with an error and changes nothing. Cards, PINs and wallet passes are added in UniFi Access."
     },
     {
       "name": "access_create_visitor",
@@ -1736,7 +1736,7 @@
       "name": "access_get_credential",
       "title": "Get Credential",
       "action": "read",
-      "summary": "Returns detailed information for a single access credential including type, status, assigned user, and creation date."
+      "summary": "Returns one NFC card or mobile wallet pass: its type, status, last use, expiry and assigned user."
     },
     {
       "name": "access_get_device",
@@ -1796,7 +1796,7 @@
       "name": "access_list_credentials",
       "title": "List Credentials",
       "action": "read",
-      "summary": "Lists all access credentials (NFC cards, PINs, mobile credentials) with their type, status, and assigned user."
+      "summary": "Lists all NFC cards and mobile wallet passes with their type, status, last use and assigned user. PINs, faces and license plates are not included."
     },
     {
       "name": "access_list_devices",
@@ -1868,7 +1868,7 @@
       "name": "access_revoke_credential",
       "title": "Revoke Credential",
       "action": "delete",
-      "summary": "Revoke (delete) an access credential. This permanently removes the credential from the system. Requires confirm=true to execute. Only available via local proxy session."
+      "summary": "Not available: always answers with an error, and the credential keeps working. Take a card or wallet pass away from a user in UniFi Access."
     },
     {
       "name": "access_subscribe_events",

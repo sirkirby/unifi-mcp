@@ -605,10 +605,13 @@ type ContentFilterPage {
   nextCursor: String
 }
 
-"""A UniFi Access credential (NFC, PIN, etc.)."""
+"""A UniFi Access credential: an NFC card or a mobile wallet pass."""
 type Credential {
   id: ID
   userId: String
+  userName: String
+  name: String
+  displayId: String
   type: String
   status: String
   expiry: String

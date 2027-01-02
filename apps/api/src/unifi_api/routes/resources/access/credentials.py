@@ -8,6 +8,7 @@ symmetry but no-ops on access.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from unifi_core.exceptions import UniFiNotFoundError
 
 from unifi_api.auth.middleware import require_scope
 from unifi_api.auth.scopes import Scope
@@ -120,7 +121,7 @@ async def get_credential(
         await _maybe_set_site(cm, site_id)
         try:
             credential = await mgr.get_credential(credential_id)
-        except ValueError:
+        except (UniFiNotFoundError, ValueError):
             raise HTTPException(status_code=404, detail="credential not found")
 
     type_class = request.app.state.type_registry.lookup("access", "credentials/{id}")
