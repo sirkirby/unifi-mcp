@@ -62,10 +62,10 @@ Always available, regardless of registration mode.
 
 | Tool | Type | Description |
 |------|------|-------------|
-| `access_get_policy` | Read | Returns detailed information for a single access policy including assigned doors, schedule, user groups, and configuration. |
-| `access_list_policies` | Read | Lists all access policies configured on the Access controller. |
-| `access_list_schedules` | Read | Lists all access schedules configured on the Access controller. |
-| `access_update_policy` | Mutate | Update an access policy's configuration. |
+| `access_get_policy` | Read | Returns one access policy: what it opens, for whom, on which schedule, and whether it is active. |
+| `access_list_policies` | Read | Lists all access policies: what each opens (single doors, whole floors or buildings), for whom (all users, user groups, single users), on... |
+| `access_list_schedules` | Read | Lists all access schedules with their ID, name and weekly time blocks. |
+| `access_update_policy` | Mutate | Update an access policy: its name, schedule, doors, user groups or whether it is active. |
 <!-- /AUTO:tools:policies -->
 
 **Tips:**
@@ -85,10 +85,10 @@ Always available, regardless of registration mode.
 
 | Tool | Type | Description |
 |------|------|-------------|
-| `access_get_credential` | Read | Returns detailed information for a single access credential including type, status, assigned user, and creation date. |
-| `access_list_credentials` | Read | Lists all access credentials (NFC cards, PINs, mobile credentials) with their type, status, and assigned user. |
-| `access_create_credential` | Mutate | Create a new access credential (NFC card, PIN, or mobile credential) and assign it to a user. |
-| `access_revoke_credential` | Mutate | Revoke (delete) an access credential. |
+| `access_get_credential` | Read | Returns one NFC card or mobile wallet pass: its type, status, last use, expiry and assigned user. |
+| `access_list_credentials` | Read | Lists all NFC cards and mobile wallet passes with their type, status, last use and assigned user. |
+| `access_create_credential` | Mutate | Deprecated: no replacement. |
+| `access_revoke_credential` | Mutate | Deprecated: no replacement. |
 <!-- /AUTO:tools:credentials -->
 
 **Tips:**
