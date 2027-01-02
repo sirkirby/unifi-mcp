@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import logging
 import traceback
-from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -69,7 +68,7 @@ SYNC_CASES = {
     "protect hdr_mode": (ValueError, lambda: normalize_hdr_mode(SECRET)),
     "protect rtsp quality": (
         ValueError,
-        lambda: CameraManager._get_rtsp_channel(SimpleNamespace(channels=[SimpleNamespace(name="High")]), SECRET),
+        lambda: CameraManager._find_channel({"channels": [{"name": "High"}]}, SECRET),
     ),
     "protect detection label": (ValueError, lambda: _protect_detection_search(labels=[SECRET])),
     "protect detection order": (ValueError, lambda: _protect_detection_search(order=SECRET)),

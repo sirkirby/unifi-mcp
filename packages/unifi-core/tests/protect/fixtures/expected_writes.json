@@ -1,0 +1,638 @@
+{
+  "camera_ir_led": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "ispSettings": {
+            "irLedMode": "on"
+          }
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "applied": [
+        "ir_led_mode=on"
+      ]
+    }
+  },
+  "camera_hdr": {
+    "requests": [
+      {
+        "api": "public",
+        "request": "patch /v1/cameras/000000000000000000000002",
+        "body": {
+          "hdrType": "off"
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "applied": [
+        "hdr_mode=off"
+      ]
+    }
+  },
+  "camera_mic": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "isMicEnabled": false
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "applied": [
+        "mic_enabled=False"
+      ]
+    }
+  },
+  "camera_mic_volume": {
+    "requests": [
+      {
+        "api": "public",
+        "request": "patch /v1/cameras/000000000000000000000002",
+        "body": {
+          "micVolume": 10
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "applied": [
+        "mic_volume=10"
+      ]
+    }
+  },
+  "camera_status_light": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "ledSettings": {
+            "isEnabled": true
+          }
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "applied": [
+        "status_light_on=True"
+      ]
+    }
+  },
+  "camera_speaker_volume": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "speakerSettings": {
+            "speakerVolume": 10
+          }
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "applied": [
+        "speaker_volume=10"
+      ]
+    }
+  },
+  "camera_name": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "name": "Renamed"
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Renamed",
+      "applied": [
+        "name=Renamed"
+      ]
+    }
+  },
+  "camera_motion_detection": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "recordingSettings": {
+            "enableMotionDetection": false
+          }
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "applied": [
+        "motion_detection=False"
+      ]
+    }
+  },
+  "camera_recording_off": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "recordingSettings": {
+            "mode": "never"
+          }
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "recording_mode": "never",
+      "enabled": false
+    }
+  },
+  "camera_rtsp_on": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "channels": [
+            {
+              "id": 0,
+              "name": "High",
+              "enabled": true,
+              "isRtspEnabled": true,
+              "rtspAlias": "fixtureAlias00",
+              "width": 2688,
+              "height": 1512,
+              "fps": 30,
+              "bitrate": 10000000
+            },
+            {
+              "id": 1,
+              "name": "Medium",
+              "enabled": true,
+              "isRtspEnabled": true,
+              "rtspAlias": "fixtureAlias01",
+              "width": 1280,
+              "height": 720,
+              "fps": 30,
+              "bitrate": 1500000
+            },
+            {
+              "id": 2,
+              "name": "Low",
+              "enabled": true,
+              "isRtspEnabled": false,
+              "rtspAlias": null,
+              "width": 640,
+              "height": 360,
+              "fps": 15,
+              "bitrate": 300000
+            }
+          ]
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "quality": "medium",
+      "channel_name": "Medium",
+      "rtsp_enabled": true,
+      "rtsp_alias": "fixtureAlias01",
+      "rtsps_url": "rtsps://192.0.2.1:7441/fixtureAlias01",
+      "rtsp_url": "rtsp://192.0.2.1:7447/fixtureAlias01"
+    }
+  },
+  "camera_rtsp_off": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch cameras/000000000000000000000002",
+        "body": {
+          "channels": [
+            {
+              "id": 0,
+              "name": "High",
+              "enabled": true,
+              "isRtspEnabled": false,
+              "rtspAlias": "fixtureAlias00",
+              "width": 2688,
+              "height": 1512,
+              "fps": 30,
+              "bitrate": 10000000
+            },
+            {
+              "id": 1,
+              "name": "Medium",
+              "enabled": true,
+              "isRtspEnabled": false,
+              "rtspAlias": "fixtureAlias01",
+              "width": 1280,
+              "height": 720,
+              "fps": 30,
+              "bitrate": 1500000
+            },
+            {
+              "id": 2,
+              "name": "Low",
+              "enabled": true,
+              "isRtspEnabled": false,
+              "rtspAlias": null,
+              "width": 640,
+              "height": 360,
+              "fps": 15,
+              "bitrate": 300000
+            }
+          ]
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "quality": "high",
+      "channel_name": "High",
+      "rtsp_enabled": false
+    }
+  },
+  "camera_rtsp_already_on": {
+    "requests": [],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "quality": "high",
+      "channel_name": "High",
+      "rtsp_enabled": true,
+      "rtsp_alias": "fixtureAlias00",
+      "rtsps_url": "rtsps://192.0.2.1:7441/fixtureAlias00",
+      "rtsp_url": "rtsp://192.0.2.1:7447/fixtureAlias00"
+    }
+  },
+  "camera_reboot": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "post cameras/000000000000000000000002/reboot",
+        "body": null
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000002",
+      "camera_name": "Front Door",
+      "status": "reboot_initiated"
+    }
+  },
+  "camera_preset": {
+    "requests": [
+      {
+        "api": "public",
+        "request": "post /v1/cameras/000000000000000000000005/ptz/goto/1",
+        "body": null
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "preset_slot": 1,
+      "available_presets": [
+        {
+          "slot": 1,
+          "name": "Gate",
+          "id": "fixture-preset"
+        }
+      ]
+    }
+  },
+  "camera_move": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "post cameras/000000000000000000000005/move",
+        "body": {
+          "type": "continuous",
+          "payload": {
+            "x": 100,
+            "y": 0,
+            "z": 0
+          }
+        }
+      },
+      {
+        "api": "private",
+        "request": "post cameras/000000000000000000000005/move",
+        "body": {
+          "type": "continuous",
+          "payload": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "movement": {
+        "pan": 100,
+        "tilt": 0,
+        "duration_ms": 1
+      },
+      "controller_response": {},
+      "actions_taken": [
+        "pan=100",
+        "tilt=0",
+        "duration_ms=1"
+      ]
+    }
+  },
+  "camera_zoom": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "post cameras/000000000000000000000005/move",
+        "body": {
+          "type": "continuous",
+          "payload": {
+            "x": 0,
+            "y": 0,
+            "z": 100
+          }
+        }
+      },
+      {
+        "api": "private",
+        "request": "post cameras/000000000000000000000005/move",
+        "body": {
+          "type": "continuous",
+          "payload": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          }
+        }
+      }
+    ],
+    "answer": {
+      "camera_id": "000000000000000000000005",
+      "camera_name": "Garden",
+      "movement": {
+        "zoom_speed": 100,
+        "duration_ms": 1
+      },
+      "controller_response": {},
+      "actions_taken": [
+        "zoom_speed=100",
+        "duration_ms=1"
+      ]
+    }
+  },
+  "light_on": {
+    "requests": [
+      {
+        "api": "public",
+        "request": "patch /v1/lights/000000000000000000000006",
+        "body": {
+          "isLightForceEnabled": true
+        }
+      }
+    ],
+    "answer": {
+      "light_id": "000000000000000000000006",
+      "light_name": "Path Light",
+      "applied": [
+        "light_on=True"
+      ]
+    }
+  },
+  "light_brightness": {
+    "requests": [
+      {
+        "api": "public",
+        "request": "patch /v1/lights/000000000000000000000006",
+        "body": {
+          "lightDeviceSettings": {
+            "isIndicatorEnabled": true,
+            "pirDuration": 60000,
+            "pirSensitivity": 80,
+            "ledLevel": 2
+          }
+        }
+      }
+    ],
+    "answer": {
+      "light_id": "000000000000000000000006",
+      "light_name": "Path Light",
+      "applied": [
+        "led_level=2"
+      ]
+    }
+  },
+  "light_sensitivity": {
+    "requests": [
+      {
+        "api": "public",
+        "request": "patch /v1/lights/000000000000000000000006",
+        "body": {
+          "lightDeviceSettings": {
+            "isIndicatorEnabled": true,
+            "pirDuration": 60000,
+            "pirSensitivity": 10,
+            "ledLevel": 6
+          }
+        }
+      }
+    ],
+    "answer": {
+      "light_id": "000000000000000000000006",
+      "light_name": "Path Light",
+      "applied": [
+        "sensitivity=10"
+      ]
+    }
+  },
+  "light_duration": {
+    "requests": [
+      {
+        "api": "public",
+        "request": "patch /v1/lights/000000000000000000000006",
+        "body": {
+          "lightDeviceSettings": {
+            "isIndicatorEnabled": true,
+            "pirDuration": 90000,
+            "pirSensitivity": 80,
+            "ledLevel": 6
+          }
+        }
+      }
+    ],
+    "answer": {
+      "light_id": "000000000000000000000006",
+      "light_name": "Path Light",
+      "applied": [
+        "duration_seconds=90"
+      ]
+    }
+  },
+  "light_status_light": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch lights/000000000000000000000006",
+        "body": {
+          "lightDeviceSettings": {
+            "isIndicatorEnabled": false
+          }
+        }
+      }
+    ],
+    "answer": {
+      "light_id": "000000000000000000000006",
+      "light_name": "Path Light",
+      "applied": [
+        "status_light=False"
+      ]
+    }
+  },
+  "light_name": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch lights/000000000000000000000006",
+        "body": {
+          "name": "Renamed"
+        }
+      }
+    ],
+    "answer": {
+      "light_id": "000000000000000000000006",
+      "light_name": "Renamed",
+      "applied": [
+        "name=Renamed"
+      ]
+    }
+  },
+  "chime_volume": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch chimes/000000000000000000000019",
+        "body": {
+          "volume": 10,
+          "ringSettings": [
+            {
+              "repeatTimes": 2,
+              "ringtoneId": "000000000000000000000384",
+              "volume": 55,
+              "camera": "000000000000000000000004"
+            },
+            {
+              "repeatTimes": 1,
+              "ringtoneId": "000000000000000000000384",
+              "volume": 10,
+              "camera": "000000000000000000000002"
+            }
+          ]
+        }
+      }
+    ],
+    "answer": {
+      "chime_id": "000000000000000000000019",
+      "chime_name": "Hall Chime",
+      "applied": [
+        "volume=10"
+      ]
+    }
+  },
+  "chime_repeat_times": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch chimes/000000000000000000000019",
+        "body": {
+          "repeatTimes": 3,
+          "ringSettings": [
+            {
+              "repeatTimes": 2,
+              "ringtoneId": "000000000000000000000384",
+              "volume": 55,
+              "camera": "000000000000000000000004"
+            },
+            {
+              "repeatTimes": 3,
+              "ringtoneId": "000000000000000000000384",
+              "volume": 60,
+              "camera": "000000000000000000000002"
+            }
+          ]
+        }
+      }
+    ],
+    "answer": {
+      "chime_id": "000000000000000000000019",
+      "chime_name": "Hall Chime",
+      "applied": [
+        "repeat_times=3"
+      ]
+    }
+  },
+  "chime_name": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "patch chimes/000000000000000000000019",
+        "body": {
+          "name": "Renamed"
+        }
+      }
+    ],
+    "answer": {
+      "chime_id": "000000000000000000000019",
+      "chime_name": "Renamed",
+      "applied": [
+        "name=Renamed"
+      ]
+    }
+  },
+  "chime_play": {
+    "requests": [
+      {
+        "api": "private",
+        "request": "post chimes/000000000000000000000019/play-speaker",
+        "body": {
+          "volume": 10,
+          "repeatTimes": 2
+        }
+      }
+    ],
+    "answer": {
+      "chime_id": "000000000000000000000019",
+      "chime_name": "Hall Chime",
+      "triggered": true,
+      "volume": 10,
+      "repeat_times": 2
+    }
+  }
+}

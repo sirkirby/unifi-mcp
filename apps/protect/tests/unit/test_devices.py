@@ -1,6 +1,5 @@
 """Tests for device managers (Light, Sensor, Chime) and device tools."""
 
-from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -165,43 +164,6 @@ class TestLightManagerUpdateLight:
         mgr = LightManager(mock_cm_lights)
         with pytest.raises(UniFiNotFoundError):
             await mgr.update_light("bad-id", {"light_on": True})
-
-
-class TestLightManagerApply:
-    @pytest.mark.parametrize(
-        ("field", "value", "applied", "setter", "controller_value"),
-        [
-            ("light_on", True, "light_on=True", "set_light_public", True),
-            ("led_level", 3, "led_level=3", "set_led_level_public", 3),
-            (
-                "duration_seconds",
-                60,
-                "duration_seconds=60",
-                "set_duration_public",
-                timedelta(seconds=60),
-            ),
-        ],
-    )
-    @pytest.mark.asyncio
-    async def test_apply_settings(self, mock_cm_lights, field, value, applied, setter, controller_value):
-        from unifi_core.protect.managers.light_manager import LightManager
-
-        mgr = LightManager(mock_cm_lights)
-        light = mock_cm_lights.client.bootstrap.lights["light-001"]
-        result = await mgr.apply_light_settings("light-001", {field: value})
-        assert applied in result["applied"]
-        getattr(light, setter).assert_awaited_once_with(controller_value)
-
-    @pytest.mark.asyncio
-    async def test_apply_error(self, mock_cm_lights):
-        from unifi_core.protect.managers.light_manager import LightManager
-
-        light = mock_cm_lights.client.bootstrap.lights["light-001"]
-        light.set_light_public = AsyncMock(side_effect=RuntimeError("API error"))
-        mgr = LightManager(mock_cm_lights)
-        result = await mgr.apply_light_settings("light-001", {"light_on": True})
-        assert "errors" in result
-        assert any("API error" in e for e in result["errors"])
 
 
 # ===========================================================================
@@ -444,54 +406,6 @@ class TestChimeManagerUpdateChime:
 
 
 class TestChimeManagerApply:
-    @pytest.mark.asyncio
-    async def test_apply_volume(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        mgr = ChimeManager(mock_cm_chimes)
-        chime = mock_cm_chimes.client.bootstrap.chimes["chime-001"]
-        result = await mgr.apply_chime_settings("chime-001", {"volume": 50})
-        assert "volume=50" in result["applied"]
-        chime.set_volume.assert_awaited_once_with(50)
-
-    @pytest.mark.asyncio
-    async def test_apply_repeat_times(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        mgr = ChimeManager(mock_cm_chimes)
-        chime = mock_cm_chimes.client.bootstrap.chimes["chime-001"]
-        result = await mgr.apply_chime_settings("chime-001", {"repeat_times": 3})
-        assert "repeat_times=3" in result["applied"]
-        chime.set_repeat_times.assert_awaited_once_with(3)
-
-    @pytest.mark.asyncio
-    async def test_apply_error(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        chime = mock_cm_chimes.client.bootstrap.chimes["chime-001"]
-        chime.set_volume = AsyncMock(side_effect=RuntimeError("API error"))
-        mgr = ChimeManager(mock_cm_chimes)
-        result = await mgr.apply_chime_settings("chime-001", {"volume": 50})
-        assert "errors" in result
-
-    @pytest.mark.asyncio
-    async def test_global_apply_uses_existing_private_helpers(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        mock_cm_chimes.require_public_api_key = MagicMock(side_effect=AssertionError("public API not expected"))
-        mock_cm_chimes.client.update_chime_public = AsyncMock()
-        mgr = ChimeManager(mock_cm_chimes)
-        chime = mock_cm_chimes.client.bootstrap.chimes["chime-001"]
-
-        result = await mgr.apply_chime_settings("chime-001", {"volume": 50, "repeat_times": 3})
-
-        assert "volume=50" in result["applied"]
-        assert "repeat_times=3" in result["applied"]
-        chime.set_volume.assert_awaited_once_with(50)
-        chime.set_repeat_times.assert_awaited_once_with(3)
-        mock_cm_chimes.require_public_api_key.assert_not_called()
-        mock_cm_chimes.client.update_chime_public.assert_not_called()
-
     @pytest.mark.asyncio
     async def test_per_camera_apply_calls_public_update_with_complete_ring_settings(self, mock_cm_chimes):
         from unifi_core.protect.managers.chime_manager import ChimeManager
