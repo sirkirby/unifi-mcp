@@ -78,11 +78,12 @@ class TestFromController:
             "id": "dev-vis-1",
             "first_name": "Jane",
             "last_name": "Doe",
+            "inviter_id": "user-42",
             "start_time": 1773738000,
             "end_time": 1773766800,
             "status": 6,
             "mobile_phone": "+15551234567",
-            "company": "Example Co",
+            "visitor_company": "Example Co",
             "visit_reason": "Business",
             "remarks": "Front desk",
             "access_policy_ids": ["policy-uuid"],
@@ -97,6 +98,7 @@ class TestFromController:
         assert visitor.name == "Jane Doe"
         assert visitor.first_name == "Jane"
         assert visitor.last_name == "Doe"
+        assert visitor.host_user_id == "user-42"
         assert visitor.valid_from == "2026-03-17T09:00:00Z"
         assert visitor.valid_until == "2026-03-17T17:00:00Z"
         assert visitor.status == "active"
@@ -106,6 +108,38 @@ class TestFromController:
         assert visitor.remarks == "Front desk"
         assert visitor.access_policy_ids == ["policy-uuid"]
         assert visitor.credential_count == 2
+
+    def test_a_reply_with_every_field_of_the_console_is_read(self) -> None:
+        """The keys are all those a console sends for one visitor."""
+        raw = {
+            "avatar": "",
+            "create_time": 1773730000,
+            "email": "jane@example.com",
+            "end_time": 1773766800,
+            "first_name": "Jane",
+            "has_qr_code": True,
+            "id": "visitor-1",
+            "inviter_id": "user-42",
+            "inviter_name": "Alex",
+            "last_name": "Doe",
+            "license_plates": [],
+            "location_id": "",
+            "mobile_phone": "+15551234567",
+            "nfc_cards": [],
+            "pin_code": {},
+            "remarks": "Front desk",
+            "require_check_in": False,
+            "schedule_id": "",
+            "start_time": 1773738000,
+            "status": "CANCELLED",
+            "timezone": "",
+            "visit_reason": "Business",
+            "visitor_company": "Example Co",
+        }
+        visitor = from_controller(raw)
+        assert (visitor.host_user_id, visitor.company) == ("user-42", "Example Co")
+        assert (visitor.status, visitor.credential_count) == ("cancelled", 1)
+        assert None not in visitor.model_dump(exclude={"access_policy_ids"}).values()
 
     @pytest.mark.parametrize(
         ("raw_key", "field", "value"),

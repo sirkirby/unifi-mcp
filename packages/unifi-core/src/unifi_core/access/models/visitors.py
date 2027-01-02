@@ -1,9 +1,10 @@
 """Shared field model for the Access Developer API visitor family.
 
-The controller uses separate ``first_name`` / ``last_name`` fields and epoch
-seconds for ``start_time`` / ``end_time``. MCP and API callers retain the
-stable ``name`` plus ISO-8601 ``valid_from`` / ``valid_until`` dialect; the
-helpers below translate at the boundary.
+The controller uses separate ``first_name`` / ``last_name`` fields, ``inviter_id``
+for the host and ``visitor_company`` for the company, and epoch seconds for
+``start_time`` / ``end_time``. MCP and API callers retain the stable ``name``
+plus ISO-8601 ``valid_from`` / ``valid_until`` dialect; the helpers below
+translate at the boundary.
 """
 
 from __future__ import annotations
@@ -36,7 +37,7 @@ class Visitor(CoreModel):
     )
     host_user_id: Optional[str] = Field(
         default=None,
-        description="Legacy host-user UUID when supplied by the controller",
+        description="UUID of the user who invited the visitor (the controller's inviter_id)",
         json_schema_extra={"mutable": False},
     )
     status: Optional[str] = Field(
@@ -128,7 +129,7 @@ def _credential_count(raw: Any) -> int | None:
         if isinstance(values, list):
             count += len(values)
             present = True
-    for key in ("pin_code", "qr_code"):
+    for key in ("pin_code", "qr_code", "has_qr_code"):
         value = _get(raw, key)
         if value:
             count += 1
@@ -146,7 +147,7 @@ def from_controller(raw: Any) -> Visitor:
 
     return Visitor(
         id=_get(raw, "id"),
-        host_user_id=_get(raw, "host_user_id"),
+        host_user_id=_get(raw, "inviter_id") or _get(raw, "host_user_id"),
         status=_status_name(_get(raw, "status")),
         credential_count=_credential_count(raw),
         access_policy_ids=_get(raw, "access_policy_ids"),
@@ -157,7 +158,7 @@ def from_controller(raw: Any) -> Visitor:
         valid_until=_epoch_to_iso(_get(raw, "valid_until") or _get(raw, "access_end") or _get(raw, "end_time")),
         email=_get(raw, "email"),
         phone=_get(raw, "phone") or _get(raw, "mobile_phone"),
-        company=_get(raw, "company"),
+        company=_get(raw, "visitor_company") or _get(raw, "company"),
         visit_reason=_get(raw, "visit_reason"),
         remarks=_get(raw, "remarks"),
     )

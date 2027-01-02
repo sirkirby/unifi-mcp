@@ -192,7 +192,7 @@ class TestApplyCreateVisitor:
                 "end_time": 1773766800,
                 "email": "jane@example.com",
                 "mobile_phone": "+15551234567",
-                "company": "Example Co",
+                "visitor_company": "Example Co",
                 "visit_reason": "Business",
                 "remarks": "Disposable test",
             },
