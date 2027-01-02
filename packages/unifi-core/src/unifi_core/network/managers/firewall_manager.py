@@ -1546,7 +1546,10 @@ class FirewallManager:
         """Verify the V2 read-back path before any Integration API zone write."""
         if not await self._connection.ensure_connected():
             raise ConnectionError("Not connected to controller")
-        if not self._connection.authentication_status.session_available:
+        if (
+            not self._connection.authentication_status.session_available
+            and not await self._connection.ensure_session_connected()
+        ):
             remediation = session_credentials_remediation(getattr(self._connection, "tls_env_prefix", None))
             raise UniFiAuthError(
                 "Firewall zone mutations require Network session authentication and an API key. "

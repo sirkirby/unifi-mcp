@@ -54,6 +54,7 @@ from unifi_core.exceptions import (
     UniFiValidationError,
 )
 from unifi_core.late_secrets import LateSecrets, SecretNotReadError
+from unifi_core.login_cookies import LoginCookieJar, forget_login
 from unifi_core.operation_gate import WriteRequestTimeout, write_request_bound
 from unifi_core.redaction import strip_url_origins
 from unifi_core.request_paths import is_safe_request_path
@@ -303,7 +304,7 @@ class DriveConnectionManager:
         if self._session is None or self._session.closed:
             self._session = aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(ssl=self._ssl),
-                cookie_jar=aiohttp.CookieJar(unsafe=True),
+                cookie_jar=LoginCookieJar(),
                 timeout=self._timeout,
                 trust_env=False,
                 middlewares=(
@@ -370,6 +371,7 @@ class DriveConnectionManager:
 
     async def _send_login(self) -> None:
         body = {"username": self.username, "password": self.password, "rememberMe": False}
+        forget_login(self._session)
         try:
             status, headers, _ = await self._send("POST", _LOGIN_PATH, self._url(_LOGIN_PATH), body, csrf=False)
         except UniFiConnectionError as exc:

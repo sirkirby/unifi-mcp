@@ -148,6 +148,7 @@ async def test_firewall_zone_mutation_session_branches(prefix, expected):
     connection = SimpleNamespace(
         tls_env_prefix=prefix,
         ensure_connected=AsyncMock(return_value=True),
+        ensure_session_connected=AsyncMock(return_value=False),
         authentication_status=AuthenticationStatus(session_available=False),
     )
     with pytest.raises(UniFiAuthError) as error:
