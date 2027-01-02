@@ -11,6 +11,13 @@ existing install.
 
 <!-- New entries go below this line, newest first; the release writeback inserts here. -->
 
+## 2027-01-02 — unifi-network 1.35.2
+
+- The Network skill no longer says that most applications are missing from the traffic
+  identification list. Network 11 lists over 2,000 of them, streaming and social media
+  included, and a search by name now covers the whole list.
+
+
 ## 2027-01-02 — unifi-network 1.35.1
 
 - Pins `unifi-network-mcp` [0.66.1](https://github.com/sirkirby/unifi-mcp/releases/tag/network/v0.66.1).
