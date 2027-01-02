@@ -503,7 +503,7 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 
 **Tips:**
 - Requires `UNIFI_API_KEY` or `UNIFI_NETWORK_API_KEY` (official integration API)
-- The catalogue covers every category, streaming and social media included, with over 2,000 applications
+- Network 11 lists over 2,000 applications across all categories, streaming and social media included; other versions can differ, so search to confirm an application is there
 - Look an application up by name with the `search` parameter of `unifi_list_dpi_applications` instead of paging through the list
 
 ---

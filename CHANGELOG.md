@@ -14,8 +14,8 @@ existing install.
 ## 2027-01-02 — unifi-network 1.35.2
 
 - The Network skill no longer says that most applications are missing from the traffic
-  identification list. Every category is there, streaming and social media included, and
-  a search by name now finds any of them.
+  identification list. Network 11 lists over 2,000 of them, streaming and social media
+  included, and a search by name now covers the whole list.
 
 
 ## 2027-01-02 — unifi-network 1.35.1
