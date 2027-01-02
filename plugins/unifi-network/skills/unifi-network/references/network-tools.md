@@ -503,9 +503,8 @@ Manage the controller's native Dynamic DNS provider entries (Settings → Intern
 
 **Tips:**
 - Requires `UNIFI_API_KEY` or `UNIFI_NETWORK_API_KEY` (official integration API)
-- As of Network App 10.1.85, only categories 0-1 (IM, P2P) are populated (~2,100 apps)
-- Categories 4+ (streaming, social media) are not yet available — add via UI and read back IDs
-- Use `search` parameter on `unifi_list_dpi_applications` for name-based lookup
+- Network 11 lists over 2,000 applications across all categories, streaming and social media included; other versions can differ, so search to confirm an application is there
+- Look an application up by name with the `search` parameter of `unifi_list_dpi_applications` instead of paging through the list
 
 ---
 
