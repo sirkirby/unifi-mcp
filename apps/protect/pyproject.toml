@@ -52,7 +52,8 @@ dependencies = [
     # Reporting a failed event read as a failure, not an empty answer, requires Core 0.4.141.
     # Shared 0.7.6 (reading the login when connecting) requires Core 0.4.152.
     # Working with uiprotect 17 to 25 requires Core 0.4.157.
-    "unifi-core[protect]>=0.4.157,<0.5",
+    # Answering a smart detection limit of zero without asking the console requires Core 0.4.158.
+    "unifi-core[protect]>=0.4.158,<0.5",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
     # floors explicit so upgrades cannot retain vulnerable installed versions.

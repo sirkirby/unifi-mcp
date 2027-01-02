@@ -18,7 +18,8 @@ dependencies = [
     # The operation gate and recording a write's hold-budget cut-off on its ticket require Core 0.4.107.
     # Shared 0.7.0 requires Core 0.4.126.
     # Shared 0.7.6 (reading the login when connecting) requires Core 0.4.152.
-    "unifi-core>=0.4.153,<0.5",
+    # Keeping a fresh login when older requests are refused requires Core 0.4.158.
+    "unifi-core>=0.4.158,<0.5",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
     # floors explicit so upgrades cannot retain vulnerable installed versions.

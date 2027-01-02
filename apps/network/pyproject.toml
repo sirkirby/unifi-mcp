@@ -76,7 +76,8 @@ dependencies = [
     # Returning the values a client update replaced requires Core 0.4.155.
     # Searching the whole DPI catalogue requires Core 0.4.156.
     # IPS signature details on traffic flows require Core 0.4.157.
-    "unifi-core[network]>=0.4.157,<0.5",
+    # Keeping a login that is refused late or only once requires Core 0.4.158.
+    "unifi-core[network]>=0.4.158,<0.5",
     "aiounifi==95",
     "mcp[cli]>=2.2.0,<3",
     # Published wheels do not consume uv.lock; keep MCP transitive security
