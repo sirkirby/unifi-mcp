@@ -105,7 +105,7 @@ UNIFI_PROTECT_PASSWORD=your-password # Admin password
 ```
 
 Camera HDR and microphone volume, plus floodlight power, brightness, PIR sensitivity,
-and duration now use the Protect public Integration API with `uiprotect` 16.x.
+and duration use the Protect public Integration API.
 Set `UNIFI_PROTECT_API_KEY` (or the shared `UNIFI_API_KEY`, when Protect runs on the
 console named by `UNIFI_HOST`) and restart
 the server before using these settings. Session credentials remain required for
