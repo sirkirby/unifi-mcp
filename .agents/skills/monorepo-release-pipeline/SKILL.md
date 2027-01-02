@@ -84,6 +84,16 @@ git log --oneline core/v$(git tag -l 'core/v*' | sort -V | tail -1)..HEAD -- pac
 git log --oneline network/v$(git tag -l 'network/v*' | sort -V | tail -1)..HEAD -- apps/network/ packages/unifi-mcp-shared/
 ```
 
+### Check for due removals
+
+A minor release is when deprecated tools, settings and API fields go. Before settling the scope, list them:
+
+```bash
+gh issue list -R sirkirby/unifi-mcp --label deprecation --state open
+```
+
+If a date in a title has passed, remove that item in this release or write in its issue why not.
+
 ### Post-merge scope verification
 
 After a PR is merged but before tagging, confirm which files actually landed:
