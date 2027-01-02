@@ -335,7 +335,7 @@
         },
         "storage_used_bytes": 570000000000
       },
-      "note": "Last detections come from the camera's newest 20 smart detections. For historical event data, use the events API tools."
+      "note": "Last detections come from the camera's newest 20 smart detections. A current detection is null when they cannot tell. For historical event data, use the events API tools."
     },
     {
       "camera_id": "000000000000000000000004",
@@ -368,7 +368,7 @@
         },
         "storage_used_bytes": 510000000000
       },
-      "note": "Last detections come from the camera's newest 20 smart detections. For historical event data, use the events API tools."
+      "note": "Last detections come from the camera's newest 20 smart detections. A current detection is null when they cannot tell. For historical event data, use the events API tools."
     },
     {
       "camera_id": "000000000000000000000005",
@@ -404,7 +404,7 @@
         },
         "storage_used_bytes": 1100000000000
       },
-      "note": "Last detections come from the camera's newest 20 smart detections. For historical event data, use the events API tools."
+      "note": "Last detections come from the camera's newest 20 smart detections. A current detection is null when they cannot tell. For historical event data, use the events API tools."
     }
   ],
   "camera_previews": [
@@ -588,6 +588,24 @@
       }
     ],
     "count": 3
+  },
+  "get_recording_status_of_one_camera": {
+    "cameras": [
+      {
+        "camera_id": "000000000000000000000005",
+        "camera_name": "Garden",
+        "recording_mode": "never",
+        "is_recording": true,
+        "has_recordings": true,
+        "video_stats": {
+          "recording_start": "2026-01-01T01:02:00+00:00",
+          "recording_end": "2026-01-01T01:03:00+00:00",
+          "timelapse_start": "2026-01-01T01:06:00+00:00",
+          "timelapse_end": "2026-01-01T01:07:00+00:00"
+        }
+      }
+    ],
+    "count": 1
   },
   "list_recordings": [
     {
@@ -1301,6 +1319,26 @@
     }
   ],
   "get_event": {
+    "id": "000000000000000000000317",
+    "type": "smartDetectZone",
+    "camera_id": "000000000000000000000005",
+    "camera_name": "Garden",
+    "start": "2026-01-01T08:00:00+00:00",
+    "end": "2026-01-01T08:00:05+00:00",
+    "score": 93,
+    "smart_detect_types": [
+      "vehicle",
+      "licensePlate"
+    ],
+    "recognized_plate_text": "FIX 123",
+    "recognized_plate_group_id": "000000000000000000000259",
+    "recognized_plate_confidence": 93,
+    "thumbnail_id": "fixture",
+    "category": "smart",
+    "sub_category": null,
+    "is_favorite": false
+  },
+  "get_event_still_going_on": {
     "id": "000000000000000000000318",
     "type": "smartDetectZone",
     "camera_id": "000000000000000000000002",

@@ -355,16 +355,16 @@ class CameraManager:
 
         last_objects: Dict[str, str | None] = {}
         last_sounds: Dict[str, str | None] = {}
-        ongoing: set[str] = set()
+        ongoing: Dict[str, bool] = {}
         for event in recent:
-            kinds = event.get("smartDetectTypes") or []
             last_seen = last_sounds if event.get("type") == _AUDIO_DETECTION_EVENT else last_objects
-            for kind in kinds:
+            for kind in event.get("smartDetectTypes") or []:
                 last_seen.setdefault(kind, iso_time(event.get("start")))
-            if event.get("end") is None:
-                ongoing.update(kinds)
-        if not camera.get("isSmartDetected"):
-            ongoing.clear()  # an event the console never closed is not a current detection
+                # Only the newest event of a kind counts: the console leaves some older ones open.
+                ongoing.setdefault(kind, event.get("end") is None)
+        detecting = bool(camera.get("isSmartDetected"))
+        # A full page may leave out an older detection that is still going on.
+        unseen = None if detecting and len(recent) >= RECENT_DETECTIONS else False
 
         stats_info: Dict[str, Any] = {}
         video = video_range(camera)
@@ -384,12 +384,15 @@ class CameraManager:
             },
             "smart_detects": last_objects,
             "smart_audio_detects": last_sounds,
-            "currently_detected": {key: kind in ongoing for kind, key in _CURRENT_DETECTION_KEYS.items()},
+            "currently_detected": {
+                key: detecting and ongoing.get(kind, unseen) for kind, key in _CURRENT_DETECTION_KEYS.items()
+            },
             "motion_zone_count": len(camera.get("motionZones") or []),
             "smart_detect_zone_count": len(camera.get("smartDetectZones") or []),
             "stats": stats_info,
             "note": (
                 f"Last detections come from the camera's newest {RECENT_DETECTIONS} smart detections. "
+                "A current detection is null when they cannot tell. "
                 "For historical event data, use the events API tools."
             ),
         }
