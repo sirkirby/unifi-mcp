@@ -88,6 +88,16 @@ def _preview_paths(fn: ast.AST) -> list[list[ast.stmt]]:
     return paths
 
 
+def _calls_passing_confirm(fn: ast.AST) -> list[str]:
+    return [
+        node.func.id
+        for node in ast.walk(fn)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and any(keyword.arg == "confirm" and _is_confirm(keyword.value) for keyword in node.keywords)
+    ]
+
+
 def _is_standard_preview(path: list[ast.stmt]) -> bool:
     for stmt in path:
         for node in ast.walk(stmt):
@@ -113,7 +123,10 @@ def test_scan_finds_confirm_tools_on_every_server():
 @pytest.mark.parametrize("tool_name", sorted(TOOLS.keys() - NO_PREVIEW_TOOLS))
 def test_preview_path_sets_requires_confirmation(tool_name):
     path, fn = TOOLS[tool_name]
-    previews = _preview_paths(fn)
+    # A deprecated tool can leave the preview to the tool that replaces it.
+    functions = {tool.name: tool for other, tool in TOOLS.values() if other == path}
+    handed_to = next((functions[name] for name in _calls_passing_confirm(fn) if name in functions), fn)
+    previews = _preview_paths(handed_to)
 
     assert previews, f"{tool_name} ({path.relative_to(ROOT)}:{fn.lineno}) has no recognisable preview branch"
     missing = [p[0].lineno for p in previews if p and not _is_standard_preview(p)]

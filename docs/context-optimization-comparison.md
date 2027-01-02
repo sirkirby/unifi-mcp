@@ -30,7 +30,7 @@ The other servers are smaller, and the gap shrinks with them. Each server's
 
 ### Eager
 
-1. `tools/list` returns all 224 tools. Their definitions stay in context for
+1. `tools/list` returns all 225 tools. Their definitions stay in context for
    the whole conversation.
 2. The model calls `unifi_list_clients` directly.
 

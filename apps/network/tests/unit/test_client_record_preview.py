@@ -14,6 +14,9 @@ LAN = {"network_id": "lan", "name": "LAN", "subnet": "10.0.0.0/24"}
 @pytest.mark.parametrize(
     ("tool", "kwargs", "lacks", "warned"),
     [
+        ("update_client", {"note": "On the wall mount"}, True, "creates"),
+        ("update_client", {"note": "On the wall mount"}, False, None),
+        ("update_client", {"name": "", "note": ""}, True, None),
         ("rename_client", {"name": "printer"}, True, "creates"),
         ("rename_client", {"name": "printer"}, False, None),
         # Without a record there is no name to clear, so nothing is written.
@@ -62,3 +65,43 @@ async def test_the_preview_says_what_confirming_does_for_a_client_without_a_reco
         assert len(record_warnings) == 1
         assert ("confirming creates one" in record_warnings[0]) is (warned == "creates")
         assert ("will be refused" in record_warnings[0]) is (warned == "refused")
+
+
+def _manager(**record):
+    manager = MagicMock()
+    manager.get_client_details = AsyncMock(return_value=SimpleNamespace(raw={"_id": "u1", "mac": MAC, **record}))
+    manager.lacks_user_record = AsyncMock(return_value=False)
+    manager.update_client = AsyncMock(return_value=True)
+    return manager
+
+
+@pytest.mark.asyncio
+async def test_an_update_shows_and_returns_the_old_values_of_the_given_fields():
+    clients = importlib.import_module("unifi_network_mcp.tools.clients")
+    manager = _manager(name="printer", note="old")
+
+    with patch.object(clients, "client_manager", manager):
+        preview = await clients.update_client(mac_address=MAC, note="new")
+        manager.update_client.assert_not_awaited()
+        done = await clients.update_client(mac_address=MAC, note="new", confirm=True)
+        nothing = await clients.update_client(mac_address=MAC, confirm=True)
+
+    assert preview["preview"] == {"current": {"note": "old"}, "proposed": {"note": "new"}}
+    assert done["success"] is True and done["previous"] == {"note": "old"}
+    manager.update_client.assert_awaited_once_with(MAC, note="new")
+    assert nothing["success"] is False
+
+
+@pytest.mark.asyncio
+async def test_the_old_rename_tool_still_works_and_names_its_replacement():
+    clients = importlib.import_module("unifi_network_mcp.tools.clients")
+    manager = _manager(name="printer")
+
+    with patch.object(clients, "client_manager", manager):
+        answers = [await clients.rename_client(mac_address=MAC, name="tv", confirm=sure) for sure in (False, True)]
+        manager.update_client.side_effect = RuntimeError("down")
+        answers.append(await clients.rename_client(mac_address=MAC, name="tv", confirm=True))
+
+    assert [answer["success"] for answer in answers] == [True, True, False]
+    assert all("unifi_update_client" in answer["deprecated"] for answer in answers)
+    manager.update_client.assert_awaited_with(MAC, name="tv")

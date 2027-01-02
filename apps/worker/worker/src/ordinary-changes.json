@@ -34,5 +34,6 @@
   "unifi_set_device_led",
   "unifi_set_site_leds",
   "unifi_trigger_speedtest",
+  "unifi_update_client",
   "unifi_update_firewall_zone"
 ]

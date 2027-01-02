@@ -154,6 +154,7 @@ def test_client_mutation_ack_dispatches_for_all_mutations() -> None:
         "unifi_block_client",
         "unifi_unblock_client",
         "unifi_forget_client",
+        "unifi_update_client",
         "unifi_rename_client",
         "unifi_force_reconnect_client",
         "unifi_set_client_ip_settings",

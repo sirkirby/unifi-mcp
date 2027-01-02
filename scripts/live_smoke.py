@@ -1358,11 +1358,12 @@ class LiveSmokeRunner:
             # Preview only (run_previews forces confirm=False): renders the
             # current-vs-proposed diff + the security warning. No write.
             return {"update_data": {"broadcast_ping": False}}, ""
-        if name == "unifi_set_client_ip_settings":
+        if name in {"unifi_set_client_ip_settings", "unifi_update_client"}:
             mac = self.cache.client_mac()
             if not mac:
                 return None, "could not discover required argument mac_address"
-            return {"mac_address": mac, "local_dns_record_enabled": False}, ""
+            change = {"note": RUN_PREFIX} if name == "unifi_update_client" else {"local_dns_record_enabled": False}
+            return {"mac_address": mac, **change}, ""
         if name == "unifi_update_route":
             route_id = self.value_for_param(name, "route_id")
             if not route_id:

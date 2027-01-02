@@ -3,7 +3,7 @@
 Phase 6 PR2 Task 19 migrated the read serializers (``ClientSerializer``,
 ``BlockedClientSerializer``, ``ClientLookupSerializer``) to typed Strawberry
 classes in ``unifi_api.graphql.types.network.client``. Only the mutation-ack
-serializer remains here — Phase 6 is read-only and the eight client-mutation
+serializer remains here — Phase 6 is read-only and the client-mutation
 tools continue to flow through REST ``/v1/actions/*`` via the serializer
 registry's tool-name dispatch.
 """
@@ -18,6 +18,7 @@ from unifi_api.serializers._base import RenderKind, Serializer, register_seriali
         "unifi_block_client": {"kind": RenderKind.DETAIL},
         "unifi_unblock_client": {"kind": RenderKind.DETAIL},
         "unifi_forget_client": {"kind": RenderKind.DETAIL},
+        "unifi_update_client": {"kind": RenderKind.DETAIL},
         "unifi_rename_client": {"kind": RenderKind.DETAIL},
         "unifi_force_reconnect_client": {"kind": RenderKind.DETAIL},
         "unifi_set_client_ip_settings": {"kind": RenderKind.DETAIL},

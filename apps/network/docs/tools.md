@@ -1,6 +1,6 @@
 # Tool Catalog
 
-The UniFi Network MCP server exposes 224 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
+The UniFi Network MCP server exposes 225 tools, all prefixed with `unifi_`. Read-only tools are always available. Mutating tools are controlled by the [permission system](permissions.md).
 
 Standard MCP clients should use `tools/list` for currently registered tools. For compact manifest-backed metadata in lazy workflows, call the `unifi_tool_index` compatibility meta-tool at runtime, or inspect `src/unifi_network_mcp/tools_manifest.json`. In `meta_only` mode, the index initially contains only meta-tools; running a known domain tool lazily registers its module, so later index results can include those loaded tools.
 
@@ -371,7 +371,7 @@ replacement entry. The switch may still reconfigure the link when the profile is
 - `unifi_get_pdu_outlets` -- Compare reported and configured states for each Smart Power PDU outlet
 - `unifi_set_outlet_state` -- Switch one PDU outlet on or off and optionally change `cycle_enabled`. Confirmation requires a [preview token](permissions.md#tools-that-can-cut-a-device-off-reachability).
 
-## Clients (15 tools)
+## Clients (16 tools)
 
 - `unifi_list_clients` — List connected clients
 - `unifi_get_client_details` — Get full client object by MAC. Listed directly in lazy mode so read-only clients can tie a camera's MAC to its uplink (`ap_mac`, or `sw_mac` and `sw_port`).
@@ -381,7 +381,8 @@ replacement entry. The switch may still reconfigure the link when the profile is
 - `unifi_list_blocked_clients` — List blocked clients
 - `unifi_block_client` — Block a client by MAC
 - `unifi_unblock_client` — Unblock a client by MAC
-- `unifi_rename_client` — Rename a client by MAC
+- `unifi_update_client` — Set a client's name, its note or both
+- `unifi_rename_client` — Deprecated, use `unifi_update_client`
 - `unifi_force_reconnect_client` — Kick a client to force reconnection
 - `unifi_authorize_guest` — Authorize a guest client
 - `unifi_unauthorize_guest` — Revoke guest authorization

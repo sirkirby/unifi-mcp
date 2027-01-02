@@ -290,6 +290,16 @@ All changes MUST follow a golden path. If no path applies, ask before inventing 
 7. Add tests, update docs and README as needed
 8. Commit everything together
 
+### Replace or deprecate a tool
+
+Never keep a tool only because it exists. When a better design covers it, build that tool and deprecate the old one; a narrow old tool is never a reason to add a second narrow one.
+
+1. The replacement covers everything the old tool does, and follows the pattern of its newer neighbours (`unifi_update_<thing>` with optional fields rather than one tool per field).
+2. The old tool keeps working through the same code. Its description becomes `Deprecated: use <tool>`, and every answer carries `deprecated` naming the replacement. Point other descriptions and docs to the new tool.
+   - **Anchor:** `apps/network/src/unifi_network_mcp/tools/clients.py:rename_client`
+3. Say it in the release notes, and open an issue labelled `deprecation` with the replacement, the release that added it and the earliest removal date: 90 days after that release.
+4. Remove it in the first minor release after that date, when the plugin also pins a server that has the replacement. A removed tool is a breaking change for scripts, so say so in the release notes, then close the issue. Keep core methods and models that older supported server releases import.
+
 ### Add a configuration value
 
 1. Add default to `apps/<server>/src/<pkg>/config/config.yaml` with `${oc.env:VAR,default}` syntax
