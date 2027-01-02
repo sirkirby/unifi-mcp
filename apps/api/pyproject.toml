@@ -66,7 +66,9 @@ dependencies = [
     # Reading a login from a vault when connecting, and never showing what a vault hides as a username, require Core 0.4.153.
     # Returning the values a client update replaced requires Core 0.4.155.
     # Searching the whole DPI catalogue requires Core 0.4.156.
-    "unifi-core[network,protect,access]>=0.4.156,<0.5",
+    # IPS signature details on traffic flows require Core 0.4.157.
+    # Working with uiprotect 17 to 25 requires Core 0.4.157.
+    "unifi-core[network,protect,access]>=0.4.157,<0.5",
     # The API server is a deployable Network client too. Pin the authentication
     # transport exactly so a released API version has a reproducible login stack
     # even when installed from PyPI without the workspace uv.lock.
