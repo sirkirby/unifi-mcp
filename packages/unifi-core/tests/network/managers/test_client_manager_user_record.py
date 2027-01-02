@@ -1,4 +1,4 @@
-"""Client writes for a client the controller keeps no user record for.
+"""Client writes that create a user record, and the settings read back from it.
 
 A host with a static address that never asks for DHCP is listed by
 ``/stat/sta`` with an ``_id``, but the user table has no such record:
@@ -6,6 +6,9 @@ A host with a static address that never asks for DHCP is listed by
 is refused with ``api.err.IdInvalid``. Such a write must create the record. A
 new record that already holds the address the client is using is refused too
 (``api.err.FixedIpAlreadyUsedByClient``), so the settings follow in a PUT.
+
+A client that has never connected is in neither list. Its record is created
+only on request.
 """
 
 from types import SimpleNamespace
@@ -13,13 +16,16 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from aiounifi.errors import AiounifiException, ResponseError
-from unifi_core.exceptions import UniFiOperationError
+from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError
 from unifi_core.network.managers.client_manager import ClientManager
 
 MAC = "aa:bb:cc:dd:ee:ff"
 NETWORKS = [
-    {"_id": "lan", "name": "LAN", "ip_subnet": "10.0.0.1/24"},
-    {"_id": "iot", "name": "IoT", "ip_subnet": "10.20.0.1/24"},
+    {"_id": "lan", "name": "LAN", "purpose": "corporate", "ip_subnet": "10.0.0.1/24"},
+    {"_id": "iot", "name": "IoT", "purpose": "corporate", "ip_subnet": "10.20.0.1/24"},
+    {"_id": "guest", "name": "Visitors", "purpose": "guest", "ip_subnet": "10.30.0.1/24"},
+    {"_id": "wan", "name": "Internet", "purpose": "wan"},
+    {"_id": "vpn", "name": "Road warriors", "purpose": "remote-user-vpn"},
 ]
 
 
@@ -39,8 +45,10 @@ class FakeController:
         stale_reads=0,
         lookup_error=None,
         put_error=None,
+        connected=True,
     ):
         self.record = record
+        self.connected = connected
         self.store = store
         self.stale_reads = stale_reads
         self.lookup_error = lookup_error
@@ -92,7 +100,9 @@ class FakeController:
         conn.get_cached = MagicMock(return_value=None)
         conn.ensure_connected = AsyncMock(return_value=True)
         conn.refresh_handler = AsyncMock(return_value=True)
-        conn.controller.clients.values.return_value = [SimpleNamespace(mac=MAC, raw=self.live)]
+        conn.controller.clients.values.return_value = (
+            [SimpleNamespace(mac=MAC, raw=self.live)] if self.connected else []
+        )
         listed = [SimpleNamespace(mac=MAC, raw=self.record)] if self.record else []
         conn.controller.clients_all.values.return_value = listed or [
             SimpleNamespace(mac="02:00:00:00:00:01", raw={"mac": "02:00:00:00:00:01", "_id": "other"})
@@ -380,3 +390,143 @@ async def test_settings_refused_after_the_create_say_the_record_exists(error, na
         await controller.manager().set_client_ip_settings(MAC, fixed_ip="10.0.0.50")
     assert named in str(caught.value)
     assert caught.value.__cause__ is error
+
+
+@pytest.mark.asyncio
+async def test_an_update_refuses_a_client_the_controller_does_not_know():
+    controller = FakeController(connected=False)
+
+    with pytest.raises(UniFiNotFoundError):
+        await controller.manager().update_client(MAC, name="printer")
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_a_client_that_never_connected_is_created_on_request():
+    controller = FakeController(connected=False)
+
+    assert await controller.manager().update_client("AA-BB-CC-DD-EE-FF", name="printer", create_if_missing=True) == {
+        "name": ""
+    }
+    assert controller.writes == [("post", "/rest/user", {"mac": MAC, "noted": True, "name": "printer"})]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("mac", "name", "message"),
+    [
+        ("printer", "printer", "MAC address is not valid"),
+        (MAC, " ", "name is required"),
+        (MAC, None, "name is required"),
+    ],
+    ids=["invalid-mac", "blank-name", "no-name"],
+)
+async def test_a_client_is_not_created_without_a_mac_and_a_name(mac, name, message):
+    controller = FakeController(connected=False)
+
+    with pytest.raises(ValueError, match=message):
+        await controller.manager().update_client(mac, name=name, note="spare", create_if_missing=True)
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_a_client_is_not_created_when_the_lookup_gives_no_answer():
+    controller = FakeController(connected=False, lookup_error=_controller_error("api.err.Busy"))
+
+    with pytest.raises(UniFiOperationError):
+        await controller.manager().update_client(MAC, name="printer", create_if_missing=True)
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("override", "sent"),
+    [
+        (
+            {"virtual_network_override_enabled": True, "virtual_network_override_id": "iot"},
+            {"virtual_network_override_enabled": True, "virtual_network_override_id": "iot"},
+        ),
+        (
+            {"virtual_network_override_id": "iot"},
+            {"virtual_network_override_enabled": True, "virtual_network_override_id": "iot"},
+        ),
+        ({"virtual_network_override_enabled": False}, {"virtual_network_override_enabled": False}),
+    ],
+    ids=["enabled", "network-only", "disabled"],
+)
+async def test_a_network_override_sends_only_its_own_fields(override, sent):
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
+
+    assert await controller.manager().set_client_ip_settings(MAC, **override) is True
+    assert controller.writes[-1] == ("put", "/rest/user/u1", sent)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("network_id", "message"),
+    [
+        (None, "network id is required"),
+        ("gone", "No network with id gone"),
+        ("guest", "not a corporate network"),
+        ("wan", "not a corporate network"),
+        ("vpn", "not a corporate network"),
+    ],
+)
+async def test_an_unsuitable_override_network_is_refused_before_any_write(network_id, message):
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
+
+    with pytest.raises(ValueError, match=message):
+        await controller.manager().set_client_ip_settings(
+            MAC, virtual_network_override_enabled=True, virtual_network_override_id=network_id
+        )
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_an_override_the_saved_record_does_not_hold_is_an_error():
+    controller = FakeController(
+        record={"_id": "u1", "mac": MAC, "noted": True},
+        store=lambda body: {k: v for k, v in body.items() if k != "virtual_network_override_id"},
+    )
+
+    with pytest.raises(UniFiOperationError, match="virtual_network_override_id"):
+        await controller.manager().set_client_ip_settings(MAC, virtual_network_override_id="iot")
+
+
+@pytest.mark.asyncio
+async def test_a_fixed_ip_set_with_an_override_must_be_in_the_override_network():
+    """A reservation outside the client's network is saved but never applied."""
+    controller = FakeController(record={"_id": "u1", "mac": MAC, "noted": True})
+
+    with pytest.raises(ValueError, match="not in network 'IoT'"):
+        await controller.manager().set_client_ip_settings(MAC, fixed_ip="10.0.0.50", virtual_network_override_id="iot")
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_an_override_is_refused_while_the_saved_fixed_ip_is_outside_its_network():
+    record = {"_id": "u1", "mac": MAC, "noted": True, "use_fixedip": True, "fixed_ip": "10.0.0.50"}
+    controller = FakeController(record=record)
+
+    with pytest.raises(ValueError, match="not in network 'IoT'"):
+        await controller.manager().set_client_ip_settings(MAC, virtual_network_override_id="iot")
+    assert controller.writes == []
+
+
+@pytest.mark.asyncio
+async def test_an_override_can_release_the_fixed_ip_in_the_same_call():
+    record = {"_id": "u1", "mac": MAC, "noted": True, "use_fixedip": True, "fixed_ip": "10.0.0.50"}
+    controller = FakeController(record=record)
+
+    assert await controller.manager().set_client_ip_settings(MAC, use_fixedip=False, virtual_network_override_id="iot")
+    assert controller.record["use_fixedip"] is False
+    assert controller.record["virtual_network_override_enabled"] is True
+
+
+@pytest.mark.asyncio
+async def test_an_override_creates_the_missing_record():
+    controller = FakeController()
+
+    assert await controller.manager().set_client_ip_settings(MAC, virtual_network_override_id="iot") is True
+    assert [method for method, _, _ in controller.writes] == ["post", "put"]
+    assert controller.record["virtual_network_override_id"] == "iot"

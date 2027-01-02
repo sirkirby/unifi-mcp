@@ -63,6 +63,9 @@ class UpdateClientInput(CoreModel):
     note: Optional[str] = Field(
         default=None, max_length=CLIENT_NOTE_MAX_LENGTH, description="New note; an empty string clears it"
     )
+    create_if_missing: bool = Field(
+        default=False, description="Create the client when the controller does not know the MAC address yet"
+    )
 
 
 class ForceReconnectClientInput(CoreModel):
@@ -115,6 +118,13 @@ class SetClientIpSettingsInput(CoreModel):
     local_dns_record: Optional[str] = Field(
         default=None,
         description="Local DNS hostname (only used when local_dns_record_enabled=True)",
+    )
+    virtual_network_override_enabled: Optional[bool] = Field(
+        default=None, description="Enable/disable the virtual network override"
+    )
+    virtual_network_override_id: Optional[str] = Field(
+        default=None,
+        description="Corporate network _id for the client (required when virtual_network_override_enabled=True)",
     )
 
 
