@@ -49,6 +49,47 @@ def test_other_ports_pass(port):
     assert firewall_lockout_refusal(policy, ZONES) is None
 
 
+@pytest.mark.parametrize("port", ["53", "53,67-68", "22,443", "1-1024", ""])
+def test_an_inverted_port_list_that_leaves_out_a_management_port_is_refused(port):
+    policy = _policy(destination={"port_matching_type": "SPECIFIC", "port": port, "match_opposite_ports": True})
+    assert firewall_lockout_refusal(policy, ZONES) is not None
+
+
+@pytest.mark.parametrize("port", ["22,443,8080", "1-1024,8080", "1-65535"])
+def test_an_inverted_port_list_that_covers_every_management_port_passes(port):
+    policy = _policy(destination={"port_matching_type": "SPECIFIC", "port": port, "match_opposite_ports": True})
+    assert firewall_lockout_refusal(policy, ZONES) is None
+
+
+@pytest.mark.parametrize("protocol", ["udp", "icmp", "all"])
+def test_an_inverted_protocol_that_still_matches_tcp_is_refused(protocol):
+    policy = _policy(protocol=protocol, match_opposite_protocol=True)
+    assert firewall_lockout_refusal(policy, ZONES) is not None
+
+
+@pytest.mark.parametrize("protocol", ["tcp", "tcp_udp"])
+def test_an_inverted_protocol_that_leaves_tcp_out_passes(protocol):
+    policy = _policy(protocol=protocol, match_opposite_protocol=True)
+    assert firewall_lockout_refusal(policy, ZONES) is None
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"protocol": "tcp", "match_opposite_protocol": "false"},
+        {
+            "destination": {
+                "port_matching_type": "SPECIFIC",
+                "port": "22,443,8080",
+                "match_opposite_ports": "false",
+            }
+        },
+    ],
+)
+def test_a_flag_that_is_not_a_boolean_does_not_invert_the_match(overrides):
+    assert firewall_lockout_refusal(_policy(**overrides), ZONES) is not None
+
+
 def test_reject_and_the_vpn_zone_count_too():
     assert firewall_lockout_refusal(_policy(action="REJECT", source={"zone_id": "z-vpn"}), ZONES) is not None
 
@@ -68,6 +109,7 @@ def test_reject_and_the_vpn_zone_count_too():
         {"destination": {"matching_target": "IP"}},
         {"source": {"port_matching_type": "SPECIFIC", "port": "1234"}},
         {"destination": {"port_matching_type": "OBJECT", "port_group_id": "g1"}},
+        {"destination": {"port_matching_type": "OBJECT", "port_group_id": "g1", "match_opposite_ports": True}},
     ],
 )
 def test_narrower_or_harmless_policies_pass(overrides):
@@ -108,6 +150,15 @@ def manager():
 async def test_create_refuses_before_any_write(manager):
     with pytest.raises(ValueError, match="management ports"):
         await manager.create_firewall_policy({**_policy(), "name": "lockout"})
+    manager._connection.request.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_inverting_a_port_match_through_update_is_refused(manager):
+    dns_only = {"port_matching_type": "SPECIFIC", "port": "53", "match_opposite_ports": False}
+    current = {**_policy(protocol="tcp_udp", destination=dns_only), "_id": "p1", "name": "dns"}
+    with pytest.raises(ValueError, match="management ports"):
+        await manager.update_firewall_policy("p1", {"destination": {"match_opposite_ports": True}}, current=current)
     manager._connection.request.assert_not_awaited()
 
 

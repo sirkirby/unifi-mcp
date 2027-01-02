@@ -593,6 +593,14 @@ def _port_spec_hits(spec: Any, ports: tuple[int, ...]) -> bool:
     return False
 
 
+def _policy_matches_tcp(policy: Dict[str, Any]) -> bool:
+    """Whether ``policy`` matches TCP traffic, honouring ``match_opposite_protocol``."""
+    protocol = str(policy.get("protocol") or "").lower()
+    # "all" has no opposite to match, so the flag is ignored for it.
+    inverted = policy.get("match_opposite_protocol") is True and protocol not in ("", "all")
+    return (protocol in _TCP_PROTOCOLS) != inverted
+
+
 def firewall_lockout_candidate(policy: Dict[str, Any]) -> bool:
     """Whether ``policy`` needs the zones read to judge it: an enabled BLOCK/REJECT between two zones."""
     if policy.get("enabled") is False or str(policy.get("action") or "").upper() not in ("BLOCK", "REJECT"):
@@ -607,15 +615,16 @@ def firewall_lockout_refusal(policy: Dict[str, Any], zones: List[Dict[str, Any]]
     Refused: an enabled BLOCK or REJECT policy from the Internal or VPN zone to
     the Gateway zone that matches every source and destination in those zones,
     over TCP (or all protocols) and IPv4, on SSH, HTTPS or the inform port
-    (any port, or a specific list or range that covers one). A policy that
-    narrows the source or destination to specific clients, networks or IPs,
-    restricts source ports, or matches a port group, is not judged.
+    (any port, or a specific list or range that covers one). An inverted
+    protocol or destination port match covers everything it does not list. A
+    policy that narrows the source or destination to specific clients, networks
+    or IPs, restricts source ports, or matches a port group, is not judged.
     """
     if policy.get("enabled") is False:
         return None
     if str(policy.get("action") or "").upper() not in ("BLOCK", "REJECT"):
         return None
-    if str(policy.get("protocol") or "").lower() not in _TCP_PROTOCOLS:
+    if not _policy_matches_tcp(policy):
         return None
     if str(policy.get("ip_version") or "").upper() == "IPV6":
         return None
@@ -633,7 +642,10 @@ def firewall_lockout_refusal(policy: Dict[str, Any], zones: List[Dict[str, Any]]
         return None
     port_matching = str(destination.get("port_matching_type") or "ANY").upper()
     if port_matching == "SPECIFIC":
-        if not _port_spec_hits(destination.get("port"), MANAGEMENT_PORTS):
+        inverted = destination.get("match_opposite_ports") is True
+        listed = [_port_spec_hits(destination.get("port"), (port,)) for port in MANAGEMENT_PORTS]
+        # A plain list spares management when it names none of the ports, an inverted one when it names all of them.
+        if all(listed) if inverted else not any(listed):
             return None
     elif port_matching != "ANY":
         return None
