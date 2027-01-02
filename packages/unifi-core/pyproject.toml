@@ -10,6 +10,9 @@ dependencies = [
     "multidict>=6.9.1",
     "pydantic>=2.13.5",
     "pyyaml>=6.0",
+    # Time zones on Windows and in images without the system's own list. uiprotect needs
+    # them to parse a console and does not bring them.
+    "tzdata>=2025.3",
 ]
 
 # Product libraries are imported by `unifi_core/{network,protect,access}/`
@@ -20,8 +23,9 @@ dependencies = [
 [project.optional-dependencies]
 network = ["aiounifi>=92"]
 protect = [
-    # Camera/light public setters require a Protect API key; see the Protect README.
-    "uiprotect>=16.16.1,<17",
+    # Core reads and changes devices in the console's own JSON, so a new major rarely breaks it.
+    # CI tests the oldest and the locked version; raise the upper limit with the lock file.
+    "uiprotect>=16.16.1,<26",
     # uiprotect permits older PyJWT releases; published Core wheels must enforce
     # the advisory-safe floor even when installed over an existing environment.
     "PyJWT>=2.15.0",
