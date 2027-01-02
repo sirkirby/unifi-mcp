@@ -27,7 +27,7 @@ router = APIRouter()
 
 def _id_key(obj) -> tuple:
     raw = obj if isinstance(obj, dict) else getattr(obj, "raw", {}) or {}
-    return (0, raw.get("id") or raw.get("_id") or "")
+    return (0, raw.get("id") or raw.get("unique_id") or raw.get("_id") or "")
 
 
 def _decode_cursor(cursor: str | None) -> Cursor | None:

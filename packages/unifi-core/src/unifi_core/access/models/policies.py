@@ -1,150 +1,113 @@
-"""Shared field model for Access policies (read + update).
+"""Access policies as the console stores them, and the fields a person can change.
 
-Mirrors the Strawberry type in
-``unifi_api.graphql.types.access.policies``.
-
-- ``Policy`` — access_list_policies + access_get_policy +
-  access_update_policy (mutable fields only)
-
-Factory helpers:
-- ``from_controller``      — normalise the raw manager dict → Policy
-- ``to_controller_update`` — filter a partial dict to mutable keys only
-
-``MUTABLE_FIELDS`` drives the cross-layer symmetry test: the Strawberry
-type must expose every field listed here.
-
-Naming note: the controller may return door associations under either
-``door_ids`` or ``doors``; ``from_controller`` coalesces both into
-``door_ids``. Similarly ``user_groups`` is coalesced into
-``user_group_ids``.
+The console keeps a policy's doors in ``resources`` (a door sits in the ``sub_resources`` of its floor), its people in
+``objects``, its schedule in ``rules`` and its on/off switch in ``configs``. It stores any other field name without an
+error and ignores it, so nothing here accepts one.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional
 
 from pydantic import Field
 
 from unifi_core.core_model import CoreModel
 
-# ---------------------------------------------------------------------------
-# Pydantic domain model
-# ---------------------------------------------------------------------------
+
+class PolicyScope(CoreModel):
+    """One door or area that a policy opens."""
+
+    type: Optional[str] = Field(
+        default=None,
+        description="What it is, in the console's words: door, floor, doors_in_building, access_group, elevator",
+    )
+    id: Optional[str] = Field(default=None, description="Its ID on the console")
+    name: Optional[str] = Field(default=None, description="Its name")
+
+
+def _read_only(default: Any = None, **kwargs: Any) -> Any:
+    return Field(default=default, json_schema_extra={"mutable": False}, **kwargs)
 
 
 class Policy(CoreModel):
     """Canonical Access policy model (read + mutable update fields)."""
 
-    # --- read-only ---
-    id: Optional[str] = Field(
-        default=None,
-        description="Policy UUID",
+    id: Optional[str] = _read_only(description="Policy UUID")
+    name: Optional[str] = Field(default=None, description="Policy display name")
+    schedule_id: Optional[str] = Field(default=None, description="UUID of the schedule assigned to this policy")
+    schedule_name: Optional[str] = _read_only(description="Name of that schedule")
+    opens: List[PolicyScope] = Field(
+        default_factory=list,
+        description="Everything the policy opens: single doors and whole floors, buildings or door groups",
         json_schema_extra={"mutable": False},
-    )
-
-    # --- mutable (accepted by update) ---
-    name: Optional[str] = Field(
-        default=None,
-        description="Policy display name",
-    )
-    schedule_id: Optional[str] = Field(
-        default=None,
-        description="UUID of the schedule assigned to this policy",
     )
     door_ids: List[str] = Field(
         default_factory=list,
-        description="UUIDs of the doors assigned to this policy",
+        description="UUIDs of the single doors it opens; whole floors and buildings are only in opens",
     )
-    user_group_ids: List[str] = Field(
+    all_users: Optional[bool] = Field(default=None, description="Whether the policy is for every user")
+    user_group_ids: List[str] = Field(default_factory=list, description="UUIDs of the user groups it is for")
+    user_ids: List[str] = Field(
         default_factory=list,
-        description="UUIDs of the user groups assigned to this policy",
+        description="UUIDs of the single users it is for",
+        json_schema_extra={"mutable": False},
     )
-    enabled: bool = Field(
-        default=True,
-        description="Whether the policy is currently active",
-    )
+    enabled: Optional[bool] = Field(default=None, description="Whether the policy is currently active")
 
+    def opens_door(self, door_id: str, places: Iterable[str] = ()) -> bool:
+        """Whether it opens a door, on its own or with one of the door's ``places`` (its floor and building)."""
+        opening = {door_id, *places}
+        return any(scope.id in opening or scope.type == "all_doors_of_company" for scope in self.opens)
 
-# ---------------------------------------------------------------------------
-# Field sets
-# ---------------------------------------------------------------------------
 
 MUTABLE_FIELDS: frozenset[str] = frozenset(
     name for name, field in Policy.model_fields.items() if (field.json_schema_extra or {}).get("mutable", True)
 )
 
-READ_ONLY_FIELDS: frozenset[str] = frozenset(
-    name for name, field in Policy.model_fields.items() if (field.json_schema_extra or {}).get("mutable", True) is False
-)
+READ_ONLY_FIELDS: frozenset[str] = frozenset(Policy.model_fields) - MUTABLE_FIELDS
 
 
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
+def _records(raw: Any, key: str) -> List[Dict[str, Any]]:
+    rows = raw.get(key) if isinstance(raw, dict) else None
+    return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
 
 
-def _get(obj: Any, key: str, default: Any = None) -> Any:
-    if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
-
-
-def _coalesce_door_ids(raw: Any) -> List[str]:
-    """Resolve door IDs from either ``door_ids`` or ``doors`` key."""
-    door_ids = _get(raw, "door_ids")
-    if isinstance(door_ids, list):
-        return door_ids
-    doors = _get(raw, "doors")
-    if isinstance(doors, list):
-        return [d.get("id") if isinstance(d, dict) else d for d in doors if d is not None]
-    return []
-
-
-def _coalesce_user_group_ids(raw: Any) -> List[str]:
-    """Resolve user group IDs from either ``user_group_ids`` or ``user_groups`` key."""
-    user_group_ids = _get(raw, "user_group_ids")
-    if isinstance(user_group_ids, list):
-        return user_group_ids
-    user_groups = _get(raw, "user_groups")
-    if isinstance(user_groups, list):
-        return [g.get("id") if isinstance(g, dict) else g for g in user_groups if g is not None]
-    return []
-
-
-# ---------------------------------------------------------------------------
-# Public factory helpers
-# ---------------------------------------------------------------------------
+def _scopes(resources: List[Dict[str, Any]]) -> Iterator[PolicyScope]:
+    """The doors inside each area, or the area itself where the policy opens all of it."""
+    for resource in resources:
+        inside = _records(resource, "sub_resources")
+        if inside:
+            yield from _scopes(inside)
+        else:
+            yield PolicyScope(
+                type=resource.get("resource_type"),
+                id=resource.get("resource_value") or None,
+                name=resource.get("resource_name") or None,
+            )
 
 
 def from_controller(raw: Any) -> Policy:
-    """Build a Policy from a manager dict or object.
-
-    Coalesces:
-    - ``door_ids`` / ``doors``              → ``door_ids``
-    - ``user_group_ids`` / ``user_groups``  → ``user_group_ids``
-    """
-    enabled_raw = _get(raw, "enabled", None)
-    enabled = enabled_raw if isinstance(enabled_raw, bool) else True
-
+    """Build a Policy from the console's own record."""
+    raw = raw if isinstance(raw, dict) else {}
+    opens = list(_scopes(_records(raw, "resources")))
+    people = _records(raw, "objects")
+    schedule = raw["schedule"] if isinstance(raw.get("schedule"), dict) else {}
+    rule = next((rule for rule in _records(raw, "rules") if rule.get("rule_type") == "schedule_id"), {})
+    configs = raw["configs"] if isinstance(raw.get("configs"), dict) else {}
     return Policy(
-        id=_get(raw, "id"),
-        name=_get(raw, "name"),
-        schedule_id=_get(raw, "schedule_id"),
-        door_ids=_coalesce_door_ids(raw),
-        user_group_ids=_coalesce_user_group_ids(raw),
-        enabled=enabled,
+        id=raw.get("unique_id"),
+        name=raw.get("name"),
+        schedule_id=raw.get("schedule_id") or rule.get("rule_value") or None,
+        schedule_name=schedule.get("name") or rule.get("rule_name") or None,
+        opens=opens,
+        door_ids=[scope.id for scope in opens if scope.type == "door" and scope.id],
+        all_users=any(one.get("object_type") == "all_users" for one in people) if "objects" in raw else None,
+        user_group_ids=[one["object_value"] for one in people if one.get("object_type") == "users_in_group"],
+        user_ids=[one["object_value"] for one in people if one.get("object_type") == "user"],
+        enabled=configs.get("is_active"),
     )
 
 
 def to_controller_update(fields: Dict[str, Any]) -> Dict[str, Any]:
-    """Filter a partial dict to only the mutable, recognised keys.
-
-    The Access manager PUTs this payload directly to the controller, so
-    only canonical field names (``door_ids``, ``user_group_ids``, etc.)
-    are forwarded.  Read-only fields and unrecognised keys are silently
-    dropped; ``None`` values are also dropped to avoid accidentally
-    clearing fields.
-
-    Note: boolean ``False`` is preserved (it is a valid update value).
-    """
+    """The fields of a request that can be changed and have a value; ``PolicyManager`` translates them."""
     return {k: v for k, v in fields.items() if k in MUTABLE_FIELDS and v is not None}
