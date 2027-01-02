@@ -179,7 +179,7 @@ def client_from_controller(obj: Any) -> Client:
             raw = r
     return Client(
         mac=raw.get("mac"),
-        ip=raw.get("last_ip") or raw.get("ip"),
+        ip=raw.get("ip") or raw.get("last_ip"),
         hostname=raw.get("hostname") or None,
         name=raw.get("name") or None,
         is_wired=bool(raw.get("is_wired", False)),
@@ -293,7 +293,7 @@ def client_lookup_from_controller(obj: Any) -> ClientLookup:
     """Build a ClientLookup from a controller API response."""
     return ClientLookup(
         mac=_get(obj, "mac"),
-        ip=_get(obj, "last_ip") or _get(obj, "ip"),
+        ip=_get(obj, "ip") or _get(obj, "last_ip"),
         hostname=_get(obj, "hostname") or None,
         name=_get(obj, "name") or None,
         is_online=_is_online_from(obj),

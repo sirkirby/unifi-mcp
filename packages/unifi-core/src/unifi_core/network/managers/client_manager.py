@@ -114,14 +114,14 @@ class ClientManager:
         if not await self._connection.ensure_connected() or not self._connection.controller:
             raise ConnectionError("Not connected to controller")
         cache_key = f"{CACHE_PREFIX_CLIENTS}_online_{self._connection.site}"
-        cached_data: Optional[List[Client]] = self._connection.get_cached(cache_key)
+        cached_data: Optional[List[Client | dict[str, Any]]] = self._connection.get_cached(cache_key)
         if cached_data is not None:
             return cached_data
 
         try:
             if await self._connection.refresh_handler("clients") is False:
                 raise UniFiMalformedResponseError("Unexpected response shape from /stat/sta")
-            clients: List[Client] = list(self._connection.controller.clients.values())
+            clients: List[Client | dict[str, Any]] = list(self._connection.controller.clients.values())
             # Fallback rationale:
             # - Some controller models/versions may not populate the collection
             #   via controller.clients.update().
@@ -134,7 +134,7 @@ class ClientManager:
                     if isinstance(raw_clients, list) and raw_clients:
                         # Cache raw dicts; tool layer handles dict or Client
                         self._connection._update_cache(cache_key, raw_clients)
-                        return raw_clients  # type: ignore[return-value]
+                        return raw_clients
                 except Exception as fallback_e:
                     logger.debug("Raw clients fallback failed: %s", type(fallback_e).__name__)
             self._connection._update_cache(cache_key, clients)
@@ -143,7 +143,7 @@ class ClientManager:
             logger.error("Error getting online clients: %s", type(e).__name__)
             raise
 
-    async def get_all_clients(self) -> List[Client]:
+    async def get_all_clients(self) -> List[Client | dict[str, Any]]:
         """Get list of all clients (including offline/historical) for the current site."""
         if getattr(self._connection, "has_api_key", False) is True:
             await self._connection.initialize()
@@ -157,14 +157,14 @@ class ClientManager:
         if not await self._connection.ensure_connected() or not self._connection.controller:
             raise ConnectionError("Not connected to controller")
         cache_key = f"{CACHE_PREFIX_CLIENTS}_all_{self._connection.site}"
-        cached_data: Optional[List[Client]] = self._connection.get_cached(cache_key)
+        cached_data: Optional[List[Client | dict[str, Any]]] = self._connection.get_cached(cache_key)
         if cached_data is not None:
             return cached_data
 
         try:
             if await self._connection.refresh_handler("clients_all") is False:
                 raise UniFiMalformedResponseError("Unexpected response shape from /rest/user")
-            all_clients: List[Client] = list(self._connection.controller.clients_all.values())
+            all_clients: List[Client | dict[str, Any]] = list(self._connection.controller.clients_all.values())
             # Fallback rationale:
             # - When the clients_all collection is empty, query the canonical
             #   UniFi endpoint for all/historical client records.
@@ -176,7 +176,7 @@ class ClientManager:
                     raw_all = await self._connection.request(ApiRequest(method="get", path="/rest/user"))
                     if isinstance(raw_all, list) and raw_all:
                         self._connection._update_cache(cache_key, raw_all)
-                        return raw_all  # type: ignore[return-value]
+                        return raw_all
                 except Exception as fallback_e:
                     logger.debug("Raw all-clients fallback failed: %s", type(fallback_e).__name__)
             self._connection._update_cache(cache_key, all_clients)
@@ -801,11 +801,11 @@ class ClientManager:
                 logger.debug("Matter/Thread client count skipped: %s", type(thread_e).__name__)
         return {"clients": clients, "thread_clients": thread_clients}
 
-    async def get_blocked_clients(self) -> List[Client]:
+    async def get_blocked_clients(self) -> List[Client | dict[str, Any]]:
         """Get a list of currently blocked clients."""
         all_clients = await self.get_all_clients()
-        blocked: List[Client] = [client for client in all_clients if client.blocked]
-        return blocked
+        # The raw /rest/user fallback (also cached) returns dictionaries.
+        return [c for c in all_clients if (c.get("blocked", False) if isinstance(c, dict) else c.blocked)]
 
     async def authorize_guest(
         self,
@@ -864,7 +864,7 @@ class ClientManager:
             logger.error("Error unauthorizing guest [redacted]: %s", type(e).__name__)
             raise
 
-    async def get_client_by_ip(self, ip_address: str) -> Optional[Client]:
+    async def get_client_by_ip(self, ip_address: str) -> Optional[Client | dict[str, Any]]:
         """Get client information by IP address.
 
         Searches online clients first, then falls back to all clients
@@ -883,7 +883,7 @@ class ClientManager:
 
         # Search online clients first to avoid stale IP assignments
         online_clients = await self.get_clients()
-        match: Optional[Client] = next((c for c in online_clients if self._ip_of(c) == ip_address), None)
+        match = next((c for c in online_clients if self._ip_of(c) == ip_address), None)
         if match:
             return match
 
