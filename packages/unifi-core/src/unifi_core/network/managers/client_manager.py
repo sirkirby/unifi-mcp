@@ -5,6 +5,8 @@ from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any, List, Optional
 
+from aiohttp import ClientError
+from aiounifi.errors import RequestError, ResponseError
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.client import Client
 
@@ -24,6 +26,7 @@ from unifi_core.network.managers.connection_manager import (
 )
 from unifi_core.network.models._actions import CLIENT_NOTE_MAX_LENGTH
 from unifi_core.network.operator_path import connection_source_address, parse_address
+from unifi_core.operation_gate import WriteRequestTimeout
 from unifi_core.request_paths import object_id
 from unifi_core.write_verification import settle_readback, verify_write
 
@@ -118,14 +121,14 @@ class ClientManager:
         if not await self._connection.ensure_connected() or not self._connection.controller:
             raise ConnectionError("Not connected to controller")
         cache_key = f"{CACHE_PREFIX_CLIENTS}_online_{self._connection.site}"
-        cached_data: Optional[List[Client]] = self._connection.get_cached(cache_key)
+        cached_data: Optional[List[Client | dict[str, Any]]] = self._connection.get_cached(cache_key)
         if cached_data is not None:
             return cached_data
 
         try:
             if await self._connection.refresh_handler("clients") is False:
                 raise UniFiMalformedResponseError("Unexpected response shape from /stat/sta")
-            clients: List[Client] = list(self._connection.controller.clients.values())
+            clients: List[Client | dict[str, Any]] = list(self._connection.controller.clients.values())
             # Fallback rationale:
             # - Some controller models/versions may not populate the collection
             #   via controller.clients.update().
@@ -138,7 +141,7 @@ class ClientManager:
                     if isinstance(raw_clients, list) and raw_clients:
                         # Cache raw dicts; tool layer handles dict or Client
                         self._connection._update_cache(cache_key, raw_clients)
-                        return raw_clients  # type: ignore[return-value]
+                        return raw_clients
                 except Exception as fallback_e:
                     logger.debug("Raw clients fallback failed: %s", type(fallback_e).__name__)
             self._connection._update_cache(cache_key, clients)
@@ -147,7 +150,7 @@ class ClientManager:
             logger.error("Error getting online clients: %s", type(e).__name__)
             raise
 
-    async def get_all_clients(self) -> List[Client]:
+    async def get_all_clients(self) -> List[Client | dict[str, Any]]:
         """Get list of all clients (including offline/historical) for the current site."""
         if getattr(self._connection, "has_api_key", False) is True:
             await self._connection.initialize()
@@ -161,14 +164,14 @@ class ClientManager:
         if not await self._connection.ensure_connected() or not self._connection.controller:
             raise ConnectionError("Not connected to controller")
         cache_key = f"{CACHE_PREFIX_CLIENTS}_all_{self._connection.site}"
-        cached_data: Optional[List[Client]] = self._connection.get_cached(cache_key)
+        cached_data: Optional[List[Client | dict[str, Any]]] = self._connection.get_cached(cache_key)
         if cached_data is not None:
             return cached_data
 
         try:
             if await self._connection.refresh_handler("clients_all") is False:
                 raise UniFiMalformedResponseError("Unexpected response shape from /rest/user")
-            all_clients: List[Client] = list(self._connection.controller.clients_all.values())
+            all_clients: List[Client | dict[str, Any]] = list(self._connection.controller.clients_all.values())
             # Fallback rationale:
             # - When the clients_all collection is empty, query the canonical
             #   UniFi endpoint for all/historical client records.
@@ -180,7 +183,7 @@ class ClientManager:
                     raw_all = await self._connection.request(ApiRequest(method="get", path="/rest/user"))
                     if isinstance(raw_all, list) and raw_all:
                         self._connection._update_cache(cache_key, raw_all)
-                        return raw_all  # type: ignore[return-value]
+                        return raw_all
                 except Exception as fallback_e:
                     logger.debug("Raw all-clients fallback failed: %s", type(fallback_e).__name__)
             self._connection._update_cache(cache_key, all_clients)
@@ -499,6 +502,7 @@ class ClientManager:
 
         ``None`` leaves a field as it is and an empty string clears it. Returns the
         values the given fields held, read from the controller just before the write.
+        Another client can still edit the record between that read and verification.
 
         A MAC the controller does not know is refused, because it may be
         mistyped. ``create_if_missing`` creates its record instead, so a device
@@ -549,26 +553,40 @@ class ClientManager:
 
             # Only the changed fields: the controller merges them into the record, and a full
             # record could undo a change made since it was read.
-            # Fall back to legacy /upd/user/ for older standalone controllers.
             try:
-                await self._connection.request(
-                    ApiRequest(method="put", path=f"/rest/user/{object_id(client_id, 'client')}", data=changes)
-                )
-            except Exception as e:
-                logger.debug(
-                    "REST endpoint failed for the client update, falling back to legacy /upd/user/ for [redacted]: %s",
-                    type(e).__name__,
-                )
-                await self._connection.request(
-                    ApiRequest(method="put", path=f"/upd/user/{object_id(client_id, 'client')}", data=changes)
-                )
-            logger.info("Update sent for client [redacted]: %s", ", ".join(changes))
-            self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
-            await self._confirm_user_record(client_mac, changes)
+                await self._put_client_update(client_id, changes)
+            except WriteRequestTimeout:
+                # The operation gate has exhausted its budget, including for reads.
+                raise
+            except (OSError, ClientError, RequestError):
+                # The controller may already have applied the change. Never replay it.
+                self._connection._invalidate_cache(CACHE_PREFIX_CLIENTS)
+                try:
+                    await self._confirm_user_record(client_mac, changes)
+                except WriteRequestTimeout:
+                    raise
+                except Exception:
+                    raise UniFiOperationError(
+                        "Client update outcome uncertain. Re-read the client before retrying."
+                    ) from None
+            else:
+                self._connection._invalidate_cache(CACHE_PREFIX_CLIENTS)
+                await self._confirm_user_record(client_mac, changes)
+            logger.info("Client update verified for [redacted]")
             return previous
         except Exception as e:
             logger.error("Error updating client [redacted]: %s", type(e).__name__)
             raise
+
+    async def _put_client_update(self, client_id: str, changes: dict[str, str]) -> None:
+        """Use the legacy route only when the REST route or method is unsupported."""
+        path_id = object_id(client_id, "client")
+        try:
+            await self._connection.request(ApiRequest(method="put", path=f"/rest/user/{path_id}", data=changes))
+        except ResponseError as error:
+            if response_status(error) not in {404, 405}:
+                raise
+            await self._connection.request(ApiRequest(method="put", path=f"/upd/user/{path_id}", data=changes))
 
     async def force_reconnect_client(self, client_mac: str) -> bool:
         """Force a client to reconnect (kick).
@@ -720,9 +738,20 @@ class ClientManager:
         """
 
         def verify(record: dict[str, Any]):
-            # A cleared name or note can be left out of the record altogether.
+            # Cleared fields and disabled settings can be omitted from the saved record.
             return verify_write(
-                operation="update", requested=settings, after=record, absent_value_defaults={"name": "", "note": ""}
+                operation="update",
+                requested=settings,
+                after=record,
+                absent_value_defaults={
+                    "name": "",
+                    "note": "",
+                    "use_fixedip": False,
+                    "fixed_ip": "",
+                    "local_dns_record_enabled": False,
+                    "local_dns_record": "",
+                    "virtual_network_override_enabled": False,
+                },
             )
 
         settled = await settle_readback(
@@ -827,11 +856,11 @@ class ClientManager:
                 logger.debug("Matter/Thread client count skipped: %s", type(thread_e).__name__)
         return {"clients": clients, "thread_clients": thread_clients}
 
-    async def get_blocked_clients(self) -> List[Client]:
+    async def get_blocked_clients(self) -> List[Client | dict[str, Any]]:
         """Get a list of currently blocked clients."""
         all_clients = await self.get_all_clients()
-        blocked: List[Client] = [client for client in all_clients if client.blocked]
-        return blocked
+        # The raw /rest/user fallback (also cached) returns dictionaries.
+        return [c for c in all_clients if (c.get("blocked", False) if isinstance(c, dict) else c.blocked)]
 
     async def authorize_guest(
         self,
@@ -890,7 +919,7 @@ class ClientManager:
             logger.error("Error unauthorizing guest [redacted]: %s", type(e).__name__)
             raise
 
-    async def get_client_by_ip(self, ip_address: str) -> Optional[Client]:
+    async def get_client_by_ip(self, ip_address: str) -> Optional[Client | dict[str, Any]]:
         """Get client information by IP address.
 
         Searches online clients first, then falls back to all clients
@@ -909,7 +938,7 @@ class ClientManager:
 
         # Search online clients first to avoid stale IP assignments
         online_clients = await self.get_clients()
-        match: Optional[Client] = next((c for c in online_clients if self._ip_of(c) == ip_address), None)
+        match = next((c for c in online_clients if self._ip_of(c) == ip_address), None)
         if match:
             return match
 
@@ -1065,6 +1094,7 @@ class ClientManager:
 
         Uses the UniFi REST API endpoint PUT /rest/user/{client_id}, after a
         POST /rest/user for a client without a user record. Local DNS records require UniFi Network 7.2+.
+        Verify the saved fields after writing. Another client may edit them between requests.
 
         A new fixed IP is sent with the ``network_id`` of the network that
         holds it (see :meth:`resolve_fixed_ip_network`). Releasing a fixed IP
@@ -1104,20 +1134,12 @@ class ClientManager:
                 record without a fixed IP address, or the override network is
                 missing, unknown, not a corporate one, or does not hold the
                 client's fixed IP.
-            UniFiOperationError: A created record does not hold the settings,
-                or the saved record does not hold the override.
+            UniFiOperationError: The saved record does not hold the settings.
         """
         client_mac = normalize_mac(client_mac) or client_mac
         try:
-            # Get client to find their internal _id; raises UniFiNotFoundError on miss.
-            client = await self.get_client_details(client_mac)
-
-            client_raw = client.raw if hasattr(client, "raw") else client
-            if "_id" not in client_raw:
-                logger.error("Cannot set IP settings for [redacted]: Missing _id")
-                return False
-
-            client_id = client_raw["_id"]
+            # The live station's _id can differ from the saved user record's _id.
+            client = await self.get_client_details(client_mac, existence_only=True)
             override = await self._network_override_payload(
                 virtual_network_override_enabled, virtual_network_override_id
             )
@@ -1134,20 +1156,17 @@ class ClientManager:
                     network_id if network_id is not None else override.get("virtual_network_override_id"),
                 )
                 payload["network_id"] = network["network_id"]
-            elif (
-                override.get("virtual_network_override_enabled")
-                and "use_fixedip" not in payload
-                and client_raw.get("use_fixedip")
-                and client_raw.get("fixed_ip")
-            ):
-                await self.resolve_fixed_ip_network(client_raw["fixed_ip"], override["virtual_network_override_id"])
+            record = await self._user_record(client_mac)
+            if override.get("virtual_network_override_enabled") and "use_fixedip" not in payload:
+                saved = record or {}
+                if saved.get("use_fixedip") and saved.get("fixed_ip"):
+                    await self.resolve_fixed_ip_network(saved["fixed_ip"], override["virtual_network_override_id"])
             if payload.get("use_fixedip") is False:
                 # The controller rejects a release that leaves a local DNS record on
                 # (api.err.LocalDnsRecordRequiresFixedIp): check the state this change
-                # produces, reading the stored record only when the change leaves DNS alone.
+                # produces, including the stored DNS flag when the caller leaves it alone.
                 dns_enabled = payload.get("local_dns_record_enabled")
                 if dns_enabled is None:
-                    record = await self._user_record(client_mac)
                     dns_enabled = bool((record or {}).get("local_dns_record_enabled"))
                 if dns_enabled:
                     raise ValueError(
@@ -1156,7 +1175,7 @@ class ClientManager:
                         "or keep the fixed IP."
                     )
 
-            if await self.lacks_user_record(client_mac):
+            if record is None:
                 # Nothing is saved yet, so a setting being turned off needs no record.
                 enabling = {key: value for key, value in payload.items() if value}
                 if (enabling.get("local_dns_record_enabled") or enabling.get("use_fixedip")) and not enabling.get(
@@ -1188,12 +1207,18 @@ class ClientManager:
                     await self._confirm_user_record(client_mac, enabling)
                 return True
 
+            client_id = record.get("_id")
+            if not client_id:
+                logger.error("Cannot set IP settings for [redacted]: Missing saved _id")
+                return False
+
             # If client is not "noted" (known), mark it first to enable IP config
-            if not client_raw.get("noted"):
+            if not record.get("noted"):
                 logger.info("Client [redacted] not noted, marking as known first")
                 note_payload = {"noted": True}
-                if not client_raw.get("name") and client_raw.get("hostname"):
-                    note_payload["name"] = client_raw["hostname"]
+                hostname = self._raw_of(client).get("hostname")
+                if not record.get("name") and hostname:
+                    note_payload["name"] = hostname
                 try:
                     note_request = ApiRequest(
                         method="put",
@@ -1209,11 +1234,12 @@ class ClientManager:
                 path=f"/rest/user/{object_id(client_id, 'client')}",
                 data=payload,
             )
-            await self._connection.request(api_request)
-            logger.info("IP settings updated for client [redacted]: [redacted]")
-            self._connection._invalidate_cache(f"{CACHE_PREFIX_CLIENTS}")
-            if override:
-                await self._confirm_user_record(client_mac, override)
+            try:
+                await self._connection.request(api_request)
+            finally:
+                self._connection._invalidate_cache(CACHE_PREFIX_CLIENTS)
+            await self._confirm_user_record(client_mac, payload)
+            logger.info("IP settings verified for client [redacted]")
             return True
         except Exception as e:
             logger.error("Error setting IP settings for [redacted]: %s", type(e).__name__)

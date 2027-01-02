@@ -14,3 +14,7 @@ async def test_zero_limit_never_accesses_controller(filters):
 
     manager = EventManager(NoControllerAccess())
     assert await manager.list_events(limit=0, **filters) == []
+    assert await manager.list_smart_detections(limit=0, **filters) == []
+    page = await manager.list_smart_detections_page(limit=0, **filters)
+    assert page.rows == []
+    assert page.cap == 0

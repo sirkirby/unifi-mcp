@@ -40,6 +40,15 @@ def test_client_serializer_shape() -> None:
     assert out["status"] == "online"
 
 
+@pytest.mark.parametrize("current,expected", [("192.0.2.20", "192.0.2.20"), (None, "192.0.2.10")])
+def test_client_and_lookup_prefer_the_current_address(current, expected):
+    from unifi_api.graphql.types.network.client import Client, ClientLookup
+
+    raw = {"last_ip": "192.0.2.10", "ip": current}
+    assert Client.from_manager_output(raw).to_dict()["ip"] == expected
+    assert ClientLookup.from_manager_output(raw).to_dict()["ip"] == expected
+
+
 def test_device_serializer_shape() -> None:
     """Phase 6 PR2 Task 20 — projection moved to a Strawberry type. Same dict
     shape contract as the old serializer; verified via Type.to_dict()."""

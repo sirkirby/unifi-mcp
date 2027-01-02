@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from unifi_core.network.managers.client_manager import ClientManager
+from unifi_core.network.models.clients import client_lookup_from_controller
 from unifi_core.network.read_views import (
     classify_device,
     shape_alerts,
@@ -450,6 +451,41 @@ def _online_connection(online: list) -> MagicMock:
     connection.refresh_handler = AsyncMock()
     connection.controller.clients.values = MagicMock(return_value=online)
     return connection
+
+
+@pytest.mark.asyncio
+async def test_live_ip_wins_when_history_still_has_the_previous_address():
+    mac = "02:00:00:00:00:01"
+    manager = ClientManager(_online_connection([{"mac": mac, "ip": "192.0.2.20", "uptime": 5}]))
+    manager.get_all_clients = AsyncMock(return_value=[{"mac": mac, "last_ip": "192.0.2.10"}])
+
+    combined = await manager.get_clients(include_offline=True)
+    assert len(combined) == 1
+    assert combined[0]["last_ip"] == "192.0.2.10"
+    assert shape_client_list(combined, site="default", fields="ip")["clients"] == [{"ip": "192.0.2.20"}]
+    assert client_lookup_from_controller(combined[0]).ip == "192.0.2.20"
+    assert client_lookup_from_controller({"last_ip": "192.0.2.10"}).ip == "192.0.2.10"
+
+
+@pytest.mark.asyncio
+async def test_blocked_clients_filter_raw_fallback_and_cached_results():
+    connection = _online_connection([])
+    connection.controller.clients_all.values.return_value = []
+    connection.request = AsyncMock(return_value=[{"blocked": True}, {"blocked": False}, {}])
+    manager = ClientManager(connection)
+
+    assert await manager.get_blocked_clients() == [{"blocked": True}]
+    connection.get_cached.return_value = connection.request.return_value
+    assert await manager.get_blocked_clients() == [{"blocked": True}]
+    connection.request.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_blocked_clients_keep_sdk_objects():
+    blocked = SimpleNamespace(blocked=True)
+    connection = _online_connection([])
+    connection.controller.clients_all.values.return_value = [blocked, SimpleNamespace(blocked=False)]
+    assert await ClientManager(connection).get_blocked_clients() == [blocked]
 
 
 @pytest.mark.asyncio

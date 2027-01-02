@@ -32,8 +32,11 @@ def _manager(user: dict | None = None, networks: list[dict] = NETWORKS, *, stat_
             return [deepcopy(record)]
         if api_request.method == "get" and api_request.path == "/rest/user":
             return [{"_id": "other", "mac": "00:11:22:33:44:55"}, deepcopy(record)]
+        if api_request.method == "get" and api_request.path == "/rest/user/user-1":
+            return [deepcopy(record)]
         if api_request.method == "put":
             puts.append(deepcopy(api_request.data))
+            record.update(api_request.data)
         return {}
 
     conn.request = AsyncMock(side_effect=request)
