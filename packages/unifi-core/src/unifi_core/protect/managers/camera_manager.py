@@ -240,7 +240,7 @@ class CameraManager:
 
         if high_quality is not None:
             self._cm.require_public_api_key("fetch a public API snapshot")
-            return await self._get_public_api_snapshot(await self._read_raw_camera(camera_id), high_quality)
+            return await self._get_public_api_snapshot(camera_id, high_quality)
 
         snapshot = await camera.get_snapshot(width=width, height=height)
         if snapshot is None:
@@ -271,7 +271,7 @@ class CameraManager:
             )
         return snapshot
 
-    async def _get_public_api_snapshot(self, camera: Dict[str, Any], high_quality: bool) -> bytes:
+    async def _get_public_api_snapshot(self, camera_id: str, high_quality: bool) -> bytes:
         """Fetch a live snapshot via the public API, raising a specific error on failure.
 
         uiprotect sends this request with ``raise_exception=False``, so a
@@ -279,7 +279,6 @@ class CameraManager:
         cannot serve the requested quality. Only the exception class is
         reported: its text can carry NVR detail.
         """
-        camera_id = camera["id"]
         remediation = protect_api_key_remediation(getattr(self._cm, "tls_env_prefix", None))
         try:
             snapshot = await self._cm.client.get_public_api_camera_snapshot(camera_id, high_quality=high_quality)
@@ -294,7 +293,7 @@ class CameraManager:
             ) from None
         if snapshot:
             return snapshot
-        if high_quality and not section(camera, "featureFlags").get("supportFullHdSnapshot"):
+        if high_quality and await self._lacks_full_hd_snapshots(camera_id):
             raise UniFiOperationError(
                 f"Public API snapshot for camera {camera_id} returned no image. The camera does not "
                 "report full-HD snapshot support; use high_quality=false, or omit high_quality for "
@@ -306,6 +305,13 @@ class CameraManager:
             "rejected or invalid, or the camera may be offline or unable to serve a snapshot right now "
             f"(all of these come back with no image). {remediation}"
         )
+
+    async def _lacks_full_hd_snapshots(self, camera_id: str) -> bool:
+        """Whether the camera says so; a failed read must not replace the error it would only add detail to."""
+        try:
+            return not section(await self._read_raw_camera(camera_id), "featureFlags").get("supportFullHdSnapshot")
+        except Exception:
+            return False
 
     async def get_camera_streams(self, camera_id: str) -> Dict[str, Any]:
         """Extract RTSP/RTSPS stream information from camera channels.

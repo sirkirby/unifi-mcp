@@ -7,6 +7,7 @@ value in ``fixtures/console.json`` is made up.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import struct
@@ -83,6 +84,7 @@ class FixtureConsole:
 
     async def api_request_raw(self, url: str, method: str = "get", **kwargs: Any) -> bytes:
         public = bool(kwargs.get("public_api"))
+        await asyncio.sleep(0)  # as on a network, what else is under way goes on before the answer
         if method != "get":
             answer = self._change(url, method, kwargs.get("json"), public)
             if not self.answers_changes:

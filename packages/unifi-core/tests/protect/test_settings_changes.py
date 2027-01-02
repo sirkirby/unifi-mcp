@@ -210,6 +210,64 @@ async def test_a_light_setting_the_console_does_not_report_is_not_made_up(cm):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("given", "body"),
+    [
+        ({}, None),
+        ({"volume": 20}, {"volume": 20, "repeatTimes": 4}),
+        ({"repeat_times": 2}, {"volume": 35, "repeatTimes": 2}),
+    ],
+    ids=["as configured", "volume only", "repeats only"],
+)
+async def test_a_chime_plays_with_the_settings_just_made(cm, given, body):
+    manager = ChimeManager(cm)
+    await manager.apply_chime_settings(CHIME, {"volume": 35, "repeat_times": 4, "name": "new"})
+    result = await manager.trigger_chime(CHIME, **given)
+    assert cm.console.writes[-1]["body"] == body
+    assert result == {
+        "chime_id": CHIME,
+        "chime_name": "new",
+        "triggered": True,
+        "volume": given.get("volume", 35),
+        "repeat_times": given.get("repeat_times", 4),
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_chime_is_not_played_with_an_invalid_value_or_an_unknown_id(cm):
+    with pytest.raises(ValueError, match="less than or equal to 100"):
+        await ChimeManager(cm).trigger_chime(CHIME, volume=101)
+    with pytest.raises(UniFiNotFoundError):
+        await ChimeManager(cm).trigger_chime("nope")
+    assert cm.console.writes == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "move",
+    [
+        lambda cameras, duration: cameras.ptz_move(PTZ_CAMERA, pan=100, tilt=-50, duration_ms=duration),
+        lambda cameras, duration: cameras.ptz_zoom(PTZ_CAMERA, zoom_speed=750, duration_ms=duration),
+    ],
+    ids=["pan and tilt", "zoom"],
+)
+@pytest.mark.parametrize(("duration", "pauses", "requests"), [(0, [], 1), (250, [0.25], 2)])
+async def test_a_ptz_movement_stops_after_its_duration(cm, monkeypatch, move, duration, pauses, requests):
+    slept = []
+
+    async def sleep(seconds: float) -> None:
+        if seconds:  # the fixture console itself only yields
+            slept.append(seconds)
+
+    monkeypatch.setattr(asyncio, "sleep", sleep)
+    await move(CameraManager(cm), duration)
+    assert slept == pauses
+    assert len(cm.console.writes) == requests
+    if requests == 2:
+        assert cm.console.writes[-1]["body"]["payload"] == {"x": 0, "y": 0, "z": 0}
+
+
+@pytest.mark.asyncio
 async def test_ptz_requests_the_camera_cannot_follow_are_refused(cm):
     manager = CameraManager(cm)
     for call, message in (

@@ -336,28 +336,19 @@ class ChimeManager:
     ) -> Dict[str, Any]:
         """Play the chime tone.
 
-        Uses the Chime.play() API to trigger the sound.
+        uiprotect fills a value left out with the one it last saw, so a single
+        given value is sent with the chime's current other one.
         """
         from unifi_core.protect.models._actions import TriggerChimeInput
 
         validated = TriggerChimeInput(chime_id=chime_id, volume=volume, repeat_times=repeat_times)
         chime_id = validated.chime_id
-        volume = validated.volume
-        repeat_times = validated.repeat_times
-        chime = self._get_chime(chime_id)
-
-        kwargs: Dict[str, Any] = {}
-        if volume is not None:
-            kwargs["volume"] = volume
-        if repeat_times is not None:
-            kwargs["repeat_times"] = repeat_times
-
-        await chime.play(**kwargs)
-
-        return {
-            "chime_id": chime_id,
-            "chime_name": chime.name,
-            "triggered": True,
-            "volume": volume if volume is not None else chime.volume,
-            "repeat_times": repeat_times if repeat_times is not None else chime.repeat_times,
+        chime = await self._read_chime(chime_id)
+        playback = {
+            "volume": chime.get("volume") if validated.volume is None else validated.volume,
+            "repeat_times": chime.get("repeatTimes") if validated.repeat_times is None else validated.repeat_times,
         }
+        as_configured = validated.volume is None and validated.repeat_times is None
+        await self._cm.client.play_speaker(chime_id, **({} if as_configured else playback))
+
+        return {"chime_id": chime_id, "chime_name": chime.get("name"), "triggered": True, **playback}

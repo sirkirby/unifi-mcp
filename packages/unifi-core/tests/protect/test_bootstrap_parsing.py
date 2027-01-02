@@ -92,6 +92,9 @@ async def test_a_viewer_with_a_malformed_anonymous_device_id_still_connects(monk
             assert await connection.initialize()
             viewers = connection.client.bootstrap.viewers
             assert set(viewers) == {"fixture-viewer-0", "fixture-viewer-1"}
+            # Newer uiprotect models leave the field out, so look at what they are given.
+            cleaned = (await connection.client.api_request_obj("bootstrap"))["viewers"]
+            assert [viewer.get("anonymousDeviceId") for viewer in cleaned] == [None, VALID_ID]
         finally:
             await connection.close()
 

@@ -112,8 +112,6 @@ def _make_chime(**overrides):
     chime.repeat_times = overrides.get("repeat_times", 1)
 
     # Async methods
-    chime.play = AsyncMock()
-    chime.play_buzzer = AsyncMock()
     chime.set_volume = AsyncMock()
     chime.set_repeat_times = AsyncMock()
     chime.set_name = AsyncMock()
@@ -451,51 +449,6 @@ class TestChimeManagerApply:
         )
         private_chime.set_volume.assert_not_called()
         private_chime.set_repeat_times.assert_not_called()
-
-
-class TestChimeManagerTrigger:
-    @pytest.mark.asyncio
-    async def test_trigger_default(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        mgr = ChimeManager(mock_cm_chimes)
-        chime = mock_cm_chimes.client.bootstrap.chimes["chime-001"]
-        result = await mgr.trigger_chime("chime-001")
-        assert result["triggered"] is True
-        assert result["volume"] == 80
-        chime.play.assert_awaited_once_with()
-
-    @pytest.mark.asyncio
-    async def test_trigger_with_overrides(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        mgr = ChimeManager(mock_cm_chimes)
-        chime = mock_cm_chimes.client.bootstrap.chimes["chime-001"]
-        result = await mgr.trigger_chime("chime-001", volume=50, repeat_times=3)
-        assert result["triggered"] is True
-        assert result["volume"] == 50
-        assert result["repeat_times"] == 3
-        chime.play.assert_awaited_once_with(volume=50, repeat_times=3)
-
-    @pytest.mark.asyncio
-    async def test_trigger_rejects_invalid_overrides_before_play(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        mgr = ChimeManager(mock_cm_chimes)
-        chime = mock_cm_chimes.client.bootstrap.chimes["chime-001"]
-
-        with pytest.raises(ValueError, match="less than or equal to 100"):
-            await mgr.trigger_chime("chime-001", volume=101)
-
-        chime.play.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_trigger_not_found(self, mock_cm_chimes):
-        from unifi_core.protect.managers.chime_manager import ChimeManager
-
-        mgr = ChimeManager(mock_cm_chimes)
-        with pytest.raises(UniFiNotFoundError):
-            await mgr.trigger_chime("bad-id")
 
 
 # ===========================================================================

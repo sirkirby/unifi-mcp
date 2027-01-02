@@ -4,7 +4,7 @@ import inspect
 
 import pytest
 from uiprotect import ProtectApiClient
-from uiprotect.data import Camera, Chime
+from uiprotect.data import Camera
 
 
 @pytest.mark.parametrize(
@@ -12,10 +12,10 @@ from uiprotect.data import Camera, Chime
     [
         (Camera, "get_snapshot"),
         (Camera, "get_video"),
-        (Chime, "play"),
         (ProtectApiClient, "get_camera_rtsps_streams"),
         (ProtectApiClient, "get_event_thumbnail"),
         (ProtectApiClient, "get_presets_ptz_camera"),
+        (ProtectApiClient, "play_speaker"),
         (ProtectApiClient, "get_public_api_camera_snapshot"),
         (ProtectApiClient, "ptz_goto_preset_public"),
         (ProtectApiClient, "get_chime_public"),
