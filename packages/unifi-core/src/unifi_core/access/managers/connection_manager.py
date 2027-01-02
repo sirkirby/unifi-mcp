@@ -39,6 +39,7 @@ from unifi_core.auth import AuthenticationStatus, AuthMethod, api_key_variables
 from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.exceptions import UniFiAuthError, UniFiConnectionError, UniFiRateLimitError
 from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
+from unifi_core.login_cookies import LoginCookieJar, forget_login
 from unifi_core.operation_gate import write_request_bound
 from unifi_core.redaction import (
     append_exception_hint,
@@ -260,6 +261,9 @@ class AccessConnectionManager:
         self._regaining: asyncio.Task[None] | None = None
         # Why there is no proxy session beside an API key that works (fixed text).
         self._why_no_proxy: str | None = None
+        # When a call may send a login again that did not work while the API key serves.
+        self._login_failures = 0
+        self._login_again_at = 0.0
         self._closed = False
         self._initialize_attempted = False
         self._support_attempt = SafeConnectionAttempt().model_dump(mode="json")
@@ -615,26 +619,68 @@ class AccessConnectionManager:
             async with self._auth_lock:
                 if self._closed or self._proxy_available or not self._api_client_available:
                     return
-                self._path_failures = []
-                if await self._check_console_identity() is None:
-                    try:
-                        async with asyncio.timeout(_CONNECT_ATTEMPT_TIMEOUT_SECONDS):
-                            await self._try_proxy_session()
-                    except (sign_ins.SignInLimitReached, TimeoutError):
-                        await self._discard_unavailable_sessions()
-                self._note_missing_proxy()
-                if self._proxy_available:
-                    logger.info("[access-cm] Logged in to %s again", self._console_label())
-                    return
-                if any(self._is_rejected_login(failure) for failure in self._path_failures):
+                await self._try_proxy_beside_key()
+                if self._proxy_available or any(self._is_rejected_login(one) for one in self._path_failures):
                     return
             pause = min(pause * 2, _RECONNECT_BLOCK_MAX_SECONDS)
+
+    async def _try_proxy_beside_key(self) -> None:
+        """Log in once while the API key serves. Caller holds ``_auth_lock``."""
+        self._path_failures = []
+        try:
+            await self._late.settle("password")
+        except SecretNotReadError as error:
+            self._why_no_proxy = str(error)
+            return
+        self.password = self._late.get("password", self.password)
+        if await self._check_console_identity() is None:
+            try:
+                async with asyncio.timeout(_CONNECT_ATTEMPT_TIMEOUT_SECONDS):
+                    await self._try_proxy_session()
+            except (sign_ins.SignInLimitReached, TimeoutError):
+                await self._discard_unavailable_sessions()
+        self._note_missing_proxy()
+        if self._proxy_available:
+            self._last_connection_error = None
+            self._reconnect_block_until, self._reconnect_block_count = 0.0, 0
+            logger.info("[access-cm] Logged in to %s again", self._console_label())
+
+    @property
+    def login_due(self) -> bool:
+        """Whether the next call the API key cannot serve sends a login again that did not work."""
+        return (
+            self._login_failures > 0
+            and not self.session_expected
+            and not self._closed
+            and self._api_client_available
+            and not self._proxy_available
+            and time.monotonic() >= self._login_again_at
+        )
+
+    async def log_in_when_due(self) -> None:
+        """Send a login that did not work once more, for a call the API key cannot serve.
+
+        Only a login the console had no room for is sent in the background. Any other may be wrong or ask a person
+        for a second factor, and repeating it can lock the account.
+        """
+        async with self._auth_lock:
+            if self.login_due:
+                await self._try_proxy_beside_key()
+
+    def _pause_login(self) -> None:
+        pause = _RECONNECT_BLOCK_BASE_SECONDS * 2 ** min(self._login_failures, 10)
+        self._login_failures += 1
+        self._login_again_at = time.monotonic() + min(pause, _RECONNECT_BLOCK_MAX_SECONDS)
 
     def _note_missing_proxy(self) -> None:
         """Remember in fixed text why a configured login gave no proxy session."""
         if self._proxy_available or not (self.username and self.password):
             self._why_no_proxy = None
-        elif any(isinstance(failure, UniFiAuthError) for failure in self._path_failures):
+            self._login_failures = 0
+            return
+        self._pause_login()
+        if any(isinstance(failure, UniFiAuthError) for failure in self._path_failures):
+            self._late.refused("password")
             self._why_no_proxy = "the console rejected the configured username and password."
         else:
             self._why_no_proxy = "the console could not be logged in to."
@@ -878,7 +924,7 @@ class AccessConnectionManager:
                 )
             self._proxy_session = aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(ssl=context),
-                cookie_jar=aiohttp.CookieJar(unsafe=True),
+                cookie_jar=LoginCookieJar(),
                 middlewares=self._session_middlewares(),
             )
             await self._proxy_login()
@@ -919,6 +965,7 @@ class AccessConnectionManager:
         url = f"{self._origin(self.port)}/api/auth/login"
         payload = {"username": self.username, "password": self.password}
 
+        forget_login(self._proxy_session)
         async with self._proxy_session.post(url, json=payload) as resp:
             if resp.status != 200:
                 body = ""
@@ -1161,7 +1208,9 @@ class AccessConnectionManager:
         if self._proxy_session is not None and not self._proxy_session.closed:
             await self._proxy_session.close()
         self._proxy_session = None
-        if not self._api_client_available:
+        if self._api_client_available:
+            self._pause_login()
+        else:
             self._initialized = False
         self._last_connection_error = failure
         self._last_attempt_at = time.monotonic()
@@ -1183,7 +1232,9 @@ class AccessConnectionManager:
         if self._proxy_session is not None and not self._proxy_session.closed:
             await self._proxy_session.close()
         self._proxy_session = None
-        if not self._api_client_available:
+        if self._api_client_available:
+            self._pause_login()
+        else:
             self._initialized = False
         self._last_connection_error = self._rejected_message()
         self._last_attempt_at = time.monotonic()
@@ -1501,6 +1552,9 @@ def reconnects_on_demand(cls: _ManagerT) -> _ManagerT:
     without restarting the server.  While an attempt is already running the
     method waits on it within the attempt's bound instead.  The attempt runs
     before the operation sends anything, so no request is ever replayed.
+
+    While the API key serves, a login that did not work is sent again only for
+    a method that turns out to need it, never for one the key can serve.
     """
     for name, member in list(vars(cls).items()):
         if name.startswith("_") or not inspect.iscoroutinefunction(member):
@@ -1516,6 +1570,14 @@ def _with_reconnect(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awai
         # ``is True`` keeps test doubles, whose attributes are mocks, inert.
         if getattr(cm, "reconnect_due", None) is True or getattr(cm, "connect_in_progress", None) is True:
             await cm.reconnect()
+        login_due = getattr(cm, "login_due", None) is True
+        try:
+            return await method(self, *args, **kwargs)
+        except AccessUnavailableError:
+            # Without a login, a method that needs one stops here before it sends anything.
+            if not login_due:
+                raise
+        await cm.log_in_when_due()
         return await method(self, *args, **kwargs)
 
     return wrapper

@@ -22,6 +22,7 @@ from aiounifi.errors import (
 from aiounifi.interfaces.api_handlers import APIHandler, ItemEvent
 from aiounifi.models.api import ApiRequest, ApiRequestV2
 from aiounifi.models.configuration import Configuration
+from yarl import URL
 
 from unifi_core import sign_ins
 from unifi_core.auth import AuthenticationStatus, UniFiAuth, api_key_variables, session_credentials_remediation
@@ -29,6 +30,7 @@ from unifi_core.connect_attempt import ConnectAttempt
 from unifi_core.connection_failure import ControllerAuthFailed, ControllerConnectionFailed, connection_failure
 from unifi_core.exceptions import UniFiAuthError
 from unifi_core.late_secrets import STILL_READING, LateSecrets, SecretNotReadError
+from unifi_core.login_cookies import LoginCookieJar, forget_login
 from unifi_core.mac import mask_exception_macs, mask_macs
 from unifi_core.network import controller_type as _controller_type
 from unifi_core.network.controller_type import VALID_CONTROLLER_TYPES
@@ -792,6 +794,9 @@ class ConnectionManager:
         # Gets the console login back while the API key serves; see _regain_session().
         self._regaining: asyncio.Task[None] | None = None
         self._finishing_reads: set[asyncio.Task[None]] = set()
+        # Cleared while the API key serves in place of a login.
+        self._key_not_needed = asyncio.Event()
+        self._key_not_needed.set()
         # Why the last login did not work, kept while the API key serves in its place.
         self._sign_in_limited = False
         self._why_key_only: str | None = None
@@ -845,7 +850,7 @@ class ConnectionManager:
         """
         return aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(ssl=self.ssl),
-            cookie_jar=aiohttp.CookieJar(unsafe=True),
+            cookie_jar=LoginCookieJar(),
             middlewares=(charged_session_middleware, certificate_safe_middleware(env_prefix=self.tls_env_prefix)),
         )
 
@@ -1104,6 +1109,7 @@ class ConnectionManager:
 
     async def _sign_in(self) -> None:
         """Send this controller's login, in turn with everything else that signs in to the console."""
+        forget_login(self._aiohttp_session)
         await sign_ins.sign_in(self.host, self.port, self.controller.login, is_limit=self._is_sign_in_limit)
 
     def _record_sign_in_limit(self, limit: sign_ins.SignInLimitReached) -> None:
@@ -1140,10 +1146,7 @@ class ConnectionManager:
         self._late.refused("password")
         self._reconnect_block_error = connection_error
         self._reconnect_block_count += 1
-        cooldown = min(
-            _RECONNECT_BLOCK_BASE_SECONDS * (2 ** (self._reconnect_block_count - 1)),
-            _RECONNECT_BLOCK_MAX_SECONDS,
-        )
+        cooldown = self._reconnect_block_pause()
         self._reconnect_block_until = _time.monotonic() + cooldown
         self._initialized = False
         self._invalidate_cache()
@@ -1155,6 +1158,10 @@ class ConnectionManager:
             cooldown,
         )
         return connection_error
+
+    def _reconnect_block_pause(self) -> float:
+        """How long logins pause after as many refusals in a row as there were."""
+        return min(_RECONNECT_BLOCK_BASE_SECONDS * 2 ** (self._reconnect_block_count - 1), _RECONNECT_BLOCK_MAX_SECONDS)
 
     def _reconnect_block_active(self) -> Optional[str]:
         """Return the block error while the cool-down is running, else None."""
@@ -1422,8 +1429,9 @@ class ConnectionManager:
             self._key_retry_until = 0.0 if succeeded else _time.monotonic() + _RECONNECT_BLOCK_BASE_SECONDS
             if succeeded:
                 self._connected_event.set()
+                self._key_not_needed.clear()
                 self._why_key_only = session_state[1] if session_state is not None else None
-                if session_attempted and self._sign_in_limited:
+                if session_attempted and self._reconnect_block_error is None:
                     self._start_regaining_session()
             elif session_state is not None:
                 self._restore_session_failure(session_state)
@@ -1496,12 +1504,14 @@ class ConnectionManager:
         if self.session_expected:
             limit = sign_ins.limit_text(self.host, self.port)
             return f"{limit or 'The login could not be sent yet.'} This server then logs in by itself; try again."
-        return f"The configured login did not work: {self._why_key_only or 'no reason is known'}"
+        reason = f"The configured login did not work: {self._why_key_only or 'no reason is known'}"
+        if self._reconnect_block_active():
+            wait = self._reconnect_block_until - _time.monotonic()
+            reason += f" A call that needs the login tries it again in {wait:.0f}s at the earliest."
+        return reason
 
     async def _key_read_transport(self, request, handler):
         """Bound even direct SDK calls to verified GET reads and this host."""
-        from yarl import URL
-
         target = URL(self.url_base)
         if (request.url.scheme, request.url.host, request.url.port) != (target.scheme, target.host, target.port):
             raise UniFiAuthError("API-key inventory requests cannot leave the configured controller.")
@@ -1913,6 +1923,7 @@ class ConnectionManager:
                     self._last_connection_error = None
                     self._support_attempt = connection_attempt_succeeded()
                     self._clear_reconnect_block()
+                    self._key_not_needed.set()
                     logger.info("Connected to %s for site '%s'", self._console_label(), self.site)
                     self._invalidate_cache()
                     await self._read_controller_versions()
@@ -1965,6 +1976,8 @@ class ConnectionManager:
         """Ensure the controller is connected, attempting to reconnect if necessary."""
 
         if self.integration_inventory_only:
+            await self._log_in_for_this_call()
+        if self.integration_inventory_only:
             raise UniFiAuthError(
                 "This operation requires Network session authentication on this controller. "
                 f"API-key-only access is limited to public inventory. {self._how_to_get_a_session()}"
@@ -2011,8 +2024,9 @@ class ConnectionManager:
 
         Event websockets are session-only. Retry the configured username and
         password route after a failed boot connection, but leave an active
-        API-key inventory fallback intact.
+        API-key inventory fallback intact when the login still does not work.
         """
+        await self._log_in_for_this_call()
         auth_status = self.authentication_status
         if not auth_status.session_configured or auth_status.api_key_available:
             return False
@@ -2112,9 +2126,28 @@ class ConnectionManager:
         return self._regaining is not None and not self._regaining.done()
 
     async def wait_until_regained(self) -> None:
-        """Wait while the console login is being regained; returns at once when it is not."""
-        if self._regaining is not None:
-            await asyncio.wait({self._regaining})
+        """Wait while the API key serves in place of the login; returns at once when it does not."""
+        await self._key_not_needed.wait()
+
+    def _key_serves(self, api_request: ApiRequest | ApiRequestV2) -> bool:
+        """Whether the API key is enough for this request."""
+        if api_request.method.lower() != "get":
+            return False
+        return self._key_read_allowed(URL(self.url_base + api_request.full_path(self.site, False)).path)
+
+    async def _log_in_for_this_call(self) -> None:
+        """Try a login the console refused once more, for a call the API key cannot serve.
+
+        A refused login is never sent in the background: it may be wrong, and repeating it can lock the account.
+        A call sends it once the pause after the refusal is over, as it does when no key is configured.
+        """
+        if not self._key_mode:
+            return
+        if not self._attempt.in_progress:
+            if self._reconnect_block_error is None or self._reconnect_block_active():
+                return
+            self._attempt.start(self._trade_key_for_session, name="network-login-for-call")
+        await self._attempt.wait()
 
     def _start_regaining_session(self) -> None:
         if not self.session_expected:
@@ -2155,7 +2188,7 @@ class ConnectionManager:
             regained = False
             try:
                 async with asyncio.timeout(_REGAIN_TIMEOUT_SECONDS):
-                    regained = await self._initialize_session(tries=1, patience=0.0)
+                    regained = await self._read_secrets() and await self._initialize_session(tries=1, patience=0.0)
             except TimeoutError as error:
                 self._record_connection_error(error)
             finally:
@@ -2169,6 +2202,9 @@ class ConnectionManager:
                     self._last_connection_error = self._last_connection_failure = None
                     self._key_mode = self._initialized = True
                     self._connected_event.set()
+                    if self._reconnect_block_error and not self._reconnect_block_active():
+                        # Refused before and not answered now: the next call waits as long as after the refusal.
+                        self._reconnect_block_until = _time.monotonic() + self._reconnect_block_pause()
             if regained and session is not None:
                 finishing = create_uncharged_task(self._close_after_reads(session), name="network-key-reads")
                 self._finishing_reads.add(finishing)
@@ -2326,6 +2362,8 @@ class ConnectionManager:
 
     async def _request_with_reauthentication(self, api_request: ApiRequest | ApiRequestV2) -> Any:
         """Make a request to the controller API, re-authenticating once on LoginRequired."""
+        if self._key_mode and not self._key_serves(api_request):
+            await self._log_in_for_this_call()
         if not await self.ensure_connected() or not self.controller:
             raise self._not_connected_error()
         # A bounded read charges (or refuses) each attempt before it is sent.
