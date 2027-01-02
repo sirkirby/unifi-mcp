@@ -37,10 +37,10 @@ In lazy mode, an additional meta-tool is available:
 
 ## Policies (4 tools)
 
-- `access_list_policies` -- List all access policies with assigned doors, schedules, and user groups
+- `access_list_policies` -- List all access policies with what they open, for whom, and on which schedule.
 - `access_get_policy` -- Detailed policy info: doors, schedule, user groups, configuration
 - `access_list_schedules` -- List all access schedules
-- `access_update_policy` -- Update policy name, doors, schedule, or user groups. Confirm required. Proxy session only.
+- `access_update_policy` -- Update policy name, doors, schedule, user groups, or whether it is active. Confirm required. Proxy session only.
 
 ## Credentials (4 tools)
 

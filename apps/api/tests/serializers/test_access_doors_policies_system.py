@@ -5,6 +5,7 @@ the manager preview returns a dict (current_state + proposed_changes); we
 pass that through. The mutation acks coerce bools to ``{"success": bool}``.
 """
 
+import access_policies as office
 from unifi_api.serializers._registry import (
     discover_serializers,
     serializer_registry_singleton,
@@ -51,44 +52,22 @@ def test_door_status_serializer_shape() -> None:
     assert out["lock_state"] == "lock"
 
 
-def test_policy_serializer_shape() -> None:
-    """Phase 6 PR4 Task B — projection moved to a Strawberry type. Same dict
-    shape contract as the old serializer; verified via Type.to_dict()."""
+def test_policy_shows_what_the_console_holds() -> None:
     from unifi_api.graphql.types.access.policies import Policy
 
-    sample = {
-        "id": "pol1",
-        "name": "Office Hours",
-        "schedule_id": "sch1",
-        "resources": [{"id": "door1"}, {"id": "door2"}],
-        "user_group_ids": ["ug1"],
-        "status": "active",
-    }
-    out = Policy.from_manager_output(sample).to_dict()
-    assert out["id"] == "pol1"
-    assert out["name"] == "Office Hours"
-    assert out["schedule_id"] == "sch1"
-    assert "door_ids" in out
-    assert "user_group_ids" in out
-    assert "enabled" in out
+    out = Policy.from_manager_output(office.building_policy()).to_dict()
+    assert (out["id"], out["name"], out["enabled"]) == (office.POLICY, "Everyone", True)
+    assert out["opens"] == [{"type": "doors_in_building", "id": office.BUILDING, "name": "Office"}]
+    assert (out["all_users"], out["user_group_ids"], out["door_ids"]) == (True, [], [])
+    assert (out["schedule_id"], out["schedule_name"]) == (office.ALWAYS, "Always Access")
 
 
-def test_schedule_serializer_shape() -> None:
-    """Phase 6 PR4 Task B — projection moved to a Strawberry type. Same dict
-    shape contract as the old serializer; verified via Type.to_dict()."""
+def test_schedule_shows_its_id_and_times() -> None:
     from unifi_api.graphql.types.access.schedules import Schedule
 
-    sample = {
-        "id": "sch1",
-        "name": "Weekdays 9-5",
-        "week_schedule": {"monday": [{"start": "09:00", "end": "17:00"}]},
-        "status": "active",
-    }
-    out = Schedule.from_manager_output(sample).to_dict()
-    assert out["id"] == "sch1"
-    assert out["name"] == "Weekdays 9-5"
-    assert out["weekly_pattern"] == sample["week_schedule"]
-    assert out["enabled"] is True
+    out = Schedule.from_manager_output(office.AccessPolicies().schedules[1]).to_dict()
+    assert (out["id"], out["name"], out["is_default"]) == (office.WEEKDAYS, "Weekdays", False)
+    assert out["weekly_pattern"]["1"] == [{"start_time": "08:00:00", "end_time": "18:00:00"}]
 
 
 def test_access_device_serializer_shape() -> None:

@@ -151,6 +151,7 @@ def _stub_access_managers(
     fake_policy_mgr = MagicMock()
     fake_policy_mgr.list_policies = _stub_list_policies
     fake_policy_mgr.list_schedules = _stub_list_schedules
+    fake_policy_mgr.door_places = AsyncMock(return_value={})
 
     fake_visitor_mgr = MagicMock()
     fake_visitor_mgr.list_visitors = _stub_list_visitors
@@ -238,15 +239,17 @@ async def test_e2e_door_with_policy_assignments_edge(
         {"id": "door1", "name": "Front Door"},
         {"id": "door2", "name": "Server Room"},
     ]
-    # Door.policy_assignments resolver filters cached policies by
-    # `door_ids` containing the door's id. Only door1 has a policy.
     fixture_policies = [
         {
-            "id": "pol1",
+            "unique_id": "pol1",
             "name": "Office Hours",
-            "door_ids": ["door1"],
-            "user_group_ids": [],
-            "enabled": True,
+            "resources": [
+                {
+                    "resource_type": "floor",
+                    "resource_value": "floor1",
+                    "sub_resources": [{"resource_type": "door", "resource_value": "door1"}],
+                }
+            ],
         },
     ]
     _stub_access_managers(

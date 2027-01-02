@@ -113,15 +113,6 @@ class TestListSchedules:
 
 class TestUpdatePolicy:
     @pytest.mark.asyncio
-    async def test_update_policy_preview(self, policy_mgr, cm_proxy):
-        current = {"id": "pol-1", "name": "Default", "doors": ["d1"]}
-        with patch.object(cm_proxy, "proxy_request", new_callable=AsyncMock) as mock_req:
-            mock_req.return_value = {"data": current}
-            preview = await policy_mgr.update_policy("pol-1", {"name": "Updated"})
-        assert preview["policy_id"] == "pol-1"
-        assert preview["proposed_changes"] == {"name": "Updated"}
-
-    @pytest.mark.asyncio
     async def test_update_policy_empty_id(self, policy_mgr):
         with pytest.raises(ValueError, match="policy_id is required"):
             await policy_mgr.update_policy("", {"name": "test"})
@@ -138,15 +129,6 @@ class TestUpdatePolicy:
 
 
 class TestApplyUpdatePolicy:
-    @pytest.mark.asyncio
-    async def test_apply_update_success(self, policy_mgr, cm_proxy):
-        with patch.object(cm_proxy, "proxy_request", new_callable=AsyncMock) as mock_req:
-            mock_req.return_value = {}
-            result = await policy_mgr.apply_update_policy("pol-1", {"name": "Updated"})
-        assert result["result"] == "success"
-        assert "name" in result["updated_fields"]
-        mock_req.assert_awaited_once_with("PUT", "access_policy/pol-1", json={"name": "Updated"})
-
     @pytest.mark.asyncio
     async def test_apply_update_no_proxy(self, policy_mgr_none):
         with pytest.raises(UniFiConnectionError, match="No proxy session"):

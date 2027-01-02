@@ -13,12 +13,9 @@ from unifi_access_mcp.runtime import policy_manager, server
 from unifi_core.access.models.policies import (
     from_controller as policy_from_controller,
 )
-from unifi_core.access.models.policies import (
-    to_controller_update as policy_to_controller_update,
-)
 from unifi_core.access.models.schedules import from_controller as schedule_from_controller
-from unifi_core.confirmation import update_preview
-from unifi_core.exceptions import UniFiNotFoundError
+from unifi_core.confirmation import preview_response
+from unifi_core.exceptions import UniFiNotFoundError, UniFiOperationError, UniFiValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -26,8 +23,8 @@ logger = logging.getLogger(__name__)
 @server.tool(
     name="access_list_policies",
     description=(
-        "Lists all access policies configured on the Access controller. "
-        "Shows policy name, assigned doors, schedules, and user groups."
+        "Lists all access policies: what each opens (single doors, whole floors or buildings), "
+        "for whom (all users, user groups, single users), on which schedule, and whether it is active."
     ),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="policy",
@@ -48,10 +45,7 @@ async def access_list_policies() -> Dict[str, Any]:
 
 @server.tool(
     name="access_get_policy",
-    description=(
-        "Returns detailed information for a single access policy including "
-        "assigned doors, schedule, user groups, and configuration."
-    ),
+    description=("Returns one access policy: what it opens, for whom, on which schedule, and whether it is active."),
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="policy",
     permission_action="read",
@@ -75,7 +69,7 @@ async def access_get_policy(
 
 @server.tool(
     name="access_list_schedules",
-    description="Lists all access schedules configured on the Access controller.",
+    description="Lists all access schedules with their ID, name and weekly time blocks.",
     annotations=ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="schedule",
     permission_action="read",
@@ -96,9 +90,8 @@ async def access_list_schedules() -> Dict[str, Any]:
 @server.tool(
     name="access_update_policy",
     description=(
-        "Update an access policy's configuration. Supported fields include "
-        "name, door_ids, schedule_id, user_group_ids, and enabled. "
-        "Requires confirm=true to apply. Only available via local proxy session."
+        "Update an access policy: its name, schedule, doors, user groups or whether it is active. "
+        "Lists replace what the policy has. Requires confirm=true to apply. Only available via local proxy session."
     ),
     annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=False),
     permission_category="policy",
@@ -113,11 +106,13 @@ async def access_update_policy(
         Field(
             description=(
                 "Dictionary of fields to update. Supported keys: "
-                "name (string - policy display name), "
-                "door_ids (list[str] - door UUIDs to assign), "
-                "schedule_id (string - schedule UUID to assign), "
-                "user_group_ids (list[str] - user group UUIDs), "
-                "enabled (bool - whether the policy is active)."
+                "name (string), "
+                "schedule_id (string, from access_list_schedules), "
+                "door_ids (list[str] from access_list_doors; the policy then opens only these doors, also where it "
+                "opened a whole floor or building before), "
+                "user_group_ids (list[str]; single users stay), "
+                "all_users (bool; false together with user_group_ids limits a policy for everyone to those groups), "
+                "enabled (bool)."
             )
         ),
     ],
@@ -132,23 +127,21 @@ async def access_update_policy(
         if not changes:
             return {"success": False, "error": "No changes provided. Specify at least one field to update."}
 
-        filtered = policy_to_controller_update(changes)
-        if not filtered:
-            return {"success": False, "error": "No supported policy fields provided."}
-
         if confirm:
-            result = await policy_manager.apply_update_policy(policy_id, filtered)
+            result = await policy_manager.apply_update_policy(policy_id, changes)
             return {"success": True, "data": result}
 
-        preview_data = await policy_manager.update_policy(policy_id, filtered)
-        return update_preview(
+        preview_data = await policy_manager.update_policy(policy_id, changes)
+        # Not update_preview(): it shows only the changed fields, and doors or people also replace other ones.
+        return preview_response(
+            action="update",
             resource_type="access_policy",
             resource_id=policy_id,
             resource_name=preview_data.get("policy_name"),
             current_state=preview_data["current_state"],
-            updates=preview_data["proposed_changes"],
+            proposed_changes=preview_data["proposed_changes"],
         )
-    except (UniFiNotFoundError, ValueError) as e:
+    except (UniFiNotFoundError, UniFiValidationError, UniFiOperationError, ValueError) as e:
         return {"success": False, "error": str(e)}
     except Exception as e:
         logger.error("Error updating policy %s: %s", policy_id, e, exc_info=True)

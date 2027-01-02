@@ -62,7 +62,7 @@ def _raw(obj: Any) -> Any:
 def _id_of(obj: Any) -> Any:
     raw = _raw(obj)
     if isinstance(raw, dict):
-        return raw.get("id") or raw.get("_id")
+        return raw.get("id") or raw.get("unique_id") or raw.get("_id")
     return getattr(raw, "id", None) or getattr(raw, "_id", None)
 
 
@@ -97,7 +97,7 @@ def _visitor_key(obj: Any) -> tuple:
     raw = _raw(obj)
     if isinstance(raw, dict):
         ts = raw.get("created_at") or 0
-        rid = raw.get("id") or raw.get("_id") or ""
+        rid = raw.get("id") or raw.get("unique_id") or raw.get("_id") or ""
     else:
         ts = getattr(raw, "created_at", None) or 0
         rid = getattr(raw, "id", None) or getattr(raw, "_id", None) or ""
@@ -277,6 +277,18 @@ async def _fetch_policies(ctx: GraphQLContext, controller: str) -> list:
                 "access",
             )
             return list(await mgr.list_policies())
+
+    return await ctx.cache.get_or_fetch(key, _do)
+
+
+async def _fetch_door_places(ctx: GraphQLContext, controller: str) -> dict:
+    key = f"access/door-places/{controller}"
+
+    async def _do() -> dict:
+        async with ctx.sessionmaker() as session:
+            mgr = await ctx.manager_factory.get_domain_manager(session, controller, "access", "policy_manager")
+            await ctx.manager_factory.get_connection_manager(session, controller, "access")
+            return await mgr.door_places()
 
     return await ctx.cache.get_or_fetch(key, _do)
 

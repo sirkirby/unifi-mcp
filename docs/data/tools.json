@@ -1778,7 +1778,7 @@
       "name": "access_get_policy",
       "title": "Get Policy",
       "action": "read",
-      "summary": "Returns detailed information for a single access policy including assigned doors, schedule, user groups, and configuration."
+      "summary": "Returns one access policy: what it opens, for whom, on which schedule, and whether it is active."
     },
     {
       "name": "access_get_system_info",
@@ -1826,13 +1826,13 @@
       "name": "access_list_policies",
       "title": "List Policies",
       "action": "read",
-      "summary": "Lists all access policies configured on the Access controller. Shows policy name, assigned doors, schedules, and user groups."
+      "summary": "Lists all access policies: what each opens (single doors, whole floors or buildings), for whom (all users, user groups, single users), on which schedule, and whether it is active."
     },
     {
       "name": "access_list_schedules",
       "title": "List Schedules",
       "action": "read",
-      "summary": "Lists all access schedules configured on the Access controller."
+      "summary": "Lists all access schedules with their ID, name and weekly time blocks."
     },
     {
       "name": "access_list_users",
@@ -1892,7 +1892,7 @@
       "name": "access_update_policy",
       "title": "Update Policy",
       "action": "update",
-      "summary": "Update an access policy's configuration. Supported fields include name, door_ids, schedule_id, user_group_ids, and enabled. Requires confirm=true to apply. Only available via local proxy session."
+      "summary": "Update an access policy: its name, schedule, doors, user groups or whether it is active. Lists replace what the policy has. Requires confirm=true to apply. Only available via local proxy session."
     }
   ],
   "drive": [

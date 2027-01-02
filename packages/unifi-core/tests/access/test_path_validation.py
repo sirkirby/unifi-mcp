@@ -288,20 +288,24 @@ class TestPolicyManagerPathValidation:
     @pytest.mark.parametrize("policy_id", ["550e8400-e29b-41d4-a716-446655440000", "pol_01-abc"])
     async def test_accepts_valid_policy_id_across_operations(self, policy_id: str) -> None:
         cm = _mock_cm(has_proxy=True)
-        cm.proxy_request.return_value = {"data": {"id": policy_id, "name": "Default"}}
+        policy = {"unique_id": policy_id, "name": "Default"}
+
+        async def answer(method, path, json=None):
+            policy.update(json or {})
+            return {"data": dict(policy)}
+
+        cm.proxy_request.side_effect = answer
         mgr = PolicyManager(cm)
 
-        assert (await mgr.get_policy(policy_id))["id"] == policy_id
+        assert (await mgr.get_policy(policy_id))["unique_id"] == policy_id
         cm.proxy_request.assert_awaited_with("GET", f"access_policy/{policy_id}")
 
         preview = await mgr.update_policy(policy_id, {"name": "Renamed"})
         assert preview["policy_id"] == policy_id
 
-        cm.proxy_request.reset_mock()
-        cm.proxy_request.return_value = {}
         result = await mgr.apply_update_policy(policy_id, {"name": "Renamed"})
         assert result["result"] == "success"
-        cm.proxy_request.assert_awaited_once_with("PUT", f"access_policy/{policy_id}", json={"name": "Renamed"})
+        cm.proxy_request.assert_any_await("PUT", f"access_policy/{policy_id}", json={"name": "Renamed"})
 
 
 # ---------------------------------------------------------------------------

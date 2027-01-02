@@ -198,6 +198,9 @@ uv run python scripts/live_smoke.py --server network --phase inventory
 **Phase progression guidance:**
 - Start every new tool or hardware target with `--phase readonly`.
 - Advance to `--phase safe` only after `readonly` passes cleanly.
+- `readonly` also compares list tools with the console's own records (`answers` lines; `scripts/answer_checks.py`).
+  A mismatch fails the run. It means the answer is wrong or incomplete even though the tool raised no error.
+- A new list tool MUST get a `Check` there, with the console read that holds the same records.
 - Advance to `--phase approved` only after `safe` passes cleanly.
 - Never skip directly to `approved` on a first run against a new tool or new hardware.
 - Use `--phase inventory` to audit tier assignments without making any live calls.

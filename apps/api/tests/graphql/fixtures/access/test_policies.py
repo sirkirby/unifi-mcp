@@ -20,8 +20,8 @@ async def test_access_policies_list(tmp_path, monkeypatch):
         monkeypatch,
         {
             ("access", "policy_manager", "list_policies"): [
-                {"id": "pol1", "name": "Office Hours", "door_ids": [], "user_group_ids": [], "enabled": True},
-                {"id": "pol2", "name": "After Hours", "door_ids": [], "user_group_ids": [], "enabled": False},
+                {"unique_id": "pol1", "name": "Office Hours", "configs": {"is_active": True}},
+                {"unique_id": "pol2", "name": "After Hours", "configs": {"is_active": False}},
             ],
         },
     )
@@ -37,7 +37,7 @@ async def test_access_policies_list(tmp_path, monkeypatch):
     assert body.get("errors") is None, body
     items = body["data"]["access"]["policies"]["items"]
     assert len(items) == 2
-    assert {it["id"] for it in items} == {"pol1", "pol2"}
+    assert {it["id"]: it["enabled"] for it in items} == {"pol1": True, "pol2": False}
 
 
 @pytest.mark.asyncio
@@ -48,7 +48,7 @@ async def test_access_policy_detail(tmp_path, monkeypatch):
         monkeypatch,
         {
             ("access", "policy_manager", "list_policies"): [
-                {"id": "pol1", "name": "Office Hours", "door_ids": [], "user_group_ids": [], "enabled": True},
+                {"unique_id": "pol1", "name": "Office Hours", "configs": {"is_active": True}},
             ],
         },
     )
@@ -74,8 +74,8 @@ async def test_access_schedules_list(tmp_path, monkeypatch):
         monkeypatch,
         {
             ("access", "policy_manager", "list_schedules"): [
-                {"id": "sched1", "name": "Weekdays", "weekly_pattern": {}, "enabled": True},
-                {"id": "sched2", "name": "Weekends", "weekly_pattern": {}, "enabled": False},
+                {"unique_id": "sched1", "name": "Weekdays", "is_default": True},
+                {"unique_id": "sched2", "name": "Weekends", "is_default": False},
             ],
         },
     )
@@ -84,11 +84,11 @@ async def test_access_schedules_list(tmp_path, monkeypatch):
         key,
         f'''{{
         access {{ schedules(controller: "{cid}", limit: 10) {{
-            items {{ id name enabled }}
+            items {{ id name isDefault }}
         }} }}
     }}''',
     )
     assert body.get("errors") is None, body
     items = body["data"]["access"]["schedules"]["items"]
     assert len(items) == 2
-    assert {it["id"] for it in items} == {"sched1", "sched2"}
+    assert {it["id"]: it["isDefault"] for it in items} == {"sched1": True, "sched2": False}

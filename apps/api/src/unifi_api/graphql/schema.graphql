@@ -3272,15 +3272,37 @@ type Policy {
   id: ID
   name: String
   scheduleId: String
+  scheduleName: String
+
+  """
+  Everything the policy opens: single doors and whole floors, buildings or door groups
+  """
+  opens: [PolicyScope!]!
+
+  """
+  The single doors it opens; whole floors and buildings are only in opens
+  """
   doorIds: [String!]!
+  allUsers: Boolean
   userGroupIds: [String!]!
-  enabled: Boolean!
+  userIds: [String!]!
+  enabled: Boolean
 }
 
 """Paginated page of UniFi Access policies."""
 type PolicyPage {
   items: [Policy!]!
   nextCursor: String
+}
+
+"""One door or area that an Access policy opens."""
+type PolicyScope {
+  """
+  door, floor, doors_in_building, access_group or elevator, in the console's words
+  """
+  type: String
+  id: ID
+  name: String
 }
 
 """A port-forward rule (V1 /rest/portforward entry)."""
@@ -3665,8 +3687,11 @@ type RoutePage {
 type Schedule {
   id: ID
   name: String
+
+  """Time blocks of each day, by the console's day number ("0" to "6")"""
   weeklyPattern: JSON!
-  enabled: Boolean!
+  isDefault: Boolean
+  enabled: Boolean @deprecated(reason: "The console does not say this about a schedule; it is always null.")
 }
 
 """Paginated page of UniFi Access schedules."""

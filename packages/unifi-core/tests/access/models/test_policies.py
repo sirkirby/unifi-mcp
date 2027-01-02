@@ -2,19 +2,17 @@
 
 from __future__ import annotations
 
-import pytest
 from unifi_core.access.models.policies import (
     MUTABLE_FIELDS,
     READ_ONLY_FIELDS,
     Policy,
-    from_controller,
     to_controller_update,
 )
 
 
 class TestFieldSets:
     def test_mutable_fields_contains_expected(self) -> None:
-        for field in ("name", "schedule_id", "door_ids", "user_group_ids", "enabled"):
+        for field in ("name", "schedule_id", "door_ids", "user_group_ids", "all_users", "enabled"):
             assert field in MUTABLE_FIELDS, f"Expected {field!r} in MUTABLE_FIELDS"
 
     def test_mutable_fields_excludes_id(self) -> None:
@@ -30,93 +28,6 @@ class TestFieldSets:
     def test_mutable_and_read_only_cover_all_model_fields(self) -> None:
         all_fields = frozenset(Policy.model_fields.keys())
         assert MUTABLE_FIELDS | READ_ONLY_FIELDS == all_fields
-
-
-class TestFromController:
-    def test_full_dict(self) -> None:
-        raw = {
-            "id": "policy-1",
-            "name": "Office Access",
-            "schedule_id": "sched-1",
-            "door_ids": ["door-1", "door-2"],
-            "user_group_ids": ["group-1"],
-            "enabled": True,
-        }
-        p = from_controller(raw)
-        assert p.id == "policy-1"
-        assert p.name == "Office Access"
-        assert p.schedule_id == "sched-1"
-        assert p.door_ids == ["door-1", "door-2"]
-        assert p.user_group_ids == ["group-1"]
-        assert p.enabled is True
-
-    @pytest.mark.parametrize(
-        ("doors", "expected"),
-        [
-            (["door-a", "door-b"], ["door-a", "door-b"]),
-            ([{"id": "door-x"}, {"id": "door-y"}], ["door-x", "door-y"]),
-        ],
-    )
-    def test_coalesces_doors_into_door_ids(self, doors: list, expected: list[str]) -> None:
-        """Raw ``doors`` list or list-of-dicts should be normalised into ``door_ids``."""
-        p = from_controller({"id": "p1", "doors": doors})
-        assert p.door_ids == expected
-
-    def test_door_ids_takes_priority_over_doors(self) -> None:
-        """When both ``door_ids`` and ``doors`` are present, ``door_ids`` wins."""
-        raw = {
-            "id": "p1",
-            "door_ids": ["door-canonical"],
-            "doors": ["door-legacy"],
-        }
-        p = from_controller(raw)
-        assert p.door_ids == ["door-canonical"]
-
-    @pytest.mark.parametrize(
-        ("user_groups", "expected"),
-        [
-            (["group-a", "group-b"], ["group-a", "group-b"]),
-            ([{"id": "grp-x"}, {"id": "grp-y"}], ["grp-x", "grp-y"]),
-        ],
-    )
-    def test_coalesces_user_groups_into_user_group_ids(self, user_groups: list, expected: list[str]) -> None:
-        """Raw ``user_groups`` list or list-of-dicts should be normalised into ``user_group_ids``."""
-        p = from_controller({"id": "p1", "user_groups": user_groups})
-        assert p.user_group_ids == expected
-
-    def test_user_group_ids_takes_priority_over_user_groups(self) -> None:
-        raw = {
-            "id": "p1",
-            "user_group_ids": ["group-canonical"],
-            "user_groups": ["group-legacy"],
-        }
-        p = from_controller(raw)
-        assert p.user_group_ids == ["group-canonical"]
-
-    @pytest.mark.parametrize("field", ["door_ids", "user_group_ids"])
-    def test_missing_ids_default_to_empty_list(self, field: str) -> None:
-        p = from_controller({"id": "p2"})
-        assert getattr(p, field) == []
-
-    @pytest.mark.parametrize(
-        ("raw", "expected"),
-        [
-            ({"id": "p3", "name": "Lobby"}, True),
-            ({"id": "p4", "enabled": False}, False),
-        ],
-    )
-    def test_enabled_default_and_false_preserved(self, raw: dict, expected: bool) -> None:
-        p = from_controller(raw)
-        assert p.enabled is expected
-
-    def test_handles_empty_dict(self) -> None:
-        p = from_controller({})
-        assert p.id is None
-        assert p.name is None
-        assert p.schedule_id is None
-        assert p.door_ids == []
-        assert p.user_group_ids == []
-        assert p.enabled is True
 
 
 class TestToControllerUpdate:
