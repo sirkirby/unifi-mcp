@@ -1,8 +1,8 @@
 """Sensor management for UniFi Protect.
 
 Provides methods to list UniFi Protect sensor devices (motion, door/window,
-temperature, humidity, light level, leak detection) via the uiprotect
-bootstrap data and update settings through the Protect public API.
+temperature, humidity, light level, leak detection) from the console's JSON
+and update settings through the Protect public API.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from uiprotect.exceptions import ClientError
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager, protect_api_key_remediation
+from unifi_core.protect.managers.console_json import device_summary, iso_time, read_devices, section
 from unifi_core.protect.models.sensors import to_agent_update
 
 logger = logging.getLogger(__name__)
@@ -30,51 +31,27 @@ class SensorManager:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _format_sensor_summary(sensor) -> Dict[str, Any]:
+    def _format_sensor_summary(sensor: Dict[str, Any]) -> Dict[str, Any]:
         """Format a sensor into a summary dict with essential fields."""
-        # Battery status
-        battery: Dict[str, Any] = {}
-        if sensor.battery_status:
-            battery = {
-                "percentage": sensor.battery_status.percentage,
-                "is_low": sensor.battery_status.is_low,
-            }
-
-        # Stats (light, humidity, temperature readings)
-        stats: Dict[str, Any] = {}
-        if sensor.stats:
-            for stat_name in ("light", "humidity", "temperature"):
-                stat = getattr(sensor.stats, stat_name, None)
-                if stat:
-                    stats[stat_name] = {
-                        "value": stat.value,
-                        "status": str(stat.status.value) if stat.status else None,
-                    }
-
+        battery = section(sensor, "batteryStatus")
+        readings = section(sensor, "stats")
         return {
-            "id": sensor.id,
-            "name": sensor.name,
-            "type": str(sensor.type),
-            "model": sensor.market_name or str(sensor.type),
-            "state": str(sensor.state.value) if sensor.state else None,
-            "is_connected": sensor.is_connected,
-            "firmware_version": sensor.firmware_version,
-            "last_seen": sensor.last_seen.isoformat() if sensor.last_seen else None,
-            "mount_type": str(sensor.mount_type.value) if sensor.mount_type else None,
-            "is_motion_detected": sensor.is_motion_detected,
-            "is_opened": sensor.is_opened,
-            "motion_detected_at": (sensor.motion_detected_at.isoformat() if sensor.motion_detected_at else None),
-            "open_status_changed_at": (
-                sensor.open_status_changed_at.isoformat() if sensor.open_status_changed_at else None
-            ),
-            "alarm_triggered_at": (sensor.alarm_triggered_at.isoformat() if sensor.alarm_triggered_at else None),
-            "leak_detected_at": (sensor.leak_detected_at.isoformat() if sensor.leak_detected_at else None),
-            "tampering_detected_at": (
-                sensor.tampering_detected_at.isoformat() if sensor.tampering_detected_at else None
-            ),
-            "battery": battery,
-            "stats": stats,
-            "camera_id": sensor.camera_id,
+            **device_summary(sensor),
+            "mount_type": sensor.get("mountType"),
+            "is_motion_detected": sensor.get("isMotionDetected"),
+            "is_opened": sensor.get("isOpened"),
+            "motion_detected_at": iso_time(sensor.get("motionDetectedAt")),
+            "open_status_changed_at": iso_time(sensor.get("openStatusChangedAt")),
+            "alarm_triggered_at": iso_time(sensor.get("alarmTriggeredAt")),
+            "leak_detected_at": iso_time(sensor.get("leakDetectedAt")),
+            "tampering_detected_at": iso_time(sensor.get("tamperingDetectedAt")),
+            "battery": {"percentage": battery.get("percentage"), "is_low": battery.get("isLow")} if battery else {},
+            "stats": {
+                name: {"value": readings[name].get("value"), "status": readings[name].get("status")}
+                for name in ("light", "humidity", "temperature")
+                if readings.get(name)
+            },
+            "camera_id": sensor.get("camera"),
         }
 
     @staticmethod
@@ -116,8 +93,7 @@ class SensorManager:
 
     async def list_sensors(self) -> List[Dict[str, Any]]:
         """Return all sensors as summary dicts."""
-        sensors = self._cm.client.bootstrap.sensors
-        return [self._format_sensor_summary(sensor) for sensor in sensors.values()]
+        return [self._format_sensor_summary(sensor) for sensor in await read_devices(self._cm.client, "sensors")]
 
     # ------------------------------------------------------------------
     # Mutation methods (preview / apply)

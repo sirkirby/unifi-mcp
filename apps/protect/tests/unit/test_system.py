@@ -1,8 +1,6 @@
 """Tests for SystemManager and system tools."""
 
 import asyncio
-from datetime import datetime, timedelta, timezone
-from enum import Enum
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -12,85 +10,21 @@ from uiprotect.exceptions import BadRequest, NotAuthorized, NvrError, PublicOnly
 from unifi_core.exceptions import UniFiNotFoundError
 
 # ---------------------------------------------------------------------------
-# Fixtures: mock pyunifiprotect data models
+# Fixtures: the console's JSON and uiprotect's public models
 # ---------------------------------------------------------------------------
 
 
-class _FakeStorageType(Enum):
-    HDD = "hdd"
-
-
-def _make_nvr(**overrides):
-    """Build a mock NVR object with sensible defaults."""
-    nvr = MagicMock()
-    nvr.id = overrides.get("id", "nvr-001")
-    nvr.name = overrides.get("name", "Test NVR")
-    nvr.type = overrides.get("type", "UDR")
-    nvr.hardware_platform = overrides.get("hardware_platform", "unvr")
-    nvr.firmware_version = overrides.get("firmware_version", "4.0.10")
-    nvr.version = overrides.get("version", "4.0.10")
-    nvr.host = overrides.get("host", "192.0.2.1")
-    nvr.mac = overrides.get("mac", "AA:BB:CC:DD:EE:FF")
-    nvr.uptime = overrides.get("uptime", timedelta(hours=48))
-    nvr.up_since = overrides.get("up_since", datetime(2026, 3, 15, tzinfo=timezone.utc))
-    nvr.is_updating = overrides.get("is_updating", False)
-
-    # storage_stats
-    recording = MagicMock()
-    recording.total = 1_000_000_000
-    recording.used = 500_000_000
-    recording.available = 500_000_000
-    storage = MagicMock()
-    storage.utilization = 50.0
-    storage.recording_space = recording
-    storage.capacity = timedelta(days=14)
-    storage.remaining_capacity = timedelta(days=7)
-    nvr.storage_stats = storage
-
-    # system_info
-    cpu = MagicMock()
-    cpu.average_load = 0.42
-    cpu.temperature = 55.0
-    mem = MagicMock()
-    mem.available = 2_000_000
-    mem.free = 1_000_000
-    mem.total = 4_000_000
-    stor = MagicMock()
-    stor.available = 500_000_000
-    stor.size = 1_000_000_000
-    stor.used = 500_000_000
-    stor.is_recycling = False
-    stor.type = _FakeStorageType.HDD
-    sys_info = MagicMock()
-    sys_info.cpu = cpu
-    sys_info.memory = mem
-    sys_info.storage = stor
-    nvr.system_info = sys_info
-
-    # firmware
-    nvr.is_protect_updatable = False
-    nvr.is_ucore_updatable = False
-    nvr.last_device_fw_updates_checked_at = datetime(2026, 3, 16, tzinfo=timezone.utc)
-
-    return nvr
-
-
-def _make_viewer(**overrides):
-    v = MagicMock()
-    v.id = overrides.get("id", "viewer-001")
-    v.name = overrides.get("name", "Office Viewer")
-    v.type = overrides.get("type", "UP Viewport")
-    v.mac = overrides.get("mac", "11:22:33:44:55:66")
-    v.host = overrides.get("host", "192.0.2.50")
-    v.firmware_version = overrides.get("firmware_version", "2.0.1")
-    v.is_connected = overrides.get("is_connected", True)
-    v.is_updating = overrides.get("is_updating", False)
-    v.uptime = overrides.get("uptime", timedelta(hours=24))
-    v.state = overrides.get("state", "CONNECTED")
-    v.software_version = overrides.get("software_version", "2.0.1")
-    v.liveview_id = overrides.get("liveview_id", "lv-001")
-    v.latest_firmware_version = overrides.get("latest_firmware_version", "2.0.1")
-    return v
+def _make_nvr(**overrides) -> dict:
+    """The console's own entry in its bootstrap JSON."""
+    return {
+        "id": "nvr-001",
+        "name": "Test NVR",
+        "firmwareVersion": "4.0.10",
+        "version": "4.0.10",
+        "isUpdating": False,
+        "isProtectUpdatable": False,
+        "isUcoreUpdatable": False,
+    } | overrides
 
 
 def _make_public_viewer(**overrides):
@@ -108,30 +42,20 @@ def _make_public_liveview(**overrides):
     )
 
 
-def _make_camera(**overrides):
-    c = MagicMock()
-    c.id = overrides.get("id", "cam-001")
-    c.name = overrides.get("name", "Front Door")
-    c.type = overrides.get("type", "G4 Bullet")
-    c.firmware_version = overrides.get("firmware_version", "4.69.55")
-    c.latest_firmware_version = overrides.get("latest_firmware_version", "4.69.55")
-    c.is_updating = overrides.get("is_updating", False)
-    return c
+def _make_camera(**overrides) -> dict:
+    return {
+        "id": "cam-001",
+        "name": "Front Door",
+        "type": "G4 Bullet",
+        "firmwareVersion": "4.69.55",
+        "latestFirmwareVersion": "4.69.55",
+        "isUpdating": False,
+    } | overrides
 
 
-def _make_bootstrap(
-    nvr=None, cameras=None, lights=None, sensors=None, viewers=None, chimes=None, bridges=None, doorlocks=None
-):
-    bs = MagicMock()
-    bs.nvr = nvr or _make_nvr()
-    bs.cameras = cameras or {}
-    bs.lights = lights or {}
-    bs.sensors = sensors or {}
-    bs.viewers = viewers or {}
-    bs.chimes = chimes or {}
-    bs.bridges = bridges or {}
-    bs.doorlocks = doorlocks or {}
-    return bs
+def _make_bootstrap(nvr=None, cameras=()) -> dict:
+    """The console's bootstrap JSON; collections it does not have are left out."""
+    return {"nvr": nvr or _make_nvr(), "cameras": list(cameras)}
 
 
 def _unifi_os_apps(protect_version="4.0.10", update_available=None):
@@ -188,9 +112,9 @@ def _mock_unifi_os(cm, apps=None, firmware=None):
 
 @pytest.fixture
 def mock_cm():
-    """Create a mock ProtectConnectionManager with a mocked client.bootstrap."""
+    """Create a mock ProtectConnectionManager serving the console's bootstrap JSON."""
     cm = MagicMock()
-    cm.client.bootstrap = _make_bootstrap()
+    cm.client.api_request_obj = AsyncMock(return_value=_make_bootstrap())
     _mock_unifi_os(cm)
     return cm
 
@@ -198,123 +122,6 @@ def mock_cm():
 # ===========================================================================
 # SystemManager tests
 # ===========================================================================
-
-
-class TestSystemManagerGetSystemInfo:
-    @pytest.mark.asyncio
-    async def test_basic_fields(self, mock_cm):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        mgr = SystemManager(mock_cm)
-        info = await mgr.get_system_info()
-
-        assert info["id"] == "nvr-001"
-        assert info["name"] == "Test NVR"
-        assert info["model"] == "UDR"
-        assert info["firmware_version"] == "4.0.10"
-        assert info["uptime_seconds"] == 48 * 3600
-        assert info["is_updating"] is False
-        assert info["camera_count"] == 0
-        assert "storage" in info
-
-    @pytest.mark.asyncio
-    async def test_storage_info(self, mock_cm):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        mgr = SystemManager(mock_cm)
-        info = await mgr.get_system_info()
-
-        storage = info["storage"]
-        assert storage["utilization_pct"] == 50.0
-        assert storage["recording_space_total_bytes"] == 1_000_000_000
-        assert storage["recording_space_used_bytes"] == 500_000_000
-
-    @pytest.mark.asyncio
-    async def test_device_counts(self):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        bs = _make_bootstrap(
-            cameras={"c1": _make_camera()},
-            viewers={"v1": _make_viewer()},
-        )
-        cm = MagicMock()
-        cm.client.bootstrap = bs
-
-        mgr = SystemManager(cm)
-        info = await mgr.get_system_info()
-        assert info["camera_count"] == 1
-        assert info["viewer_count"] == 1
-
-    @pytest.mark.asyncio
-    async def test_none_uptime(self):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        nvr = _make_nvr(uptime=None, up_since=None)
-        cm = MagicMock()
-        cm.client.bootstrap = _make_bootstrap(nvr=nvr)
-
-        mgr = SystemManager(cm)
-        info = await mgr.get_system_info()
-        assert info["uptime_seconds"] is None
-        assert info["up_since"] is None
-
-    @pytest.mark.asyncio
-    async def test_missing_hardware_platform(self):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        nvr = _make_nvr()
-        del nvr.hardware_platform
-        cm = MagicMock()
-        cm.client.bootstrap = _make_bootstrap(nvr=nvr)
-
-        mgr = SystemManager(cm)
-        info = await mgr.get_system_info()
-        assert info["hardware_platform"] is None
-
-
-class TestSystemManagerGetHealth:
-    @pytest.mark.asyncio
-    async def test_health_fields(self, mock_cm):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        mgr = SystemManager(mock_cm)
-        health = await mgr.get_health()
-
-        assert health["cpu"]["average_load"] == 0.42
-        assert health["cpu"]["temperature_c"] == 55.0
-        assert health["memory"] == {
-            "available_bytes": 2_048_000_000,
-            "free_bytes": 1_024_000_000,
-            "total_bytes": 4_096_000_000,
-        }
-        assert health["storage"]["size_bytes"] == 1_000_000_000
-        assert health["is_updating"] is False
-
-
-class TestSystemManagerListViewers:
-    @pytest.mark.asyncio
-    async def test_empty_viewers(self, mock_cm):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        mgr = SystemManager(mock_cm)
-        viewers = await mgr.list_viewers()
-        assert viewers == []
-
-    @pytest.mark.asyncio
-    async def test_with_viewer(self):
-        from unifi_core.protect.managers.system_manager import SystemManager
-
-        viewer = _make_viewer()
-        bs = _make_bootstrap(viewers={"v1": viewer})
-        cm = MagicMock()
-        cm.client.bootstrap = bs
-
-        mgr = SystemManager(cm)
-        viewers = await mgr.list_viewers()
-        assert len(viewers) == 1
-        assert viewers[0]["id"] == "viewer-001"
-        assert viewers[0]["name"] == "Office Viewer"
-        assert viewers[0]["is_connected"] is True
 
 
 class TestSystemManagerUpdateViewer:
@@ -488,12 +295,12 @@ class TestSystemManagerGetFirmwareStatus:
         from unifi_core.protect.managers.system_manager import SystemManager
 
         cam = _make_camera(
-            firmware_version="4.69.50",
-            latest_firmware_version="4.69.55",
+            firmwareVersion="4.69.50",
+            latestFirmwareVersion="4.69.55",
         )
-        bs = _make_bootstrap(cameras={"c1": cam})
+        bs = _make_bootstrap(cameras=[cam])
         cm = MagicMock()
-        cm.client.bootstrap = bs
+        cm.client.api_request_obj = AsyncMock(return_value=bs)
         _mock_unifi_os(cm)
 
         mgr = SystemManager(cm)
@@ -510,9 +317,9 @@ class TestSystemManagerGetFirmwareStatus:
         from unifi_core.protect.managers.system_manager import SystemManager
 
         cam = _make_camera()  # same version for current and latest
-        bs = _make_bootstrap(cameras={"c1": cam})
+        bs = _make_bootstrap(cameras=[cam])
         cm = MagicMock()
-        cm.client.bootstrap = bs
+        cm.client.api_request_obj = AsyncMock(return_value=bs)
         _mock_unifi_os(cm)
 
         mgr = SystemManager(cm)
@@ -525,10 +332,9 @@ class TestSystemManagerGetFirmwareStatus:
         from unifi_core.protect.managers.system_manager import SystemManager
 
         cam = _make_camera()
-        bs = _make_bootstrap(cameras={"c1": cam})
-        del bs.doorlocks
+        bs = _make_bootstrap(cameras=[cam])
         cm = MagicMock()
-        cm.client.bootstrap = bs
+        cm.client.api_request_obj = AsyncMock(return_value=bs)
         _mock_unifi_os(cm)
 
         mgr = SystemManager(cm)
@@ -543,7 +349,7 @@ class TestSystemManagerGetFirmwareStatus:
 
         # The bootstrap flag says "not updatable" while UniFi OS offers a newer Protect.
         cm = MagicMock()
-        cm.client.bootstrap = _make_bootstrap(nvr=_make_nvr(firmware_version="4.0.10", version="5.1.2"))
+        cm.client.api_request_obj = AsyncMock(return_value=_make_bootstrap(nvr=_make_nvr(version="5.1.2")))
         _mock_unifi_os(cm, apps=_unifi_os_apps(protect_version="5.1.2", update_available="5.1.3"))
 
         status = await SystemManager(cm).get_firmware_status()
@@ -686,7 +492,9 @@ class TestSystemManagerGetFirmwareStatus:
         from unifi_core.protect.managers.system_manager import SystemManager
 
         cm = MagicMock()
-        cm.client.bootstrap = _make_bootstrap(nvr=_make_nvr(firmware_version=firmware_version))
+        cm.client.api_request_obj = AsyncMock(
+            return_value=_make_bootstrap(nvr=_make_nvr(firmwareVersion=firmware_version))
+        )
         _mock_unifi_os(cm)
 
         nvr = (await SystemManager(cm).get_firmware_status())["nvr"]

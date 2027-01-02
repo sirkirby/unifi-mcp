@@ -1,10 +1,10 @@
 """Protect memory is reported in KiB; health exposes bytes across all surfaces."""
 
-from datetime import timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
-from uiprotect.data.nvr import MemoryInfo
+from unifi_core.protect.managers import system_manager
 from unifi_core.protect.managers.system_manager import SystemManager
 
 
@@ -28,18 +28,10 @@ from unifi_core.protect.managers.system_manager import SystemManager
         ),
     ],
 )
-async def test_health_converts_sdk_memory_kib_to_bytes(raw, expected):
-    storage = SimpleNamespace(available=123, size=456, used=333, is_recycling=False, type="hdd")
-    nvr = SimpleNamespace(
-        system_info=SimpleNamespace(
-            cpu=SimpleNamespace(average_load=0.5, temperature=42),
-            memory=MemoryInfo(**raw),
-            storage=storage,
-        ),
-        is_updating=False,
-        uptime=timedelta(seconds=60),
-    )
-    cm = SimpleNamespace(client=SimpleNamespace(bootstrap=SimpleNamespace(nvr=nvr)))
+async def test_health_converts_memory_kib_to_bytes(raw, expected):
+    storage = {"available": 123, "size": 456, "used": 333, "isRecycling": False, "type": "hdd"}
+    nvr = {"systemInfo": {"cpu": {"averageLoad": 0.5, "temperature": 42}, "memory": raw, "storage": storage}}
+    cm = SimpleNamespace(client=SimpleNamespace(api_request_obj=AsyncMock(return_value=nvr)))
 
     health = await SystemManager(cm).get_health()
 
@@ -51,3 +43,19 @@ async def test_health_converts_sdk_memory_kib_to_bytes(raw, expected):
         "is_recycling": False,
         "type": "hdd",
     }
+
+
+@pytest.mark.parametrize(
+    ("nvr", "expected"),
+    [
+        ({"uptime": 172_800_000, "upSince": 1_000}, 172_800),
+        ({"upSince": 1_700_000_000_000}, 3_600),
+        # A console clock slightly ahead of this machine is not a negative uptime.
+        ({"upSince": 1_700_003_605_000}, 0),
+        ({}, None),
+    ],
+)
+def test_uptime_falls_back_to_the_start_time(monkeypatch, nvr, expected):
+    monkeypatch.setattr(system_manager, "time", SimpleNamespace(time=lambda: 1_700_003_600.0))
+
+    assert SystemManager._uptime_seconds(nvr) == expected

@@ -1,7 +1,7 @@
 """Liveview management for UniFi Protect.
 
-Provides methods to list, create, and delete liveview configurations
-via the uiprotect bootstrap data.
+Provides methods to list, create, and delete liveview configurations. They
+are read from the console's JSON.
 
 Liveviews are multi-camera layout configurations used by the Protect app
 and UniFi Viewport devices.  Each liveview has:
@@ -10,11 +10,7 @@ and UniFi Viewport devices.  Each liveview has:
 - An owner (user who created it)
 - Global/default flags
 
-Key API surface:
-- ``client.bootstrap.liveviews`` -- dict of Liveview objects
-- ``client.get_liveviews()`` -- fetch from NVR directly
-- ``Liveview.save_device(data_before)`` -- save changes
-- No dedicated create/delete API in uiprotect; use save_device pattern
+uiprotect has no call to create or delete a liveview.
 """
 
 from __future__ import annotations
@@ -24,6 +20,7 @@ from typing import Any, Dict, List
 
 from unifi_core.exceptions import UniFiNotFoundError
 from unifi_core.protect.managers.connection_manager import ProtectConnectionManager
+from unifi_core.protect.managers.console_json import read_device, read_devices
 
 logger = logging.getLogger(__name__)
 
@@ -38,37 +35,33 @@ class LiveviewManager:
     # Helpers
     # ------------------------------------------------------------------
 
-    def _get_liveview(self, liveview_id: str):
-        """Retrieve a Liveview object by ID, raising UniFiNotFoundError if not found."""
-        liveviews = self._cm.client.bootstrap.liveviews
-        liveview = liveviews.get(liveview_id)
-        if liveview is None:
+    async def _read_liveview(self, liveview_id: str) -> Dict[str, Any]:
+        """Read a liveview uiprotect knows fresh from the NVR, as the console's own JSON."""
+        if liveview_id not in self._cm.client.bootstrap.liveviews:
             raise UniFiNotFoundError("liveview", liveview_id)
-        return liveview
+        return await read_device(self._cm.client, "liveviews", liveview_id)
 
     @staticmethod
-    def _format_liveview_summary(liveview) -> Dict[str, Any]:
+    def _format_liveview_summary(liveview: Dict[str, Any]) -> Dict[str, Any]:
         """Format a liveview into a summary dict with essential fields."""
-        slots: List[Dict[str, Any]] = []
-        for slot in liveview.slots or []:
-            slots.append(
-                {
-                    "camera_ids": list(slot.camera_ids) if slot.camera_ids else [],
-                    "cycle_mode": slot.cycle_mode,
-                    "cycle_interval": slot.cycle_interval,
-                }
-            )
-
+        slots = [
+            {
+                "camera_ids": slot.get("cameras") or [],
+                "cycle_mode": slot.get("cycleMode"),
+                "cycle_interval": slot.get("cycleInterval"),
+            }
+            for slot in liveview.get("slots") or []
+        ]
         return {
-            "id": liveview.id,
-            "name": liveview.name,
-            "is_default": liveview.is_default,
-            "is_global": liveview.is_global,
-            "layout": liveview.layout,
-            "owner_id": liveview.owner_id,
+            "id": liveview["id"],
+            "name": liveview.get("name"),
+            "is_default": liveview.get("isDefault"),
+            "is_global": liveview.get("isGlobal"),
+            "layout": liveview.get("layout"),
+            "owner_id": liveview.get("owner"),
             "slots": slots,
             "slot_count": len(slots),
-            "camera_count": sum(len(s.get("camera_ids", [])) for s in slots),
+            "camera_count": sum(len(slot["camera_ids"]) for slot in slots),
         }
 
     # ------------------------------------------------------------------
@@ -77,8 +70,7 @@ class LiveviewManager:
 
     async def list_liveviews(self) -> List[Dict[str, Any]]:
         """Return all liveviews as summary dicts."""
-        liveviews = self._cm.client.bootstrap.liveviews
-        return [self._format_liveview_summary(lv) for lv in liveviews.values()]
+        return [self._format_liveview_summary(row) for row in await read_devices(self._cm.client, "liveviews")]
 
     # ------------------------------------------------------------------
     # Mutation methods (preview / apply)
@@ -123,14 +115,14 @@ class LiveviewManager:
         Note: uiprotect does not expose a public delete_liveview API method.
         This returns information about the liveview and the limitation.
         """
-        liveview = self._get_liveview(liveview_id)
+        liveview = await self._read_liveview(liveview_id)
 
         return {
             "liveview_id": liveview_id,
-            "liveview_name": liveview.name,
-            "is_default": liveview.is_default,
-            "is_global": liveview.is_global,
-            "slot_count": len(liveview.slots) if liveview.slots else 0,
+            "liveview_name": liveview.get("name"),
+            "is_default": liveview.get("isDefault"),
+            "is_global": liveview.get("isGlobal"),
+            "slot_count": len(liveview.get("slots") or []),
             "supported": False,
             "message": (
                 "Liveview deletion is not directly supported by the uiprotect Python API. "

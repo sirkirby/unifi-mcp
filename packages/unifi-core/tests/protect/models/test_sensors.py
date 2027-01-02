@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from types import SimpleNamespace
 
 import pytest
 from unifi_core.protect.managers.sensor_manager import SensorManager
@@ -18,40 +17,35 @@ from unifi_core.protect.models.sensors import (
 )
 
 
-def _enum(value: str) -> SimpleNamespace:
-    return SimpleNamespace(value=value)
-
-
 def _manager_summary(**overrides) -> dict:
     """Return the real ``SensorManager._format_sensor_summary`` output for a fully populated sensor."""
-    stamp = datetime(2026, 5, 13, 12, 0, 0, tzinfo=timezone.utc)
-    values = {
+    stamp = 1778673600000
+    sensor = {
         "id": "s1",
         "name": "Garage Motion",
         "type": "UFP-SENSE",
-        "market_name": "UP Sense",
-        "state": _enum("connected"),
-        "is_connected": True,
-        "firmware_version": "1.4.2",
-        "last_seen": stamp,
-        "mount_type": _enum("door"),
-        "is_motion_detected": True,
-        "is_opened": False,
-        "motion_detected_at": stamp,
-        "open_status_changed_at": stamp,
-        "alarm_triggered_at": stamp,
-        "leak_detected_at": stamp,
-        "tampering_detected_at": stamp,
-        "camera_id": "cam-1",
-        "battery_status": SimpleNamespace(percentage=87, is_low=False),
-        "stats": SimpleNamespace(
-            light=SimpleNamespace(value=120.0, status=_enum("safe")),
-            humidity=SimpleNamespace(value=41.5, status=_enum("neutral")),
-            temperature=SimpleNamespace(value=21.25, status=_enum("safe")),
-        ),
+        "marketName": "UP Sense",
+        "state": "CONNECTED",
+        "isConnected": True,
+        "firmwareVersion": "1.4.2",
+        "lastSeen": stamp,
+        "mountType": "door",
+        "isMotionDetected": True,
+        "isOpened": False,
+        "motionDetectedAt": stamp,
+        "openStatusChangedAt": stamp,
+        "alarmTriggeredAt": stamp,
+        "leakDetectedAt": stamp,
+        "tamperingDetectedAt": stamp,
+        "camera": "cam-1",
+        "batteryStatus": {"percentage": 87, "isLow": False},
+        "stats": {
+            "light": {"value": 120.0, "status": "safe"},
+            "humidity": {"value": 41.5, "status": "neutral"},
+            "temperature": {"value": 21.25, "status": "safe"},
+        },
     }
-    values.update(overrides)
-    return SensorManager._format_sensor_summary(SimpleNamespace(**values))
+    return SensorManager._format_sensor_summary(sensor | overrides)
 
 
 class TestSensorProjectionFromManagerSummary:
@@ -65,7 +59,7 @@ class TestSensorProjectionFromManagerSummary:
         assert projected == summary
 
     def test_sensor_without_battery_or_readings_matches_manager(self) -> None:
-        summary = _manager_summary(battery_status=None, stats=None, camera_id=None, motion_detected_at=None)
+        summary = _manager_summary(batteryStatus=None, stats=None, camera=None, motionDetectedAt=None)
         assert summary["battery"] == {}
         assert summary["stats"] == {}
 
@@ -75,7 +69,7 @@ class TestSensorProjectionFromManagerSummary:
 
     def test_reading_with_null_status_drops_only_the_null_key(self) -> None:
         summary = _manager_summary(
-            stats=SimpleNamespace(light=SimpleNamespace(value=120.0, status=None), humidity=None, temperature=None)
+            stats={"light": {"value": 120.0, "status": None}, "humidity": None, "temperature": None}
         )
         assert summary["stats"] == {"light": {"value": 120.0, "status": None}}
 
