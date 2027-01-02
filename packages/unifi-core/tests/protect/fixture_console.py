@@ -14,9 +14,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
-from uiprotect import ProtectApiClient
-from uiprotect.data.websocket import WSPacket, WSSubscriptionMessage
+from aiohttp import WSMessage, WSMsgType
 from uiprotect.exceptions import BadRequest
+from unifi_core.protect.console_client import ConsoleClient
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -70,7 +70,7 @@ class FixtureConsole:
 
 async def fixture_connection(document: dict[str, Any]) -> SimpleNamespace:
     """A connection manager stand-in whose client has parsed the document as it would a console's."""
-    client = ProtectApiClient("192.0.2.1", 443, "fixture-user", "fixture-password", store_sessions=False)
+    client = ConsoleClient("192.0.2.1", 443, "fixture-user", "fixture-password", store_sessions=False)
     client.api_request_raw = FixtureConsole(document).api_request_raw  # type: ignore[method-assign]
     await client.update()
 
@@ -82,14 +82,15 @@ async def fixture_connection(document: dict[str, Any]) -> SimpleNamespace:
         host="192.0.2.1",
         require_public_api_key=lambda _action: None,
         validate_public_id_portability=accept_ids,
+        add_connect_hook=lambda _hook: None,
     )
 
 
-def event_message(client: ProtectApiClient, event: dict[str, Any]) -> WSSubscriptionMessage | None:
-    """What subscribers get when the console announces ``event`` on its websocket."""
-    action = {"action": "add", "newUpdateId": "fixture-update-2", "modelKey": "event", "id": event["id"]}
-    frames = [json.dumps(part).encode() for part in (action, event)]
+def announce_event(client: ConsoleClient, event: dict[str, Any], action: str = "add") -> None:
+    """Deliver ``event`` the way the console announces it on its websocket."""
+    header = {"action": action, "newUpdateId": "fixture-update-2", "modelKey": "event", "id": event["id"]}
+    frames = [json.dumps(part).encode() for part in (header, event)]
     packet = b"".join(
         struct.pack("!bbbbi", kind, 1, 0, 0, len(frame)) + frame for kind, frame in enumerate(frames, start=1)
     )
-    return client.bootstrap.process_ws_packet(WSPacket(packet))
+    client._process_ws_message(WSMessage(WSMsgType.BINARY, packet, None))

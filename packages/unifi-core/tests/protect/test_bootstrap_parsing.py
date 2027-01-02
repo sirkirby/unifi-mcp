@@ -76,7 +76,7 @@ async def _connect(nvr: TestServer, monkeypatch) -> pcm.ProtectConnectionManager
             super().__init__(**kwargs)
             self._url = URL(f"http://{nvr.host}:{nvr.port}")
 
-    monkeypatch.setattr(pcm, "ProtectApiClient", LocalClient)
+    monkeypatch.setattr(pcm, "ConsoleClient", LocalClient)
     return pcm.ProtectConnectionManager(nvr.host, "fixture-user", "fixture-password", bootstrap_refresh_seconds=0)
 
 

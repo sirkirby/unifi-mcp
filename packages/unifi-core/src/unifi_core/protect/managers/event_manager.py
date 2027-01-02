@@ -3,6 +3,8 @@
 Provides:
 - ``EventBuffer`` -- ring buffer for recent NVR events received via websocket
 - ``EventManager`` -- domain logic for querying, filtering, and streaming events
+
+Events are read as the console's own JSON, over REST and from the websocket.
 """
 
 from __future__ import annotations
@@ -10,15 +12,16 @@ from __future__ import annotations
 import logging
 import time
 from collections import deque
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable
 
-from uiprotect.data import Event, EventType, ModelType, SmartDetectObjectType, WSAction, WSSubscriptionMessage
+from uiprotect.data import EventType, SmartDetectObjectType
 
 from unifi_core.event_history import EventBatch, EventHistoryPage, EventPosition, read_event_history
 from unifi_core.exceptions import UniFiConnectionError, UniFiMalformedResponseError, UniFiNotFoundError
 from unifi_core.protect.errors import nvr_status, safe_protect_error
 from unifi_core.protect.event_types import library_type
+from unifi_core.protect.managers.console_json import iso_time, section
 from unifi_core.protect.models.detection_search import from_controller as detection_search_from_controller
 from unifi_core.protect.models.events import smart_detection_from_controller
 from unifi_core.request_budget import RequestBudgetSpent, charged_request_middleware
@@ -65,11 +68,19 @@ _DETECTION_CONFIDENCE_MAX = 100
 
 
 def _position(raw: dict[str, Any]) -> EventPosition:
-    return EventPosition(int(_get(raw, "start") or 0), str(_get(raw, "id") or ""))
+    return EventPosition(int(raw.get("start") or 0), str(raw.get("id") or ""))
 
 
 def _meets_confidence(raw: dict[str, Any], min_confidence: int) -> bool:
     return (raw.get("score", 100) or 0) >= min_confidence
+
+
+def _type_filter(known: type[EventType] | type[SmartDetectObjectType], name: str | None) -> list[str] | None:
+    """The NVR's filter for one type; a name uiprotect does not know is passed on as it is."""
+    if not name:
+        return None
+    member = library_type(known, name)
+    return [member.value if member else name]
 
 
 async def _raw_event(client: Any, event_id: str) -> dict[str, Any]:
@@ -114,20 +125,9 @@ def _page(
     )
 
 
-def _get(obj: Any, key: str, default: Any = None) -> Any:
-    if obj is None:
-        return default
-    if isinstance(obj, dict):
-        return obj.get(key, default)
-    return getattr(obj, key, default)
-
-
-def _get_any(obj: Any, *keys: str, default: Any = None) -> Any:
-    for key in keys:
-        value = _get(obj, key)
-        if value is not None:
-            return value
-    return default
+def _first(raw: dict[str, Any], *keys: str) -> Any:
+    """The first of ``keys`` the console filled in; Protect versions name the same fact differently."""
+    return next((raw[key] for key in keys if raw.get(key) is not None), None)
 
 
 def _stringify(value: Any) -> str | None:
@@ -143,10 +143,6 @@ def _coerce_int(value: Any) -> int | None:
         return int(value)
     except (TypeError, ValueError):
         return None
-
-
-def _enum_values(values: list[Any] | None) -> list[str]:
-    return [t.value if hasattr(t, "value") else str(t) for t in (values or [])]
 
 
 # ---------------------------------------------------------------------------
@@ -197,7 +193,7 @@ class EventBuffer:
                 continue
             if camera_id and event.get("camera_id") != camera_id:
                 continue
-            if min_confidence is not None and event.get("score", 100) < min_confidence:
+            if min_confidence is not None and not _meets_confidence(event, min_confidence):
                 continue
             results.append(event)
         return results
@@ -219,7 +215,7 @@ class EventManager:
     """Domain logic for UniFi Protect events.
 
     Responsibilities:
-    - Websocket subscription via pyunifiprotect
+    - Websocket subscription
     - Event parsing and buffering
     - REST-based event queries (list, get, smart detections, thumbnails)
     - Acknowledge mutations
@@ -258,19 +254,17 @@ class EventManager:
     # ------------------------------------------------------------------
 
     async def start_listening(self) -> None:
-        """Subscribe to the pyunifiprotect websocket for real-time events.
+        """Subscribe to the console's websocket for real-time events.
 
-        The ``subscribe_websocket`` method on the API client returns an
-        unsubscribe callable which we store for clean shutdown. A second call
-        while subscribed keeps the existing subscription. When the connection
-        is made anew with another client, the subscription moves to it.
+        A second call while subscribed keeps the existing subscription. When the
+        connection is made anew with another client, the subscription moves to it.
         """
         client = self._cm.client
         if self._ws_unsub is not None:
             if client is self._ws_client:
                 return
             await self.stop_listening()
-        self._ws_unsub = client.subscribe_websocket(self._on_ws_message)
+        self._ws_unsub = client.subscribe_event_json(self._on_live_event)
         self._ws_client = client
         if not self._follows_connection:
             self._follows_connection = True
@@ -292,56 +286,23 @@ class EventManager:
             logger.info("[event-mgr] Websocket subscription stopped.")
 
     # ------------------------------------------------------------------
-    # Websocket callback & parsing
+    # Live events and projection
     # ------------------------------------------------------------------
 
-    def _on_ws_message(self, msg: WSSubscriptionMessage) -> None:
-        """Callback invoked for every websocket message from the NVR.
-
-        Filters for Event model updates and adds them to the ring buffer.
-        """
+    def _on_live_event(self, raw: dict[str, Any]) -> None:
+        """Keep a live event in the ring buffer and hand it to the subscribers."""
         try:
-            event_dict = self._parse_ws_message(msg)
-            if event_dict:
-                self._buffer.add(event_dict)
-                logger.debug(
-                    "[event-mgr] Buffered event: type=%s camera=%s",
-                    event_dict.get("type"),
-                    event_dict.get("camera_id"),
-                )
-                # Phase 4B: fan out to subscribers
-                for cb in list(self._subscribers):
-                    try:
-                        cb(event_dict)
-                    except Exception:
-                        logger.debug("[event-mgr] subscriber callback failed", exc_info=True)
-                # NOTE: Push notifications to MCP clients are not yet
-                # supported because ServerSession.send_resource_updated()
-                # is only accessible from within a request context.  When
-                # FastMCP adds a public broadcast API we can wire it here.
+            event = self._event_to_dict(raw, metadata_fields=["*"])
         except Exception:
-            logger.debug("[event-mgr] Error processing websocket message", exc_info=True)
-
-    def _parse_ws_message(self, msg: WSSubscriptionMessage) -> dict[str, Any] | None:
-        """Parse a pyunifiprotect WSSubscriptionMessage into a plain dict.
-
-        Only ``ADD`` and ``UPDATE`` actions for ``Event`` models are
-        captured.  Returns ``None`` for messages we don't care about.
-        """
-        if msg.action not in (WSAction.ADD, WSAction.UPDATE):
-            return None
-
-        obj = msg.new_obj
-        if obj is None:
-            return None
-
-        # Only process Event model objects
-        model = getattr(obj, "model", None)
-        if model != ModelType.EVENT:
-            return None
-
-        # obj is an Event instance at this point
-        return self._event_to_dict(obj)
+            logger.debug("[event-mgr] Error processing a live event", exc_info=True)
+            return
+        self._buffer.add(event)
+        logger.debug("[event-mgr] Buffered event: type=%s camera=%s", event["type"], event["camera_id"])
+        for cb in list(self._subscribers):
+            try:
+                cb(event)
+            except Exception:
+                logger.debug("[event-mgr] subscriber callback failed", exc_info=True)
 
     def _resolve_camera_name(self, camera_id: str | None) -> str | None:
         """Resolve a camera ID to its display name from bootstrap data."""
@@ -354,199 +315,99 @@ class EventManager:
         except Exception:
             return None
 
-    def _detected_thumbnails(self, event: Event) -> list[Any]:
+    @staticmethod
+    def _detected_thumbnails(raw: dict[str, Any]) -> list[dict[str, Any]]:
         """Return detected-thumbnail metadata without fetching image bytes."""
-        thumbnails: list[Any] = []
-        metadata = _get(event, "metadata")
-        raw_thumbnails = _get_any(metadata, "detected_thumbnails", "detectedThumbnails")
-        if isinstance(raw_thumbnails, list):
-            thumbnails.extend(raw_thumbnails)
+        thumbnails = section(raw, "metadata").get("detectedThumbnails")
+        return [thumb for thumb in thumbnails if thumb] if isinstance(thumbnails, list) else []
 
-        get_detected_thumbnail = getattr(event, "get_detected_thumbnail", None)
-        if callable(get_detected_thumbnail):
-            try:
-                best_thumbnail = get_detected_thumbnail()
-            except Exception:
-                best_thumbnail = None
-            if best_thumbnail is not None and not any(best_thumbnail is thumb for thumb in thumbnails):
-                thumbnails.append(best_thumbnail)
-        return [thumb for thumb in thumbnails if thumb is not None]
+    @staticmethod
+    def _recognized(thumbnail: dict[str, Any]) -> tuple[str | None, str | None, int | None]:
+        """The group id, name and confidence of what a detected thumbnail shows."""
+        group = section(thumbnail, "group")
+        return (
+            _stringify(_first(group, "id", "groupId") or thumbnail.get("groupId")),
+            _stringify(_first(group, "matchedName", "name") or _first(thumbnail, "matchedName", "name")),
+            _coerce_int(
+                _first(group, "confidence", "matchedGroupConfidence")
+                or _first(thumbnail, "confidence", "matchedGroupConfidence")
+            ),
+        )
 
-    def _face_recognition_fields(self, event: Event) -> dict[str, Any]:
+    def _face_recognition_fields(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Extract recognized-face identity metadata from detected thumbnails."""
-        thumbnails = self._detected_thumbnails(event)
-        if not thumbnails:
+        thumbnails = self._detected_thumbnails(raw)
+        faces = [thumb for thumb in thumbnails if thumb.get("type") == "face"]
+        if not faces and "face" in (raw.get("smartDetectTypes") or []):
+            faces = thumbnails
+        if not faces:
             return {}
 
-        smart_detect_types = set(_enum_values(_get(event, "smart_detect_types")))
-        face_thumbnails = [thumb for thumb in thumbnails if _get(thumb, "type") == "face"]
-        candidates = face_thumbnails or (thumbnails if "face" in smart_detect_types else [])
-        if not candidates:
-            return {}
+        def _score(thumb: dict[str, Any]) -> tuple[bool, bool, bool, int]:
+            group_id, name, confidence = self._recognized(thumb)
+            return bool(name), bool(group_id), bool(thumb.get("clockBestWall")), confidence or 0
 
-        def _score(thumb: Any) -> tuple[int, int, int, int]:
-            group = _get(thumb, "group")
-            name = _get_any(group, "matched_name", "matchedName", "name") or _get_any(
-                thumb, "matched_name", "matchedName", "name"
-            )
-            group_id = _get_any(group, "id", "group_id", "groupId") or _get_any(thumb, "group_id", "groupId")
-            confidence = _coerce_int(
-                _get_any(group, "confidence", "matched_group_confidence", "matchedGroupConfidence")
-                or _get_any(thumb, "confidence", "matched_group_confidence", "matchedGroupConfidence")
-            )
-            clock_best_wall = _get_any(thumb, "clock_best_wall", "clockBestWall")
-            return (
-                1 if name else 0,
-                1 if group_id else 0,
-                1 if clock_best_wall else 0,
-                confidence or 0,
-            )
+        thumbnail = max(faces, key=_score)
+        group_id, name, confidence = self._recognized(thumbnail)
+        fields = {
+            "recognized_person_id": group_id or None,
+            "recognized_person_name": name or None,
+            "recognized_person_confidence": confidence,
+            "detected_thumbnail_id": _stringify(_first(thumbnail, "thumbnailId", "croppedId", "id")) or None,
+        }
+        return {key: value for key, value in fields.items() if value is not None}
 
-        thumbnail = max(candidates, key=_score)
-        group = _get(thumbnail, "group")
-        recognized_person_id = _stringify(
-            _get_any(group, "id", "group_id", "groupId") or _get_any(thumbnail, "group_id", "groupId")
-        )
-        recognized_person_name = _get_any(group, "matched_name", "matchedName", "name") or _get_any(
-            thumbnail, "matched_name", "matchedName", "name"
-        )
-        recognized_person_confidence = _coerce_int(
-            _get_any(group, "confidence", "matched_group_confidence", "matchedGroupConfidence")
-            or _get_any(thumbnail, "confidence", "matched_group_confidence", "matchedGroupConfidence")
-        )
-        detected_thumbnail_id = _stringify(
-            _get_any(thumbnail, "thumbnail_id", "thumbnailId", "cropped_id", "croppedId", "id")
-        )
-
-        fields: dict[str, Any] = {}
-        if recognized_person_id:
-            fields["recognized_person_id"] = recognized_person_id
-        if recognized_person_name:
-            fields["recognized_person_name"] = str(recognized_person_name)
-        if recognized_person_confidence is not None:
-            fields["recognized_person_confidence"] = recognized_person_confidence
-        if detected_thumbnail_id:
-            fields["detected_thumbnail_id"] = detected_thumbnail_id
-        return fields
-
-    def _license_plate_recognition_fields(self, event: Event) -> dict[str, Any]:
+    def _license_plate_recognition_fields(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Extract recognized license-plate identity metadata from detected thumbnails.
 
-        Mirrors :meth:`_face_recognition_fields` but targets LPR detections. The
-        Protect API delivers the recognized plate text on the ``vehicle`` (or
-        occasionally ``licensePlate``) thumbnail inside ``event.metadata.detected_thumbnails``;
-        when present, it appears as ``thumbnail.name`` and/or
-        ``thumbnail.group.matched_name``. The plate's group UUID and the
-        recognition confidence are on the same ``group`` sub-object.
+        Protect delivers the plate text on the ``vehicle`` (or occasionally
+        ``licensePlate``) thumbnail, as its name or its group's matched name.
         """
-        thumbnails = self._detected_thumbnails(event)
-        if not thumbnails:
+        if "licensePlate" not in (raw.get("smartDetectTypes") or []):
             return {}
-
-        smart_detect_types = set(_enum_values(_get_any(event, "smart_detect_types", "smartDetectTypes")))
-        if "licensePlate" not in smart_detect_types:
-            return {}
-
-        def _plate_text(thumb: Any) -> str | None:
-            group = _get(thumb, "group")
-            return _get_any(group, "matched_name", "matchedName", "name") or _get_any(
-                thumb, "matched_name", "matchedName", "name"
-            )
-
-        # On LPR events the carrying thumbnail.type is usually "vehicle", but
-        # accept "licensePlate" defensively; either way it must have a plate
-        # string to be considered a recognition payload.
-        candidates = [
-            thumb for thumb in thumbnails if _get(thumb, "type") in ("vehicle", "licensePlate") and _plate_text(thumb)
+        plates = [
+            recognized
+            for thumb in self._detected_thumbnails(raw)
+            if thumb.get("type") in ("vehicle", "licensePlate") and (recognized := self._recognized(thumb))[1]
         ]
-        if not candidates:
+        if not plates:
             return {}
+        group_id, text, confidence = max(plates, key=lambda plate: (bool(plate[0]), plate[2] or 0))
+        fields = {
+            "recognized_plate_text": text,
+            "recognized_plate_group_id": group_id or None,
+            "recognized_plate_confidence": confidence,
+        }
+        return {key: value for key, value in fields.items() if value is not None}
 
-        def _score(thumb: Any) -> tuple[int, int]:
-            group = _get(thumb, "group")
-            confidence = _coerce_int(
-                _get_any(group, "confidence", "matched_group_confidence", "matchedGroupConfidence")
-                or _get_any(thumb, "confidence", "matched_group_confidence", "matchedGroupConfidence")
+    async def _listed_recognition_fields(self, raw: dict[str, Any], known: dict[str, Any]) -> dict[str, Any]:
+        """Recognition fields missing from ``known``, from the event's row in the list.
+
+        The console's answer for a single event can leave out the group a face
+        or plate was matched to; its list of events has it.
+        """
+        kinds = raw.get("smartDetectTypes") or []
+        extractors = []
+        if "face" in kinds and not (known.get("recognized_person_id") or known.get("recognized_person_name")):
+            extractors.append(self._face_recognition_fields)
+        if "licensePlate" in kinds and not known.get("recognized_plate_group_id"):
+            extractors.append(self._license_plate_recognition_fields)
+        start_ms = raw.get("start")
+        if not extractors or start_ms is None:
+            return {}
+        try:
+            rows = await self._read_raw_events(
+                limit=_RANGELESS_LIMIT_MAX,
+                start_ms=start_ms - 5_000,
+                end_ms=(raw.get("end") or start_ms) + 60_000,
+                camera_id=raw.get("camera"),
+                types=_SMART_DETECTION_EVENT_TYPES,
             )
-            group_id = _get_any(group, "id", "group_id", "groupId") or _get_any(thumb, "group_id", "groupId")
-            return (1 if group_id else 0, confidence or 0)
-
-        thumbnail = max(candidates, key=_score)
-        group = _get(thumbnail, "group")
-        plate_text = _plate_text(thumbnail)
-        plate_group_id = _stringify(
-            _get_any(group, "id", "group_id", "groupId") or _get_any(thumbnail, "group_id", "groupId")
-        )
-        plate_confidence = _coerce_int(
-            _get_any(group, "confidence", "matched_group_confidence", "matchedGroupConfidence")
-            or _get_any(thumbnail, "confidence", "matched_group_confidence", "matchedGroupConfidence")
-        )
-
-        fields: dict[str, Any] = {}
-        if plate_text:
-            fields["recognized_plate_text"] = str(plate_text)
-        if plate_group_id:
-            fields["recognized_plate_group_id"] = plate_group_id
-        if plate_confidence is not None:
-            fields["recognized_plate_confidence"] = plate_confidence
-        return fields
-
-    async def _lookup_event_recognition_fields(self, event: Event) -> dict[str, Any]:
-        """Fetch the same face event from the list/search path when detail drops group metadata."""
-        if "face" not in set(_enum_values(_get(event, "smart_detect_types"))):
-            return {}
-
-        kwargs: dict[str, Any] = {
-            "limit": 100,
-            "sorting": "desc",
-            "types": [EventType.SMART_DETECT, EventType.SMART_DETECT_LINE],
-            "smart_detect_types": [SmartDetectObjectType.FACE],
-        }
-        if event.start:
-            kwargs["start"] = event.start - timedelta(seconds=5)
-            end = event.end or event.start
-            kwargs["end"] = end + timedelta(minutes=1)
-
-        try:
-            events: list[Event] = await self._cm.client.get_events(**kwargs)
         except Exception:
-            logger.debug("[event-mgr] Unable to backfill recognition metadata for event %s", event.id, exc_info=True)
+            logger.debug("[event-mgr] Unable to backfill recognition metadata for an event", exc_info=True)
             return {}
-
-        for candidate in events:
-            if candidate.id == event.id:
-                return self._face_recognition_fields(candidate)
-        return {}
-
-    async def _lookup_event_plate_recognition_fields(self, event: Event) -> dict[str, Any]:
-        """Fetch the same LPR event from the list/search path when the detail
-        endpoint drops the plate group metadata (it keeps the plate text and
-        confidence but not the stable group id). Mirrors
-        :meth:`_lookup_event_recognition_fields` for license plates."""
-        if "licensePlate" not in set(_enum_values(_get(event, "smart_detect_types"))):
-            return {}
-
-        kwargs: dict[str, Any] = {
-            "limit": 100,
-            "sorting": "desc",
-            "types": [EventType.SMART_DETECT, EventType.SMART_DETECT_LINE],
-            "smart_detect_types": [SmartDetectObjectType.LICENSE_PLATE],
-        }
-        if event.start:
-            kwargs["start"] = event.start - timedelta(seconds=5)
-            end = event.end or event.start
-            kwargs["end"] = end + timedelta(minutes=1)
-
-        try:
-            events: list[Event] = await self._cm.client.get_events(**kwargs)
-        except Exception:
-            logger.debug("[event-mgr] Unable to backfill plate metadata for event %s", event.id, exc_info=True)
-            return {}
-
-        for candidate in events:
-            if candidate.id == event.id:
-                return self._license_plate_recognition_fields(candidate)
-        return {}
+        row = next((row for row in rows if row.get("id") == raw.get("id")), None)
+        return {key: value for extract in extractors for key, value in extract(row).items()} if row else {}
 
     async def _known_face_names_by_id(self) -> dict[str, str]:
         """Map Known Face group IDs to assigned names using the recognition directory."""
@@ -566,8 +427,8 @@ class EventManager:
 
         names: dict[str, str] = {}
         for group in groups:
-            group_id = _stringify(_get(group, "id"))
-            name = _get_any(group, "matched_name", "matchedName", "name")
+            group_id = _stringify(group.get("id"))
+            name = _first(group, "matchedName", "name")
             if group_id and name:
                 names[group_id] = str(name)
         return names
@@ -591,98 +452,47 @@ class EventManager:
             if group_id in missing_name_ids and names.get(group_id):
                 event["recognized_person_name"] = names[group_id]
 
-    def _event_to_dict(self, event: Event, compact: bool = False) -> dict[str, Any]:
-        """Convert a uiprotect ``Event`` object to a serialisable dict.
-
-        When *compact* is True, omits low-value fields (thumbnail_id,
-        category, sub_category, is_favorite) to reduce token usage in
-        LLM contexts (~40% smaller per event).
-        """
-        result: dict[str, Any] = {
-            "id": event.id,
-            "type": event.type.value if isinstance(event.type, EventType) else str(event.type),
-            "camera_id": event.camera_id,
-            "camera_name": self._resolve_camera_name(event.camera_id),
-            "start": event.start.isoformat() if event.start else None,
-            "end": event.end.isoformat() if event.end else None,
-            "score": event.score,
-            "smart_detect_types": _enum_values(event.smart_detect_types),
-        }
-        result.update(self._face_recognition_fields(event))
-        result.update(self._license_plate_recognition_fields(event))
-        if not compact:
-            result["thumbnail_id"] = event.thumbnail_id
-            result["category"] = event.category
-            result["sub_category"] = event.sub_category
-            result["is_favorite"] = event.is_favorite
-        return result
-
-    def _raw_event_to_dict(
+    def _event_to_dict(
         self,
         raw: dict[str, Any],
         *,
         compact: bool = False,
         metadata_fields: list[str] | None = None,
     ) -> dict[str, Any]:
-        """Convert a RAW UniFi event dict (as returned by api_request_list) to the
-        same response shape as _event_to_dict.
+        """Convert the console's event JSON to our response shape.
 
-        Unlike _event_to_dict (which takes a parsed uiprotect.Event), this path
-        preserves every field UniFi returned — including fields uiprotect strips
-        during parsing (linesStatus, zonesStatus, weather, etc.). Opt in to that
-        extra data via `metadata_fields`.
+        When *compact* is True, omits low-value fields (thumbnail_id,
+        category, sub_category, is_favorite) to reduce token usage in
+        LLM contexts (~40% smaller per event). ``metadata_fields`` opts in to
+        the event's metadata: top-level keys, or ``*`` for all of it.
         """
-        camera_id = _get(raw, "camera") or _get(raw, "camera_id")
-        type_value = _get(raw, "type")
-        # raw start/end are epoch milliseconds; normalize to ISO strings to match
-        # the existing _event_to_dict response shape.
-        start_ms = _get(raw, "start")
-        end_ms = _get(raw, "end")
-        start_iso = (
-            datetime.fromtimestamp(start_ms / 1000, tz=timezone.utc).isoformat()
-            if isinstance(start_ms, (int, float))
-            else None
-        )
-        end_iso = (
-            datetime.fromtimestamp(end_ms / 1000, tz=timezone.utc).isoformat()
-            if isinstance(end_ms, (int, float))
-            else None
-        )
-        sdt = _get(raw, "smartDetectTypes") or _get(raw, "smart_detect_types") or []
-        if not isinstance(sdt, list):
-            sdt = []
-
+        camera_id = raw.get("camera")
+        kinds = raw.get("smartDetectTypes")
         result: dict[str, Any] = {
-            "id": _get(raw, "id"),
-            "type": type_value,
+            "id": raw.get("id"),
+            "type": raw.get("type"),
             "camera_id": camera_id,
             "camera_name": self._resolve_camera_name(camera_id),
-            "start": start_iso,
-            "end": end_iso,
-            "score": _get(raw, "score"),
-            "smart_detect_types": sdt,
+            "start": iso_time(raw.get("start")),
+            "end": iso_time(raw.get("end")),
+            "score": raw.get("score"),
+            "smart_detect_types": kinds if isinstance(kinds, list) else [],
         }
-        # Face + license-plate convenience extractors (rely on _get/_get_any,
-        # which read both parsed Event objects and raw camelCase dicts).
         result.update(self._face_recognition_fields(raw))
         result.update(self._license_plate_recognition_fields(raw))
 
         if not compact:
-            result["thumbnail_id"] = _get(raw, "thumbnail") or _get(raw, "thumbnail_id")
-            result["category"] = _get(raw, "category")
-            result["sub_category"] = _get(raw, "subCategory") or _get(raw, "sub_category")
-            result["is_favorite"] = _get(raw, "isFavorite") or _get(raw, "is_favorite")
+            # Live events call the thumbnail ``thumbnailId``.
+            result["thumbnail_id"] = _first(raw, "thumbnail", "thumbnailId")
+            result["category"] = raw.get("category")
+            result["sub_category"] = raw.get("subCategory")
+            result["is_favorite"] = raw.get("isFavorite")
 
-        if metadata_fields:
-            raw_md = _get(raw, "metadata") or {}
-            if "*" in metadata_fields:
-                if raw_md:
-                    result["metadata"] = raw_md
-            else:
-                filtered = {k: raw_md[k] for k in metadata_fields if k in raw_md}
-                if filtered:
-                    result["metadata"] = filtered
-
+        metadata = section(raw, "metadata")
+        if metadata_fields and "*" not in metadata_fields:
+            metadata = {key: metadata[key] for key in metadata_fields if key in metadata}
+        if metadata_fields and metadata:
+            result["metadata"] = metadata
         return result
 
     # ------------------------------------------------------------------
@@ -762,66 +572,22 @@ class EventManager:
         compact: bool = False,
         metadata_fields: list[str] | None = None,
     ) -> SourcePage:
-        """Query events from the NVR via the REST API, with the facts evidence needs.
-
-        When camera_id or metadata_fields is set, or a range is given without
-        an event type, bypasses uiprotect's get_events() (which has no camera
-        filter, drops several metadata fields, and pages through every event
-        in a range sent without types) and calls UniFi's events endpoint
-        directly. An event type uiprotect does not know takes the same path,
-        since get_events() cannot filter by it. Otherwise delegates to the
-        existing uiprotect path for full backwards compatibility.
-        """
+        """Query events from the NVR in one request, newest first, with the facts evidence needs."""
         # Zero requests no results and must not turn into an invalid or uncapped
-        # remote query on either the SDK or raw metadata path.
+        # remote query.
         if limit == 0:
             return SourcePage(rows=[], cap=0)
         start, end = _range_for_limit(start, end, limit)
-        # uiprotect answers a start without types by walking the whole range,
-        # 100 events per request, and only then applying the limit. The NVR
-        # itself honours start/end without types in one request.
-        bounded = start is not None and end is not None
-        known_type = library_type(EventType, event_type) if event_type else None
-        nvr_must_filter = known_type is None and (bounded or event_type)
-        use_raw_path = bool(camera_id or metadata_fields or nvr_must_filter)
-
-        if use_raw_path:
-            raw_events = await self._read_raw_events(
-                start_ms=int(start.timestamp() * 1000) if start is not None else None,
-                end_ms=int(end.timestamp() * 1000) if end is not None else None,
-                limit=limit,
-                camera_id=camera_id,
-                types=[known_type.value if known_type else event_type] if event_type else None,
-            )
-
-            results: list[dict[str, Any]] = []
-            for raw in raw_events:
-                results.append(self._raw_event_to_dict(raw, compact=compact, metadata_fields=metadata_fields))
-            await self._apply_known_face_names(results)
-            return _page(results, raw_count=len(raw_events), limit=limit, start=start, end=end)
-
-        # ----- existing uiprotect path (unchanged) -----
-        kwargs: dict[str, Any] = {"limit": limit, "sorting": "desc"}
-        if start:
-            kwargs["start"] = start
-        if end:
-            kwargs["end"] = end
-
-        if known_type:
-            kwargs["types"] = [known_type]
-
-        events: list[Event] = await self._cm.client.get_events(**kwargs)
-
-        results = []
-        for ev in events:
-            if camera_id and ev.camera_id != camera_id:
-                continue
-            results.append(self._event_to_dict(ev, compact=compact))
-
+        raw_events = await self._read_raw_events(
+            start_ms=int(start.timestamp() * 1000) if start is not None else None,
+            end_ms=int(end.timestamp() * 1000) if end is not None else None,
+            limit=limit,
+            camera_id=camera_id,
+            types=_type_filter(EventType, event_type),
+        )
+        results = [self._event_to_dict(raw, compact=compact, metadata_fields=metadata_fields) for raw in raw_events]
         await self._apply_known_face_names(results)
-        # uiprotect drops unknown, non-device and low-score events after the NVR
-        # applied the limit, so how many rows the NVR returned is unknown.
-        return _page(results, raw_count=None, limit=limit, start=start, end=end, post_filtered=True)
+        return _page(results, raw_count=len(raw_events), limit=limit, start=start, end=end)
 
     async def _read_raw_events(
         self,
@@ -860,13 +626,12 @@ class EventManager:
         camera_id: str | None = None,
     ) -> EventHistoryPage:
         """Read the event history a page at a time, newest first (see :meth:`_history`)."""
-        known_type = library_type(EventType, event_type) if event_type else None
         return await self._history(
             limit=limit,
             before=before,
             min_confidence=0,
             camera_id=camera_id,
-            types=[known_type.value if known_type else event_type] if event_type else None,
+            types=_type_filter(EventType, event_type),
         )
 
     async def smart_detections_history(
@@ -879,14 +644,13 @@ class EventManager:
         min_confidence: int | None = None,
     ) -> EventHistoryPage:
         """Read the smart detection history a page at a time, newest first (see :meth:`_history`)."""
-        known_type = library_type(SmartDetectObjectType, detection_type) if detection_type else None
         return await self._history(
             limit=limit,
             before=before,
             min_confidence=min_confidence if min_confidence is not None else self._min_confidence,
             camera_id=camera_id,
             types=_SMART_DETECTION_EVENT_TYPES,
-            smart_detect_types=[known_type.value if known_type else detection_type] if detection_type else None,
+            smart_detect_types=_type_filter(SmartDetectObjectType, detection_type),
         )
 
     async def _history(
@@ -911,7 +675,7 @@ class EventManager:
             keep=lambda raw: _meets_confidence(raw, min_confidence),
             unbounded_max=_RANGELESS_LIMIT_MAX,
         )
-        rows = [self._raw_event_to_dict(raw) for raw in page.rows]
+        rows = [self._event_to_dict(raw) for raw in page.rows]
         await self._apply_known_face_names(rows)
         return EventHistoryPage(rows, page.next_before)
 
@@ -1002,21 +766,8 @@ class EventManager:
             logger.error("[event-mgr] Event read failed: %s", type(exc).__name__)
             raise safe_protect_error("Protect event read", exc) from None
 
-    async def _fetch_event(self, event_id: str) -> Event | dict[str, Any]:
-        """Read one event: parsed, or in the shape of ``_event_to_dict`` when uiprotect cannot parse it.
-
-        Protect records event types uiprotect does not know (``automationDeleted``
-        for a deleted alarm rule). Parsing one raises ValueError, though the event exists.
-        """
-
-        async def read(client: Any, event_id: str) -> Event | dict[str, Any]:
-            try:
-                return await client.get_event(event_id)
-            except ValueError as exc:
-                logger.debug("[event-mgr] Reading event %s unparsed: %s", event_id, type(exc).__name__)
-                return self._raw_event_to_dict(await _raw_event(client, event_id))
-
-        return await self._read_event(event_id, read)
+    async def _fetch_event(self, event_id: str) -> dict[str, Any]:
+        return await self._read_event(event_id, _raw_event)
 
     async def get_event(
         self,
@@ -1025,29 +776,12 @@ class EventManager:
     ) -> dict[str, Any]:
         """Get a single event by ID.
 
-        When ``metadata_fields`` is non-empty, bypasses uiprotect's Event
-        parsing and calls UniFi's ``events/<id>`` endpoint directly to
-        preserve the full metadata payload (filtered to caller-requested
-        top-level keys).
-
         Raises ``UniFiNotFoundError`` if the event does not exist, and the
         error for the failure itself if the NVR could not be read.
         """
-        if metadata_fields:
-            raw = await self._read_event(event_id, _raw_event)
-            result = self._raw_event_to_dict(raw, metadata_fields=metadata_fields)
-            await self._apply_known_face_names([result])
-            return result
-
-        event = await self._fetch_event(event_id)
-        if isinstance(event, dict):
-            await self._apply_known_face_names([event])
-            return event
-        result = self._event_to_dict(event)
-        if not result.get("recognized_person_id") and not result.get("recognized_person_name"):
-            result.update(await self._lookup_event_recognition_fields(event))
-        if not result.get("recognized_plate_group_id"):
-            result.update(await self._lookup_event_plate_recognition_fields(event))
+        raw = await self._fetch_event(event_id)
+        result = self._event_to_dict(raw, metadata_fields=metadata_fields)
+        result.update(await self._listed_recognition_fields(raw, result))
         await self._apply_known_face_names([result])
         return result
 
@@ -1065,7 +799,7 @@ class EventManager:
         # First retrieve the event to get its thumbnail_id
         event = await self._fetch_event(event_id)
 
-        thumbnail_id = _get(event, "thumbnail_id")
+        thumbnail_id = event.get("thumbnail")
         if not thumbnail_id:
             return {
                 "event_id": event_id,
@@ -1148,66 +882,24 @@ class EventManager:
 
         Queries for ``smartDetectZone`` and ``smartDetectLine`` event types,
         then filters by detection type and confidence score.
-
-        When camera_id or metadata_fields is set, bypasses uiprotect's
-        get_events() and calls UniFi's events endpoint directly (same raw-API
-        path as list_events) so that metadata fields are preserved. So does a
-        detection type uiprotect does not know, which get_events() cannot
-        filter by.
         """
         start, end = _range_for_limit(start, end, limit)
         min_conf = min_confidence if min_confidence is not None else self._min_confidence
-        known_type = library_type(SmartDetectObjectType, detection_type) if detection_type else None
-        use_raw_path = bool(camera_id or metadata_fields or (detection_type and known_type is None))
-
-        if use_raw_path:
-            raw_events = await self._read_raw_events(
-                start_ms=int(start.timestamp() * 1000) if start is not None else None,
-                end_ms=int(end.timestamp() * 1000) if end is not None else None,
-                limit=limit,
-                camera_id=camera_id,
-                types=_SMART_DETECTION_EVENT_TYPES,
-                smart_detect_types=[known_type.value if known_type else detection_type] if detection_type else None,
-            )
-
-            results: list[dict[str, Any]] = []
-            for raw in raw_events:
-                if not _meets_confidence(raw, min_conf):
-                    continue
-                results.append(self._raw_event_to_dict(raw, compact=compact, metadata_fields=metadata_fields))
-            await self._apply_known_face_names(results)
-            return _page(
-                results, raw_count=len(raw_events), limit=limit, start=start, end=end, post_filtered=min_conf > 0
-            )
-
-        # ----- existing uiprotect path (unchanged) -----
-        kwargs: dict[str, Any] = {
-            "limit": limit,
-            "sorting": "desc",
-            "types": [EventType.SMART_DETECT, EventType.SMART_DETECT_LINE],
-        }
-        if start:
-            kwargs["start"] = start
-        if end:
-            kwargs["end"] = end
-
-        # Filter by smart detect type if specified
-        if known_type:
-            kwargs["smart_detect_types"] = [known_type]
-
-        events: list[Event] = await self._cm.client.get_events(**kwargs)
-
-        uiprotect_results: list[dict[str, Any]] = []
-        for ev in events:
-            if camera_id and ev.camera_id != camera_id:
-                continue
-            if ev.score < min_conf:
-                continue
-            uiprotect_results.append(self._event_to_dict(ev, compact=compact))
-
-        await self._apply_known_face_names(uiprotect_results)
-        # uiprotect filters after the NVR's limit too, so the raw row count is unknown.
-        return _page(uiprotect_results, raw_count=None, limit=limit, start=start, end=end, post_filtered=True)
+        raw_events = await self._read_raw_events(
+            start_ms=int(start.timestamp() * 1000) if start is not None else None,
+            end_ms=int(end.timestamp() * 1000) if end is not None else None,
+            limit=limit,
+            camera_id=camera_id,
+            types=_SMART_DETECTION_EVENT_TYPES,
+            smart_detect_types=_type_filter(SmartDetectObjectType, detection_type),
+        )
+        results = [
+            self._event_to_dict(raw, compact=compact, metadata_fields=metadata_fields)
+            for raw in raw_events
+            if _meets_confidence(raw, min_conf)
+        ]
+        await self._apply_known_face_names(results)
+        return _page(results, raw_count=len(raw_events), limit=limit, start=start, end=end, post_filtered=min_conf > 0)
 
     def _build_detection_search_params(
         self,
@@ -1324,14 +1016,13 @@ class EventManager:
         """
         event = await self._fetch_event(event_id)
 
-        event_type = _get(event, "type")
-        camera_id = _get(event, "camera_id")
+        camera_id = event.get("camera")
         return {
             "event_id": event_id,
-            "type": event_type.value if isinstance(event_type, EventType) else str(event_type),
+            "type": event.get("type"),
             "camera_id": camera_id,
             "camera_name": self._resolve_camera_name(camera_id),
-            "current_is_favorite": _get(event, "is_favorite") or False,
+            "current_is_favorite": event.get("isFavorite") or False,
             "proposed_is_favorite": True,
         }
 
@@ -1343,7 +1034,7 @@ class EventManager:
         # Events are not SDK-updatable models, so use Protect's dedicated
         # favorite endpoint. It returns an empty success body, which requires
         # api_request_raw rather than the JSON-decoding api_request helper.
-        if _get(event, "is_favorite") is not True:
+        if event.get("isFavorite") is not True:
             await self._cm.client.api_request_raw(f"favorite-events/{event_id}", method="post")
 
         return {

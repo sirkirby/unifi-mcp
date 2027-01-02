@@ -135,8 +135,8 @@ async def test_down_at_start_then_up_the_next_tool_call_starts_the_listener(scra
     up = MagicMock()
     up.update = AsyncMock()
     unsubscribe = MagicMock()
-    up.subscribe_websocket = MagicMock(return_value=unsubscribe)
-    monkeypatch.setattr(module, "ProtectApiClient", MagicMock(side_effect=[down, up]))
+    up.subscribe_event_json = MagicMock(return_value=unsubscribe)
+    monkeypatch.setattr(module, "ConsoleClient", MagicMock(side_effect=[down, up]))
 
     async def single_attempt(operation, policy=None):
         return await operation()
@@ -147,13 +147,13 @@ async def test_down_at_start_then_up_the_next_tool_call_starts_the_listener(scra
     cm.add_connect_hook(main.start_event_listener)
     try:
         assert await cm.initialize() is False
-        up.subscribe_websocket.assert_not_called()
+        up.subscribe_event_json.assert_not_called()
 
         now[0] += module.RECONNECT_MIN_INTERVAL_SECONDS
         assert await tool() == {"success": True, "data": None}
 
         assert calls == ["connected"]
-        up.subscribe_websocket.assert_called_once()
+        up.subscribe_event_json.assert_called_once()
         assert runtime.event_manager._ws_unsub is unsubscribe
         assert cm._refresh_task is not None and not cm._refresh_task.done()
     finally:

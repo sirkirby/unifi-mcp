@@ -147,7 +147,7 @@ async def _collect_cold(bootstrap: list[int], monkeypatch, *, refresh_seconds: f
         async def update(self) -> None:
             await self.api_request_obj("bootstrap")
 
-    monkeypatch.setattr(pcm, "ProtectApiClient", LocalClient)
+    monkeypatch.setattr(pcm, "ConsoleClient", LocalClient)
     monkeypatch.setattr(pcm, "RetryPolicy", lambda **kw: RetryPolicy(**{**kw, "base_delay": 0}))
     connection = pcm.ProtectConnectionManager(
         "controller.invalid", "fixture-user", "fixture-password", bootstrap_refresh_seconds=refresh_seconds

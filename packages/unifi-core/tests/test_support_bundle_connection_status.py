@@ -87,7 +87,7 @@ async def test_protect_initialize_captures_failure_category_at_failure_time(monk
         del policy
         await operation()
 
-    monkeypatch.setattr(connection_module, "ProtectApiClient", FailingClient)
+    monkeypatch.setattr(connection_module, "ConsoleClient", FailingClient)
     monkeypatch.setattr(connection_module, "retry_with_backoff", run_once)
     manager = ProtectConnectionManager("controller.example.invalid", "private-user", "private-password")
 

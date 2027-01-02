@@ -153,7 +153,7 @@ async def test_network_blank_login_answered_403_is_never_sent_without_auth_injec
 @pytest.fixture
 def protect_factory(monkeypatch):
     factory = MagicMock()
-    monkeypatch.setattr(protect_module, "ProtectApiClient", factory)
+    monkeypatch.setattr(protect_module, "ConsoleClient", factory)
     monkeypatch.setattr(protect_module, "retry_with_backoff", _single_attempt)
     return factory
 

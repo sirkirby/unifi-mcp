@@ -40,7 +40,7 @@ def make_manager(monkeypatch):
 
     def _make(client=None, **kwargs):
         factory = MagicMock(return_value=client or _client())
-        monkeypatch.setattr(module, "ProtectApiClient", factory)
+        monkeypatch.setattr(module, "ConsoleClient", factory)
         monkeypatch.setattr(module, "retry_with_backoff", _single_attempt)
         monkeypatch.setattr(module, "_STARTUP_IDENTITY_RETRY_DELAY_SECONDS", 0)
         kwargs.setdefault("console_identity", RECORDED)

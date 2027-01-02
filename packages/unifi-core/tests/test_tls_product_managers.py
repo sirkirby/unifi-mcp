@@ -42,9 +42,7 @@ class TestProtect:
         manager = manager_cls("192.0.2.1", "admin", "secret", **kwargs)
         client = MagicMock()
         client.update = AsyncMock()
-        with patch(
-            "unifi_core.protect.managers.connection_manager.ProtectApiClient", return_value=client
-        ) as client_cls:
+        with patch("unifi_core.protect.managers.connection_manager.ConsoleClient", return_value=client) as client_cls:
             await manager._connect_once()
         built = client_cls.call_args.kwargs
         try:
@@ -97,7 +95,7 @@ class TestProtect:
         with (
             patch.object(manager, "_client_tls_options", capture),
             patch(
-                "unifi_core.protect.managers.connection_manager.ProtectApiClient",
+                "unifi_core.protect.managers.connection_manager.ConsoleClient",
                 side_effect=RuntimeError("bad arguments"),
             ),
         ):

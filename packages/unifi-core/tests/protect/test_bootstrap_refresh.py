@@ -25,7 +25,7 @@ def _client():
 
 
 async def _connected(monkeypatch, client, **kwargs):
-    monkeypatch.setattr(module, "ProtectApiClient", MagicMock(return_value=client))
+    monkeypatch.setattr(module, "ConsoleClient", MagicMock(return_value=client))
     manager = module.ProtectConnectionManager(host="controller.invalid", username="u", password="p", **kwargs)
     assert await manager.initialize() is True
     return manager
@@ -133,7 +133,7 @@ async def test_close_cancels_in_flight_refresh_before_disposing_client(monkeypat
 async def test_repeated_initialize_keeps_one_client_and_refresh_task(monkeypatch):
     client = _client()
     factory = MagicMock(return_value=client)
-    monkeypatch.setattr(module, "ProtectApiClient", factory)
+    monkeypatch.setattr(module, "ConsoleClient", factory)
     manager = module.ProtectConnectionManager(host="controller.invalid", username="u", password="p")
     try:
         assert await manager.initialize()
@@ -151,7 +151,7 @@ async def test_repeated_initialize_keeps_one_client_and_refresh_task(monkeypatch
 async def test_reinitialize_after_close_starts_fresh_client_and_task(monkeypatch):
     first, second = _client(), _client()
     factory = MagicMock(side_effect=[first, second])
-    monkeypatch.setattr(module, "ProtectApiClient", factory)
+    monkeypatch.setattr(module, "ConsoleClient", factory)
     manager = module.ProtectConnectionManager(host="controller.invalid", username="u", password="p")
     try:
         assert await manager.initialize()

@@ -65,4 +65,6 @@ jobs:
     - name: Run the recorded reads
       run: >-
         uv run --no-sync --with uiprotect==25.9.12 python -m pytest
-        packages/unifi-core/tests/protect/test_reads_with_the_real_sdk.py -v --tb=short
+        packages/unifi-core/tests/protect/test_reads_with_the_real_sdk.py
+        packages/unifi-core/tests/protect/test_camera_analytics.py
+        packages/unifi-core/tests/protect/test_live_events.py -v --tb=short

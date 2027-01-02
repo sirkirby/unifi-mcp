@@ -83,7 +83,7 @@ async def test_rejected_login_is_classified_and_later_success_decodes_bootstrap(
                 super().__init__(**kwargs)
                 self._url = URL(f"http://{nvr.host}:{nvr.port}")
 
-        monkeypatch.setattr(pcm, "ProtectApiClient", LocalClient)
+        monkeypatch.setattr(pcm, "ConsoleClient", LocalClient)
         connection = pcm.ProtectConnectionManager(
             nvr.host, "fixture-user", "fixture-password", bootstrap_refresh_seconds=0
         )
@@ -144,7 +144,7 @@ async def test_sdk_wrapped_timeout_keeps_timeout_classification(monkeypatch):
         async def close_session(self):
             pass
 
-    monkeypatch.setattr(pcm, "ProtectApiClient", TimeoutClient)
+    monkeypatch.setattr(pcm, "ConsoleClient", TimeoutClient)
     connection = pcm.ProtectConnectionManager("controller.invalid", "fixture-user", "fixture-password")
     assert not await connection.ensure_connected()
     with pytest.raises(ControllerConnectTimeout) as caught:
@@ -179,7 +179,7 @@ async def test_concurrent_acquisition_owns_one_client_and_one_refresh_task(monke
         async def close_session(self):
             self.closed = True
 
-    monkeypatch.setattr(pcm, "ProtectApiClient", HeldClient)
+    monkeypatch.setattr(pcm, "ConsoleClient", HeldClient)
     connection = pcm.ProtectConnectionManager("controller.invalid", "fixture-user", "fixture-password")
     first = asyncio.create_task(connection.initialize())
     await asyncio.wait_for(entered.wait(), timeout=1)
